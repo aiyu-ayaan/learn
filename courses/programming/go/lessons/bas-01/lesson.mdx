@@ -1,0 +1,115 @@
+---
+title: Variables and zero values
+question: What is in a Go variable before you store anything?
+description: "Declare Go variables with var and :=, and learn the zero value that every type starts with."
+map:
+  - idea: "`var n int`"
+    points: ["Type given, value 0", "Works everywhere"]
+  - idea: "`n := 5`"
+    points: ["Type from the value", "Only inside functions"]
+  - idea: Zero value
+    points: ["`0`, `false`, `\"\"`, `nil`", "Never random bytes"]
+  - idea: Rules
+    points: ["An unused local variable is an error"]
+sources:
+  - { title: "The zero value (Go specification)", url: "https://go.dev/ref/spec#The_zero_value" }
+  - { title: "Short variable declarations (Go specification)", url: "https://go.dev/ref/spec#Short_variable_declarations" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to count something, and write `var count int`. You have not stored a number yet. Is it safe to write `count++`?
+
+In some languages, such a variable holds whatever bytes were in memory before. In others, reading it is an error.
+
+## Predict
+
+<Ask
+  ask="var n int, and then fmt.Println(n). What happens?"
+  options={[
+    { text: '0 is printed', right: true, why: 'Go gives every variable the zero value of its type.' },
+    { text: 'A random number is printed', why: 'That can happen in C++. Go always clears the memory of a new variable.' },
+    { text: 'The program does not compile, because n has no value', why: 'n has a value: 0. Java and Rust would refuse this line, Go does not.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Declare and use" choose="Choose a program" focus={0} />
+
+## The rule
+
+<Rule>
+Every Go variable has a value from the start. Without one from you, it is the **zero value** of its type.
+</Rule>
+
+| Type | Zero value |
+| --- | --- |
+| Numbers | `0` |
+| `bool` | `false` |
+| `string` | `""` |
+| Pointers, slices, maps, functions, channels, interfaces | `nil` |
+
+Good Go types are made so that their zero value is already useful. So `count++` is safe.
+
+## var or :=
+
+| Write | When |
+| --- | --- |
+| `n := 5` | Inside a function, and you have a value |
+| `var n int` | You want to start with the zero value |
+| `var n int64 = 5` | The type is not the one that `:=` would choose |
+
+Outside a function, only `var` works. And several at once are possible. This swaps two values without a third variable:
+
+```go
+a, b := 1, 2
+a, b = b, a
+fmt.Println(a, b)
+```
+
+It prints `2 1`.
+
+## Break it
+
+```go
+func main() {
+	n := 5
+}
+```
+
+```text
+./main.go:4:2: n declared and not used
+```
+
+This is an error, not a warning. A variable that nobody reads is often a typing mistake. Remove it, or use it.
+
+A second `:=` for the same name is also refused:
+
+```go
+n := 5
+n := 6
+```
+
+```text
+./main.go:7:4: no new variables on left side of :=
+```
+
+`:=` must make at least one new variable. To store a new value, write `n = 6`.
+
+## Change it
+
+In the first program, change `var n int` to `var n float64`. It still prints `5 hi`. The variable holds a `float64` now, but `Println` shows a whole value without a decimal point.
+
+## Check
+
+<Ask
+  final
+  ask="You need a variable for a text that a loop will fill later. Which line says this best?"
+  options={[
+    { text: 'text := nil', code: true, why: 'A string is never nil, and := cannot find a type from nil alone.' },
+    { text: 'text :=', code: true, why: ':= needs a value on its right side.' },
+    { text: 'var text string', code: true, right: true, why: 'It starts as the empty text, and the line says that you mean it.' },
+  ]}
+/>

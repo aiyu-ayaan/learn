@@ -1,0 +1,112 @@
+---
+title: Integers and overflow
+question: What comes after the largest number?
+description: "Choose a Go integer type, see what happens when a number overflows, and convert between types safely."
+map:
+  - idea: Types
+    points: ["`int`: the normal choice", "`int8` to `int64`, `uint8` to `uint64`", "`byte` is `uint8`"]
+  - idea: Overflow
+    points: ["Starts again at the other end", "No panic, no message"]
+  - idea: Conversion
+    points: ["Never by itself: `int64(a)`", "Cuts off what does not fit"]
+  - idea: Division
+    points: ["Cuts off the fraction", "By zero: panic"]
+sources:
+  - { title: "Integer overflow (Go specification)", url: "https://go.dev/ref/spec#Integer_overflow" }
+  - { title: "Numeric types (Go specification)", url: "https://go.dev/ref/spec#Numeric_types" }
+---
+import Ints from '../../../Ints.svelte';
+
+## Problem
+
+A counter of type `uint8` is at 255. The next visitor comes, and the program runs `count++`. Eight bits are all set to 1, and there is no ninth.
+
+## Predict
+
+<Ask
+  ask="var x uint8 = 255, then x++. What does Go do?"
+  options={[
+    { text: 'It panics', why: 'Go checks slice indexes at run time, but not the results of adding.' },
+    { text: 'x becomes 0', right: true, why: 'The result 256 needs nine bits. The ninth is lost, and eight zeros stay.' },
+    { text: 'x stays 255', why: 'Some languages have such a calculation on request. The ++ of Go does not stop at the end.' },
+  ]}
+/>
+
+## Watch it run
+
+<Ints client:visible lang="go" types={[{ name: 'uint8', bits: 8, signed: false }, { name: 'int8', bits: 8, signed: true }, { name: 'uint32', bits: 32, signed: false }, { name: 'int32', bits: 32, signed: true }, { name: 'int64', bits: 64, signed: true }]} />
+
+## The rule
+
+<Rule>
+When a result does not fit, Go keeps the lower bits and goes on. There is no panic and no message.
+</Rule>
+
+## Which type?
+
+Use `int`, unless you have a reason. It has 64 bits on a 64-bit computer, and 32 on a 32-bit one. Use a type with a size when a file format or a protocol needs it.
+
+`byte` is another name for `uint8`.
+
+## Converting
+
+Go never converts a variable by itself, not even from a small type to a large one. You write the new type like a function: `int64(a)`.
+
+If the value does not fit, the upper bits are cut off:
+
+```go
+v := 300
+fmt.Println(uint8(v))
+```
+
+This prints `44`, which is 300 minus 256. So check the value before you convert to a smaller type.
+
+## Dividing
+
+`7 / 2` is `3`, and `-7 / 2` is `-3`. The fraction is cut off. The rest `-7 % 3` is `-1`: it has the sign of the left side.
+
+Division by zero is the one calculation that stops the program:
+
+```text
+panic: runtime error: integer divide by zero
+```
+
+## Break it
+
+```go
+var a int32 = 5
+var b int64 = 6
+fmt.Println(a + b)
+```
+
+```text
+./main.go:8:14: invalid operation: a + b (mismatched types int32 and int64)
+```
+
+Say which type you want: `int64(a) + b`.
+
+With constants, the compiler knows the value and can help more:
+
+```go
+var x uint8 = 256
+```
+
+```text
+./main.go:6:16: cannot use 256 (untyped int constant) as uint8 value in variable declaration (overflows)
+```
+
+## Change it
+
+Calculate the average of two large numbers with `(a + b) / 2`. The sum may overflow, although the average would fit. Write `a + (b-a)/2` for two numbers that are not negative.
+
+## Check
+
+<Ask
+  final
+  ask="var i int32 holds the largest int32. After i++, what is i?"
+  options={[
+    { text: '0', why: 'That happens with a uint32. In a signed type, the next bit pattern is the smallest number.' },
+    { text: '2147483648', why: 'This number needs one bit more than an int32 has for positive numbers.' },
+    { text: '-2147483648', right: true, why: 'It is the smallest int32. The first bit is now 1, and in a signed type that means negative.' },
+  ]}
+/>

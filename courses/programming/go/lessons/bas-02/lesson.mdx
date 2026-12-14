@@ -1,0 +1,110 @@
+---
+title: Constants and iota
+question: How do you give names to a list of fixed values?
+description: "Use Go constants and iota: numbers without a type, lists of named values, and flags made of single bits."
+map:
+  - idea: "`const`"
+    points: ["Fixed when the program is compiled", "No list, map or function call"]
+  - idea: No type yet
+    points: ["`5` fits any number type", "Very exact until used"]
+  - idea: "`iota`"
+    points: ["Line number in the block", "From 0", "Repeats the expression"]
+  - idea: Own types
+    points: ["`type Day int`", "Other numbers are still possible"]
+sources:
+  - { title: "Iota (Go specification)", url: "https://go.dev/ref/spec#Iota" }
+  - { title: "Constants (The Go Blog)", url: "https://go.dev/blog/constants" }
+---
+import Iota from './Iota.svelte';
+
+## Problem
+
+A door can be open, closed or locked. You could store the numbers 0, 1 and 2. But in a month, nobody knows what `if state == 2` means. You want names, and you do not want to number them by hand.
+
+## Predict
+
+```go
+const (
+	A = iota
+	B
+	C
+)
+```
+
+<Ask
+  ask="What is C?"
+  options={[
+    { text: '0, because iota is written only once', why: 'A line without a value repeats the expression of the line above. iota is then read again.' },
+    { text: 'Nothing, C has no value', why: 'In a const block, a line without a value takes over the expression from above.' },
+    { text: '2', right: true, why: 'iota is the line number, from 0. C is on the third line.' },
+  ]}
+/>
+
+## Watch it run
+
+<Iota client:visible />
+
+## The rule
+
+<Rule>
+A constant gets its value when the program is compiled. In a block of constants, `iota` is the line number, from 0.
+</Rule>
+
+## A type of its own
+
+Give the names a type. Then nobody mixes up days and prices:
+
+```go
+type Day int
+
+const (
+	Mon Day = iota + 1
+	Tue
+)
+```
+
+`Mon` is 1 and `Tue` is 2, both of type `Day`. But Go has no closed list of values: `var d Day = 99` compiles too. If a number comes from outside, check it yourself.
+
+## Constants without a type
+
+`const big = 1 << 40` has no type yet. It is a number, and it gets a type where you use it. So one constant fits different types:
+
+```go
+const tenth = 0.1
+var f float32 = tenth
+fmt.Println(f, tenth*3)
+```
+
+This prints `0.1 0.3`. The product is calculated by the compiler, with high precision. With variables of type `float64`, you would get a small error in the last digits.
+
+## Break it
+
+```go
+const Max = 5
+
+func main() {
+	Max = 6
+}
+```
+
+```text
+./main.go:6:2: cannot assign to Max (neither addressable nor a map index expression)
+```
+
+"Not addressable" means: there is no place in memory that could take a new value. The compiler puts the 5 wherever you write `Max`.
+
+## Change it
+
+Write `_ = iota` as the first line, then `KB = 1 << (10 * iota)` and `MB`. The first value, 1, is thrown away. `KB` is 1024 and `MB` is 1048576.
+
+## Check
+
+<Ask
+  final
+  ask="Read = 1 << iota, then Write, then Run on the next lines. How do you store 'may read and run' in one number?"
+  options={[
+    { text: 'Read | Run', code: true, right: true, why: 'Read is 1 and Run is 4. Each has its own bit, so the result, 5, keeps both.' },
+    { text: 'Read & Run', code: true, why: '& keeps only the bits that both have. They have none in common, so you get 0.' },
+    { text: 'Two numbers are needed', why: 'One bit for each permission is enough. That is why the values are powers of two.' },
+  ]}
+/>
