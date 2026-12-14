@@ -22,6 +22,10 @@ export const getStaticPaths = async () =>
     })));
 const { course, lesson, entry } = Astro.props as { course: Course; lesson: Lesson; entry: Entry };
 const { Content, headings } = await render(entry);
+const section = course.sections.find((s) => s.lessons.includes(lesson))!;
+// The section adds the words people search for. Search results cut a title at about 60 characters.
+const long = `${entry.data.title} - ${section.title} in ${course.data.title}`;
+const title = `${long} | Learn`.length <= 62 ? long : `${entry.data.title} - ${course.data.title} course`;
 // Search results show about 155 characters, so a short description also says what the page offers.
 const offer = { trace: 'with a memory trace you step through', simulator: 'with a simulator to try', drawing: 'with an interactive drawing', clip: 'with a short clip', project: 'that you build step by step', code: 'with real programs' } satisfies Record<Lesson['kind'], string>;
 const description = [
@@ -31,7 +35,6 @@ const description = [
 const steps = headings.filter((h) => h.depth === 2);
 checkSteps(entry.id, steps.map((h) => h.text), lesson);
 
-const section = course.sections.find((s) => s.lessons.includes(lesson))!;
 const at = course.lessons.indexOf(lesson);
 const written = (l: Lesson) => course.ready.has(l.id);
 // Planned lessons are skipped, so the way forward never ends at a missing page.
@@ -42,7 +45,7 @@ const near = [
   { label: after === course.lessons[at + 1] ? 'Next lesson' : 'Next ready lesson', icon: 'next', lesson: after },
 ] as const;
 ---
-<Page title={`${entry.data.title} - ${course.data.title} course`} description={description} tint={tint(course)} lesson={entry.id}
+<Page title={title} description={description} tint={tint(course)} lesson={entry.id}
   trail={[{ name: course.data.title, path: `/${course.slug}` }, { name: entry.data.title, path: `/${entry.id}` }]}
   schema={{
     '@type': 'LearningResource', name: entry.data.title, description: entry.data.description, learningResourceType: 'Lesson', isAccessibleForFree: true, inLanguage: 'en',

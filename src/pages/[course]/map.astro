@@ -7,7 +7,7 @@ export const getStaticPaths = async () => (await getCourses()).map((course) => (
 const { course } = Astro.props as { course: Course };
 ---
 <Page title={`${course.data.title} mind map: every lesson in one picture`} tint={tint(course)} trail={[{ name: course.data.title, path: `/${course.slug}` }, { name: 'Mind map', path: `/${course.slug}/map` }]}
-  description={`The whole ${course.data.title} course as a mind map. See how ${plural(course.sections.length, 'section')} and ${plural(course.lessons.length, 'lesson')} connect, from ${course.sections[0].title.toLowerCase()} to ${course.sections.at(-1)!.title.toLowerCase()}.`}>
+  description={`The whole ${course.data.title} course as a mind map. See how ${plural(course.sections.length, 'section')} and ${plural(course.lessons.length, 'lesson')} connect, from ${course.sections[0].title.toLowerCase()} to ${course.sections.at(-1)!.title.toLowerCase()}, and open any lesson from the map.`}>
   <div class="wrap">
     <p class="crumb"><a href={`/${course.slug}`}>{course.data.title} course</a></p>
     <h1>{course.data.title} mind map</h1>
