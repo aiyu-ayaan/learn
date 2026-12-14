@@ -1,0 +1,125 @@
+---
+title: Dependencies
+question: Which version of a crate do you really get?
+description: Add crates with cargo add, read version numbers, and learn what Cargo.lock and cargo update do.
+map:
+  - idea: Add
+    points: ["`cargo add rand`", "A line under `[dependencies]`"]
+  - idea: "`\"1.2.3\"`"
+    points: ["At least this version", "Below the next large step: 2.0.0", "Below 1.0, the second number counts"]
+  - idea: "`Cargo.lock`"
+    points: ["The exact versions", "The same build for everyone"]
+  - idea: "`cargo update`"
+    points: ["Newer versions that still fit"]
+  - idea: Care
+    points: ["Remove what you do not use", "A waiting time for new versions"]
+sources:
+  - { title: "Specifying dependencies (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html" }
+  - { title: "Cargo.toml and Cargo.lock (The Cargo book)", url: "https://doc.rust-lang.org/cargo/guide/cargo-toml-vs-cargo-lock.html" }
+  - { title: "Dependency resolution (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/resolver.html" }
+---
+import Versions from './Versions.svelte';
+
+## Problem
+
+In the guessing game you used a crate for random numbers. `cargo add rand` wrote a line like this:
+
+```toml
+[dependencies]
+rand = "0.8"
+```
+
+There is no version 0.8 of `rand`. There is 0.8.0, 0.8.5, 0.8.8 and more. A crate that your program uses is a **dependency**. Which version of it do you get, and does your friend get the same?
+
+## Predict
+
+<Ask
+  ask="Cargo.toml says 1.2.3. The versions 1.2.3, 1.4.0 and 2.0.0 exist. Which one does Cargo choose?"
+  options={[
+    { text: '1.2.3, exactly as written', why: 'The number is the lowest version that is fine for you, not the only one. For exactly one, write =1.2.3.' },
+    { text: '1.4.0', right: true, why: 'It is the newest version below 2.0.0.' },
+    { text: '2.0.0, because it is the newest', why: 'A step in the first number may break your code. Cargo never takes it by itself.' },
+  ]}
+/>
+
+## Watch it run
+
+<Versions client:visible />
+
+## The rule
+
+<Rule>
+A version in `Cargo.toml` means: this one, or a newer one that should not break my code. `Cargo.lock` keeps the version that was chosen.
+</Rule>
+
+## What the numbers promise
+
+A version has three numbers: *major*, *minor* and *patch*. The agreement behind them is called **semantic versioning**, or semver:
+
+| Step | Meaning | Example |
+| --- | --- | --- |
+| Patch | A repair | 1.2.3 to 1.2.4 |
+| Minor | Something new, the old still works | 1.2.3 to 1.3.0 |
+| Major | Something old may no longer work | 1.2.3 to 2.0.0 |
+
+It is a promise made by people. Cargo trusts it, and so your tests are still needed.
+
+## Cargo.lock
+
+The first build writes the exact versions into `Cargo.lock`, together with a checksum for each file. After that, every build uses them, also on another computer. Put `Cargo.lock` into Git.
+
+Your dependencies have dependencies too. `cargo tree` shows all of them:
+
+```text
+dep v0.1.0
+└── rand v0.8.8
+    ├── libc v0.2.191
+    ├── rand_chacha v0.3.1
+    │   ├── ppv-lite86 v0.2.21
+```
+
+Because of this one line, `Cargo.lock` lists `rand` and 13 more crates.
+
+`cargo update` looks for newer versions that still fit, and changes `Cargo.lock`. It never goes from 1 to 2. For that, you change the number in `Cargo.toml`.
+
+If two crates need versions that do not fit together, such as 0.8 and 0.9 of the same crate, Cargo builds both. The types from the two versions are then different types.
+
+## Be careful with other people's code
+
+A dependency runs with all the rights of your program. Two settings help:
+
+- Cargo warns about a dependency that your code does not use. Remove it.
+- A harmful version is often found within days. With `global-min-publish-age = "7 days"` under `[registry]` in `.cargo/config.toml`, Cargo ignores versions that are younger than a week. This waiting time is often called a **cooldown**. Cargo 1.100 or newer is needed.
+
+## Break it
+
+Ask for a version that does not exist:
+
+```toml
+rand = "0.99"
+```
+
+```text
+error: failed to select a version for the requirement `rand = "^0.99"`
+candidate versions found which didn't match: 0.10.5, 0.10.4, 0.10.3, ...
+location searched: crates.io index
+required by package `dep v0.1.0`
+```
+
+Cargo writes `^0.99`, because `"0.99"` and `"^0.99"` mean the same. *Candidate* versions are those that exist.
+
+## Change it
+
+Run `cargo add rand@0.8`, and then `cargo tree`. Look into `Cargo.lock` and find the entry for `rand`. Delete `Cargo.lock` and build again. You get the same versions today, and perhaps newer ones in a month. That is the reason to keep the file.
+
+## Check
+
+<Ask
+  final
+  ask="Cargo.toml says 0.4.2, and version 0.5.0 is published. What does cargo update do?"
+  options={[
+    { text: 'It stays below 0.5.0', right: true, why: 'Below 1.0, a step in the second number may break your code. Cargo treats it like a major step.' },
+    { text: 'It takes 0.5.0, because the first number is the same', why: 'That is right from 1.0 on. Below it, the second number takes this role.' },
+    { text: 'It changes Cargo.toml to 0.5.0', why: 'cargo update changes only Cargo.lock.' },
+  ]}
+/>

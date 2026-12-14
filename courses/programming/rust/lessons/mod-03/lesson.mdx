@@ -1,0 +1,157 @@
+---
+title: Paths and use
+question: How do you reach an item in another module, without writing a long name each time?
+description: Use crate, self and super in Rust paths, bring names in with use, rename with as, and re-export with pub use.
+map:
+  - idea: Start of a path
+    points: ["`crate::` from the root", "`super::` one level up", "`self::` from here"]
+  - idea: "`use`"
+    points: ["A short name in this module", "Does not reach into inner modules"]
+  - idea: Two equal names
+    points: ["`use std::io::Result as IoResult;`"]
+  - idea: "`pub use`"
+    points: ["Offers an item at a second place"]
+sources:
+  - { title: "Paths for referring to an item (The Rust book)", url: "https://doc.rust-lang.org/book/ch07-03-paths-for-referring-to-an-item-in-the-module-tree.html" }
+  - { title: "Bringing paths into scope with use (The Rust book)", url: "https://doc.rust-lang.org/book/ch07-04-bringing-paths-into-scope-with-the-use-keyword.html" }
+---
+import Paths from './Paths.svelte';
+
+## Problem
+
+A shopping cart calls a function from another module, again and again:
+
+```rust
+crate::shop::prices::with_tax(5);
+crate::shop::prices::with_tax(8);
+```
+
+The path is correct, but it hides what the code does. You want to write `with_tax(5)`.
+
+## Predict
+
+```rust
+use std::collections::HashMap;
+
+mod stock {
+    pub fn empty() -> HashMap<String, u32> {
+        HashMap::new()
+    }
+}
+```
+
+`HashMap` is a type from the standard library. `use` makes its short name known.
+
+<Ask
+  ask="Is HashMap known inside mod stock?"
+  options={[
+    { text: 'Yes, use stands at the top of the file', why: 'use counts for the module it stands in. That is the root here, not stock.' },
+    { text: 'Yes, a type from std is known everywhere', why: 'Some are, such as String and Vec. HashMap is not one of them.' },
+    { text: 'No', right: true, why: 'Each module has its own names. Put use inside mod stock.' },
+  ]}
+/>
+
+## Watch it run
+
+The same item has several paths. Which one is short depends on where you are.
+
+<Paths client:visible />
+
+## The rule
+
+<Rule>
+A path starts here, one level up with `super`, or at the root with `crate`. `use` gives a path a short name in the current module.
+</Rule>
+
+## use
+
+```rust
+use crate::shop::prices;
+
+prices::with_tax(5);
+```
+
+For a function, Rust programmers usually bring in the module and write `prices::with_tax`. The reader sees that the function comes from somewhere else. For a struct or an enum, they bring in the type itself.
+
+Some more forms:
+
+```rust
+use std::collections::{HashMap, HashSet};  // two at once
+use std::io::{self, Read};                 // the module io, and Read from it
+use std::io::Result as IoResult;           // another name
+use shop::*;                               // everything that is pub
+```
+
+The last one is called a **glob**. It saves typing, but the reader cannot see where a name comes from.
+
+## Offer an item at another place
+
+`pub use` brings a name in and passes it on. This is a **re-export**:
+
+```rust
+mod shop {
+    pub mod cart {
+        pub fn add() {}
+    }
+    pub use cart::add;
+}
+```
+
+Now `shop::add()` and `shop::cart::add()` both work. Libraries use this to offer short paths, and to keep their inner order free to change.
+
+## Break it
+
+The program from the question:
+
+```text
+error[E0425]: cannot find type `HashMap` in this scope
+ --> main.rs:4:23
+  |
+4 |     pub fn empty() -> HashMap<String, u32> {
+  |                       ^^^^^^^ not found in this scope
+  |
+help: consider importing one of these structs
+  |
+4 +     use crate::HashMap;
+  |
+4 +     use std::collections::HashMap;
+  |
+```
+
+The second suggestion is the usual one.
+
+Two items with the same short name do not fit in one module:
+
+```text
+error[E0252]: the name `Result` is defined multiple times
+ --> main.rs:2:5
+  |
+1 | use std::fmt::Result;
+  |     ---------------- previous import of the type `Result` here
+2 | use std::io::Result;
+  |     ^^^^^^^^^^^^^^^ `Result` reimported here
+  |
+help: you can use `as` to change the binding name of the import
+  |
+2 | use std::io::Result as OtherResult;
+  |                     ++++++++++++++
+```
+
+You can also bring in only `fmt` and `io`, and write `fmt::Result` and `io::Result`.
+
+## Change it
+
+In the simulator, choose `shop::cart` and `top`. The path goes up two levels. Now imagine that you move `cart` into another module. The path with `super` breaks, and the one with `crate` does not. If you move `shop` as a whole, the paths with `super` inside it stay correct.
+
+## Check
+
+<Ask
+  final
+  code
+  ask="You are in crate::game::player and want to call crate::game::score. Which path works?"
+  options={[
+    { text: 'super::score()', right: true, why: 'One level up from player is game, and score is there.' },
+    { text: 'self::score()', why: 'self is the current module, player. score is not in it.' },
+    { text: 'game::score()', why: 'Without crate, the path starts at player. There is no game inside it.' },
+  ]}
+/>

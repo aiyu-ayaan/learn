@@ -1,0 +1,161 @@
+---
+title: Features and conditional compilation
+question: How can one project give different programs?
+description: Leave out or include Rust code with cfg, cfg! and cfg_select!, and define optional features in Cargo.toml.
+map:
+  - idea: "`#[cfg(...)]`"
+    points: ["Keeps the next item or removes it", "Decided before type checking"]
+  - idea: Conditions
+    points: ["`windows`, `target_os = \"linux\"`", "`test`, `debug_assertions`", "`all`, `any`, `not`"]
+  - idea: Feature
+    points: ["A switch in `Cargo.toml`", "`--features sound`", "Should only add things"]
+  - idea: In code
+    points: ["`cfg!(...)` gives a `bool`", "`cfg_select!` chooses one branch"]
+sources:
+  - { title: "Features (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/features.html" }
+  - { title: "Conditional compilation (The Rust Reference)", url: "https://doc.rust-lang.org/reference/conditional-compilation.html" }
+  - { title: "cfg_select (standard library)", url: "https://doc.rust-lang.org/std/macro.cfg_select.html" }
+---
+import Features from './Features.svelte';
+
+## Problem
+
+Your program plays a sound on Windows with one function, and on Linux with another. The Windows function does not even exist on Linux. An `if` does not help, because the compiler checks both branches:
+
+```rust
+if on_windows {
+    windows_beep();   // unknown on Linux: does not compile
+}
+```
+
+You need a decision that is made *before* the compiler looks at the code.
+
+## Predict
+
+```rust
+#[cfg(windows)]
+fn beep() {
+    this is not even Rust
+}
+
+fn main() {}
+```
+
+<Ask
+  ask="What happens when you compile this on Linux?"
+  options={[
+    { text: 'It compiles, the function is removed', why: 'The function would be removed, but the text must first be read as Rust. These words do not form valid code.' },
+    { text: 'An error, the text must at least be valid Rust', right: true, why: 'Rust reads the whole file first, and then removes the parts. Unknown names and wrong types are fine there. Broken syntax is not.' },
+    { text: 'An error only when beep is called', why: 'The error comes while the file is read, long before anyone asks what is called.' },
+  ]}
+/>
+
+## Watch it run
+
+A **feature** is a switch that the user of a package can turn on.
+
+<Features client:visible />
+
+## The rule
+
+<Rule>
+`#[cfg(condition)]` keeps the next item if the condition is true. Otherwise the compiler behaves as if it were not there.
+</Rule>
+
+## Conditions
+
+| Condition | True when |
+| --- | --- |
+| `windows`, `unix` | The program is built for this family of systems |
+| `target_os = "linux"` | It is built for Linux |
+| `test` | `cargo test` is building |
+| `debug_assertions` | It is a build without `--release` |
+| `feature = "sound"` | The feature is on |
+
+Combine them with `all(...)`, `any(...)` and `not(...)`.
+
+## Three more forms
+
+```rust
+// Adds an attribute only under a condition
+#[cfg_attr(feature = "sound", derive(Debug))]
+struct Player;
+
+// A normal bool. Both branches are compiled
+if cfg!(feature = "sound") { println!("with sound"); }
+
+// Chooses one branch. The others are removed
+let system = cfg_select! {
+    windows => { "Windows" }
+    target_os = "linux" => { "Linux" }
+    _ => { "something else" }
+};
+```
+
+`cfg_select!` works like a `match` for the compiler. The first true condition wins.
+
+## Optional dependencies
+
+A feature can turn on a crate:
+
+```toml
+[dependencies]
+rodio = { version = "0.20", optional = true }
+
+[features]
+sound = ["dep:rodio"]
+```
+
+Without `sound`, the crate is not even compiled.
+
+If two crates in your program use the same dependency with different features, Cargo builds it once with all of them. So a feature should only *add* things. A feature called `no_sound` would switch off the sound for someone who needs it.
+
+## Break it
+
+Call a function whose feature is off:
+
+```text
+error[E0425]: cannot find function `beep` in crate `feat`
+ --> examples/b.rs:2:11
+  |
+2 |     feat::beep();
+  |           ^^^^ not found in `feat`
+  |
+note: found an item that was configured out
+ --> src/lib.rs:2:8
+  |
+1 | #[cfg(feature = "sound")]
+  |       ----------------- the item is gated behind the `sound` feature
+2 | pub fn beep() {}
+  |        ^^^^
+```
+
+*Configured out* means: removed by a `cfg`. The note even names the feature. You will meet this message often with crates from others.
+
+A spelling mistake in a condition is dangerous, because the code just disappears. The compiler warns:
+
+```text
+warning: unexpected `cfg` condition value: `sond`
+ --> src/lib.rs:1:7
+  |
+1 | #[cfg(feature = "sond")]
+  |       ^^^^^^^^^^------
+  |                 |
+  |                 help: there is a expected value with a similar name: `"sound"`
+```
+
+## Change it
+
+Write two functions with the same name: one with `#[cfg(debug_assertions)]`, one with `#[cfg(not(debug_assertions))]`. Let each print its own text. `cargo run` and `cargo run --release` now say different things. There is no conflict of names, because only one of them exists at a time.
+
+## Check
+
+<Ask
+  final
+  ask="What is the difference between #[cfg(windows)] and if cfg!(windows)?"
+  options={[
+    { text: 'None, they are two ways to write the same', why: 'Try to call a Windows function in both. On Linux, only the first one compiles.' },
+    { text: 'cfg! asks while the program runs', why: 'Both are decided while compiling. cfg! becomes true or false in the program.' },
+    { text: '#[cfg] removes the code, cfg! keeps both branches', right: true, why: 'cfg! is only a bool. The compiler still checks the code inside the if, so every name in it must exist.' },
+  ]}
+/>

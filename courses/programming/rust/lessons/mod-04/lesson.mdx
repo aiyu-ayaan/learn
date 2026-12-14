@@ -1,0 +1,125 @@
+---
+title: Visibility
+question: How do you stop others from changing what they should not touch?
+description: Use pub, pub(crate) and private fields in Rust so that other code can only do what you allow.
+map:
+  - idea: Private
+    points: ["The start for every item and field", "This module and those inside it"]
+  - idea: "`pub`"
+    points: ["For everybody", "Every module on the path must be open"]
+  - idea: In between
+    points: ["`pub(crate)`: only my crate", "`pub(super)`: only the parent"]
+  - idea: Structs
+    points: ["Each field needs its own `pub`", "Private field: make it with `new`"]
+  - idea: Enums
+    points: ["`pub enum` opens all variants"]
+sources:
+  - { title: "Visibility and privacy (The Rust Reference)", url: "https://doc.rust-lang.org/reference/visibility-and-privacy.html" }
+  - { title: "Paths and pub (The Rust book)", url: "https://doc.rust-lang.org/book/ch07-03-paths-for-referring-to-an-item-in-the-module-tree.html" }
+---
+import Access from './Access.svelte';
+
+## Problem
+
+A bank account has a balance. You wrote a method `pay_in` that also writes down each change. Then someone in another file writes:
+
+```rust
+account.balance = 1_000_000;
+```
+
+Nothing is written down, and the books are wrong. You want the balance to change only through your methods.
+
+## Predict
+
+```rust
+mod bank {
+    pub struct Account {
+        pub owner: String,
+        balance: u64,
+    }
+}
+```
+
+<Ask
+  ask="What can code outside of mod bank do with an Account?"
+  options={[
+    { text: 'Read owner and balance, because the struct is pub', why: 'pub on the struct opens only its name. Each field needs its own pub.' },
+    { text: 'Read owner, but not balance', right: true, why: 'balance has no pub, so it is known only inside bank.' },
+    { text: 'Nothing', why: 'The struct and its field owner are both pub.' },
+  ]}
+/>
+
+## Watch it run
+
+<Access client:visible />
+
+## The rule
+
+<Rule>
+Everything is private until you open it. Open only what others need.
+</Rule>
+
+You can open something later, and nobody notices. Closing it again breaks the code of everyone who used it.
+
+## Fields and methods
+
+When a field is private, others cannot write `Account { ... }`, because they would have to fill it. So you offer a function that does it:
+
+```rust
+impl Account {
+    pub fn new(owner: String) -> Self {
+        Account { owner, balance: 0 }
+    }
+    pub fn balance(&self) -> u64 {
+        self.balance
+    }
+}
+```
+
+`balance()` lets others read the number. There is no way to set it, so all changes go through your code. If something is wrong with the balance, you only have to look in one module.
+
+With an enum it is different: `pub enum` opens all its variants. An enum with hidden variants would be of no use in a `match`.
+
+## Break it
+
+Change the private field from outside:
+
+```text
+error[E0616]: field `balance` of struct `Account` is private
+  --> main.rs:19:7
+   |
+19 |     a.balance = 1_000_000;
+   |       ^^^^^^^ private field
+```
+
+Make an account without `new`:
+
+```text
+error[E0451]: field `balance` of struct `Account` is private
+ --> main.rs:9:57
+  |
+9 |     let a = bank::Account { owner: String::from("Ana"), balance: 5 };
+  |                                                         ^^^^^^^ private field
+```
+
+There are three codes for the same idea: `E0603` for items, `E0616` for using a field, and `E0451` for filling one.
+
+## Privacy is not secrecy
+
+Private protects against mistakes, not against attacks. The value is still in memory, and `{:?}` with a derived `Debug` prints private fields too. Do not derive `Debug` for a type that holds a password.
+
+## Change it
+
+Move `main` into the module `bank` in your mind: would `a.balance = 1_000_000` work there? Yes. The border is the module, not the struct. All code in one module trusts each other.
+
+## Check
+
+<Ask
+  final
+  ask="You write a library. A helper is used in several of your modules, but users of the library should not see it. What do you write?"
+  options={[
+    { text: 'pub(crate) fn', right: true, why: 'It is open in your crate and closed for all others. You can still change it at any time.' },
+    { text: 'pub fn', why: 'Then users can call it, and you cannot change it without breaking their code.' },
+    { text: 'fn', why: 'Then your own other modules cannot use it either.' },
+  ]}
+/>
