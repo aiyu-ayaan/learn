@@ -1,4 +1,4 @@
-import type { Case } from '../../Cases.svelte';
+import type { Case } from '../../../Cases.svelte';
 
 const code = `fn main() {}
 

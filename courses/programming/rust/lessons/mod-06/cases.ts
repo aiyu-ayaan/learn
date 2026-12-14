@@ -1,4 +1,4 @@
-import type { Case } from '../../Cases.svelte';
+import type { Case } from '../../../Cases.svelte';
 
 const code = 'mod color {\n    pub fn mix() {}\n}\n\nfn color() {}\n\nmacro_rules! color {\n    () => {};\n}';
 

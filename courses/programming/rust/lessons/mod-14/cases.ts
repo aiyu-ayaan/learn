@@ -1,4 +1,4 @@
-import type { Case } from '../../Cases.svelte';
+import type { Case } from '../../../Cases.svelte';
 
 // Compiled with rustc 1.100.1 and --edition.
 const code = 'let async = 1;\nlet gen = 2;\n\nfor x in [1, 2].into_iter() {\n    let y: i32 = x;\n}\n\nif let Some(n) = seat && n > 10 {}';

@@ -1,4 +1,4 @@
-import type { Case } from '../../Cases.svelte';
+import type { Case } from '../../../Cases.svelte';
 
 export const cases: Case[] = [
   { name: 'str', title: 'Text', code: 'let s: &str = "né";', result: '6e c3 a9', say: 'Always valid UTF-8. The length is stored next to the pointer. The owned form is String.' },

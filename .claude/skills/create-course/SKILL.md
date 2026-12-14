@@ -117,7 +117,8 @@ The format is in `src/lib/trace.ts`. Rust lessons build their steps with the hel
 
 - One Svelte 5 file in the lesson folder. Use the `board`, `paper`, `row` and `say` classes from `src/styles/global.css`.
 - It answers one question, and every control changes something the learner can see.
-- For "choose a case, see its code and result", use `courses/programming/rust/Cases.svelte` with a `cases.ts` in the lesson folder, as in `mod-05`. In MDX, write `cases={cases}`: the short form `{cases}` does not compile.
+- Reuse before you write: `courses/programming/Ints.svelte` (integer overflow), `Sizes.svelte` (bytes of a type), and `names.ts` (trace helpers for variables that hold references).
+- For "choose a case, see its code and result", use `courses/programming/Cases.svelte` with a `cases.ts` in the lesson folder, as in `mod-05`. In MDX, write `cases={cases}`: the short form `{cases}` does not compile.
 - White `paper` is for values in memory. Nothing else uses it.
 - Use real buttons with `aria-pressed`, and `aria-live="polite"` on the text that changes. No drag without a button that does the same. Nothing moves by itself.
 

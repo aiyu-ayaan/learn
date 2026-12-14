@@ -1,4 +1,4 @@
-import type { Case } from '../../Cases.svelte';
+import type { Case } from '../../../Cases.svelte';
 
 // Built with cargo 1.100.1.
 export const cases: Case[] = [

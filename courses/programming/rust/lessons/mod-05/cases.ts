@@ -1,4 +1,4 @@
-import type { Case } from '../../Cases.svelte';
+import type { Case } from '../../../Cases.svelte';
 
 export const cases: Case[] = [
   { name: 'One file', code: 'src/\n  main.rs', title: 'mod garden { … }', result: '// main.rs\nmod garden {\n    pub fn water() {}\n    pub mod beds {\n        pub fn dig() {}\n    }\n}', say: 'The modules stand in braces. This is fine as long as they are short.' },

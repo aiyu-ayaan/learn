@@ -1,4 +1,4 @@
-import type { Case } from '../../Cases.svelte';
+import type { Case } from '../../../Cases.svelte';
 
 export const cases: Case[] = [
   { name: 'Normal', code: '[dependencies]\nitoa = "1"', title: 'From crates.io', result: 'Cargo.toml', say: 'Cargo looks on crates.io, downloads the crate once, and keeps it in ~/.cargo.' },

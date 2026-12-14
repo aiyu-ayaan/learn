@@ -11,7 +11,7 @@ const languages = {
   rust: { file: 'm.rs', wrap: (s) => (s.includes('fn main') ? s : `fn main() {\n${s}\n}`), run: [['rustc', '--edition', '2024', '-A', 'warnings', '-o', 'm', 'm.rs'], ['./m']] },
   python: { file: 'm.py', wrap: (s) => s, run: [['python3', 'm.py']] },
   javascript: { file: 'm.js', wrap: (s) => s, run: [['node', 'm.js']] },
-  java: { file: 'M.java', wrap: (s) => `class M { public static void main(String[] x) {\n${s}\n} }`, run: [['java', 'M.java']] },
+  java: { file: 'M.java', wrap: (s) => `class M { public static void main(String[] args) {\n${s}\n} }`, run: [['java', 'M.java']] },
   go: { file: 'm.go', wrap: (s) => `package main\nimport "fmt"\n${s.includes('slices.') ? 'import "slices"\n' : ''}func main() {\n${s}\n}`, run: [['go', 'run', 'm.go']] },
   cpp: { file: 'm.cpp', wrap: (s) => `#include <iostream>\n#include <vector>\nint main() {\n${s}\n}`, run: [['g++', '-std=c++20', '-o', 'm', 'm.cpp'], ['./m']] },
 };

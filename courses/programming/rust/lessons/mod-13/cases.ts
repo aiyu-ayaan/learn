@@ -1,4 +1,4 @@
-import type { Case } from '../../Cases.svelte';
+import type { Case } from '../../../Cases.svelte';
 
 const build = `println!("cargo::rerun-if-changed=words.txt");
 let words = fs::read_to_string("words.txt").unwrap();

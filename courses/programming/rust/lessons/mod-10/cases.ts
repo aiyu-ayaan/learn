@@ -1,4 +1,4 @@
-import type { Case } from '../../Cases.svelte';
+import type { Case } from '../../../Cases.svelte';
 
 // The same program, measured once on one computer with rustc 1.100.1: a loop with 200 million turns.
 export const cases: Case[] = [
