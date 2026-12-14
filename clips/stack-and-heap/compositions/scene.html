@@ -1,0 +1,95 @@
+<template>
+  <style>
+    @font-face { font-family: "Mona Clip"; src: url("assets/fonts/mona.woff2"); font-weight: 200 900; font-stretch: 75% 125%; }
+    @font-face { font-family: "Hyperlegible Mono"; src: url("assets/fonts/mono.woff2"); font-weight: 200 800; }
+    #root { position: absolute; inset: 0; overflow: hidden; font-family: "Mona Clip"; color: #17181b; }
+    #root * { margin: 0; box-sizing: border-box; }
+    /* One 60 px square is one byte. */
+    .mat { position: absolute; inset: 0; background-color: #43251d; background-image: linear-gradient(#573930 2px, transparent 2px), linear-gradient(90deg, #573930 2px, transparent 2px); background-size: 60px 60px; }
+    .place { position: absolute; top: 62px; color: #fff; font-size: 44px; font-weight: 700; line-height: 60px; }
+    .sheet { position: absolute; background: #1d0f0c; }
+    .name { position: absolute; height: 60px; line-height: 60px; font-family: "Hyperlegible Mono"; font-size: 34px; color: #bcbec8; white-space: pre; }
+    .name b { color: #fff; }
+    .card { position: absolute; background: #fbfbf9; outline: 4px solid #17181b; font-family: "Hyperlegible Mono"; }
+    .cells { display: grid; text-align: center; font-size: 42px; font-weight: 700; line-height: 60px; }
+    .cells span + span { border-left: 2px solid #c9cacf; }
+    svg { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+    .strip { position: absolute; left: 0; right: 0; top: 840px; bottom: 0; background: #1d1e22; }
+    .caption { position: absolute; color: #f4f4f2; left: 210px; right: 190px; top: 872px; height: 112px; display: flex; align-items: center; font-size: 58px; font-weight: 650; line-height: 1.15; letter-spacing: -0.01em; }
+    .caption code { font-family: "Hyperlegible Mono"; font-variant-ligatures: none; font-size: 0.95em; }
+    .slip div { height: 60px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; font-size: 36px; border-top: 2px solid #c9cacf; }
+    .slip div:first-child { border-top: 0; }
+    .slip i { width: 20px; height: 20px; border-radius: 50%; background: #17181b; }
+    .num { font-size: 40px; font-weight: 700; line-height: 60px; text-align: right; padding-right: 22px; width: 240px; height: 60px; }
+    .dashed { position: absolute; border: 4px dashed #bcbec8; opacity: 0; display: grid; place-items: center; color: #fff; font-size: 38px; }
+    .mark { position: absolute; color: #fff; font-size: 40px; line-height: 48px; opacity: 0; }
+    .line { fill: none; stroke: #f5c431; stroke-width: 7; stroke-dasharray: 1; stroke-dashoffset: 1; }
+    .head { fill: #f5c431; opacity: 0; }
+  </style>
+  <div id="root" data-composition-id="scene" data-width="1920" data-height="1080">
+    <div class="mat"></div>
+    <div class="place" style="left:210px">Stack</div>
+    <div class="place" style="left:1200px">Heap</div>
+    <div id="main">
+      <div class="sheet" style="left:210px;top:150px;width:600px;height:210px"></div>
+      <div class="name" style="left:240px;top:150px">main</div>
+      <div class="name" style="left:240px;top:210px"><b>side</b></div>
+      <div class="card num" style="left:240px;top:270px">4</div>
+    </div>
+    <div id="square">
+      <div class="sheet" style="left:210px;top:390px;width:600px;height:210px"></div>
+      <div class="name" style="left:240px;top:390px">square</div>
+      <div class="name" style="left:240px;top:450px"><b>n</b></div>
+      <div class="name" style="left:540px;top:450px"><b>result</b></div>
+      <div class="card num" style="left:240px;top:510px">4</div>
+      <div id="result" class="card num" style="left:540px;top:510px">16</div>
+    </div>
+    <div id="more" class="sheet" style="left:210px;top:360px;width:600px;height:270px"></div>
+    <div id="text-name" class="name" style="left:240px;top:360px"><b>name</b> String</div>
+    <div id="dropped" class="dashed" style="left:240px;top:420px;width:480px;height:180px">dropped</div>
+    <div id="slip" class="card slip" style="left:240px;top:420px;width:480px;height:180px">
+      <div><span>ptr</span><i></i></div><div><span>len</span><span>8</span></div><div><span>cap</span><span>8</span></div>
+    </div>
+    <svg aria-hidden="true"><path id="own-line" class="line" pathLength="1" d="M720 450C900 450 1000 450 1176 450" /><path id="own-head" class="head" d="M1170 434 1198 450 1170 466Z" /></svg>
+    <div id="cut" class="dashed" style="left:1200px;top:420px;width:480px;height:60px"></div>
+    <div id="text">
+      <div id="first" class="card cells" style="left:1200px;top:420px;width:180px;height:60px;grid-template-columns:repeat(3,60px)"><span>A</span><span>n</span><span>a</span></div>
+      <div id="rest" class="card cells" style="left:1380px;top:420px;width:300px;height:60px;grid-template-columns:repeat(5,60px)"><span></span><span>L</span><span>i</span><span>m</span><span>a</span></div>
+    </div>
+    <div id="freed" class="mark" style="left:1200px;top:500px">freed</div>
+    <div class="strip"></div>
+    <p id="cap1" class="clip caption" data-start="0.4" data-duration="5.55" data-track-index="1"><span id="cap1-text">Each call puts a frame on the stack.</span></p>
+    <p id="cap2" class="clip caption" data-start="6" data-duration="4.45" data-track-index="1"><span id="cap2-text">When the call returns, its frame is removed.</span></p>
+    <p id="cap3" class="clip caption" data-start="10.5" data-duration="5.45" data-track-index="1"><span id="cap3-text">A value that must grow or live longer goes on the heap.</span></p>
+    <p id="cap4" class="clip caption" data-start="16" data-duration="4.45" data-track-index="1"><span id="cap4-text">The stack keeps only its address.</span></p>
+    <p id="cap5" class="clip caption" data-start="20.5" data-duration="5.45" data-track-index="1"><span id="cap5-text">When the owner ends, Rust frees the heap value too.</span></p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const show = (id, at, duration = 0.3) => tl.fromTo(id, { opacity: 0 }, { opacity: 1, duration, ease: "none", immediateRender: true }, at);
+    const hide = (id, at, duration = 0.25) => tl.to(id, { opacity: 0, duration, ease: "none" }, at);
+    const place = (id, at) => tl.fromTo(id, { opacity: 0, y: -50 }, { opacity: 1, y: 0, duration: 0.6, ease: "power4.out" }, at);
+    const lift = (id, at) => tl.to(id, { y: -90, opacity: 0, duration: 0.6, ease: "power2.in" }, at);
+    const draw = (name, at) => {
+      tl.fromTo(`#${name}-line`, { strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: 0.7, ease: "power2.inOut" }, at);
+      tl.fromTo(`#${name}-head`, { opacity: 0 }, { opacity: 1, duration: 0.12, ease: "none" }, at + 0.6);
+    };
+    [0.4, 6, 10.5, 16, 20.5].forEach((at, i) => show(`#cap${i + 1}-text`, at, 0.2));
+    place("#main", 0.8);
+    place("#square", 2.6);
+    show("#result", 4.2);
+    lift("#square", 7);
+    place("#first", 11.2);
+    place("#rest", 13.4);
+    show(["#more", "#text-name"], 16.3);
+    place("#slip", 16.7);
+    draw("own", 17.6);
+    hide(["#own-line", "#own-head"], 21.6);
+    hide("#slip", 21.8, 0.4);
+    tl.to("#dropped", { opacity: 1, duration: 0.4, ease: "none" }, 21.8);
+    lift("#text", 22.6);
+    tl.to("#cut", { opacity: 1, duration: 0.3, ease: "none" }, 22.8);
+    tl.to("#freed", { opacity: 1, duration: 0.3, ease: "none" }, 23.3);
+    window.__timelines["scene"] = tl;
+  </script>
+</template>

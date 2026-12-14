@@ -1,32 +1,32 @@
 <template>
   <style>
-    @font-face { font-family: "Hyperlegible Next"; src: url("assets/fonts/next.woff2"); font-weight: 200 800; }
+    @font-face { font-family: "Mona Clip"; src: url("assets/fonts/mona.woff2"); font-weight: 200 900; }
     @font-face { font-family: "Hyperlegible Mono"; src: url("assets/fonts/mono.woff2"); font-weight: 200 800; }
-    #root { position: absolute; inset: 0; overflow: hidden; font-family: "Hyperlegible Next"; color: #14242b; }
+    #root { position: absolute; inset: 0; overflow: hidden; font-family: "Mona Clip"; color: #17181b; }
     #root * { margin: 0; box-sizing: border-box; }
     /* One 60 px square is one byte. */
-    .mat { position: absolute; inset: 0; background-color: #1e4f49;
-      background-image: linear-gradient(#2f625b 2px, transparent 2px), linear-gradient(90deg, #2f625b 2px, transparent 2px); background-size: 60px 60px; }
+    .mat { position: absolute; inset: 0; background-color: #43251d;
+      background-image: linear-gradient(#573930 2px, transparent 2px), linear-gradient(90deg, #573930 2px, transparent 2px); background-size: 60px 60px; }
     .place { position: absolute; top: 62px; color: #fff; font-size: 44px; font-weight: 650; line-height: 60px; }
-    .sheet { position: absolute; left: 210px; top: 150px; width: 510px; height: 600px; background: #10292b; }
-    .name { position: absolute; left: 240px; height: 60px; line-height: 60px; font-family: "Hyperlegible Mono"; font-size: 34px; color: #a9babb; white-space: pre; }
-    .name b { color: #e8efed; }
-    .card { position: absolute; background: #f6f8f7; outline: 4px solid #14242b; font-family: "Hyperlegible Mono"; }
+    .sheet { position: absolute; left: 210px; top: 150px; width: 510px; height: 600px; background: #1d0f0c; }
+    .name { position: absolute; left: 240px; height: 60px; line-height: 60px; font-family: "Hyperlegible Mono"; font-size: 34px; color: #bcbec8; white-space: pre; }
+    .name b { color: #f4f4f2; }
+    .card { position: absolute; background: #fbfbf9; outline: 4px solid #17181b; font-family: "Hyperlegible Mono"; }
     .slip { left: 240px; width: 480px; height: 180px; }
-    .slip div { height: 60px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; font-size: 36px; border-top: 2px solid #c3cecb; }
+    .slip div { height: 60px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; font-size: 36px; border-top: 2px solid #c9cacf; }
     .slip div:first-child { border-top: 0; }
-    .slip i { width: 20px; height: 20px; border-radius: 50%; background: #14242b; }
-    .ghost { position: absolute; left: 240px; width: 480px; height: 180px; border: 4px dashed #a9babb; display: grid; place-items: center; font-size: 38px; color: #e8efed; opacity: 0; }
+    .slip i { width: 20px; height: 20px; border-radius: 50%; background: #17181b; }
+    .ghost { position: absolute; left: 240px; width: 480px; height: 180px; border: 4px dashed #bcbec8; display: grid; place-items: center; font-size: 38px; color: #f4f4f2; opacity: 0; }
     .text { left: 1200px; top: 270px; width: 300px; height: 60px; display: grid; grid-template-columns: repeat(5, 60px); text-align: center; line-height: 60px; font-size: 42px; font-weight: 700; }
-    .text span + span { border-left: 2px solid #c3cecb; }
-    .cut { position: absolute; left: 1200px; top: 270px; width: 300px; height: 60px; border: 4px dashed #a8c4be; opacity: 0; }
+    .text span + span { border-left: 2px solid #c9cacf; }
+    .cut { position: absolute; left: 1200px; top: 270px; width: 300px; height: 60px; border: 4px dashed #bcbec8; opacity: 0; }
     .mark { position: absolute; left: 1200px; top: 348px; color: #fff; font-size: 40px; line-height: 48px; opacity: 0; }
-    .tab { position: absolute; left: 540px; width: 180px; height: 50px; background: #f5c431; border: 4px solid #14242b; border-bottom: 0; text-align: center; font-size: 32px; font-weight: 650; line-height: 44px; }
+    .tab { position: absolute; left: 540px; width: 180px; height: 50px; background: #f5c431; border: 4px solid #17181b; border-bottom: 0; text-align: center; font-size: 32px; font-weight: 650; line-height: 44px; }
     svg { position: absolute; inset: 0; width: 1920px; height: 1080px; }
     .line { fill: none; stroke: #f5c431; stroke-width: 7; stroke-dasharray: 1; stroke-dashoffset: 1; }
     .head { fill: #f5c431; opacity: 0; }
-    .strip { position: absolute; left: 0; right: 0; top: 840px; bottom: 0; background: #0f1b20; }
-    .caption { position: absolute; color: #e8efed; left: 210px; right: 190px; top: 872px; height: 112px; display: flex; align-items: center; font-size: 60px; font-weight: 650; line-height: 1.15; letter-spacing: -0.01em; }
+    .strip { position: absolute; left: 0; right: 0; top: 840px; bottom: 0; background: #1d1e22; }
+    .caption { position: absolute; color: #f4f4f2; left: 210px; right: 190px; top: 872px; height: 112px; display: flex; align-items: center; font-size: 56px; font-weight: 650; line-height: 1.15; letter-spacing: -0.01em; }
     .caption code { font-family: "Hyperlegible Mono"; font-variant-ligatures: none; font-size: 0.95em; }
   </style>
   <div id="root" data-composition-id="move" data-width="1920" data-height="1080">
