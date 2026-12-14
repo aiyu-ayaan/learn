@@ -1,0 +1,103 @@
+---
+title: Reading a compiler error
+question: The compiler printed twelve lines. Which ones matter?
+description: The parts of a Rust compiler error and the order in which to read them.
+map:
+  - idea: Read first
+    points: ["The first line: what is wrong", "The `-->` line: where"]
+  - idea: Then
+    points: ["`^^^`: the refused code", "`---`: the related place"]
+  - idea: Get help
+    points: ["The `help` part", "`rustc --explain E0384`"]
+  - idea: Many errors
+    points: ["Fix the first one", "Compile again: others may disappear"]
+sources:
+  - { title: "Error codes index", url: "https://doc.rust-lang.org/error_codes/error-index.html" }
+  - { title: "Variables and mutability (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-01-variables-and-mutability.html" }
+---
+import ErrorParts from './ErrorParts.svelte';
+
+## Problem
+
+You will see compiler errors every day, and so does everyone who writes Rust. A Rust error is long because it tries to teach you something. It is much easier when you know where to look.
+
+```rust
+fn main() {
+    let count = 3;
+    count = count + 1;
+    println!("{count}");
+}
+```
+
+## Predict
+
+<Ask
+  ask="Line 3 is refused. Where will the fix be?"
+  options={[
+    { text: 'On line 3', why: 'Line 3 is where Rust noticed the problem. The decision was made earlier.' },
+    { text: 'On line 4', why: 'Line 4 only reads the value. That is fine.' },
+    { text: 'On line 2', right: true, why: 'A variable cannot change unless it is made with let mut. The error points at line 3 and shows line 2 as the cause.' },
+  ]}
+/>
+
+## Watch it run
+
+This is the real message. Press each part to find it.
+
+<ErrorParts client:visible />
+
+## The rule
+
+<Rule>
+Read the first line, then the place, then the help. Fix the first error, and compile again.
+</Rule>
+
+## Break it
+
+One program can have several errors. Here are two:
+
+```rust
+fn main() {
+    let total: i32 = "3" + 4;
+    println!("{totl}");
+}
+```
+
+```text
+error[E0425]: cannot find value `totl` in this scope
+ --> main.rs:3:16
+  |
+3 |     println!("{totl}");
+  |                ^^^^ not found in this scope
+  |
+help: a local variable with a similar name exists
+  |
+3 |     println!("{total}");
+  |                   +
+
+error[E0369]: cannot add `{integer}` to `&str`
+ --> main.rs:2:26
+  |
+2 |     let total: i32 = "3" + 4;
+  |                      --- ^ - {integer}
+  |                      |
+  |                      &str
+```
+
+The order is not always from top to bottom of the file. Rust checks names first, and types after that. `{integer}` means a whole number whose exact type is not decided yet, and `&str` is text.
+
+## Change it
+
+Fix both errors. For the first one, use the suggestion. For the second one, there is no suggestion, because Rust cannot know what you meant: the number 7, or the text `34`?
+
+## Check
+
+<Ask
+  final
+  ask="You compile and get 14 errors. What is a good next step?"
+  options={[
+    { text: 'Fix the first one, then compile again', right: true, why: 'One mistake can cause many messages. After the first fix, some of the others often disappear.' },
+    { text: 'Fix all 14 before compiling', why: 'Some of them may only be results of the first mistake.' },
+    { text: 'Undo everything', why: 'Each message tells you what and where. That is information you would lose.' },
+  ]}
+/>

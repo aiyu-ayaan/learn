@@ -1,0 +1,134 @@
+---
+title: The stack
+question: A function has its own variables. Where are they, and when do they go away?
+description: Call frames, local variables, and what happens on the stack when a function is called and returns.
+map:
+  - idea: Frame
+    points: ["Space for one call", "Holds its parameters and variables"]
+  - idea: Call
+    points: ["Adds a frame", "Copies the arguments into it"]
+  - idea: Return
+    points: ["Hands back one value", "Removes the frame"]
+  - idea: Order
+    points: ["Last in, first out"]
+  - idea: Limits
+    points: ["Sizes must be known when compiling", "Too many frames: stack overflow"]
+sources:
+  - { title: "The stack and the heap (The Rust book)", url: "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html#the-stack-and-the-heap" }
+  - { title: "Functions (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-03-how-functions-work.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+`main` calls `square`. Both need space for their own variables, but only until they finish. The program needs a place that is quick to reserve and quick to give back.
+
+```rust
+fn square(n: i32) -> i32 {
+    let result = n * n;
+    result
+}
+
+fn main() {
+    let side = 4;
+    let area = square(side);
+    println!("{area}");
+}
+```
+
+## Predict
+
+<Ask
+  ask="While square runs, where is side?"
+  options={[
+    { text: 'Still in memory, in the space that belongs to main', right: true, why: 'main is waiting, not finished. Its variables stay.' },
+    { text: 'Gone, because square is running now', why: 'main still needs its variables when square returns.' },
+    { text: 'It was renamed to n', why: 'n is a new variable with a copy of the value.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="A function call on the stack" />
+
+The space for one call is a **frame**. The pile of frames is the **stack**. Only the newest frame is active.
+
+## The rule
+
+<Rule>
+A call adds a frame. A return removes it, and everything in it.
+</Rule>
+
+## Two places for data
+
+<Clip name="stack-and-heap" length="26 seconds">
+Each call puts a frame on the stack. When the call returns, its frame is removed. A value that must grow or live longer goes on the heap. The stack keeps only its address. When the owner ends, Rust frees the heap value too.
+</Clip>
+
+## Break it
+
+`result` lived in the frame of `square`. After the return it does not exist, so `main` cannot use it.
+
+```rust
+fn square(n: i32) -> i32 {
+    let result = n * n;
+    result
+}
+
+fn main() {
+    let side = 4;
+    square(side);
+    println!("{result}");
+}
+```
+
+```text
+error[E0425]: cannot find value `result` in this scope
+ --> main.rs:9:16
+  |
+9 |     println!("{result}");
+  |                ^^^^^^ not found in this scope
+```
+
+### What if calls never return?
+
+The stack has a fixed size, often 8 MB for the first thread. A function that calls itself forever adds frames until no space is left:
+
+```rust
+fn down(n: u64) -> u64 {
+    down(n + 1) + 1
+}
+
+fn main() {
+    println!("{}", down(0));
+}
+```
+
+```text
+thread 'main' has overflowed its stack
+fatal runtime error: stack overflow, aborting
+```
+
+The compiler already warns about this one: `function cannot return without recursing`.
+
+## Change it
+
+Add a function `cube` that calls `square` and multiplies once more. Before you run it, draw the stack at its tallest. It has three frames.
+
+```rust
+fn cube(n: i32) -> i32 {
+    square(n) * n
+}
+```
+
+## Check
+
+<Ask
+  final
+  ask="main calls a, and a calls b. Which frame is removed first?"
+  options={[
+    { text: 'main', why: 'main was first in, so it is last out.' },
+    { text: 'a', why: 'a is still waiting for b to return.' },
+    { text: 'b', right: true, why: 'b was added last, and the last frame in is the first one out.' },
+  ]}
+/>

@@ -1,0 +1,98 @@
+---
+title: Memory is a row of addressed bytes
+question: A program has billions of bytes. How does it find the right one?
+description: Addresses, values and sizes, and how a number larger than one byte is stored.
+map:
+  - idea: Address
+    points: ["The number of a byte", "Usually written in hexadecimal"]
+  - idea: Value
+    points: ["What the bytes hold"]
+  - idea: Size
+    points: ["How many bytes a type needs", "`u8`: 1, `u32`: 4, `u64`: 8"]
+  - idea: Larger values
+    points: ["Use bytes next to each other", "The address is that of the first byte"]
+  - idea: Order
+    points: ["Most computers store the smallest part first"]
+sources:
+  - { title: "Type layout (The Rust Reference)", url: "https://doc.rust-lang.org/reference/type-layout.html" }
+  - { title: "size_of (standard library)", url: "https://doc.rust-lang.org/std/mem/fn.size_of.html" }
+---
+import Memory from './Memory.svelte';
+
+## Problem
+
+Think of memory as one very long row of bytes. Your program puts a score somewhere in that row. Later it needs the score again. It must know two things: **where** the score starts, and **how many bytes** belong to it.
+
+## Predict
+
+<Ask
+  ask="One byte holds 0 to 255. How can memory hold 1000?"
+  options={[
+    { text: 'It uses a bigger byte', why: 'Every byte has exactly 8 bits.' },
+    { text: 'It uses several bytes next to each other', right: true, why: 'Two bytes have 65,536 combinations. Four have more than 4 billion.' },
+    { text: 'It stores the digits 1, 0, 0, 0', why: 'Text works in that way. A number type stores the number itself, in binary.' },
+  ]}
+/>
+
+## Watch it run
+
+Each box is one byte. The small number is the end of its address. Choose a type and a value, then move it.
+
+<Memory client:visible />
+
+Two things to notice:
+
+- 1000 is stored as `232` and `3`, because 3 x 256 + 232 = 1000. The smallest part comes first. This order is called **little-endian**, and almost all computers use it.
+- A 4-byte value starts only at an address that 4 divides. This is called **alignment**. It makes reading fast.
+
+## The rule
+
+<Rule>
+An address says where a value starts. Its type says how many bytes to read, and what they mean.
+</Rule>
+
+## Break it
+
+What if a program reads past its own data? Here are three numbers, and we ask for a fourth.
+
+```rust
+fn main() {
+    let cells = [7, 8, 9];
+    println!("{}", cells[3]);
+}
+```
+
+```text
+error: this operation will panic at runtime
+ --> main.rs:3:20
+  |
+3 |     println!("{}", cells[3]);
+  |                    ^^^^^^^^ index out of bounds: the length is 3 but the index is 3
+```
+
+Counting starts at 0, so the last index is 2. There is a byte after the array, but it belongs to something else. Some languages read it anyway. Rust checks first.
+
+## Change it
+
+Ask Rust for the bytes of a number. This prints `[232, 3, 0, 0]`:
+
+```rust
+fn main() {
+    let number: u32 = 1_000;
+    println!("{:?}", number.to_le_bytes());
+}
+```
+
+Try 255, then 256. Say what you expect before you run it.
+
+## Check
+
+<Ask
+  final
+  ask="A u32 starts at address 0x1008. What is the address of the first byte after it?"
+  options={[
+    { text: '0x1009', why: 'That is the second byte of the same value. A u32 has four.' },
+    { text: '0x100c', right: true, why: 'It uses 0x1008, 0x1009, 0x100a and 0x100b. The next one is 0x100c.' },
+    { text: '0x1012', why: 'In hexadecimal, c comes four after 8. Counting in decimal gives 12, but 0x12 is ten more than 0x08.' },
+  ]}
+/>

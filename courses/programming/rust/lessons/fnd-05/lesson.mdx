@@ -1,0 +1,103 @@
+---
+title: The heap
+question: What if a value must grow, or live longer than the function that made it?
+description: Why the heap exists, how a Box keeps a heap address, and when the memory is given back.
+map:
+  - idea: Why it exists
+    points: ["Sizes known only when running", "Values that outlive a call"]
+  - idea: Request
+    points: ["Ask for a number of bytes", "Get an address"]
+  - idea: Use
+    points: ["`*boxed` follows the address", "One more step than the stack"]
+  - idea: Return
+    points: ["Each piece must be freed once", "Rust does it when the owner ends"]
+sources:
+  - { title: "The stack and the heap (The Rust book)", url: "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html#the-stack-and-the-heap" }
+  - { title: "Using Box to point to data on the heap (The Rust book)", url: "https://doc.rust-lang.org/book/ch15-01-box.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+The stack needs to know the size of everything before the program runs, and it removes values when their function returns. That is too strict for many jobs. How long is the name a person will type? Nobody knows yet.
+
+The **heap** is the other area. A program asks for as many bytes as it needs, at any moment, and keeps them for as long as it needs.
+
+## Predict
+
+<Ask
+  ask="A value is on the heap. How does the program find it again?"
+  options={[
+    { text: 'It searches the heap', why: 'That would be slow, and the program would not know what to look for.' },
+    { text: 'The heap keeps the variable name', why: 'Names exist only in your source code. Memory has addresses.' },
+    { text: 'It keeps the address in a variable on the stack', right: true, why: 'The request returns an address. An address has a known size, 8 bytes, so it fits in a frame.' },
+  ]}
+/>
+
+## Watch it run
+
+`Box::new` puts one value on the heap. It is the simplest way to see it.
+
+<Trace traces={traces} name="One value on the stack, one on the heap" />
+
+A value that holds an address is called a **pointer**. The arrow shows where it points.
+
+## The rule
+
+<Rule>
+The heap holds the value. The stack holds its address. When the owner of the address ends, the heap memory is freed.
+</Rule>
+
+## Stack or heap
+
+| | Stack | Heap |
+| --- | --- | --- |
+| Size | Known when compiling | Decided while running |
+| Lives until | The function returns | The owner ends |
+| Reserve and free | Very fast | Slower: free space must be found |
+| In Rust | Plain variables | `Box`, `String`, `Vec` and others |
+
+## Break it
+
+`drop` ends a value early. After that, the address must not be used, because the memory may already hold something else.
+
+```rust
+fn main() {
+    let boxed = Box::new(7);
+    drop(boxed);
+    println!("{boxed}");
+}
+```
+
+```text
+error[E0382]: borrow of moved value: `boxed`
+ --> main.rs:4:16
+  |
+2 |     let boxed = Box::new(7);
+  |         ----- move occurs because `boxed` has type `Box<i32>`, which does not implement the `Copy` trait
+3 |     drop(boxed);
+  |          ----- value moved here
+4 |     println!("{boxed}");
+  |                ^^^^^ value borrowed here after move
+```
+
+In C, this program compiles, and reads memory that is no longer its own. That mistake is called **use after free**. Rust finds it before the program runs.
+
+## Change it
+
+Delete the `drop` line and the program works. The memory is still freed, at the closing brace. You almost never need to call `drop` yourself.
+
+## Check
+
+<Ask
+  final
+  code
+  ask="Press the line where the heap memory is given back."
+  options={[
+    { text: 'fn main() {', why: 'Nothing is on the heap yet.' },
+    { text: '    let small = 7;', why: 'small is on the stack only.' },
+    { text: '    let boxed = Box::new(7);', why: 'This line asks for the memory.' },
+    { text: '    println!("{}", small + *boxed);', why: 'This line still reads the value.' },
+    { text: '}', right: true, why: 'boxed ends here, and it owned the heap value.' },
+  ]}
+/>

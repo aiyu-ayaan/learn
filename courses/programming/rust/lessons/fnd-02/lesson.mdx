@@ -1,0 +1,112 @@
+---
+title: Bits, bytes and number bases
+question: How can eight switches hold a number, or a letter?
+description: Bits, bytes, binary, hexadecimal, and why the type decides what a byte means.
+map:
+  - idea: Bit
+    points: ["On or off, 1 or 0"]
+  - idea: Byte
+    points: ["8 bits", "256 different values"]
+  - idea: Binary
+    points: ["Each place is worth twice the next", "Written `0b0100_1000`"]
+  - idea: Hexadecimal
+    points: ["One digit is 4 bits", "Two digits are one byte: `0x48`"]
+  - idea: Type
+    points: ["Says what the bits mean", "`u8`: 0 to 255, `i8`: -128 to 127"]
+sources:
+  - { title: "Data types (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-02-data-types.html" }
+  - { title: "Number literals (The Rust Reference)", url: "https://doc.rust-lang.org/reference/tokens.html#number-literals" }
+---
+import Bits from './Bits.svelte';
+
+## Problem
+
+Memory is made of tiny switches. Each one is on or off, and nothing else. One switch is a **bit**. Eight of them together are a **byte**.
+
+Everything in a program has to be stored in bytes: numbers, letters, pictures, and the program itself.
+
+## Predict
+
+<Ask
+  ask="How many different values can one byte hold?"
+  options={[
+    { text: '8', why: 'A byte has 8 bits, but each extra bit doubles the number of combinations.' },
+    { text: '255', why: 'Close. 255 is the largest value. Zero is a value too.' },
+    { text: '256', right: true, why: '2 choices for each of 8 bits: 2 x 2 x 2 x 2 x 2 x 2 x 2 x 2 = 256. The values are 0 to 255.' },
+  ]}
+/>
+
+## Watch it run
+
+The place of a bit decides what it is worth. From the right: 1, 2, 4, 8, and so on. Add up the ones that are on.
+
+<Bits client:visible />
+
+Try these:
+
+1. Make 5, then 10. What happened to the pattern?
+2. Press **All on**, then **Add 1**.
+3. Switch on only the bit worth 128. Compare `u8` with `i8`.
+
+## The rule
+
+<Rule>
+Bits have no meaning on their own. The type of a value says how to read them.
+</Rule>
+
+## Why programmers use hexadecimal
+
+Binary is long, and it is easy to lose your place. Hexadecimal uses 16 digits: `0` to `9`, then `a` to `f`. One digit stands for exactly four bits, so one byte is always two digits.
+
+| Decimal | Binary | Hexadecimal |
+| --- | --- | --- |
+| 5 | `0000_0101` | `05` |
+| 10 | `0000_1010` | `0a` |
+| 72 | `0100_1000` | `48` |
+| 255 | `1111_1111` | `ff` |
+
+## Break it
+
+A `u8` is one byte. It has no room for 256.
+
+```rust
+fn main() {
+    let level: u8 = 256;
+    println!("{level}");
+}
+```
+
+```text
+error: literal out of range for `u8`
+ --> main.rs:2:21
+  |
+2 |     let level: u8 = 256;
+  |                     ^^^
+  |
+  = note: the literal `256` does not fit into the type `u8` whose range is `0..=255`
+```
+
+## Change it
+
+Rust can print the same byte in several ways. This program prints `72 0x48 0b1001000 H`:
+
+```rust
+fn main() {
+    let byte: u8 = 0b0100_1000;
+    println!("{byte} {byte:#x} {byte:#b} {}", byte as char);
+}
+```
+
+Change the bits so that the letter becomes `I`. Then make it a small `h`. Use the switches above to find the numbers.
+
+## Check
+
+<Ask
+  final
+  ask="A byte is written as 0xff. Which bits are on?"
+  options={[
+    { text: 'All eight', right: true, why: 'Each f stands for 1111, so two of them are 1111_1111. As a u8 that is 255.' },
+    { text: 'The first four', why: 'That is 0xf0. Here both digits are f.' },
+    { text: 'It depends on the type', why: 'The type changes the meaning, 255 or -1, but not the bits.' },
+  ]}
+/>

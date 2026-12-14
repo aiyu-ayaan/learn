@@ -1,0 +1,100 @@
+---
+title: What a program is
+question: You write text. What does the computer run?
+description: How source code becomes machine code, and how machine code becomes a running process.
+map:
+  - idea: Source code
+    points: ["Text for people", "Saved in a `.rs` file"]
+  - idea: Compiler
+    points: ["`rustc` checks, then translates", "Stops if a check fails"]
+  - idea: Machine code
+    points: ["Numbers for one kind of processor", "Saved in an executable file"]
+  - idea: Process
+    points: ["A program that is running", "Has its own stack and heap"]
+sources:
+  - { title: "Hello, World! (The Rust book)", url: "https://doc.rust-lang.org/book/ch01-02-hello-world.html" }
+---
+import Pipeline from './Pipeline.svelte';
+
+## Problem
+
+A processor can do only small things: add two numbers, copy a value, jump to another instruction. Each instruction is a number. Nobody wants to write programs as a list of numbers.
+
+So we write text, and another program translates it:
+
+```rust
+fn main() {
+    println!("Hello");
+}
+```
+
+This text is called **source code**. `main` is where every Rust program starts.
+
+## Predict
+
+<Ask
+  ask="You send a compiled Rust program to a friend. What must your friend install to run it?"
+  options={[
+    { text: 'Rust', why: 'Rust is needed to translate the program. That work is already done.' },
+    { text: 'Nothing, if the computer is of the same kind', right: true, why: 'The file already holds machine code. It must match the processor and the operating system.' },
+    { text: 'The source code', why: 'The processor never reads the source code. It reads only the result.' },
+  ]}
+/>
+
+## Watch it run
+
+Follow one small function from text to a running process.
+
+<Pipeline client:visible />
+
+## The rule
+
+<Rule>
+The compiler runs once, on your computer. The program it makes can run many times, without the compiler.
+</Rule>
+
+## Break it
+
+Leave out one `;` and the compiler stops. You get an explanation and no program.
+
+```rust
+fn main() {
+    println!("Hello")
+    println!("again");
+}
+```
+
+```text
+error: expected `;`, found `println`
+ --> main.rs:2:22
+  |
+2 |     println!("Hello")
+  |                      ^ help: add `;` here
+3 |     println!("again");
+  |     ------- unexpected token
+```
+
+This is good news. The mistake was found before anyone ran the program. The message says what is missing, where, and how to fix it.
+
+## Change it
+
+Save the first example as `main.rs`. Then run these two commands. The first one translates, the second one starts the process.
+
+```sh
+rustc main.rs
+./main
+```
+
+On Windows, the second command is `main.exe`. Change the text between the quotes and run `./main` again. The output is still the old one. Run `rustc main.rs` first, and the new text appears.
+
+## Check
+
+<Ask
+  final
+  ask="You edited main.rs, then ran ./main, and the old text appeared. Why?"
+  options={[
+    { text: 'The executable was made from the old source code', right: true, why: 'Saving a file changes only the text. The compiler has to run again to make a new executable.' },
+    { text: 'The process is still running', why: 'A process ends when main ends. Each ./main starts a new one.' },
+    { text: 'The compiler found an error', why: 'The compiler did not run at all, so it could not find anything.' },
+  ]}
+/>

@@ -1,0 +1,96 @@
+---
+title: Compile time and run time
+question: Some mistakes are found before the program starts, others only while it runs. Why?
+description: What the compiler can know, what only the running program can know, and why the difference matters.
+map:
+  - idea: Compile time
+    points: ["Once, on your computer", "Types, sizes, names"]
+  - idea: Run time
+    points: ["Every time, on any computer", "Input, files, the network"]
+  - idea: Errors
+    points: ["Compile error: no program", "Panic: the program stops"]
+  - idea: Compiled or interpreted
+    points: ["Rust and Go translate first", "Python finds type mistakes while running"]
+sources:
+  - { title: "To panic! or not to panic! (The Rust book)", url: "https://doc.rust-lang.org/book/ch09-03-to-panic-or-not-to-panic.html" }
+---
+import Sort from './Sort.svelte';
+
+## Problem
+
+There are two moments in the life of a program. At **compile time**, the compiler reads your code on your computer. At **run time**, the program works on someone's computer, with their files and their input.
+
+A mistake found at compile time costs you a minute. A mistake found at run time can reach every user.
+
+## Predict
+
+Both programs are wrong. Text is not a number.
+
+```rust
+let a: i32 = "12";                       // first
+let b: i32 = "12 apples".parse().unwrap(); // second
+```
+
+<Ask
+  ask="Which one does the compiler refuse?"
+  options={[
+    { text: 'Only the first', right: true, why: 'The first one puts text in an i32, and the types already show that this is wrong. The second asks to read a number from text, and that is allowed.' },
+    { text: 'Only the second', why: 'parse is allowed on any text. If it fails, that is known only when it runs.' },
+    { text: 'Both', why: 'For the second one, the compiler would have to read the text and understand it. It checks types, not contents.' },
+  ]}
+/>
+
+## Watch it run
+
+<Sort client:visible />
+
+## The rule
+
+<Rule>
+The compiler knows your code. Only the running program knows its input.
+</Rule>
+
+## Break it
+
+The first mistake, at compile time. There is no program to run:
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:2:22
+  |
+2 |     let count: i32 = "12";
+  |                ---   ^^^^ expected `i32`, found `&str`
+  |                |
+  |                expected due to this
+```
+
+The second mistake, at run time. The program started, then stopped:
+
+```text
+thread 'main' panicked at main.rs:3:35:
+called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
+```
+
+When a Rust program stops itself like this, it is called a **panic**.
+
+## Other languages
+
+Languages divide this work differently. Python finds a type mistake only when the program reaches that line. Rust, Go and C++ check types first. Java checks types when compiling, and finishes the translation while running. Checking early takes longer to build and leaves fewer surprises later.
+
+## Change it
+
+Change `"12 apples"` to `"12"`. Now the second program prints 12. The compiler saw no difference between the two versions: both are text.
+
+In section 7 you will handle a failed `parse` without a panic.
+
+## Check
+
+<Ask
+  final
+  ask="A program divides by a number that the user types. The user types 0. When is the problem found?"
+  options={[
+    { text: 'At compile time, because dividing by zero is never allowed', why: 'The compiler would need to know what the user will type.' },
+    { text: 'At run time, when the division happens', right: true, why: 'The 0 exists only while the program runs. Rust checks the division and panics.' },
+    { text: 'Never', why: 'Rust checks every integer division, and panics when the divisor is zero.' },
+  ]}
+/>
