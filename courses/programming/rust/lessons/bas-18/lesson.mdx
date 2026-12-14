@@ -88,7 +88,7 @@ A `_` in front says: I know that this variable is not used. Then the compiler do
 
 ## Tokens and spaces
 
-The compiler first cuts your text into **tokens**: the smallest parts with a meaning, such as `let`, `count`, `=`, `5` and `;`. Between two tokens you can put as many spaces and new lines as you like, also none. This program is valid:
+A source file is text in UTF-8, the usual format of every editor today. The compiler first cuts this text into **tokens**: the smallest parts with a meaning, such as `let`, `count`, `=`, `5` and `;`. Between two tokens you can put as many spaces and new lines as you like, also none. This program is valid:
 
 ```rust
 fn main(){let a=1;let b=2;println!("{}",a+b);}

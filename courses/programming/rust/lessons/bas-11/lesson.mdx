@@ -125,7 +125,7 @@ These are the good cases, because the compiler speaks. The dangerous mistake is 
 
 ## Change it
 
-Predict `-200_i32 as u8`, then run it. Put brackets around the number: `(-200_i32) as u8`. The result is 56, because -200 + 256 is 56.
+Predict `-200_i32 as u8`, then run it. The result is 56, because -200 + 256 is 56. With brackets, `(-200_i32) as u8`, it is the same: the minus sign is stronger than `as`, so it belongs to the number first.
 
 ## Check
 

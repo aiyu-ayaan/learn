@@ -102,6 +102,14 @@ Now build the same program with `--release`. It prints `254`, `255` and `0`. The
 
 Types also do not mix. Rust never converts a number without being asked:
 
+```rust
+fn main() {
+    let a: u8 = 10;
+    let b: u32 = 20;
+    println!("{}", a + b);
+}
+```
+
 ```text
 error[E0308]: mismatched types
  --> main.rs:4:24
