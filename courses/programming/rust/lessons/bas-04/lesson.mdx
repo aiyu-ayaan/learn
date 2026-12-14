@@ -1,0 +1,137 @@
+---
+title: Integers
+question: What happens when a number gets too large for its type?
+description: Rust integer types from u8 to i128, their ranges, and what happens when a result does not fit.
+map:
+  - idea: The name
+    points: ["`u`: from 0 up, `i`: also negative", "The number: how many bits", "`usize` for indexes"]
+  - idea: Overflow
+    points: ["Debug build: panic", "Release build: wraps around"]
+  - idea: Choose what happens
+    points: ["`checked_add`: `Some` or `None`", "`saturating_add`: stops at the end", "`wrapping_add`: starts again"]
+  - idea: Division
+    points: ["Whole part only: `7 / 2` is 3", "Dividing by 0 panics"]
+sources:
+  - { title: "Integer types (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-02-data-types.html#integer-types" }
+  - { title: "u8 and its methods (standard library)", url: "https://doc.rust-lang.org/std/primitive.u8.html" }
+  - { title: "Overflow (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/operator-expr.html#overflow" }
+---
+import Overflow from './Overflow.svelte';
+
+## Problem
+
+A game stores the level of a player in a `u8`, because levels are small and one byte is enough.
+
+```rust
+fn main() {
+    let mut level: u8 = 254;
+    for _ in 0..3 {
+        println!("{level}");
+        level += 1;
+    }
+}
+```
+
+One byte holds the numbers 0 to 255. The third round wants to make 256.
+
+## Predict
+
+<Ask
+  ask="You start this program with cargo run. What happens after it prints 255?"
+  options={[
+    { text: 'It prints 256, because Rust gives the number more room', why: 'A type never grows by itself. A u8 is one byte, always.' },
+    { text: 'The program panics', right: true, why: 'cargo run makes a debug build, and it checks every calculation. The program stops and tells you the line.' },
+    { text: 'It prints 0, because the number starts again', why: 'That is what a release build does. The build you use while you write the program checks first.' },
+  ]}
+/>
+
+## Watch it run
+
+When a result does not fit its type, this is called **overflow**. There are five ways to calculate, and they differ only in what happens then.
+
+<Overflow client:visible />
+
+Try these:
+
+1. `u8`, *Smallest*, `a - 1`. An empty count, minus one.
+2. `i8`, *Largest*, `a + 1`. Where does `wrapping_add` continue?
+3. `i128`, *Largest*. No signed type in Rust holds a larger number.
+
+## The rule
+
+<Rule>
+An integer type has a fixed range. `+`, `-` and `*` panic in a debug build when the result does not fit, and wrap around in a release build.
+</Rule>
+
+## Twelve types, one pattern
+
+| Size | From 0 up | Also negative |
+| --- | --- | --- |
+| 1 byte | `u8`: 0 to 255 | `i8`: -128 to 127 |
+| 2 bytes | `u16`: to 65,535 | `i16`: -32,768 to 32,767 |
+| 4 bytes | `u32`: to about 4.2 billion | `i32`: about 2.1 billion each way |
+| 8 bytes | `u64` | `i64` |
+| 16 bytes | `u128` | `i128` |
+| 4 or 8 bytes | `usize` | `isize` |
+
+`usize` has the size of an address on the computer: 8 bytes on a 64-bit system. Indexes and lengths use it.
+
+Not sure? Take `i32`, the default. Choose another type when you have a reason: a larger range, less memory in a long list, or a function that asks for it.
+
+## Writing numbers
+
+```rust
+let people = 1_000_000;   // _ is only for the reader
+let colour = 0xff;        // hexadecimal: 255
+let flags = 0b1010;       // binary: 10
+let mode = 0o17;          // base 8: 15
+let letter = b'A';        // the u8 number of a letter: 65
+let small = 5_u8;         // the type at the end
+```
+
+## Break it
+
+The program from the beginning prints 254 and 255, and then:
+
+```text
+thread 'main' panicked at main.rs:5:9:
+attempt to add with overflow
+```
+
+Now build the same program with `--release`. It prints `254`, `255` and `0`. The check costs a little time, so a release build leaves it out, and the number continues at the other end. This is why you must not count on a panic, and not on wrapping either. When overflow can really happen, say what you want with one of the methods.
+
+Types also do not mix. Rust never converts a number without being asked:
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:4:24
+  |
+4 |     println!("{}", a + b);
+  |                        ^ expected `u8`, found `u32`
+```
+
+[Casting with `as`](/rust/bas-11) shows how to convert.
+
+## Division
+
+```rust
+println!("{} {} {}", 7 / 2, -7 / 2, -7 % 3); // 3 -3 -1
+```
+
+Dividing whole numbers gives a whole number. The rest is cut off, towards zero. `%` gives the remainder, and it has the sign of the left number. `10 / 0` has no answer, so it panics in every build: `attempt to divide by zero`.
+
+## Change it
+
+In the program from the beginning, replace `level += 1` with `level = level.saturating_add(1)`. It prints 254, 255 and 255. For the level of a player, that is probably what you want: the highest level is the end.
+
+## Check
+
+<Ask
+  final
+  ask="A shop has stock: u32 = 0, and someone buys one. Which line notices the problem in every build?"
+  options={[
+    { text: 'stock - 1', why: 'A debug build panics, but a release build gives 4294967295. The shop would have four billion items.' },
+    { text: 'stock.wrapping_sub(1)', why: 'This asks for 4294967295 on purpose, and nobody notices.' },
+    { text: 'stock.checked_sub(1)', right: true, why: 'It gives None, in debug and in release. Your program can then say that the item is sold out.' },
+  ]}
+/>

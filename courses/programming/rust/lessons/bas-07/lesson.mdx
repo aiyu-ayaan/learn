@@ -1,0 +1,156 @@
+---
+title: Operators and precedence
+question: In a long line with many signs, what is calculated first?
+description: Rust operators for maths, comparison, logic and bits, which ones come first, and how && can skip work.
+map:
+  - idea: Order
+    points: ["Maths, then bits, then comparison", "Then `&&`, then `||`", "Equal strength: left first"]
+  - idea: Logic
+    points: ["`&&` and, `||` or, `!` not", "Both sides are `bool`"]
+  - idea: Lazy
+    points: ["`false && …` skips the right side", "`true || …` skips it too"]
+  - idea: Bits
+    points: ["`&`, `|`, `^`, `!`, `<<`, `>>`"]
+sources:
+  - { title: "Operator precedence (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions.html#expression-precedence" }
+  - { title: "Operators (The Rust book)", url: "https://doc.rust-lang.org/book/appendix-02-operators.html" }
+---
+import Steps from './Steps.svelte';
+
+## Problem
+
+You want the average of two numbers, and write `4 + 8 / 2`. The answer should be 6, and the program says 8.
+
+Nothing is broken. The division was done first. To read and write lines like this, you need to know the order.
+
+## Predict
+
+```rust
+let n = 0;
+println!("{}", n != 0 && 10 / n > 1);
+```
+
+<Ask
+  ask="10 / 0 has no answer. What happens?"
+  options={[
+    { text: 'The program panics', why: 'It would, if 10 / n were calculated. It is not.' },
+    { text: 'It prints false', right: true, why: 'The left side of && is false, so the answer is known. The right side is skipped.' },
+    { text: 'It prints true', why: 'n != 0 is false, and && needs both sides to be true.' },
+  ]}
+/>
+
+## Watch it run
+
+Which operator goes first is called **precedence**. Work out each line step by step. Before you press the button, decide for yourself which part is next.
+
+<Steps client:visible />
+
+## The rule
+
+<Rule>
+Stronger operators go first, and equal ones go from left to right. `&&` and `||` look at the right side only when the left side has not decided yet.
+</Rule>
+
+## The order, from strong to weak
+
+| Operators | Meaning |
+| --- | --- |
+| `-x` `!x` | minus, not |
+| `as` | convert a number |
+| `*` `/` `%` | times, divided by, remainder |
+| `+` `-` | plus, minus |
+| `<<` `>>` | move the bits |
+| `&` then `^` then `\|` | bits: and, either, or |
+| `==` `!=` `<` `>` `<=` `>=` | compare |
+| `&&` | and |
+| `\|\|` | or |
+| `=` `+=` `-=` and others | store |
+
+You do not need to learn this list. Remember that calculations come before comparisons, and comparisons before logic. Everywhere else, use brackets. They cost nothing when the program runs.
+
+A method call is stronger than all of them, even stronger than the minus sign. `-2_i32.pow(2)` is `-4`: first 2 x 2, then the minus.
+
+## Lazy logic
+
+`&&` and `||` are **lazy**: they skip the right side when they can. So you can put a test in front of something dangerous:
+
+```rust
+let list = [10, 20, 30];
+let i: usize = "7".parse().unwrap();
+if i < list.len() && list[i] > 15 {
+    println!("large");
+}
+```
+
+With `i` at 7, `list[i]` is never read. If you swap the two sides, the program panics.
+
+## Working with bits
+
+These operators compare two numbers bit by bit:
+
+```rust
+let a: u8 = 0b0000_0110;
+let b: u8 = 0b0000_0011;
+println!("{:08b}", a & b);  // 00000010  on in both
+println!("{:08b}", a | b);  // 00000111  on in at least one
+println!("{:08b}", a ^ b);  // 00000101  on in exactly one
+println!("{:08b}", !a);     // 11111001  the opposite
+println!("{:08b}", a << 1); // 00001100  moved left: times 2
+println!("{:08b}", a >> 1); // 00000011  moved right: divided by 2
+```
+
+They are useful when several yes-or-no answers share one number, for example the permissions of a file.
+
+## Break it
+
+In mathematics you write 12 < age < 18. In Rust:
+
+```rust
+fn main() {
+    let age = 15;
+    println!("{}", 12 < age < 18);
+}
+```
+
+```text
+error: comparison operators cannot be chained
+ --> main.rs:3:23
+  |
+3 |     println!("{}", 12 < age < 18);
+  |                       ^     ^
+  |
+help: split the comparison into two
+  |
+3 |     println!("{}", 12 < age && age < 18);
+  |                             ++++++
+```
+
+In C this compiles and is always true: 12 < 15 gives 1, and 1 is less than 18. Rust stops you.
+
+If you come from another language, you may also miss `++`:
+
+```text
+error: Rust has no postfix increment operator
+ --> main.rs:3:6
+  |
+3 |     n++;
+  |      ^^ not a valid postfix operator
+  |
+help: use `+= 1` instead
+```
+
+## Change it
+
+Repair the average from the beginning: `(4 + 8) / 2` is 6. Then try `(4 + 7) / 2`. It gives 5, because both sides are integers and the rest is cut off. With `(4.0 + 7.0) / 2.0` you get 5.5.
+
+## Check
+
+<Ask
+  final
+  ask="a is true. Which function is called in a || check() && save()?"
+  options={[
+    { text: 'None of them', right: true, why: '&& is stronger, so this means a || (check() && save()). a is true, so || skips its whole right side.' },
+    { text: 'Only save', why: 'This would be true if || were stronger than &&: (a || check()) && save().' },
+    { text: 'Both', why: '|| is lazy. Its left side is true already, so the answer is known.' },
+  ]}
+/>

@@ -1,0 +1,150 @@
+---
+title: Floating point
+question: Why is 0.1 + 0.2 not equal to 0.3?
+description: How f32 and f64 store numbers in Rust, why they are not exact, and how to compare them. NaN explained.
+map:
+  - idea: Types
+    points: ["`f64`: 8 bytes, the default", "`f32`: 4 bytes, less exact"]
+  - idea: Stored value
+    points: ["A sum of powers of two", "0.5 is exact, 0.1 is not"]
+  - idea: Compare
+    points: ["Not with `==` after a calculation", "Ask if the difference is small"]
+  - idea: "`NaN`"
+    points: ["The result of 0.0 / 0.0", "Not equal to anything, not even itself"]
+sources:
+  - { title: "Floating-point types (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-02-data-types.html#floating-point-types" }
+  - { title: "f64 (standard library)", url: "https://doc.rust-lang.org/std/primitive.f64.html" }
+  - { title: "f32 (standard library)", url: "https://doc.rust-lang.org/std/primitive.f32.html" }
+---
+import Sum from './Sum.svelte';
+
+## Problem
+
+Two coins, 0.1 and 0.2. Together they should pay exactly 0.3.
+
+```rust
+fn main() {
+    let sum = 0.1 + 0.2;
+    if sum == 0.3 {
+        println!("paid");
+    } else {
+        println!("not enough: {sum}");
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="What does the program print?"
+  options={[
+    { text: 'not enough: 0.30000000000000004', right: true, why: 'None of the three numbers can be stored exactly. The small errors add up to a value that is not the one for 0.3.' },
+    { text: 'paid', why: 'On paper, yes. In memory, 0.1 and 0.2 are both a little too large.' },
+    { text: 'not enough: 0.3', why: 'The comparison does fail. But Rust prints enough digits to show that the value is another one.' },
+  ]}
+/>
+
+## Watch it run
+
+A number with a point is stored as a **float**. A float has a fixed number of bits, and it can hold only sums of powers of two: a half, a quarter, an eighth, and so on. One tenth is not such a sum, so the nearest possible value is stored.
+
+On white paper you see every digit of the value that is really in memory.
+
+<Sum client:visible />
+
+This is not a fault of Rust. Python, JavaScript, Java and C++ use the same format and get the same result.
+
+## The rule
+
+<Rule>
+A float holds the nearest value that fits, not always the number you wrote. Do not compare the result of a calculation with `==`.
+</Rule>
+
+## How to compare
+
+Ask if the difference is small enough for your purpose:
+
+```rust
+let sum: f64 = 0.1 + 0.2;
+let close = (sum - 0.3).abs() < 0.000_001;
+println!("{close}"); // true
+```
+
+`abs` removes the minus sign, so it does not matter which number is larger.
+
+For money, do not use floats at all. Count whole cents in an integer. `10 + 20 == 30` is always true.
+
+When you only print, choose the number of digits: `println!("{sum:.2}")` gives `0.30`.
+
+## f64 or f32
+
+`f64` takes 8 bytes and is correct to about 15 digits. `f32` takes 4 bytes and is correct to about 6. Use `f64`, unless you store very many numbers or another program asks for `f32`, as graphics often does.
+
+The limit shows with large numbers as well. This prints `16777216`, as if nothing had been added:
+
+```rust
+println!("{}", 16_777_216_f32 + 1.0);
+```
+
+## Not a number
+
+Some calculations have no answer. With integers, the program panics. Floats have special values:
+
+```rust
+println!("{} {}", 1.0 / 0.0, 0.0 / 0.0); // inf NaN
+let nan = f64::NAN;
+println!("{}", nan == nan);              // false
+println!("{}", nan.is_nan());            // true
+```
+
+`NaN` means *not a number*. It is not equal to anything, not even to itself, so test for it with `is_nan`. Every calculation with `NaN` gives `NaN` again, with very few exceptions. When you see it in your output, look for the first place where it appeared.
+
+## Break it
+
+Because of `NaN`, floats have no complete order. So `sort` refuses them:
+
+```rust
+fn main() {
+    let mut list = [2.5, 1.0, 3.5];
+    list.sort();
+    println!("{list:?}");
+}
+```
+
+```text
+error[E0277]: the trait bound `{float}: Ord` is not satisfied
+   --> main.rs:3:10
+    |
+  3 |     list.sort();
+    |          ^^^^ the trait `Ord` is not implemented for `{float}`
+```
+
+`Ord` means: any two values can be put in order. That is true for integers. For floats, use `list.sort_by(f64::total_cmp)`, which gives `NaN` a fixed place too.
+
+Integers and floats also do not mix:
+
+```text
+error[E0277]: cannot multiply `{float}` by `{integer}`
+ --> main.rs:4:26
+  |
+4 |     println!("{}", price * count);
+  |                          ^ no implementation for `{float} * {integer}`
+```
+
+Write `count as f64`, or make `count` a float from the start: `3.0`.
+
+## Change it
+
+Add 0.1 ten times, in a loop that starts with `let mut total = 0.0;`. You might expect 1. The program prints `0.9999999999999999`. Now use `f32`, with `0.0_f32`, and look again. The error is another one, because the stored values are others.
+
+## Check
+
+<Ask
+  final
+  ask="Which of these sums is exact in an f64?"
+  options={[
+    { text: '0.1 + 0.1', why: '0.1 is already not exact, so the sum is not either. It prints as 0.2, but more digits show the difference.' },
+    { text: '0.3 + 0.3', why: '0.3 is three tenths. A tenth is not a sum of halves, quarters and eighths.' },
+    { text: '0.5 + 0.25', right: true, why: 'A half and a quarter are powers of two. Both are stored exactly, and so is 0.75.' },
+  ]}
+/>

@@ -1,0 +1,140 @@
+---
+title: Casting with as
+question: How can 300 become 44 without any error?
+description: Convert Rust numbers with as. See which bytes are cut off, when the sign changes, and how floats are rounded.
+map:
+  - idea: To a smaller type
+    points: ["Keeps the lowest bytes", "300 as `u8` is 44"]
+  - idea: Same size
+    points: ["Same bytes, read in another way", "-1 as `u32` is 4294967295"]
+  - idea: Float to integer
+    points: ["Cuts off after the point", "Too large: the end of the range", "`NaN` becomes 0"]
+  - idea: Safer
+    points: ["`i64::from(x)`: always fits", "`u8::try_from(x)`: tells you"]
+sources:
+  - { title: "Type cast expressions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/operator-expr.html#type-cast-expressions" }
+  - { title: "Casting (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/types/cast.html" }
+---
+import Cast from './Cast.svelte';
+
+## Problem
+
+You have the total of all points and the number of players, and you want the average:
+
+```rust
+let total = 7;
+let count = 2;
+println!("{}", total / count);
+```
+
+This prints 3, not 3.5, because both numbers are integers. You need to turn them into floats first:
+
+```rust
+let total = 7;
+let count = 2;
+println!("{}", total as f64 / count as f64); // 3.5
+```
+
+Changing a value to another type with `as` is called a **cast**. Here it does what you want. It does not always.
+
+## Predict
+
+<Ask
+  ask="What is 300_i32 as u8?"
+  options={[
+    { text: '255, the largest u8', why: 'That is what happens with a float that is too large. For integers, bytes are cut off.' },
+    { text: 'An error. 300 does not fit', why: 'You wrote as, and as never fails. It always gives some value.' },
+    { text: '44', right: true, why: 'Only the lowest byte is kept. 300 is 256 + 44, and the part with 256 is in the second byte.' },
+  ]}
+/>
+
+## Watch it run
+
+The bytes are in hexadecimal, and the lowest byte comes first. Dashed bytes are lost.
+
+<Cast client:visible />
+
+Try these:
+
+1. `-1_i32` as `u32`, and then as `i64`. In which one does the value stay the same?
+2. `200_u8` as `i8`. No byte changes.
+3. `1e30`, which is a 1 with 30 zeros, as every type.
+
+## The rule
+
+<Rule>
+`as` always gives a value, even when the number does not fit. Integers lose their highest bytes. Floats stop at the end of the range.
+</Rule>
+
+## When as is fine
+
+- To a larger type of the same kind, such as `u8` to `u32`. Nothing can be lost.
+- From a float to an integer, when you want to cut off the part after the point. To round, do it first: `2.5_f64.round() as i32` is 3.
+- From `bool` or `char` to a number: `true as i32` is 1.
+
+Large integers can lose digits in a float. `16_777_217_i32 as f32` is 16777216, because an `f32` has no room for all the digits.
+
+## Safer ways
+
+`from` exists only for conversions where nothing can be lost. `try_from` works for the others, and tells you when the value does not fit:
+
+```rust
+let big: i32 = 300;
+println!("{}", i64::from(big));          // 300
+println!("{:?}", u8::try_from(200));     // Ok(200)
+println!("{:?}", u8::try_from(big));     // Err(TryFromIntError(PosOverflow))
+```
+
+Use these when the number comes from outside, or when a wrong value would do harm. You will learn to handle `Ok` and `Err` in section 7.
+
+## Break it
+
+`as` is for numbers. It does not read text:
+
+```rust
+fn main() {
+    let n = "42" as i32;
+    println!("{n}");
+}
+```
+
+```text
+error[E0606]: casting `&'static str` as `i32` is invalid
+ --> main.rs:2:13
+  |
+2 |     let n = "42" as i32;
+  |             ^^^^^^^^^^^
+```
+
+For text there is `parse`. And a number does not become a `bool`:
+
+```text
+error[E0054]: cannot cast `i32` as `bool`
+ --> main.rs:2:15
+  |
+2 |     let yes = 1 as bool;
+  |               ^^^^^^^^^
+  |
+help: compare with zero instead
+  |
+2 -     let yes = 1 as bool;
+2 +     let yes = 1 != 0;
+```
+
+These are the good cases, because the compiler speaks. The dangerous mistake is silent: a cast that compiles and gives a wrong number.
+
+## Change it
+
+Predict `-200_i32 as u8`, then run it. Put brackets around the number: `(-200_i32) as u8`. The result is 56, because -200 + 256 is 56.
+
+## Check
+
+<Ask
+  final
+  ask="A sensor gives a temperature as f64. Your code writes t as u8. What does it store for -5.5?"
+  options={[
+    { text: '0', right: true, why: 'A u8 starts at 0, and a float stops at the end of the range. The program does not tell you that the value is wrong.' },
+    { text: '251', why: 'That is -5_i32 as u8. Integers wrap around, but floats do not.' },
+    { text: '5', why: 'The minus sign is not dropped. -5.5 is below the range of a u8, so the result is its smallest value.' },
+  ]}
+/>
