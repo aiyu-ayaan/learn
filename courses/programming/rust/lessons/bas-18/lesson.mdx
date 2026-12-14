@@ -1,0 +1,177 @@
+---
+title: Names, keywords and tokens
+question: Which names can you use, and where do spaces matter?
+description: Rules for Rust names, keywords you cannot use, raw identifiers and raw strings, and where spaces matter.
+map:
+  - idea: Names
+    points: ["Letters, digits and `_`", "Not a digit first, no `-`"]
+  - idea: Style
+    points: ["`max_speed`: variables, functions", "`MaxSpeed`: types", "`MAX_SPEED`: constants"]
+  - idea: Keywords
+    points: ["`let`, `fn`, `type`, `match`…", "`r#type` makes one a name"]
+  - idea: Spaces
+    points: ["Any number between tokens", "Never inside one: `==`"]
+  - idea: Text
+    points: ["`\\n` new line, `\\\\` backslash", "`r\"C:\\new\"` takes all as it is"]
+sources:
+  - { title: "Identifiers (The Rust Reference)", url: "https://doc.rust-lang.org/reference/identifiers.html" }
+  - { title: "Keywords (The Rust Reference)", url: "https://doc.rust-lang.org/reference/keywords.html" }
+  - { title: "Tokens (The Rust Reference)", url: "https://doc.rust-lang.org/reference/tokens.html" }
+---
+
+## Problem
+
+You write a program about animals. Each one has a type, so you call the variable `type`:
+
+```rust
+fn main() {
+    let type = "cat";
+    println!("{type}");
+}
+```
+
+The compiler refuses, and the code looks fine. What is wrong with the name?
+
+## Predict
+
+<Ask
+  ask="Which of these can be the name of a variable?"
+  options={[
+    { text: '2nd_player', why: 'A name cannot start with a digit. player_2 works.' },
+    { text: 'max-speed', why: 'The sign - means minus. Rust reads max minus speed.' },
+    { text: 'größe', right: true, why: 'Letters of every script are allowed. Many teams still use English names, so that everyone can type them.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A name has letters, digits and `_`, does not start with a digit, and is not a keyword.
+</Rule>
+
+## Keywords
+
+A **keyword** is a word with a fixed meaning in the language. You have met `let`, `mut`, `fn`, `if`, `else`, `loop`, `while`, `for`, `in`, `break`, `continue`, `return`, `const`, `static`, `as`, `true` and `false`. There are more, and you do not need to learn them: the compiler tells you.
+
+A few words do nothing today and are kept for later, such as `gen`, `try` and `abstract`.
+
+Sometimes you need a keyword as a name, for example because a file format calls a field `type`. Put `r#` in front of it:
+
+```rust
+let r#type = "cat";
+println!("{}", r#type);
+```
+
+This is called a **raw identifier**. *Identifier* is the official word for a name.
+
+## Style
+
+The compiler accepts `maxSpeed`, but it gives a warning:
+
+```text
+warning: variable `maxSpeed` should have a snake case name
+ --> main.rs:2:9
+  |
+2 |     let maxSpeed = 120;
+  |         ^^^^^^^^ help: convert the identifier to snake case: `max_speed`
+```
+
+| Style | Example | For |
+| --- | --- | --- |
+| Snake case | `max_speed` | Variables, functions, files |
+| Camel case | `PlayerScore` | Your own types |
+| Capitals | `MAX_SPEED` | `const` and `static` |
+
+The style tells the reader what kind of thing a name is.
+
+A `_` in front says: I know that this variable is not used. Then the compiler does not warn. `_` alone is not a name at all. It throws the value away.
+
+## Tokens and spaces
+
+The compiler first cuts your text into **tokens**: the smallest parts with a meaning, such as `let`, `count`, `=`, `5` and `;`. Between two tokens you can put as many spaces and new lines as you like, also none. This program is valid:
+
+```rust
+fn main(){let a=1;let b=2;println!("{}",a+b);}
+```
+
+`rustfmt` gives it the usual form again.
+
+A space inside a token breaks it. `==` is one token, and `= =` is two:
+
+```text
+error: expected expression, found `=`
+ --> main.rs:3:12
+  |
+3 |     if a = = 5 { println!("x"); }
+  |            ^ expected expression
+```
+
+## Special signs in text
+
+Inside double quotes, `\` starts a special sign:
+
+| You write | You get |
+| --- | --- |
+| `\n` | a new line |
+| `\t` | a tab |
+| `\"` | a double quote |
+| `\\` | a backslash |
+| `\u{41}` | the character with this Unicode number: A |
+
+In a path for Windows you would need many of them. A **raw string** starts with `r` and takes every character as it is. With `#` around the quotes, it can even hold quotes:
+
+```rust
+println!("{}", r"C:\new\table");      // C:\new\table
+println!("{}", r#"She said "hi""#);   // She said "hi"
+```
+
+## Break it
+
+The program from the beginning gives this:
+
+```text
+error: expected identifier, found keyword `type`
+ --> main.rs:2:9
+  |
+2 |     let type = "cat";
+  |         ^^^^ expected identifier, found keyword
+  |
+help: escape `type` to use it as an identifier
+  |
+2 |     let r#type = "cat";
+  |         ++
+```
+
+The help is correct, but another name is usually better: `kind` is a common choice.
+
+A name that starts with a digit is also explained well:
+
+```text
+error: expected identifier, found `2nd`
+ --> main.rs:2:9
+  |
+2 |     let 2nd = "b";
+  |         ^^^ expected identifier
+  |
+help: identifiers cannot start with a number
+```
+
+## The first line of a script
+
+A file may start with a line such as `#!/usr/bin/env some-tool`. It tells Linux and macOS which program should run the file. Rust ignores this line. You will rarely need it, because you run a compiled program and not the file with the source.
+
+## Change it
+
+Write `println!("C:\new\table");` and run it. `\n` and `\t` are special signs, so the output is in two lines. Repair it in two ways: with `\\`, and with a raw string.
+
+## Check
+
+<Ask
+  final
+  ask="A function in a library is called match. How do you call it?"
+  options={[
+    { text: 'r#match(text)', right: true, why: 'match is a keyword. With r# in front, Rust reads it as a name.' },
+    { text: 'match(text)', why: 'Rust reads this as the start of a match expression.' },
+    { text: '_match(text)', why: 'That is another name. The function _match does not exist.' },
+  ]}
+/>

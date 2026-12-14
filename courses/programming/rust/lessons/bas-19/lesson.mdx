@@ -1,0 +1,158 @@
+---
+title: "Project: small converters"
+question: Can you build three small programs with what you know so far?
+description: Build a temperature converter, the Fibonacci numbers and FizzBuzz in Rust, with functions, loops and checks.
+map:
+  - idea: Temperature
+    points: ["A function for the formula", "`f64`, so write `9.0 / 5.0`"]
+  - idea: Fibonacci
+    points: ["Two numbers are enough", "`(a, b) = (b, a + b)`", "`u64` is full after 92"]
+  - idea: FizzBuzz
+    points: ["`%` gives the remainder", "The special case goes first"]
+  - idea: The way of working
+    points: ["One small step, then run it", "Keep calculating apart from printing"]
+sources:
+  - { title: "Control flow, with these three exercises (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-05-control-flow.html#summary" }
+  - { title: "step_by (standard library)", url: "https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.step_by" }
+---
+
+## Problem
+
+You know variables, numbers, functions, `if` and loops. That is enough for real programs. Here are three small ones. Each uses the parts in another way:
+
+1. A table that turns degrees Celsius into Fahrenheit.
+2. The Fibonacci numbers, where each one is the sum of the two before it.
+3. FizzBuzz, a counting game that is a famous question in job interviews.
+
+Make one new project with `cargo new converters`, and write each program into `src/main.rs` in turn. Try every step yourself before you read the code.
+
+## Step 1: one temperature
+
+To get Fahrenheit, multiply by 9, divide by 5, and add 32. Write a function that takes an `f64` and returns an `f64`.
+
+```rust
+fn to_fahrenheit(celsius: f64) -> f64 {
+    celsius * 9.0 / 5.0 + 32.0
+}
+
+fn main() {
+    println!("{}", to_fahrenheit(20.0)); // 68
+}
+```
+
+Did you write `celsius * 9 / 5 + 32`? Then you met this error:
+
+```text
+error[E0277]: cannot multiply `f64` by `{integer}`
+help: consider using a floating-point literal by writing it with `.0`
+    |
+  2 |     celsius * 9.0 / 5 + 32
+    |                ++
+```
+
+Check your function with two values you can trust: water freezes at 0 °C, which is 32 °F, and -40 is the same in both.
+
+## Step 2: a table
+
+Print the values for 0, 10, 20, 30 and 40 degrees, in straight columns.
+
+```text
+  0 °C =  32.0 °F
+ 10 °C =  50.0 °F
+ 20 °C =  68.0 °F
+ 30 °C =  86.0 °F
+ 40 °C = 104.0 °F
+```
+
+A `for` loop goes through a range of integers, and `step_by(10)` takes every tenth one. A range of floats cannot be used in a loop, so convert inside:
+
+```rust
+fn to_fahrenheit(celsius: f64) -> f64 {
+    celsius * 9.0 / 5.0 + 32.0
+}
+
+fn main() {
+    for celsius in (0..=40).step_by(10) {
+        println!("{celsius:>3} °C = {:>5.1} °F", to_fahrenheit(celsius as f64));
+    }
+}
+```
+
+The formula is in a function, and the printing is in `main`. So you can use the formula somewhere else, and you can change the table without touching the formula.
+
+## Step 3: Fibonacci
+
+The row starts with 0 and 1: 0, 1, 1, 2, 3, 5, 8, 13, 21, 34. Write `fibonacci(n)`, which gives number `n`, counted from 0.
+
+You do not need to store the whole row. The last two numbers are enough:
+
+```rust
+fn fibonacci(n: u32) -> u64 {
+    let (mut a, mut b) = (0, 1);
+    for _ in 0..n {
+        (a, b) = (b, a + b);
+    }
+    a
+}
+
+fn main() {
+    for n in 0..10 {
+        print!("{} ", fibonacci(n));
+    }
+    println!();
+}
+```
+
+`(a, b) = (b, a + b)` works out both new values first and then stores them. With two separate lines, `a = b;` and `b = a + b;`, the second one would use the new `a`. Try it: the numbers are 0, 1, 2, 4, 8.
+
+Now find the limit. `fibonacci(92)` is 7540113804746346429. One more, and the program stops:
+
+```text
+thread 'main' panicked at main.rs:4:22:
+attempt to add with overflow
+```
+
+Number 93 would still fit in a `u64`. But the loop always calculates one number ahead, and number 94 does not fit.
+
+## Step 4: FizzBuzz
+
+Count from 1 to 15. For a multiple of 3, print `Fizz`. For a multiple of 5, print `Buzz`. For a multiple of both, print `FizzBuzz`. For all others, print the number.
+
+`n % 3` is the remainder after dividing by 3. It is 0 for every multiple of 3.
+
+```rust
+fn main() {
+    for n in 1..=15 {
+        if n % 15 == 0 {
+            println!("FizzBuzz");
+        } else if n % 3 == 0 {
+            println!("Fizz");
+        } else if n % 5 == 0 {
+            println!("Buzz");
+        } else {
+            println!("{n}");
+        }
+    }
+}
+```
+
+A number that is a multiple of 3 and of 5 is a multiple of 15. This check has to come first. Move it to the end and run the program again: line 15 now says `Fizz`, because the first true condition wins.
+
+## Go further
+
+- Write `to_celsius`, and check that `to_celsius(to_fahrenheit(36.6))` is close to 36.6. Remember how to compare floats.
+- Ask the user for a temperature. The guessing game in section 1 shows `read_line` and `parse`.
+- Change `fibonacci` so that it does not panic. Use `checked_add`, and end the loop with `break` when it gives `None`.
+- Make FizzBuzz a function `fn word(n: u32) -> &'static str` for the three words. What do you return for the other numbers? Section 4 has a good answer.
+
+## Check
+
+<Ask
+  final
+  ask="In FizzBuzz, someone tests n % 3 first and n % 15 last. What is printed for 30?"
+  options={[
+    { text: 'FizzBuzz', why: 'The test for 15 is never reached, because an earlier condition is true.' },
+    { text: 'Fizz', right: true, why: '30 % 3 is 0, so the first block runs and the others are skipped. The narrowest condition must stand first.' },
+    { text: 'Fizz, and then Buzz', why: 'In a chain of if and else if, only one block runs.' },
+  ]}
+/>
