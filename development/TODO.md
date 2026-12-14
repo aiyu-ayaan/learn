@@ -57,7 +57,7 @@ Small throwaway experiments. Results: [docs/06-phase-0-results.md](docs/06-phase
 
 - [x] Unit 0: Foundations (7)
 - [x] Unit 1: Getting started (7)
-- [ ] Unit 2: Language basics (19)
+- [x] Unit 2: Language basics (19)
 - [x] Unit 3: Ownership and borrowing (16)
 - [ ] Unit 4: Structs, enums and patterns (13)
 - [ ] First four HyperFrames clips
