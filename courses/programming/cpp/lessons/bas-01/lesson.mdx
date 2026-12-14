@@ -1,0 +1,109 @@
+---
+title: Variables and initialisation
+question: What is in an int that you did not set?
+description: "Initialise C++ variables with =, () and {}, see why int n; is dangerous, and let braces refuse lost digits."
+map:
+  - idea: "`int n;`"
+    points: ["Room, but no value", "Reading it is undefined behaviour"]
+  - idea: "`int n{};`"
+    points: ["Zero"]
+  - idea: "`int n{5};`"
+    points: ["Braces refuse to lose digits"]
+  - idea: "`int n = 3.9;`"
+    points: ["Becomes 3 without a word"]
+sources:
+  - { title: "C++ Core Guidelines: ES.20, always initialize an object", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#res-always" }
+  - { title: "C++ Core Guidelines: ES.23, prefer the {} syntax", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#res-list" }
+  - { title: "Initialization (cppreference)", url: "https://en.cppreference.com/w/cpp/language/initialization" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A program adds up prices. On your computer the sum is right. On the computer of a friend it is 32767 too large. The code has this line:
+
+```cpp
+int sum;
+```
+
+## Predict
+
+<Ask
+  ask="int n; and then std::cout << n;. What is printed?"
+  options={[
+    { text: '0', why: 'Java, Go and C# would give you 0 in many places. C++ stores nothing unless you ask for it.' },
+    { text: 'Nobody can say', right: true, why: 'n has room, but no value. Reading it is undefined behaviour, so anything may happen.' },
+    { text: 'Nothing, the program does not compile', why: 'It compiles. With -Wall you get a warning, and you should read it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Room and value" choose="Choose a program" focus={1} />
+
+## The rule
+
+<Rule>
+Give every variable a value in the line where you make it. `int n{};` gives zero.
+</Rule>
+
+## The ways to write it
+
+| Code | Value of `n` |
+| --- | --- |
+| `int n = 5;` | 5 |
+| `int n(5);` | 5 |
+| `int n{5};` | 5 |
+| `int n{};` | 0 |
+| `int n;` | none, inside a function |
+
+To give a variable its first value is to **initialise** it. Braces work for almost every type, and they are stricter than the others, as you will see.
+
+Why does C++ allow `int n;` at all? It comes from C, where storing a zero that is replaced a moment later was seen as lost time.
+
+## Break it
+
+```cpp
+int n;
+std::cout << n << '\n';
+```
+
+With `g++ -Wall` you get a warning:
+
+```text
+main.cpp:4:23: warning: ‘n’ is used uninitialized [-Wuninitialized]
+    4 |     std::cout << n << '\n';
+      |                       ^~~~
+```
+
+On our computer, the program then printed `32767`. Yours may print something else, and the next run too. Always compile with `-Wall -Wextra`.
+
+Now let the braces help you:
+
+```cpp
+int n{3.9};
+```
+
+```text
+main.cpp:2:11: error: narrowing conversion of ‘3.8999999999999999e+0’ from ‘double’ to ‘int’ [-Wnarrowing]
+    2 |     int n{3.9};
+      |           ^~~
+```
+
+**Narrowing** means: the value may not fit into the new type. `=` and `()` do it silently. Braces refuse. The long number is how a `double` really stores 3.9.
+
+## Change it
+
+If you do want to cut the number, say so: `int n{static_cast<int>(3.9)};`. Now `n` is 3, and a reader sees that you meant it.
+
+## Check
+
+<Ask
+  final
+  ask="Which line makes an int that is certainly 0?"
+  options={[
+    { text: 'int n;', code: true, why: 'Inside a function, n has no value after this line.' },
+    { text: 'int n();', code: true, why: 'This is not even a variable. C++ reads it as the declaration of a function called n.' },
+    { text: 'int n{};', code: true, right: true, why: 'Empty braces ask for the value zero.' },
+  ]}
+/>

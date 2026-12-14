@@ -1,0 +1,106 @@
+---
+title: Integer arithmetic
+question: Why is -1 not smaller than 1?
+description: "Learn what C++ does when integers overflow, why signed and unsigned should not mix, and how division works."
+map:
+  - idea: Unsigned
+    points: ["Starts again at 0", "Defined, but often not wanted"]
+  - idea: Signed
+    points: ["Overflow is undefined behaviour", "Never let it happen"]
+  - idea: Mixed
+    points: ["The signed one is converted", "`-1` becomes very large", "`std::cmp_less` compares right"]
+  - idea: Division
+    points: ["Cuts off the fraction", "By zero: undefined"]
+sources:
+  - { title: "Arithmetic operators (cppreference)", url: "https://en.cppreference.com/w/cpp/language/operator_arithmetic" }
+  - { title: "C++ Core Guidelines: ES.100, don't mix signed and unsigned arithmetic", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#res-mix" }
+  - { title: "C++ Core Guidelines: ES.103, don't overflow", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#res-overflow" }
+---
+import Ints from '../../../Ints.svelte';
+
+## Problem
+
+```cpp
+int a = -1;
+unsigned b = 1;
+std::cout << (a < b) << '\n';
+```
+
+Minus one is smaller than one. The program prints `0`, which means false.
+
+## Predict
+
+<Ask
+  ask="An int holds the largest value, and the program adds 1. What does the C++ standard say?"
+  options={[
+    { text: 'The result is the smallest int', why: 'You may see this number. But the standard does not promise it, and the compiler may assume that it never happens.' },
+    { text: 'The program stops with an error', why: 'Nothing is checked, unless you compile with a sanitizer.' },
+    { text: 'Nothing: the behaviour is undefined', right: true, why: 'For signed types, overflow is a mistake in the program. Only unsigned types have a defined result.' },
+  ]}
+/>
+
+## Watch it run
+
+<Ints client:visible lang="cpp" types={[{ name: 'std::uint8_t', bits: 8, signed: false }, { name: 'unsigned', bits: 32, signed: false }, { name: 'int', bits: 32, signed: true }, { name: 'long long', bits: 64, signed: true }]} />
+
+## The rule
+
+<Rule>
+Unsigned types start again at zero. Signed types must never overflow. Do not mix the two in one calculation.
+</Rule>
+
+**Undefined behaviour** means that the standard makes no promise about the whole program. The compiler assumes that it does not happen, and may remove your check for it.
+
+## Mixed types
+
+When an `int` meets an `unsigned`, the `int` is converted to `unsigned`. From `-1` you get 4294967295, and that is not smaller than 1. With `-Wall -Wextra`, GCC warns you:
+
+```text
+main.cpp:5:21: warning: comparison of integer expressions of different signedness: ‘int’ and ‘unsigned int’ [-Wsign-compare]
+    5 |     std::cout << (a < b) << '\n';
+      |                   ~~^~~
+```
+
+Since C++20, `std::cmp_less(a, b)` from `<utility>` compares the real values. It gives `true` here.
+
+You meet this often, because `v.size()` is unsigned. Use a range `for`, or `std::ssize(v)`, which is signed.
+
+## Why not use unsigned for everything that is never negative?
+
+Because a difference may be. If `v` is empty, `v.size() - 1` is not -1. It is the largest number of the type. The Core Guidelines advise signed types for arithmetic, and unsigned ones for single bits.
+
+## Dividing
+
+`7 / 2` is `3` and `-7 / 2` is `-3`: the fraction is cut off. `-7 % 3` is `-1`. Division by zero is undefined behaviour as well. For a fraction, make one side a `double`: `7 / 2.0`.
+
+## Break it
+
+Subtract one from an unsigned zero:
+
+```cpp
+unsigned v = 0;
+v--;
+std::cout << v << '\n';
+```
+
+```text
+4294967295
+```
+
+There is no error and no warning. A loop such as `for (unsigned i = 9; i >= 0; i--)` never ends for this reason: `i` is always at least 0.
+
+## Change it
+
+Compile a program with signed overflow with `g++ -fsanitize=undefined`. While it runs, it reports the line in which the overflow happens. Use this during development, not for the finished program.
+
+## Check
+
+<Ask
+  final
+  ask="std::vector<int> v is empty. What does v.size() - 1 give?"
+  options={[
+    { text: 'A very large number', right: true, why: 'size() is unsigned, so the result starts again at the other end.' },
+    { text: '-1', why: 'The type of the result is unsigned and has no negative numbers.' },
+    { text: 'Undefined behaviour', why: 'For unsigned types, the result is defined. Using it as an index would be undefined.' },
+  ]}
+/>

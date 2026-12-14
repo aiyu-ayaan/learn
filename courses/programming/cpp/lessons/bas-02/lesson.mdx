@@ -1,0 +1,108 @@
+---
+title: Fundamental types
+question: How large is an int?
+description: "Compare the C++ types int, long, char, double and size_t: how many bytes they take and what fits in them."
+map:
+  - idea: Whole numbers
+    points: ["`int`: the normal choice", "The size depends on the system"]
+  - idea: A fixed size
+    points: ["`std::int32_t`, `std::uint8_t`", "From `<cstdint>`"]
+  - idea: Sizes and indexes
+    points: ["`std::size_t`", "Has no negative numbers"]
+  - idea: Others
+    points: ["`double`, `bool`, `char`"]
+sources:
+  - { title: "Fundamental types (cppreference)", url: "https://en.cppreference.com/w/cpp/language/types" }
+  - { title: "Fixed width integer types (cppreference)", url: "https://en.cppreference.com/w/cpp/types/integer" }
+  - { title: "C++ Core Guidelines: arithmetic", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#ss-numbers" }
+---
+import Sizes from '../../../Sizes.svelte';
+
+## Problem
+
+Your program writes a `long` into a file on Linux. A friend reads the file on Windows with the same program, and all numbers are wrong. The code is the same. The size of `long` is not.
+
+## Predict
+
+<Ask
+  ask="What does the C++ standard say about the size of an int?"
+  options={[
+    { text: 'Always 4 bytes', why: 'That is true on today’s normal computers, but the standard does not promise it.' },
+    { text: 'At least 16 bits', right: true, why: 'The standard gives only a lower limit. The compiler chooses what suits the system.' },
+    { text: 'The same as a pointer', why: 'On a 64-bit computer a pointer has 8 bytes, and an int usually has 4.' },
+  ]}
+/>
+
+## Watch it run
+
+These sizes were measured with GCC 13 on 64-bit Linux.
+
+<Sizes client:visible types={[
+  { name: 'int', bytes: 4, from: '-2147483648', to: '2147483647', say: 'The normal choice for whole numbers.' },
+  { name: 'long', bytes: 8, from: '-9223372036854775808', to: '9223372036854775807', say: 'On 64-bit Windows it has only 4 bytes. Avoid it when the size matters.' },
+  { name: 'std::size_t', bytes: 8, from: '0', to: '18446744073709551615', say: 'What sizeof and size() give you. It has no negative numbers.' },
+  { name: 'std::uint8_t', bytes: 1, from: '0', to: '255', say: 'Exactly 8 bits. On most systems it is a kind of char, and std::cout prints it as a letter.' },
+  { name: 'char', bytes: 1, from: '-128', to: '127', say: 'One unit of text. On other systems, such as many phones, it goes from 0 to 255.' },
+  { name: 'bool', bytes: 1, from: 'false', to: 'true', say: 'One bit would be enough, but every object needs an address, and addresses count bytes.' },
+  { name: 'double', bytes: 8, from: 'about -1.8e308', to: 'about 1.8e308', say: 'The normal choice for decimals. It is exact to about 15 digits.' },
+]} />
+
+## The rule
+
+<Rule>
+Use `int` and `double` for calculating. When the number of bytes matters, use a type with the size in its name.
+</Rule>
+
+## Types with a fixed size
+
+The header `<cstdint>` has types such as `std::int32_t` and `std::uint8_t`. The number is the number of bits, and a `u` means unsigned: no negative numbers. Use them for files, networks and hardware.
+
+## Ask the compiler
+
+```cpp
+#include <iostream>
+#include <limits>
+
+int main() {
+    std::cout << sizeof(long) << '\n';
+    std::cout << std::numeric_limits<int>::max() << '\n';
+}
+```
+
+On our computer:
+
+```text
+8
+2147483647
+```
+
+`sizeof` counts in bytes. A `char` has the size 1 by definition.
+
+## Break it
+
+Print a small number:
+
+```cpp
+std::uint8_t n = 65;
+std::cout << n << '\n';
+```
+
+This prints `A`. There is no error. `std::uint8_t` is another name for `unsigned char`, and the stream shows it as a letter. In many character tables, 65 is the A.
+
+Write `std::cout << int(n)` to see the number.
+
+## Change it
+
+Find out what `sizeof` gives for `long long` and `float`. We got 8 and 4.
+
+## Check
+
+<Ask
+  final
+  ask="A file format says: the first four bytes are a whole number without a sign. Which type do you use?"
+  options={[
+    { text: 'std::uint32_t', code: true, right: true, why: '32 bits are four bytes, and the u says that there is no sign. It is the same on every system that has it.' },
+    { text: 'unsigned int', code: true, why: 'It has four bytes on most systems. But the code does not say that you rely on it, and nothing promises it.' },
+    { text: 'unsigned long', code: true, why: 'On 64-bit Linux it has eight bytes, so you would read too much.' },
+  ]}
+/>
