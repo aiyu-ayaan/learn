@@ -1,0 +1,96 @@
+---
+title: char and Unicode
+question: Why does one picture have the length two?
+description: "Learn what a Java char stores, why some characters need two of them, and how to loop over code points."
+map:
+  - idea: "`char`"
+    points: ["A number with 16 bits", "Single quotes: `'a'`"]
+  - idea: "`length()`, `charAt(i)`"
+    points: ["Count `char` units", "Not letters"]
+  - idea: Code points
+    points: ["`s.codePoints()`", "Above U+FFFF: two `char`"]
+  - idea: Calculating
+    points: ["`'a' + 1` is the `int` 98"]
+sources:
+  - { title: "Character: Unicode character representations (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Character.html#unicode" }
+  - { title: "String (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" }
+---
+import Units from '../../../Units.svelte';
+
+## Problem
+
+A message may have 10 characters. A user types ten pictures and is told that the text is too long. Another user's text is cut after the tenth place, and ends with a question mark.
+
+## Predict
+
+<Ask
+  ask="What does &quot;👍&quot;.length() give?"
+  options={[
+    { text: '1', why: 'A reader sees one character. But length counts char values, and this character needs two.' },
+    { text: '4', why: 'In a UTF-8 file it takes four bytes. A Java String counts in units of 16 bits.' },
+    { text: '2', right: true, why: 'Its number in Unicode is too large for 16 bits, so Java stores it as two char values.' },
+  ]}
+/>
+
+## Watch it run
+
+Each button is one `char`, written in hexadecimal.
+
+<Units client:visible unit="utf16" length="s.length()" index="s.charAt(#)" />
+
+## The rule
+
+<Rule>
+A `char` is a number with 16 bits. Most characters take one, and the others take two. `length()` counts `char` values.
+</Rule>
+
+When Java was new, all characters of Unicode fitted into 16 bits. Later there were more. The number of a character in the Unicode list is its **code point**. Above 65535, it is split into a pair of `char` values, called a **surrogate pair**.
+
+## Loop over characters
+
+```java
+String t = "👍";
+t.codePoints().forEach(p -> System.out.println(Character.toString(p)));
+```
+
+This prints one line. With `charAt` in a loop, you would get two halves, and neither is a character. To count, use `t.codePointCount(0, t.length())`.
+
+Some pictures, such as 👍🏽, are made of two code points. For what a reader sees as one, use `java.text.BreakIterator`.
+
+## A char is a number
+
+```java
+char c = 'a';
+c++;
+System.out.println(c + " " + (c + 1));
+```
+
+This prints `b 99`. `c++` stays a `char`. But `c + 1` is calculated as an `int`, as you saw in the last lesson. Write `(char) (c + 1)` to get the letter.
+
+## Break it
+
+```java
+char c = 'ab';
+```
+
+```text
+Main.java:1: error: unclosed character literal
+```
+
+Single quotes hold exactly one `char`. A text needs double quotes: `"ab"`. People who come from Python or JavaScript meet this error on their first day.
+
+## Change it
+
+Print `'a' + 'b'`. You get `195`, the sum of 97 and 98. Print `"" + 'a' + 'b'`, and you get `ab`. The empty text in front turns the addition into joining.
+
+## Check
+
+<Ask
+  final
+  ask="You want to cut a text after ten characters, without breaking any. What is safe?"
+  options={[
+    { text: 'Cut at s.offsetByCodePoints(0, 10)', right: true, why: 'It gives the place after ten whole code points. The text must have at least ten.' },
+    { text: 's.substring(0, 10)', why: 'It counts char values, so it can cut a pair in the middle.' },
+    { text: 'Store the text in a char[] first', why: 'The array holds the same units of 16 bits. The pairs are still there.' },
+  ]}
+/>

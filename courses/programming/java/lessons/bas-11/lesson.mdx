@@ -1,0 +1,128 @@
+---
+title: "Project: unit converter"
+question: Can you build a small tool for the command line?
+description: "Build a unit converter in Java with a switch expression, checked arguments and formatted output."
+map:
+  - idea: One job each
+    points: ["`convert`: only calculates", "`run`: reads arguments, makes text", "`main`: prints"]
+  - idea: Wrong input
+    points: ["Too few arguments", "Not a number", "Unknown unit"]
+  - idea: Output
+    points: ["`String.format` with a `Locale`"]
+sources:
+  - { title: "Formatter: format strings (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Formatter.html" }
+  - { title: "Double.parseDouble (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Double.html#parseDouble(java.lang.String)" }
+---
+
+## Problem
+
+Write a program that converts kilometres and miles, and degrees Celsius and Fahrenheit:
+
+```text
+$ java Convert.java 10 km
+10.0 km = 6.21 mi
+$ java Convert.java 100 c
+100.0 c = 212.00 f
+$ java Convert.java ten km
+not a number: ten
+$ java Convert.java 5 kg
+unknown unit: kg
+```
+
+One mile is 1.609344 kilometres. For Fahrenheit, multiply by 9, divide by 5 and add 32.
+
+Java can run a single source file directly, without a separate `javac`. So one file, `Convert.java`, is enough.
+
+## Step 1: calculate
+
+```java
+static double convert(double value, String unit) {
+    return switch (unit) {
+        case "km" -> value / 1.609344;
+        case "mi" -> value * 1.609344;
+        case "c" -> value * 9 / 5 + 32;
+        case "f" -> (value - 32) * 5 / 9;
+        default -> throw new IllegalArgumentException("unknown unit: " + unit);
+    };
+}
+```
+
+A `switch` works with a `String` too. A case may also throw an exception in place of giving a value. An **exception** stops the method, and goes to the caller. A later section explains it in full.
+
+Write `value * 9 / 5`, not `value * (9 / 5)`. In the brackets, both numbers are `int`, and `9 / 5` is 1.
+
+## Step 2: the other unit
+
+```java
+static String other(String unit) {
+    return switch (unit) {
+        case "km" -> "mi";
+        case "mi" -> "km";
+        case "c" -> "f";
+        default -> "c";
+    };
+}
+```
+
+## Step 3: read the arguments
+
+```java
+static String run(String... args) {
+    if (args.length != 2) return "usage: <number> <km|mi|c|f>";
+    try {
+        double value = Double.parseDouble(args[0]);
+        double result = convert(value, args[1]);
+        return String.format(Locale.ROOT, "%s %s = %.2f %s", value, args[1], result, other(args[1]));
+    } catch (NumberFormatException e) {
+        return "not a number: " + args[0];
+    } catch (IllegalArgumentException e) {
+        return e.getMessage();
+    }
+}
+```
+
+`parseDouble` throws a `NumberFormatException` when the text is not a number. `catch` takes it, and we answer with a message. The order matters: a `NumberFormatException` is a special kind of `IllegalArgumentException`, so it must stand first.
+
+`Locale.ROOT` makes sure that the point is a point. Without it, a German computer prints `6,21`.
+
+## Step 4: put it together
+
+```java
+import java.util.Locale;
+
+public class Convert {
+    public static void main(String[] args) {
+        System.out.println(run(args));
+    }
+
+    // convert, other and run stand here
+}
+```
+
+## Step 5: test it
+
+`run` gives back a text, so you can check it. Add a few lines to `main` for the moment, and start with `java -ea Convert.java`:
+
+```java
+assert run("-40", "f").equals("-40.0 f = -40.00 c");
+assert run("5", "kg").equals("unknown unit: kg");
+```
+
+Without `-ea`, Java skips every `assert`.
+
+## Go further
+
+- Add grams and ounces. In how many places must you change something?
+- End with `System.exit(1)` after wrong input, so that scripts notice it.
+
+## Check
+
+<Ask
+  final
+  ask="Why does the catch for NumberFormatException stand before the one for IllegalArgumentException?"
+  options={[
+    { text: 'The alphabet decides the order', why: 'Names do not matter here. Their relation does.' },
+    { text: 'The first catch that fits is used, and IllegalArgumentException fits both', right: true, why: 'The special case must come first. In the other order, the program does not even compile.' },
+    { text: 'The order makes no difference', why: 'Java tries the catch blocks from top to bottom.' },
+  ]}
+/>

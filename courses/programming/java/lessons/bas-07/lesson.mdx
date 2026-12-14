@@ -1,0 +1,109 @@
+---
+title: Operators
+question: When does Java not even look at the second half of a condition?
+description: "Use Java operators safely: && stops early, / cuts off whole numbers, % can be negative, >> and >>> differ."
+map:
+  - idea: "`&&` and `||`"
+    points: ["Stop when the result is known", "Put the test for `null` first"]
+  - idea: Whole numbers
+    points: ["`7 / 2` is 3", "`-7 % 2` is -1", "`Math.floorMod`"]
+  - idea: Bits
+    points: ["`&`, `|`, `^`", "`<<`, `>>`, `>>>`"]
+  - idea: Order
+    points: ["Use brackets when in doubt"]
+sources:
+  - { title: "Expressions (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html" }
+  - { title: "Operators (Dev.java)", url: "https://dev.java/learn/language-basics/using-operators/" }
+---
+import Circuit from './Circuit.svelte';
+
+## Problem
+
+You check a name before you use it:
+
+```java
+if (name != null & name.length() > 0)
+```
+
+It still crashes when `name` is `null`. One character is missing.
+
+## Predict
+
+<Ask
+  ask="name is null. What does name != null && name.length() > 0 do?"
+  options={[
+    { text: 'It throws a NullPointerException', why: 'That happens with a single &, which always looks at both sides.' },
+    { text: 'It gives false', right: true, why: 'The left side is false, so the result is known. The right side never runs.' },
+    { text: 'It gives null', why: 'The result of && is always true or false.' },
+  ]}
+/>
+
+## Watch it run
+
+<Circuit client:visible />
+
+## The rule
+
+<Rule>
+`&&` and `||` stop as soon as the left side decides the result. So put the check first, and the use second.
+</Rule>
+
+This is called **short circuit**.
+
+## Dividing whole numbers
+
+`7 / 2` is 3. The fraction is cut off, towards zero, so `-7 / 2` is -3. The operator `%` gives the rest, and it has the sign of the left side: `-7 % 2` is -1.
+
+So `n % 2 == 1` is a bad test for odd numbers: it misses -7. Write `n % 2 != 0`. If you need a place in a circle, such as a day of the week, use `Math.floorMod(-7, 2)`, which gives 1.
+
+## Bits
+
+| Code | Result | Meaning |
+| --- | --- | --- |
+| `5 & 3` | 1 | bits that are set in both |
+| `5 \| 3` | 7 | bits that are set in at least one |
+| `5 ^ 3` | 6 | bits that are set in exactly one |
+| `1 << 3` | 8 | moved to the left: times 2, three times |
+| `-8 >> 1` | -4 | moved to the right, the sign stays |
+| `-8 >>> 28` | 15 | moved to the right, filled with 0 |
+
+## Order
+
+`*` comes before `+`, and `&&` comes before `||`. Operators of the same rank go from left to right, and that matters with texts: `1 + 2 + "x" + 1 + 2` gives `3x12`. Before the text, Java adds numbers. After it, everything is joined.
+
+Nobody knows the whole table by heart. Use brackets.
+
+## Break it
+
+```java
+String n = null;
+System.out.println(n != null & n.length() > 0);
+```
+
+```text
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "String.length()" because "<local1>" is null
+```
+
+The message says which call failed, and what was `null`. `<local1>` stands for your variable `n`. Compiled with `javac -g`, the message contains the name.
+
+And a whole number divided by zero:
+
+```text
+Exception in thread "main" java.lang.ArithmeticException: / by zero
+```
+
+## Change it
+
+Let `int i = 5;` and print `i++`, then `i`. You get `5` and `6`. `i++` gives the old value, and `++i` the new one. Do not put two of them into one line: nobody can read `i++ + ++i`.
+
+## Check
+
+<Ask
+  final
+  ask="Which condition is safe when list may be null?"
+  options={[
+    { text: 'list.size() > 0 && list != null', code: true, why: 'The use stands before the check. It crashes first.' },
+    { text: 'list != null || list.size() > 0', code: true, why: 'If list is null, the left side is false. Then || needs the right side, and crashes.' },
+    { text: 'list != null && list.size() > 0', code: true, right: true, why: 'If list is null, && stops after the left side.' },
+  ]}
+/>

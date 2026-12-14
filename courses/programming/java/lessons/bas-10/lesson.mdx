@@ -1,0 +1,119 @@
+---
+title: Methods
+question: Can a method change your variable?
+description: "Write Java methods, see that every argument is copied, and learn how overloading and varargs choose a method."
+map:
+  - idea: A call
+    points: ["Makes a frame", "Copies every argument"]
+  - idea: With a reference
+    points: ["The reference is copied", "The object is shared"]
+  - idea: Overloading
+    points: ["One name, other parameters", "The compiler chooses"]
+  - idea: "`int... nums`"
+    points: ["Any number of arguments", "An array inside the method"]
+sources:
+  - { title: "Defining methods (Dev.java)", url: "https://dev.java/learn/classes-objects/defining-methods/" }
+  - { title: "Choosing the most specific method (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.12.2" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You write a method that doubles a number, and the number of the caller stays the same. You write one that doubles the first item of an array, and there it works. Does Java treat arguments in two ways?
+
+## Predict
+
+```java
+static void twice(int n) {
+    n *= 2;
+}
+```
+
+<Ask
+  ask="int a = 5; twice(a); What is a?"
+  options={[
+    { text: '10', why: 'The method doubles n, and n is a variable of its own.' },
+    { text: '0, because the method is void', why: 'void means that the call has no value. It does not change a.' },
+    { text: '5', right: true, why: 'The method got a copy of the 5, and threw it away at its end.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Into a method" choose="Choose the argument" focus={1} />
+
+## The rule
+
+<Rule>
+Java always copies the argument. For an array or an object, the copy is a reference to the same object.
+</Rule>
+
+So there is only one way, not two. To give back a new number, use a result: `static int twice(int n) { return n * 2; }`, and then `a = twice(a);`.
+
+## Overloading
+
+Methods may share a name if their parameters differ:
+
+```java
+static String kind(long n) { return "long"; }
+static String kind(double n) { return "double"; }
+static String kind(Integer n) { return "Integer"; }
+```
+
+`kind(5)` calls the one with `long`. Java first looks for a method that fits with a larger number type. Only if there is none does it wrap the number into an `Integer` object. The type of the result does not count.
+
+## Any number of arguments
+
+```java
+static int sum(int... nums) {
+    int total = 0;
+    for (int n : nums) total += n;
+    return total;
+}
+```
+
+`sum(1, 2, 3)` gives 6, and `sum()` gives 0. Inside, `nums` is an `int[]`. This is called **varargs**, and it must be the last parameter.
+
+## Break it
+
+Two methods that fit equally well:
+
+```java
+static void f(int a, long b) { }
+static void f(long a, int b) { }
+
+f(1, 2);
+```
+
+```text
+Main.java:1: error: reference to f is ambiguous
+  both method f(int,long) in Main and method f(long,int) in Main match
+```
+
+Write `f(1, 2L)`, or better, give the methods different names.
+
+A way through the method without a result is an error too:
+
+```java
+static int f(int n) { if (n > 0) return 1; }
+```
+
+```text
+Main.java:1: error: missing return statement
+```
+
+## Change it
+
+In the second program, replace the line in the method with `n = new int[]{9, 9};`. Now `nums[0]` stays 5. The method has only moved its own copy of the reference.
+
+## Check
+
+<Ask
+  final
+  ask="A method gets a String s and runs s = s + &quot;!&quot;. What does the caller see?"
+  options={[
+    { text: 'Nothing has changed', right: true, why: 'The line makes a new String and stores it in the parameter. The String of the caller is the old one.' },
+    { text: 'The String ends with !', why: 'A String can never be changed. Joining always makes a new one.' },
+    { text: 'An error, because a String is an object', why: 'A parameter may be assigned. It only does not help the caller.' },
+  ]}
+/>

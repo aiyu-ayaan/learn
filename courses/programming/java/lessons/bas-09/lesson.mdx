@@ -1,0 +1,112 @@
+---
+title: Loops
+question: Which loop can change an array?
+description: "Repeat code in Java with for, the enhanced for, while and do-while, and leave nested loops with a label."
+map:
+  - idea: "`for (int i = 0; ...)`"
+    points: ["When you need the place", "Can change the array"]
+  - idea: "`for (int n : nums)`"
+    points: ["When you need the items", "`n` is a copy"]
+  - idea: "`while`, `do ... while`"
+    points: ["Test before", "Test after: runs at least once"]
+  - idea: Leaving
+    points: ["`break`, `continue`", "With a label: the outer loop"]
+sources:
+  - { title: "Control flow statements (Dev.java)", url: "https://dev.java/learn/language-basics/controlling-flow/" }
+  - { title: "The enhanced for statement (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-14.14.2" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to set every number in an array to 0. The short loop, `for (int n : nums)`, looks made for this. It compiles, it runs, and the array is the same as before.
+
+## Predict
+
+```java
+int[] nums = {1, 2};
+for (int n : nums) {
+    n = 0;
+}
+System.out.println(nums[0] + " " + nums[1]);
+```
+
+<Ask
+  ask="What is printed?"
+  options={[
+    { text: '1 2', right: true, why: 'In each round, the number is copied into n. The array is never written.' },
+    { text: '0 0', why: 'n is a variable of its own, not another name for the place in the array.' },
+    { text: '0 2', why: 'The loop treats both items in the same way.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Item or index" choose="Choose a loop" focus={2} />
+
+## The rule
+
+<Rule>
+The enhanced `for` gives you a copy of each item. To change the array, use the index.
+</Rule>
+
+If the items are objects, the copy is a reference. Then you can change the object, but you cannot put another one into its place.
+
+## while and do-while
+
+```java
+while (line != null) { ... }      // tests first
+do { ... } while (answer < 0);    // tests after the body
+```
+
+`do` runs its body at least once. It is good for questions: ask, and ask again while the answer is wrong.
+
+## Leave two loops
+
+`break` ends only the inner loop, and `continue` goes on with its next round. Put a **label** in front of the outer loop to name it:
+
+```java
+search:
+for (int[] row : table) {
+    for (int cell : row) {
+        if (cell == 0) break search;
+    }
+}
+```
+
+## Break it
+
+```java
+for (double x = 0; x != 1; x += 0.1) { ... }
+```
+
+This loop never stops. After ten steps, `x` is 0.9999999999999999, and after eleven it is more than 1. It is never equal. Count with an `int`, and calculate `i / 10.0` in the body.
+
+The compiler finds endless loops only when it can be sure:
+
+```java
+while (true) { }
+System.out.println();
+```
+
+```text
+Main.java:1: error: unreachable statement
+```
+
+"Unreachable" means: no way leads to this line.
+
+## Change it
+
+In the second program, write `i <= nums.length`. You get an `ArrayIndexOutOfBoundsException`, because the last place is `length - 1`.
+
+## Check
+
+<Ask
+  final
+  ask="You need the longest name in an array, and at which place it stands. Which loop?"
+  options={[
+    { text: 'for (String name : names)', code: true, why: 'You get each name, but not its place.' },
+    { text: 'do { ... } while (names.length > 0);', code: true, why: 'The length of an array never changes, so this would run for ever.' },
+    { text: 'for (int i = 0; i < names.length; i++)', code: true, right: true, why: 'i is the place, and names[i] is the name.' },
+  ]}
+/>

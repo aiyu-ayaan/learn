@@ -1,0 +1,96 @@
+---
+title: if and switch expressions
+question: Can a switch have a value?
+description: "Write Java switch expressions with arrows and yield, and let the compiler tell you about a forgotten case."
+map:
+  - idea: "`if`"
+    points: ["Only `boolean`", "`a ? b : c` has a value"]
+  - idea: "`switch` with `->`"
+    points: ["One case runs, no `break`", "Can have a value"]
+  - idea: "`yield`"
+    points: ["The value of a case with several lines"]
+  - idea: Complete
+    points: ["A switch with a value must cover everything"]
+sources:
+  - { title: "Branching with switch expressions (Dev.java)", url: "https://dev.java/learn/language-basics/switch-expression/" }
+  - { title: "Switch expressions (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.28" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to turn the number of a day into a text. With the old `switch`, you declare a variable, assign it in seven cases, and write `break` seven times. If you forget one `break`, Sunday gets the text of Monday, and nobody tells you.
+
+## Predict
+
+```java
+String s = switch (day) {
+    case 6, 7 -> "free";
+};
+```
+
+<Ask
+  ask="day is an int. What happens here?"
+  options={[
+    { text: 's is null on other days', why: 'Java does not put null there in secret. It wants you to decide.' },
+    { text: 'It does not compile', right: true, why: 'A switch with a value needs an answer for every possible int. The other numbers are missing.' },
+    { text: 'It throws an exception on other days', why: 'The compiler stops you earlier, before the program exists.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+With `->`, exactly one case runs. A `switch` that has a value must cover every possibility.
+</Rule>
+
+The semicolon after the last brace belongs to the assignment. It is easy to miss.
+
+## if
+
+The condition stands in round brackets, and it must be a `boolean`. For a short choice between two values, use `? :`
+
+```java
+String size = n > 10 ? "large" : "small";
+```
+
+Write braces even when only one line follows. Without them, a second line looks as if it belongs to the `if`, but always runs.
+
+## Break it
+
+The program from the question gives this error:
+
+```text
+Main.java:1: error: the switch expression does not cover all possible input values
+```
+
+Add a `default`. With an `enum`, you can list all its values in place of `default`. Then the compiler finds every `switch` that needs a new case when you add a value. You will use this a lot in a later section.
+
+And a number is not a condition:
+
+```text
+Main.java:1: error: incompatible types: int cannot be converted to boolean
+```
+
+Write `if (n != 0)`.
+
+## Change it
+
+In the first example, change `case 6, 7` to `case 6, 7, 6`. The compiler says `duplicate case label`. A case can appear only once.
+
+## Check
+
+<Ask
+  final
+  ask="What is yield for?"
+  options={[
+    { text: 'It leaves the method with a value', why: 'That is return. Inside a switch expression, return is not even allowed.' },
+    { text: 'It goes on to the next case', why: 'With arrows, there is no way to go on to the next case.' },
+    { text: 'It gives the value of a case that has several lines', right: true, why: 'A case with one expression needs no yield. In braces, you must say which value is meant.' },
+  ]}
+/>

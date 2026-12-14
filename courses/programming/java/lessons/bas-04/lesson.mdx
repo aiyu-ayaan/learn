@@ -1,0 +1,107 @@
+---
+title: Floating point and BigDecimal
+question: Why does a shop not calculate prices with double?
+description: "See what a Java double really stores, and calculate money exactly with BigDecimal made from a text."
+map:
+  - idea: "`double`"
+    points: ["Stores the nearest number it can", "Good for measurements"]
+  - idea: "`BigDecimal`"
+    points: ["Stores decimal digits exactly", "Good for money", "Make it from a text"]
+  - idea: Comparing
+    points: ["`double`: is the difference small?", "`BigDecimal`: `compareTo`"]
+sources:
+  - { title: "BigDecimal (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html" }
+  - { title: "Floating-point types (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.2.3" }
+---
+import Floats from '../../../Floats.svelte';
+
+## Problem
+
+```java
+System.out.println(0.1 + 0.2);
+```
+
+```text
+0.30000000000000004
+```
+
+Ten cents and twenty cents should be thirty cents. A shop with a million sales a day cannot live with a little more or less.
+
+## Predict
+
+<Ask
+  ask="Where does the error come from?"
+  options={[
+    { text: 'From the addition, which is not exact', why: 'The addition is as exact as it can be. The two numbers were already not quite 0.1 and 0.2.' },
+    { text: 'From println, which prints too many digits', why: 'println shows what is stored, with as many digits as are needed.' },
+    { text: 'From storing 0.1 and 0.2', right: true, why: 'A double is a sum of halves, quarters, eighths and so on. 0.1 is not such a sum, so the nearest one is stored.' },
+  ]}
+/>
+
+## Watch it run
+
+<Floats client:visible wide="double" narrow="float" />
+
+## The rule
+
+<Rule>
+A `double` is the nearest number that can be stored. For money, use `BigDecimal`, and make it from a text.
+</Rule>
+
+## BigDecimal
+
+```java
+BigDecimal a = new BigDecimal("0.1");
+BigDecimal b = new BigDecimal("0.2");
+System.out.println(a.add(b));
+```
+
+This prints `0.3`. A `BigDecimal` stores the decimal digits and the place of the point. It is an object, so you write `add`, `subtract` and `multiply` in place of signs. It never changes: `a.add(b)` gives you a new one.
+
+The text matters. `new BigDecimal(0.1)` takes the `double`, with its error:
+
+```text
+0.1000000000000000055511151231257827021181583404541015625
+```
+
+Another good way for money: count cents in a `long`.
+
+## Comparing
+
+Two `double` values: `Math.abs(a - b) < 1e-9`.
+
+Two `BigDecimal` values: `a.compareTo(b) == 0`. With `equals`, `2.0` and `2.00` are different, because the number of digits counts too.
+
+## Break it
+
+```java
+new BigDecimal("10").divide(new BigDecimal("3"))
+```
+
+```text
+Exception in thread "main" java.lang.ArithmeticException: Non-terminating decimal expansion; no exact representable decimal result.
+```
+
+10 divided by 3 never ends, and `BigDecimal` does not cut it off in secret. Say how many digits you want, and how to round:
+
+```java
+new BigDecimal("10").divide(new BigDecimal("3"), 2, RoundingMode.HALF_UP)
+```
+
+This gives `3.33`.
+
+## Change it
+
+Print `1.0 / 0`. You get `Infinity`, and no exception. And `Double.NaN == Double.NaN` is `false`. Use `Double.isNaN(x)`.
+
+## Check
+
+<Ask
+  final
+  ask="Which line stores exactly 19.99?"
+  options={[
+    { text: 'double price = 19.99;', code: true, why: 'It stores the nearest number, which is not exactly 19.99.' },
+    { text: 'new BigDecimal("19.99")', code: true, right: true, why: 'The digits are read from the text, one by one.' },
+    { text: 'new BigDecimal(19.99)', code: true, why: 'The number in the brackets is a double, so the error is already there.' },
+  ]}
+/>

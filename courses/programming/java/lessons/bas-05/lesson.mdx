@@ -1,0 +1,87 @@
+---
+title: Casting and promotion
+question: How can 200 become -56?
+description: "Convert between Java number types: what happens silently, what needs a cast, and what a cast cuts off."
+map:
+  - idea: Widening
+    points: ["To a larger type", "Happens silently"]
+  - idea: Narrowing
+    points: ["To a smaller type", "Needs a cast: `(byte) n`", "Digits can be lost"]
+  - idea: Promotion
+    points: ["`byte`, `short`, `char` become `int`", "Before every calculation"]
+  - idea: "`b += 5`"
+    points: ["Contains a hidden cast"]
+sources:
+  - { title: "Conversions and contexts (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-5.html" }
+  - { title: "Compound assignment operators (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.26.2" }
+---
+import Cast from './Cast.svelte';
+
+## Problem
+
+You read a file byte by byte. One byte should be 200, and Java prints -56. Then you add two bytes, and Java says that the result does not fit into a byte, although 10 + 5 is surely small enough.
+
+## Predict
+
+<Ask
+  ask="byte b = 10; b = b + 5; What happens?"
+  options={[
+    { text: 'It does not compile', right: true, why: 'Java calculates b + 5 as an int, and an int does not go into a byte without a cast.' },
+    { text: 'b is 15', why: 'This is what b += 5 does. With b = b + 5, the compiler stops you.' },
+    { text: 'b is 15, with a warning', why: 'Java treats a possible loss of digits as an error, not as a warning.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cast client:visible />
+
+## The rule
+
+<Rule>
+To a larger type, Java converts silently. To a smaller one, you must write a **cast**, and bits or fractions are cut off.
+</Rule>
+
+A cast does not check anything. It means: I know what I am doing. To be told about a loss, use `Math.toIntExact(n)`, which throws an exception when a `long` does not fit.
+
+## Promotion
+
+Before a calculation, every `byte`, `short` and `char` becomes an `int`. If one side is a `long`, `float` or `double`, the other side is converted to that type.
+
+So `7 / 2` is 3, because both are `int`. And `7 / 2.0` is 3.5.
+
+`b += 5` works for a `byte`, because it means `b = (byte) (b + 5)`. The cast is hidden. That is comfortable, and dangerous: with `b` as 15, `b += 300` gives 59, without a word.
+
+## Why 200 is -56
+
+A `byte` goes from -128 to 127. The eight bits of 200 have a 1 in front, and for a `byte` this means a negative number. To read such a byte as 0 to 255, write `b & 0xFF`, or `Byte.toUnsignedInt(b)`.
+
+## Break it
+
+```java
+int n = 3.5;
+```
+
+```text
+Main.java:1: error: incompatible types: possible lossy conversion from double to int
+```
+
+"Lossy" means: something could get lost. Decide what you want: `(int) 3.5` cuts off and gives 3, `Math.round(3.5)` gives 4.
+
+One silent conversion can lose digits too: from `int` to `float`. `(float) 16777217` is `1.6777216E7`. A `float` has only about seven digits.
+
+## Change it
+
+Write `(int) Double.NaN`. It gives `0`. "Not a number" has no whole number that fits better.
+
+## Check
+
+<Ask
+  final
+  ask="int sum = 7; int count = 2; What does (double) sum / count give?"
+  options={[
+    { text: '3.0', why: 'That would be (double) (sum / count), where the whole numbers are divided first.' },
+    { text: '3.5', right: true, why: 'The cast belongs to sum only. Then count becomes a double too, and the division keeps its fraction.' },
+    { text: 'It does not compile', why: 'An int and a double may be mixed. The int is converted silently.' },
+  ]}
+/>
