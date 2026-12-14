@@ -39,6 +39,7 @@ h3 { font-size: 1.2rem; }
 p { margin: 0; max-width: 68ch; text-wrap: pretty; }
 code, pre, .mono { font-family: var(--code); font-variant-ligatures: none; }
 code { font-size: 0.95em; }
+code, .mono { overflow-wrap: break-word; }
 pre { margin: 0; font-size: 1rem; line-height: 1.6; overflow-x: auto; }
 a { color: inherit; text-underline-offset: 0.2em; text-decoration-color: var(--off); }
 a:hover { text-decoration-color: currentColor; }
