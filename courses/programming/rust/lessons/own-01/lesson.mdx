@@ -1,0 +1,110 @@
+---
+title: A String in memory
+question: A text can grow. How does a variable of fixed size hold it?
+description: The pointer, length and capacity of a String, and what happens when it grows.
+map:
+  - idea: On the stack
+    points: ["Always 24 bytes", "`ptr`, `len`, `cap`"]
+  - idea: On the heap
+    points: ["The letters, as UTF-8 bytes"]
+  - idea: "`len`"
+    points: ["Bytes in use"]
+  - idea: "`cap`"
+    points: ["Bytes reserved", "Never smaller than `len`"]
+  - idea: Growing
+    points: ["Ask for a larger piece", "Copy, then free the old one"]
+sources:
+  - { title: "The String type (The Rust book)", url: "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html#the-string-type" }
+  - { title: "String: representation (standard library)", url: "https://doc.rust-lang.org/std/string/struct.String.html#representation" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A frame on the stack needs fixed sizes. Text has no fixed size: a name can have 2 letters or 200, and it can grow. `String` solves this by splitting itself in two.
+
+```rust
+fn main() {
+    let mut s = String::from("hi");
+    s.push_str(" there");
+    println!("{s}");
+}
+```
+
+## Predict
+
+<Ask
+  ask="How much space does s take on the stack after line 3?"
+  options={[
+    { text: '8 bytes, one for each letter', why: 'The 8 letters are on the heap, not in the variable.' },
+    { text: 'The same as before', right: true, why: 'The variable holds an address and two numbers. Their size does not depend on the text.' },
+    { text: 'Four times more', why: 'Only the heap part grew.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="A String grows" />
+
+- `ptr` is the address of the first letter.
+- `len` is how many bytes are in use.
+- `cap`, the capacity, is how many bytes are reserved.
+
+## The rule
+
+<Rule>
+A `String` is 24 bytes on the stack that describe and own a piece of the heap.
+</Rule>
+
+## Why have both a length and a capacity
+
+Asking the heap for memory takes time. When a `String` runs out of room, it asks for more than it needs now: at least twice the old capacity. Then the next few letters need no new request. The spare bytes are counted in `cap`, but not in `len`.
+
+If you know the size in advance, ask once with `String::with_capacity(100)`.
+
+## Break it
+
+Forget `mut`, and `push_str` is refused.
+
+```text
+error[E0596]: cannot borrow `s` as mutable, as it is not declared as mutable
+ --> main.rs:3:5
+  |
+3 |     s.push_str(" there");
+  |     ^ cannot borrow as mutable
+  |
+help: consider changing this to be mutable
+  |
+2 |     let mut s = String::from("hi");
+  |         +++
+```
+
+`push_str` changes `ptr`, `len` and `cap`, so the variable has to allow changes.
+
+## Change it
+
+Print the numbers yourself. With Rust 1.100.1, this prints `2 2`, then `8 8`, then `24`:
+
+```rust
+fn main() {
+    let mut s = String::from("hi");
+    println!("{} {}", s.len(), s.capacity());
+    s.push_str(" there");
+    println!("{} {}", s.len(), s.capacity());
+    println!("{}", size_of::<String>());
+}
+```
+
+Add one more letter with `s.push('!')`, and print again. Which of the two numbers grows by one, and which grows by more?
+
+## Check
+
+<Ask
+  final
+  ask="A String has len 5 and cap 12. You push 3 letters. What happens on the heap?"
+  options={[
+    { text: 'A larger piece is requested, and the letters are copied', why: 'That is needed only when the new length is larger than the capacity.' },
+    { text: 'Nothing, because the stack part holds them', why: 'Letters are never in the stack part.' },
+    { text: 'The letters are written into the spare bytes', right: true, why: '5 + 3 = 8, and 12 bytes are reserved. Only len changes.' },
+  ]}
+/>

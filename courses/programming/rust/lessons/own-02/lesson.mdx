@@ -1,0 +1,106 @@
+---
+title: One owner, one scope
+question: Nobody wrote "free this memory". Who does it, and when?
+description: Scopes, owners, and how Rust frees memory at the closing brace.
+map:
+  - idea: Owner
+    points: ["Each value has one", "Usually a variable"]
+  - idea: Scope
+    points: ["From the `let` to the closing brace"]
+  - idea: Drop
+    points: ["Runs at the closing brace", "Frees what the value owns"]
+  - idea: Result
+    points: ["No forgotten memory in normal code", "No garbage collector"]
+sources:
+  - { title: "Ownership rules and variable scope (The Rust book)", url: "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html#ownership-rules" }
+  - { title: "Destructors (The Rust Reference)", url: "https://doc.rust-lang.org/reference/destructors.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Heap memory has to be given back. Free it too late, and the program uses more and more memory. Free it too early, and the program reads something that is gone. Free it twice, and the heap is damaged.
+
+Some languages leave this to you. Others run a garbage collector that looks for unused memory while your program works. Rust does neither.
+
+## Predict
+
+```rust
+fn main() {
+    let outer = String::from("outer");
+    {
+        let inner = String::from("inner");
+        println!("{inner}");
+    }
+    println!("{outer}");
+}
+```
+
+<Ask
+  ask="When are the letters of inner freed?"
+  options={[
+    { text: 'At the brace on line 6', right: true, why: 'inner was made inside that block, so it ends with the block.' },
+    { text: 'At the end of main', why: 'That is when outer is freed. inner belongs to the smaller block.' },
+    { text: 'Some time later, when memory is needed', why: 'A garbage collector works like this. In Rust the place is fixed, and you can point at it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Two scopes, two frees" />
+
+The part of the program where a variable can be used is its **scope**. Scopes are drawn with braces.
+
+## The rule
+
+<Rule>
+Each value has one owner. When the owner goes out of scope, the value is dropped.
+</Rule>
+
+## What drop does
+
+At the closing brace, the compiler adds a call to a piece of code named `drop`. For a `String`, it frees the letters. For a file, it closes the file. For a lock, it opens the lock. You will meet this idea again in section 11.
+
+When several variables end at the same brace, they are dropped in the opposite order: the last one made goes first.
+
+## Break it
+
+Use `inner` after its block, and the name no longer exists.
+
+```text
+error[E0425]: cannot find value `inner` in this scope
+ --> main.rs:7:16
+  |
+7 |     println!("{inner}");
+  |                ^^^^^
+  |
+help: the binding `inner` is available in a different scope in the same function
+ --> main.rs:4:13
+  |
+4 |         let inner = String::from("inner");
+  |             ^^^^^
+```
+
+The help text names the real cause: there is a variable with this name, but in another scope.
+
+## Change it
+
+Move the line `let inner = ...` above the opening brace on line 3. Now `inner` belongs to `main`, and line 7 can use it. Its letters are freed later, at the last brace.
+
+## Check
+
+<Ask
+  final
+  code
+  ask="Press the line where the letters of outer are freed."
+  options={[
+    { text: 'fn main() {', why: 'outer does not exist yet.' },
+    { text: '    let outer = String::from("outer");', why: 'Here the memory is requested.' },
+    { text: '    {', why: 'A new scope starts. Nothing ends.' },
+    { text: '        let inner = String::from("inner");', why: 'This line makes inner. It does not touch outer.' },
+    { text: '        println!("{inner}");', why: 'Reading inner changes nothing on the heap.' },
+    { text: '    }', why: 'Only inner ends here.' },
+    { text: '    println!("{outer}");', why: 'outer is still needed on this line.' },
+    { text: '}', right: true, why: 'The scope of outer ends at the last brace of main.' },
+  ]}
+/>
