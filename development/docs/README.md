@@ -1,6 +1,6 @@
 # Learn: project documents
 
-A website that teaches programming with interactive memory drawings and animation. Rust is the first course. Research was done on 2026-12-14, and development has not started.
+A website that teaches programming with interactive memory drawings and animation. Rust is the first course. Research was done on 2026-12-14, and phase 0 was built the same day.
 
 | Document | Answers |
 | --- | --- |
@@ -9,6 +9,7 @@ A website that teaches programming with interactive memory drawings and animatio
 | [03-learning-and-design.md](03-learning-and-design.md) | Lesson template, types of animation, visual direction |
 | [04-curriculum.md](04-curriculum.md) | All 240 Rust lessons and the visual each one needs |
 | [05-coverage.md](05-coverage.md) | Official Rust documentation mapped to lessons, and what was not checked |
+| [06-phase-0-results.md](06-phase-0-results.md) | What the first experiments proved, with numbers |
 | [../TODO.md](../TODO.md) | Open decisions, phases and tasks |
 
 ## The plan in short

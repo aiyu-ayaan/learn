@@ -1,15 +1,15 @@
 # TODO
 
-Status on 2026-12-14: research finished, development not started. Documents: [docs/README.md](docs/README.md).
+Status on 2026-12-14: research finished, phase 0 waiting for approval. Documents: [docs/README.md](docs/README.md).
 
 ## Decisions needed from you
 
-Development waits for these.
+Phase 0 was built on the proposed answers. Phase 1 waits for your confirmation.
 
 - [ ] **Where Rust is used.** Proposed: Rust for build tools and the later API, Astro and Svelte for the interface. The alternative is an all-Rust interface with Leptos.
 - [ ] **Role of HyperFrames.** You asked for animation with HyperFrames. Proposed: use it for about 29 short clips, and Svelte for every animation the learner controls. Each live HyperFrames player is an iframe with about 283 KB of runtime, and it plays a timeline instead of tracking program state. The alternative is live HyperFrames players on trace lessons too.
 - [ ] **Running code.** Proposed: the official Rust Playground at launch, our own runner later.
-- [ ] **Visual direction.** Proposed: paper on a cutting mat. Approve it from mockups in phase 0.
+- [ ] **Visual direction.** Dark theme with paper on a cutting mat. Approve it from the pages in `site/`.
 - [ ] **First release.** Proposed: units 0 to 4 (62 lessons), released one unit at a time.
 - [ ] **Name and domain.** Not chosen.
 - [x] **GitHub repository.** Private repository `aiyu-ayaan/learn`. Phases are tracked on the dev board.
@@ -28,14 +28,14 @@ Development waits for these.
 
 ## Phase 0: Prove the risky parts
 
-Small throwaway experiments. Each one ends with a written result in `docs/`.
+Small throwaway experiments. Results: [docs/06-phase-0-results.md](docs/06-phase-0-results.md).
 
-- [ ] Run Aquascope on 15 real lesson snippets. Record which ones work. If fewer than 10 work, plan for mostly hand-written traces
-- [ ] Draw one trace (`own-03`) in Svelte on desktop and phone
-- [ ] Render one 30-second HyperFrames clip in the same visual style. Note the time it took and the file size
-- [ ] Mock up the home page, a lesson and the course map with `/frontend-design:frontend-design`
+- [x] Run Aquascope on 15 real lesson snippets. Record which ones work. If fewer than 10 work, plan for mostly hand-written traces
+- [x] Draw one trace (`own-03`) in Svelte on desktop and phone
+- [x] Render one 30-second HyperFrames clip in the same visual style. Note the time it took and the file size
+- [x] Mock up the home page, a lesson and the course map with `/frontend-design:frontend-design`
 - [ ] Ask the Rust Playground maintainers whether this use is welcome
-- [ ] Update local Rust from 1.99.1 to the current stable release
+- [x] Update local Rust from 1.99.1 to the current stable release
 
 **Done when:** the trace approach is confirmed and you have approved the mockups.
 

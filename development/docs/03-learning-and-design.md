@@ -1,6 +1,6 @@
 # Learning design, animation and interface
 
-Status: proposal. The visual direction needs your approval from real mockups before it is built.
+Status: built as real pages in phase 0. Approval of the visual direction is still open.
 
 ## Lesson template
 
@@ -102,19 +102,31 @@ Colour is never the only signal. Owner is a tab, shared is a dotted edge, and mu
 
 ### Colours
 
+The site is dark. Values in memory stay white paper, so they are the brightest thing on the page.
+
 | Name | Value | Use | Contrast |
 | --- | --- | --- | --- |
-| Mat | `#1E4F49` | Memory surfaces only | 8.2 with Page |
-| Page | `#EEF2F1` | Page background | |
-| Ink | `#14242B` | Text | 14.1 on Page |
-| Card | `#FFFFFF` | Values | 16.0 with Ink |
-| Owner yellow | `#F5C431` | Ownership | 5.7 on Mat, only 1.6 on Card |
-| Shared blue | `#2860B8` | `&T` and links | 5.4 on Page |
-| Mutable pink | `#C42A66` | `&mut T` | 4.8 on Page |
+| Page | `#0F1B20` | Page background | |
+| Panel | `#17272E` | Sections, header, footer | |
+| Raised | `#223841` | Current line, answer buttons | |
+| Ink | `#E8EFED` | Text | 15.0 on Page, 13.2 on Panel |
+| Soft ink | `#A9BABB` | Secondary text | 7.6 on Panel |
+| Link | `#A9CBFF` | Links and focus | 9.3 on Panel |
+| Mat | `#1E4F49` | Heap memory only | 9.3 with white |
+| Sheet | `#10292B` | Stack frames | 7.6 with Soft ink |
+| Paper | `#F6F8F7` | Values | 14.9 with `#14242B` text |
+| Owner yellow | `#F5C431` | Ownership | 5.6 on Mat, 9.3 on Sheet |
+| Shared blue | `#2860B8`, on the mat `#A9CBFF` | `&T` | |
+| Mutable pink | `#C42A66`, on the mat `#FFB0CC` | `&mut T` | |
 
-On the mat itself, blue and pink need lighter forms: `#A9CBFF` (5.6) and `#FFB0CC` (5.4). The yellow tab sits partly on a white card, so it always has an Ink outline. These ratios were calculated. Dark mode is not designed yet. It needs its own palette, not inverted colours.
+The yellow tab has a dark outline where it meets white paper. These ratios were calculated. There is no light theme.
 
-Yellow, blue and pink always mean ownership and borrowing. They are not used for decoration. Green and red are not the only marks for right and wrong answers.
+Yellow and pink always mean ownership and borrowing. They are not used for decoration. Green and red are not the only marks for right and wrong answers.
+
+### Sections
+
+- **Lesson:** each step of the template is its own panel with a heading. A list of the steps stays in view on wide screens.
+- **Home and course map:** full-width bands that alternate between Page and Panel.
 
 ### Type
 
@@ -145,7 +157,7 @@ Body text 18 px, line height 1.6, at most 70 characters per line. Code 16 px. Tu
 ### Review against common design habits
 
 - A first idea of rust orange on cream was dropped, because it is the obvious choice for Rust and a very common look.
-- A dark page with a neon accent was dropped. It suits developer tools more than long reading.
+- The page is dark by the owner's choice. It uses deep blue-green, not black, and has no neon accent.
 - Rounded card grids are avoided. Here, a card always means a value in memory.
 - The risk is the paper style becoming decoration. Keep texture off and shadows minimal, and use the objects only for their meaning.
 
