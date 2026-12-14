@@ -1,0 +1,111 @@
+---
+title: Aliasing or mutation, never both
+question: Why does Rust refuse a reader and a writer at the same time, even on one line of simple code?
+description: See a Vec move its numbers while a reference still points at the old place, and why Rust forbids it.
+map:
+  - idea: Aliasing
+    points: ["Several ways to reach one value", "Fine while nobody changes it"]
+  - idea: Mutation
+    points: ["Changing a value", "Fine with one way to reach it"]
+  - idea: Both together
+    points: ["`push` can move the numbers", "An old reference would read freed memory"]
+  - idea: The error
+    points: ["`E0502`: reader and writer", "Use the reader before the change"]
+sources:
+  - { title: The rules of references (The Rust book), url: "https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html#the-rules-of-references" }
+  - { title: "Capacity and reallocation, Vec (standard library)", url: "https://doc.rust-lang.org/std/vec/struct.Vec.html#capacity-and-reallocation" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A `Vec` is a list that can grow. Keep a reference to its first number, then add one at the end:
+
+```rust
+fn main() {
+    let mut v = vec![1, 2];
+    let first = &v[0];
+    v.push(3);
+    println!("{first}");
+}
+```
+
+Adding at the end does not touch the first number. Still, Rust refuses this program. Similar code compiles in C++, and it is a famous source of crashes.
+
+## Predict
+
+<Ask
+  ask="What can go wrong with first when you push a third number?"
+  options={[
+    { text: 'The first number may become 3', why: 'push adds at the end. The value of the first number does not change.' },
+    { text: 'Nothing, Rust is too careful', why: 'It looks harmless, because the danger is not in the numbers. It is in where they are.' },
+    { text: 'All numbers may move to another place', right: true, why: 'If there is no room after them, the list needs a larger place. The old one is freed, and first still holds the old address.' },
+  ]}
+/>
+
+## Watch it run
+
+This program is allowed, because `first` is used before the change. Watch `first` at step 4.
+
+<Trace traces={traces} name="A Vec that grows" start={0} />
+
+## The rule
+
+<Rule>
+At any moment, a value has many readers or one writer. Never both.
+</Rule>
+
+Having several ways to reach one value is called **aliasing**. Aliasing is fine, and changing is fine. Only the two together are dangerous.
+
+## Break it
+
+```text
+error[E0502]: cannot borrow `v` as mutable because it is also borrowed as immutable
+ --> main.rs:4:5
+  |
+3 |     let first = &v[0];
+  |                  - immutable borrow occurs here
+4 |     v.push(3);
+  |     ^^^^^^^^^ mutable borrow occurs here
+5 |     println!("{first}");
+  |                ----- immutable borrow later used here
+```
+
+*Immutable borrow* is another name for a shared reference. `v.push(3)` needs `&mut v`, and `first` is still needed on line 5.
+
+Can you avoid the error by reserving enough room?
+
+```rust
+let mut v = Vec::with_capacity(10);
+v.push(1);
+let first = &v[0];
+v.push(3);
+println!("{first}");
+```
+
+No. You get the same `E0502`. The compiler does not know how much room there is, because capacity exists only at run time. It checks the rule, and the rule is safe in every case.
+
+## The same rule elsewhere
+
+This rule also stops you from adding to a list while you loop over it. With several threads, it stops one thread from changing a value that another one reads. You learn it once, and it protects you in many places.
+
+## Change it
+
+Change the program that fails in two ways:
+
+1. Move `println!("{first}");` above `v.push(3);`. The reader is done before the writer starts.
+2. Write `let first = v[0];`, without `&`. Now `first` is a copy of the number, and it does not care where the list lives.
+
+Both print `1`.
+
+## Check
+
+<Ask
+  final
+  ask="Which program is refused?"
+  options={[
+    { text: 'Two shared references to v, both printed', why: 'Two readers are fine, because nobody changes v.' },
+    { text: 'A shared reference to v[0], then v.clear(), then the reference is printed', right: true, why: 'clear changes v while a reader is still needed later. It is the same conflict as with push.' },
+    { text: 'A shared reference to v[0] is printed, then v.clear()', why: 'The reader is finished before the change, so there is no overlap.' },
+  ]}
+/>

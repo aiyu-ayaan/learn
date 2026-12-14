@@ -1,0 +1,128 @@
+---
+title: Drop order and temporaries
+question: Several values end at the same brace. Which one goes first?
+description: The order in which Rust drops variables, when values without a name end, and what the 2024 edition changed.
+map:
+  - idea: Variables
+    points: ["Last made, first dropped"]
+  - idea: Fields of a struct
+    points: ["In the order you wrote them"]
+  - idea: Temporaries
+    points: ["Values without a name", "End at the semicolon"]
+  - idea: Names that matter
+    points: ["`_x` keeps the value", "`_` does not"]
+  - idea: Earlier
+    points: ["`drop(x)`"]
+sources:
+  - { title: Destructors (The Rust Reference), url: "https://doc.rust-lang.org/reference/destructors.html" }
+  - { title: "Tail expression temporary scope (Edition guide)", url: "https://doc.rust-lang.org/edition-guide/rust-2024/temporary-tail-expr-scope.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Some values do more at their end than free memory. A file is closed. A lock is opened, so that another thread can go on. Then it matters *when* this happens, and in which order.
+
+To make it visible, this program gives a type its own last words. The function `drop` runs when a `Loud` ends:
+
+```rust
+struct Loud(char);
+
+impl Drop for Loud {
+    fn drop(&mut self) {
+        println!("drop {}", self.0);
+    }
+}
+```
+
+## Predict
+
+```rust
+let _a = Loud('a');
+let _b = Loud('b');
+```
+
+<Ask
+  ask="Both variables end at the same closing brace. What is printed first?"
+  options={[
+    { text: 'drop b', right: true, why: 'The variable made last goes first. A later variable may borrow from an earlier one, so the earlier one has to stay longer.' },
+    { text: 'drop a', why: 'It was made first, but _b could hold a reference to it. So _a must end last.' },
+    { text: 'It can differ each time', why: 'The order is fixed by the language. You can rely on it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Drop order" />
+
+## The rule
+
+<Rule>
+Variables are dropped in the opposite order of their creation. A value without a name is dropped at the end of its statement.
+</Rule>
+
+## Temporaries
+
+A value that you never give a name is a **temporary**. In `read_file().len()`, the text of the file is a temporary. It is dropped at the semicolon.
+
+One small sign makes a large difference here:
+
+| Code | When the value ends |
+| --- | --- |
+| `let _a = Loud('a');` | At the end of the scope. `_a` is a real variable |
+| `let _ = Loud('a');` | At the semicolon. `_` is not a variable |
+| `Loud('a');` | At the semicolon |
+
+A lock in `let _ = ...` is opened again at once, and protects nothing. Give it a name.
+
+The fields of a struct are dropped in the order in which you wrote them, from first to last. That is the opposite of variables.
+
+## Break it
+
+The last line of a function can make a temporary too. Here `borrow()` returns one that looks at `text`:
+
+```rust
+use std::cell::RefCell;
+
+fn length() -> usize {
+    let text = RefCell::new(String::from("hi"));
+    text.borrow().len()
+}
+```
+
+In the 2021 edition, this was refused:
+
+```text
+error[E0597]: `text` does not live long enough
+ --> main.rs:5:5
+  |
+4 |     let text = RefCell::new(String::from("hi"));
+  |         ---- binding `text` declared here
+5 |     text.borrow().len()
+  |     ^^^^---------
+  |     |
+  |     borrowed value does not live long enough
+  |     a temporary with access to the borrow is created here ...
+6 | }
+  | -
+  | |
+  | `text` dropped here while still borrowed
+```
+
+The temporary of the last line ended *after* the variables, so for a moment it looked at a value that was gone. In the **2024 edition**, temporaries of the last line end first, and the same code compiles. If you see this error, look at `edition` in `Cargo.toml`. Section 9 explains `RefCell`.
+
+## Change it
+
+Add `drop(_a);` before the last `println!`. Now the output starts with `drop t`, `drop a`. `drop` takes ownership, so `_a` ends there. Using it afterwards would be `E0382`, as after any other move.
+
+## Check
+
+<Ask
+  final
+  ask="You write let _ = open_lock(); and then change shared data. Is the data protected?"
+  options={[
+    { text: 'Yes, until the end of the scope', why: 'That would be so for let _lock = open_lock();. A plain _ does not keep the value.' },
+    { text: 'No, the lock is already gone', right: true, why: '_ is not a variable, so the value is dropped at the semicolon. One letter after the _ would fix it.' },
+    { text: 'Yes, until the next use of _', why: '_ cannot be used. It only says that you do not want the value.' },
+  ]}
+/>

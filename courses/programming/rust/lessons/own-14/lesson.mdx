@@ -1,0 +1,117 @@
+---
+title: Fixing common borrow errors
+question: The compiler refuses your program. Which fix do you try first?
+description: Four ways to fix borrow checker errors in Rust, tried on three programs that everyone writes sooner or later.
+map:
+  - idea: 1. End the loan earlier
+    points: ["Move the last use up", "Costs nothing"]
+  - idea: 2. Take a copy
+    points: ["`let x = v[0];` for numbers", "`.clone()` for small things"]
+  - idea: 3. Change the order
+    points: ["Read everything, then write"]
+  - idea: 4. Borrow less
+    points: ["One field, not all of `self`", "An index, not a reference"]
+  - idea: What does not help
+    points: ["Turning `&` into `&mut`"]
+sources:
+  - { title: "Error E0502 (Rust error index)", url: "https://doc.rust-lang.org/error_codes/E0502.html" }
+  - { title: "Error E0499 (Rust error index)", url: "https://doc.rust-lang.org/error_codes/E0499.html" }
+---
+import Fixes from './Fixes.svelte';
+
+## Problem
+
+You know the rules now, and you will still meet these errors every week. Experienced Rust programmers do too. The difference is that they know a few standard ways out.
+
+Guessing is not one of them. Adding `&`, `mut` and `clone` until it compiles takes long, and teaches nothing.
+
+## Predict
+
+```rust
+let mut names = vec![String::from("Ana"), String::from("Bo")];
+for name in &names {
+    if name == "Bo" {
+        names.push(String::from("Cy"));
+    }
+}
+```
+
+<Ask
+  ask="Rust refuses line 4. Will it help to loop over &mut names?"
+  options={[
+    { text: 'Yes, then the loop may change the list', why: 'The loop may then change each name. But push needs the whole list, and the loop is still holding it.' },
+    { text: 'No', right: true, why: 'It makes the conflict worse: now there are two writers. The problem is that the two loans overlap, not their kind.' },
+    { text: 'Only if the list is empty', why: 'The compiler decides before the program runs. It does not know what is in the list.' },
+  ]}
+/>
+
+## Watch it run
+
+Three programs that Rust refuses. For each fix, decide first if it will compile.
+
+<Fixes client:visible />
+
+## The rule
+
+<Rule>
+Find where the loan is used for the last time. Then end it earlier, copy what you need, change the order, or borrow less.
+</Rule>
+
+## Four questions
+
+Ask these in order, and stop at the first *yes*:
+
+1. **Can I use the reference earlier?** Move the line up.
+2. **Do I need a reference at all?** A number can be copied. A short text can be cloned.
+3. **Can I read first and write after?** Put the answer in a variable, then make the change.
+4. **Am I borrowing too much?** Use one field in place of a method on `self`, or an index in place of a reference.
+
+## Break it
+
+Cloning can bring a new error, when the clone has no owner:
+
+```rust
+let scores = vec![3, 5];
+let last = scores.clone().last().unwrap();
+println!("{last}");
+```
+
+```text
+error[E0716]: temporary value dropped while borrowed
+ --> main.rs:3:16
+  |
+3 |     let last = scores.clone().last().unwrap();
+  |                ^^^^^^^^^^^^^^                - temporary value is freed at the end of this statement
+  |                |
+  |                creates a temporary value which is freed while still in use
+4 |     println!("{last}");
+  |                ---- borrow later used here
+```
+
+The clone is made, has no name, and is gone at the end of the line. `last` would point at nothing. Give the clone a variable of its own, or leave out `clone`: here nobody changes `scores`, so there was no conflict to begin with.
+
+## Change it
+
+Write this function, and let the compiler refuse it. It adds a 0 to the list, and then the number that was the largest:
+
+```rust
+fn add_largest(list: &mut Vec<i32>) {
+    let largest = list.iter().max().unwrap();
+    list.push(0);
+    list.push(*largest);
+}
+```
+
+Then fix it with question 2. Write `let largest = *list.iter().max().unwrap();` and `list.push(largest);`. The `*` takes the number out, so no reference is left. For `[1, 2]` you get `[1, 2, 0, 2]`.
+
+## Check
+
+<Ask
+  final
+  ask="self.log(&self.name) is refused, because log takes &mut self. What is the best first try?"
+  options={[
+    { text: 'Change &self.name to &mut self.name', why: 'The two loans still overlap, and now both want to write.' },
+    { text: 'Clone the whole self', why: 'That copies everything, and log would then change the copy.' },
+    { text: 'let name = self.name.clone(); and then self.log(&name)', right: true, why: 'name has its own text, so self is free. Later you may find that log does not need all of self.' },
+  ]}
+/>

@@ -1,0 +1,121 @@
+---
+title: Dangling references
+question: What happens to a reference when the value it points to is gone?
+description: Why Rust refuses to return a reference to a local variable, and what to return instead.
+map:
+  - idea: Dangling reference
+    points: ["Points to memory that is gone", "Cannot happen in safe Rust"]
+  - idea: From a function
+    points: ["Its variables end with it", "A reference to one is `E0515`"]
+  - idea: From a block
+    points: ["The value ends at the brace", "Using the reference later is `E0597`"]
+  - idea: The way out
+    points: ["Return the value itself", "Or a reference you were given"]
+sources:
+  - { title: Dangling references (The Rust book), url: "https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html#dangling-references" }
+  - { title: "Error E0515 (Rust error index)", url: "https://doc.rust-lang.org/error_codes/E0515.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A function makes a label for a user. Passing references around worked well so far, so you return one:
+
+```rust
+fn label(id: &u32) -> &str {
+    let text = format!("user {id}");
+    &text
+}
+```
+
+`&str` is a reference to text. The next lesson explains it. Here only the `&` matters: the function returns an address.
+
+## Predict
+
+<Ask
+  ask="Where do the letters go when label returns?"
+  options={[
+    { text: 'They are freed', right: true, why: 'text owns them, and text ends with the function. The returned address would point at freed memory.' },
+    { text: 'They stay, because a reference to them exists', why: 'That is how it works in languages with a garbage collector. In Rust, a reference never keeps a value alive.' },
+    { text: 'They move to main with the reference', why: 'A reference carries an address, and nothing else.' },
+  ]}
+/>
+
+## Watch it run
+
+This is the version that works. It returns the `String` itself. Watch the frame of `label` at step 4.
+
+<Trace traces={traces} name="Returning a String" />
+
+A reference to a value that is gone is called a **dangling reference**. In C and C++ it compiles, and the program may crash, or print someone else's data. In safe Rust it cannot happen.
+
+## The rule
+
+<Rule>
+A reference must never outlive its value. If a function makes a value, it returns the value.
+</Rule>
+
+## Break it
+
+The program from the beginning:
+
+```text
+error[E0515]: cannot return reference to local variable `text`
+ --> main.rs:3:5
+  |
+3 |     &text
+  |     ^^^^^ returns a reference to data owned by the current function
+```
+
+The same can happen with a block, without any function:
+
+```rust
+let r;
+{
+    let x = 5;
+    r = &x;
+}
+println!("{r}");
+```
+
+```text
+error[E0597]: `x` does not live long enough
+ --> main.rs:5:13
+  |
+4 |         let x = 5;
+  |             - binding `x` declared here
+5 |         r = &x;
+  |             ^^ borrowed value does not live long enough
+6 |     }
+  |     - `x` dropped here while still borrowed
+7 |     println!("{r}");
+  |                - borrow later used here
+```
+
+*Does not live long enough* means: the value ends while someone still wants to look at it. Move `println!` into the block, or move `x` out of it.
+
+## When returning a reference is fine
+
+A function may return a reference to something it was *given*. The value belongs to the caller, so it is still there afterwards:
+
+```rust
+fn first(list: &Vec<String>) -> &String {
+    &list[0]
+}
+```
+
+## Change it
+
+Fix `label` yourself: change the return type to `String`, and the last line to `text`. Is the move slow? No. Only the 24 bytes on the stack can be copied, and the letters stay where they are.
+
+## Check
+
+<Ask
+  final
+  ask="Which function can Rust accept?"
+  options={[
+    { text: 'It makes a Vec and returns a reference to it', why: 'The Vec ends with the function. This is E0515.' },
+    { text: 'It makes a number and returns a reference to it', why: 'Numbers are local variables too. Their place on the stack is gone after the call.' },
+    { text: 'It gets a reference to a Vec and returns a reference to its last item', right: true, why: 'The Vec belongs to the caller and is still there after the call.' },
+  ]}
+/>

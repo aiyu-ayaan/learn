@@ -1,0 +1,110 @@
+---
+title: Mutable references
+question: How can a function change your value without taking it from you?
+description: Change a borrowed Rust value through a mutable reference, and why there can be only one at a time.
+map:
+  - idea: "`&mut s`"
+    points: ["Lends `s` for reading and writing", "`s` must be declared with `mut`"]
+  - idea: One at a time
+    points: ["A second `&mut` is `E0499`", "No readers in the meantime"]
+  - idea: When it ends
+    points: ["After its last use", "Then `s` is free again"]
+  - idea: "`*r`"
+    points: ["The value behind the reference", "`*r = 5` replaces it"]
+sources:
+  - { title: Mutable references (The Rust book), url: "https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html#mutable-references" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A function should add `!` to a text. With `&String` it may only read. With `String` it takes the text away from you. You need a third way: let it change *your* text, and keep the text.
+
+```rust
+add_mark(&mut s);
+```
+
+## Predict
+
+```rust
+let mut s = String::from("hi");
+let a = &mut s;
+let b = &mut s;
+a.push('!');
+b.push('?');
+```
+
+<Ask
+  ask="Two references that may both change s. What does Rust say?"
+  options={[
+    { text: 'Fine, the text is now hi!?', why: 'That would be the result in many languages. Rust does not allow two writers at the same time, even when the order looks harmless.' },
+    { text: 'It refuses at compile time', right: true, why: 'There may be one mutable reference at a time. a is still needed on line 4, so b cannot exist on line 3.' },
+    { text: 'It stops while running, at line 5', why: 'The check happens while compiling. The finished program contains no test for this.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Mutable references" focus={1} />
+
+## The rule
+
+<Rule>
+`&mut T` lets you change a value that someone else owns. While it is in use, it is the only way to reach that value.
+</Rule>
+
+## Why only one
+
+Think of what `push` may do. When the text has no room left, the letters can move to a new place. Another reference to the old place would then point at freed memory. With one writer and no readers, nobody can be surprised. The next lesson shows this in memory.
+
+## Break it
+
+The program from the question above:
+
+```text
+error[E0499]: cannot borrow `s` as mutable more than once at a time
+ --> main.rs:4:13
+  |
+3 |     let a = &mut s;
+  |             ------ first mutable borrow occurs here
+4 |     let b = &mut s;
+  |             ^^^^^^ second mutable borrow occurs here
+5 |     a.push('!');
+  |     - first borrow later used here
+```
+
+Read the three marks in order: the first loan starts, the second one starts, and the first is *still needed later*. The third mark is the key. Put `a.push('!');` before `let b`, and the program compiles, because `a` is finished by then.
+
+## Change numbers too
+
+For a simple value, use `*` to reach what is behind the reference:
+
+```rust
+fn add_one(n: &mut i32) {
+    *n += 1;
+}
+
+fn main() {
+    let mut count = 1;
+    add_one(&mut count);
+    println!("{count}"); // 2
+}
+```
+
+`n` is an address. `*n` is the number at that address. With `text.push('!')` you did not need the `*`, because a method call adds it for you.
+
+## Change it
+
+Remove `mut` from `let mut s` in the first program. The compiler reports `E0596` and shows where to add it. You need `mut` twice: on the variable, to allow changes at all, and in `&mut s`, to lend that right.
+
+## Check
+
+<Ask
+  final
+  ask="Which call can change your variable v?"
+  options={[
+    { text: 'total(&v)', why: 'A shared reference only allows reading.' },
+    { text: 'sort(&mut v)', right: true, why: 'You can see it at the call: &mut lends v for writing.' },
+    { text: 'total(v.clone())', why: 'The function gets its own copy. Your v stays as it is.' },
+  ]}
+/>

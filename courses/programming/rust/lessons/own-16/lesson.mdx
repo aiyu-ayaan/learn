@@ -1,0 +1,142 @@
+---
+title: "Project: text tools"
+question: Can you write functions that read and change text, and choose the right kind of borrow each time?
+description: Build a first word, longest line and in-place cleanup function in Rust, with tests.
+map:
+  - idea: Read a text
+    points: ["Take `&str`", "It works for every kind of text"]
+  - idea: Return a part
+    points: ["Return `&str`", "No letter is copied"]
+  - idea: Change a text
+    points: ["Take `&mut String`", "The caller keeps it"]
+  - idea: Tests
+    points: ["`#[test]` above a function", "`cargo test` runs them all"]
+sources:
+  - { title: The slice type (The Rust book), url: "https://doc.rust-lang.org/book/ch04-03-slices.html" }
+  - { title: "String (standard library)", url: "https://doc.rust-lang.org/std/string/struct.String.html" }
+---
+
+## Problem
+
+You write three small tools for text:
+
+1. Find the first word.
+2. Find the longest line.
+3. Remove double spaces, without making a new text.
+
+For each one, decide before you write: does it read, take, or change? The signature follows from that.
+
+## Step 1: the first word
+
+Make a library with `cargo new --lib text-tools`. The function reads a text and returns a part of it. So it takes a `&str` and returns a `&str`:
+
+```rust
+/// Returns the text before the first space.
+pub fn first_word(text: &str) -> &str {
+    match text.find(' ') {
+        Some(end) => &text[..end],
+        None => text,
+    }
+}
+```
+
+`find` gives `Some` with a position, or `None` when there is no space. The result points into the text of the caller. No letter is copied.
+
+Delete the content of `src/lib.rs`, put the function there, and add a test below it:
+
+```rust
+#[test]
+fn first_word_stops_at_the_space() {
+    assert_eq!(first_word("good morning"), "good");
+    assert_eq!(first_word("hello"), "hello");
+    assert_eq!(first_word(""), "");
+}
+```
+
+`cargo test` runs every function marked with `#[test]`. `assert_eq!` stops the test when its two values differ.
+
+## Step 2: the longest line
+
+Try it yourself before you read on. You need `text.lines()`, which goes through the lines, and `line.chars().count()`, which counts letters.
+
+```rust
+/// Returns the longest line. If two lines are equally long, returns the first.
+pub fn longest_line(text: &str) -> &str {
+    let mut longest = "";
+    for line in text.lines() {
+        if line.chars().count() > longest.chars().count() {
+            longest = line;
+        }
+    }
+    longest
+}
+
+#[test]
+fn longest_line_counts_letters() {
+    assert_eq!(longest_line("a\nabc\nab"), "abc");
+    assert_eq!(longest_line("éé\nabc"), "abc");
+    assert_eq!(longest_line(""), "");
+}
+```
+
+`longest` starts as an empty text and then points at one line after another. It is always 16 bytes: an address and a length.
+
+Why not `line.len()`? It counts bytes. `éé` has 2 letters and 4 bytes, so it would win against `abc`. Change it, run the test, and see it fail.
+
+## Step 3: change it in place
+
+This tool changes the text of the caller, so it takes `&mut String`. It returns nothing:
+
+```rust
+/// Replaces each run of spaces with one space.
+pub fn squeeze(text: &mut String) {
+    let mut before = 'x';
+    text.retain(|letter| {
+        let keep = !(letter == ' ' && before == ' ');
+        before = letter;
+        keep
+    });
+}
+
+#[test]
+fn squeeze_keeps_one_space() {
+    let mut text = String::from("a  b    c");
+    squeeze(&mut text);
+    assert_eq!(text, "a b c");
+}
+```
+
+`retain` asks a question about each letter, and keeps it when the answer is `true`. The part between `|` and `}` is a **closure**: a small function without a name. Section 8 covers them. `before` remembers the last letter.
+
+## Step 4: use them together
+
+```rust
+#[test]
+fn a_part_must_be_used_before_the_change() {
+    let mut text = String::from("good  morning");
+    let word = first_word(&text);
+    assert_eq!(word, "good");
+    squeeze(&mut text);
+    assert_eq!(text, "good morning");
+}
+```
+
+Now move `assert_eq!(word, "good");` to the end. The compiler reports `E0502`. `word` points into `text`, and `squeeze` may move the letters that it points to. You never told Rust about this connection. It read it from the signature of `first_word`: one reference goes in, and one comes out.
+
+## Go further
+
+- Write `last_word`, with `rfind`. It searches from the end.
+- Write `shorten(text: &mut String, letters: usize)`. Use `char_indices` to find the place to cut, so that no letter is cut in half.
+- Make `first_word` ignore spaces at the start. `trim_start` helps.
+
+## Check
+
+<Ask
+  final
+  ask="Why does first_word return &str, and not String?"
+  options={[
+    { text: 'Because &str can be changed later', why: 'A &str is only for reading.' },
+    { text: 'Because the caller may want to free it', why: 'The caller still owns the whole text, and frees that. A &str owns nothing.' },
+    { text: 'Because the word is already in memory', right: true, why: 'A slice points at it. A String would need new memory and a copy of the letters.' },
+  ]}
+/>

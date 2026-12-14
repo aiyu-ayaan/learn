@@ -1,0 +1,108 @@
+---
+title: Ownership through functions
+question: You pass a String to a function. Who owns it when the function is done?
+description: How ownership moves into a Rust function and back out through the return value.
+map:
+  - idea: Passing in
+    points: ["The same as `=`", "`String` moves, `i32` is copied"]
+  - idea: The end of the function
+    points: ["Frees what it still owns"]
+  - idea: Returning
+    points: ["Moves the value to the caller", "Nothing is freed"]
+  - idea: The signature tells you
+    points: ["`text: String` takes it", "`text: &String` borrows it"]
+sources:
+  - { title: Ownership and functions (The Rust book), url: "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html#ownership-and-functions" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You have a function that prints a text. You call it, and then want to use the text again:
+
+```rust
+fn show(text: String) {
+    println!("{text}");
+}
+
+fn main() {
+    let s = String::from("hi");
+    show(s);
+    println!("{s}");
+}
+```
+
+`show` only prints. Still, this program does not compile.
+
+## Predict
+
+<Ask
+  ask="Leave out the last println!, so the program compiles. Where are the letters freed?"
+  options={[
+    { text: 'At the end of main, where s was made', why: 's gave its ownership away in the call. When main ends, s owns nothing.' },
+    { text: 'At the end of show', right: true, why: 'text became the owner. Its scope is the function, so the letters are freed at its closing brace.' },
+    { text: 'Never, because two functions used them', why: 'There is one owner at every moment, so there is always one place that frees.' },
+  ]}
+/>
+
+## Watch it run
+
+The first program gives the text away. The second gives it away and gets it back.
+
+<Trace traces={traces} name="Passing a String to a function" choose="Choose the call" focus={1} />
+
+## The rule
+
+<Rule>
+Passing a value to a function is an assignment to its parameter. Returning a value moves it to the caller.
+</Rule>
+
+## Break it
+
+Here is the error for the program at the top:
+
+```text
+error[E0382]: borrow of moved value: `s`
+ --> main.rs:8:16
+  |
+6 |     let s = String::from("hi");
+  |         - move occurs because `s` has type `String`, which does not implement the `Copy` trait
+7 |     show(s);
+  |          - value moved here
+8 |     println!("{s}");
+  |                ^ value borrowed here after move
+  |
+note: consider changing this parameter type in function `show` to borrow instead if owning the value isn't necessary
+ --> main.rs:1:15
+  |
+1 | fn show(text: String) {
+  |    ----       ^^^^^^ this parameter takes ownership of the value
+```
+
+The note asks the right question: does `show` need to *own* the text? It only reads it. So it should borrow, and that is the next lesson.
+
+## Read the signature
+
+You can see what happens to your value without reading the body of a function:
+
+| Parameter | What the function does with your value |
+| --- | --- |
+| `text: String` | Takes it. You cannot use it afterwards |
+| `text: &String` | Reads it, and you keep it |
+| `text: &mut String` | Changes it, and you keep it |
+
+## Change it
+
+Make the program at the top compile in two ways. First, call `show(s.clone())`. Then undo that, let `show` return the text, and write `let s = show(s);`. Both print `hi` twice. Both are more work than needed, and that is why borrowing exists.
+
+## Check
+
+<Ask
+  final
+  ask="A function is written as fn save(data: Vec<u8>). What do you know about your data after calling save(data)?"
+  options={[
+    { text: 'It was saved to a file', why: 'The name suggests it, but the signature does not promise it.' },
+    { text: 'It is unchanged and still usable', why: 'That would need &Vec<u8>. Without the &, the Vec moves into the function.' },
+    { text: 'You can no longer use it', right: true, why: 'data moved into the function. Nothing comes back, because save returns nothing.' },
+  ]}
+/>

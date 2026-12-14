@@ -1,0 +1,114 @@
+---
+title: How the borrow checker thinks
+question: How does the compiler know where a loan starts and where it ends?
+description: Loans, permissions and last use, the ideas behind every borrow checker error in Rust.
+map:
+  - idea: A loan
+    points: ["Starts at `&` or `&mut`", "Ends after the last use"]
+  - idea: While you lend with `&`
+    points: ["You may read", "You may not change or give away"]
+  - idea: While you lend with `&mut`
+    points: ["You may do nothing"]
+  - idea: Reading an error
+    points: ["Where the loan starts", "Where the conflict is", "Where the loan is still needed"]
+sources:
+  - { title: References and borrowing (The Rust book), url: "https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html" }
+  - { title: Non-lexical lifetimes (RFC 2094), url: "https://rust-lang.github.io/rfcs/2094-nll.html" }
+---
+import Loans from './Loans.svelte';
+
+## Problem
+
+These two programs have the same lines in a different order. Only the first one compiles.
+
+```rust
+let r = &s;
+println!("{r}");
+s.push('!');
+```
+
+```rust
+let r = &s;
+s.push('!');
+println!("{r}");
+```
+
+The part of the compiler that decides this is called the **borrow checker**. It is not a mystery. It asks one question on each line, and you can ask it too.
+
+## Predict
+
+<Ask
+  ask="In the first program, r is still in scope when s.push runs. Why is that allowed?"
+  options={[
+    { text: 'push only adds at the end', why: 'The borrow checker does not look at what push does. It sees only that push needs &mut s.' },
+    { text: 'r is never used again', right: true, why: 'A loan lasts until the last use of the reference, not until the end of its scope.' },
+    { text: 'println! gives the reference back', why: 'println! only reads. The loan ends because no later line needs r.' },
+  ]}
+/>
+
+## Watch it run
+
+A **loan** is the time in which a value is borrowed. The blue bar shows it. Build a program, and see what you may do with `s` on each line.
+
+<Loans client:visible />
+
+Try these:
+
+1. Keep *After that*, and go through the three actions with `&s`. Which one is allowed?
+2. Do the same with `&mut s`.
+3. Switch to *Before that*. Why does everything compile now?
+
+## The rule
+
+<Rule>
+A loan starts where the reference is made and ends at its last use. In between, `&` leaves the owner only reading, and `&mut` leaves nothing.
+</Rule>
+
+## Last use, not scope
+
+Before 2018, a loan lasted until the closing brace. Many correct programs were refused, and people added extra braces to end loans early. You may still see such code. Today the compiler follows the real uses. This is called **non-lexical lifetimes**, or NLL. *Lexical* means "as written in the text", so *non-lexical* means that the braces do not decide.
+
+## Break it
+
+Taking a value away while it is borrowed:
+
+```text
+error[E0505]: cannot move out of `s` because it is borrowed
+ --> main.rs:4:10
+  |
+2 |     let s = String::from("hi");
+  |         - binding `s` declared here
+3 |     let r = &s;
+  |             -- borrow of `s` occurs here
+4 |     drop(s);
+  |          ^ move out of `s` occurs here
+5 |     println!("{r}");
+  |                - borrow later used here
+```
+
+Every borrow error has these three places: where the loan starts, where the conflict is, and where the loan is **later used**. To fix it, change one of them. Most often, the last one is the easiest to move.
+
+## Change it
+
+A simple assignment needs the right to change, too. Try this, then swap lines 3 and 4:
+
+```rust
+let mut n = 1;
+let r = &n;
+n = 2;
+println!("{r}");
+```
+
+The first version gives `E0506`: `n` is assigned while it is borrowed. The second prints `1`.
+
+## Check
+
+<Ask
+  final
+  ask="let r = &mut s; is on line 2, and r is used for the last time on line 5. Where may you print s?"
+  options={[
+    { text: 'On line 6', right: true, why: 'The loan is over after line 5. Before that, &mut leaves nothing for s, not even reading.' },
+    { text: 'On lines 3 and 4, because printing only reads', why: 'That works with &s. With &mut s, the reference is the only way to reach the value.' },
+    { text: 'Only after the closing brace', why: 'Scope does not matter for a loan. Its last use does.' },
+  ]}
+/>

@@ -1,0 +1,124 @@
+---
+title: Partial moves and split borrows
+question: Can you take or change one part of a value, and still use the rest?
+description: Move one field out of a struct, borrow two fields at once, and split a list into two mutable halves.
+map:
+  - idea: Partial move
+    points: ["One field moves out", "The other fields still work", "The whole value does not"]
+  - idea: Two fields
+    points: ["`&mut p.name` and `&mut p.city` together", "The compiler sees that they differ"]
+  - idea: Two list items
+    points: ["`&mut v[0]` and `&mut v[2]` is `E0499`", "`split_at_mut` gives two halves"]
+sources:
+  - { title: "Moved and copied types (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions.html#moved-and-copied-types" }
+  - { title: "split_at_mut (standard library)", url: "https://doc.rust-lang.org/std/primitive.slice.html#method.split_at_mut" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A **struct** groups values under one name. Section 4 covers them. This one holds two texts:
+
+```rust
+struct Person { name: String, city: String }
+```
+
+You need to own the name, and only read the city. Do you have to take the whole person apart?
+
+## Predict
+
+```rust
+let name = p.name;
+println!("{name} {}", p.city);
+```
+
+<Ask
+  ask="p.name moves out on line 1. Does line 2 compile?"
+  options={[
+    { text: 'No, p is moved now', why: 'Only one field moved. The compiler keeps track of each field.' },
+    { text: 'Yes, p.city is still there', right: true, why: 'The two fields own different texts. Moving one does not touch the other.' },
+    { text: 'Yes, because p.name was copied', why: 'String is never copied by =. p.name can no longer be used.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Parts of a value" choose="Choose a program" focus={1} />
+
+## The rule
+
+<Rule>
+The compiler tracks the fields of a struct one by one. It does not do this for the items of a list.
+</Rule>
+
+## Break it
+
+After a **partial move**, the whole value has a hole. You cannot pass it on:
+
+```text
+error[E0382]: use of partially moved value: `p`
+  --> main.rs:10:10
+   |
+ 8 |     let name = p.name;
+   |                ------ value partially moved here
+ 9 |     println!("{name} {}", p.city);
+10 |     show(p);
+   |          ^ value used here after partial move
+   |
+   = note: partial move occurs because `p.name` has type `String`, which does not implement the `Copy` trait
+```
+
+With a list, even two different items are a problem:
+
+```rust
+let mut v = vec![1, 2, 3, 4];
+let left = &mut v[0];
+let right = &mut v[2];
+*left = 9;
+*right = 8;
+```
+
+```text
+error[E0499]: cannot borrow `v` as mutable more than once at a time
+ --> main.rs:4:22
+  |
+3 |     let left = &mut v[0];
+  |                     - first mutable borrow occurs here
+4 |     let right = &mut v[2];
+  |                      ^ second mutable borrow occurs here
+5 |     *left = 9;
+  |     --------- first borrow later used here
+  |
+  = help: use `.split_at_mut(position)` to obtain two mutable non-overlapping sub-slices
+```
+
+You can see that 0 and 2 are different. But a position is usually a variable, known only at run time. So each `&mut v[...]` borrows the whole list. `split_at_mut` borrows it once and returns two parts that cannot overlap.
+
+## Two fields at once
+
+Fields have names, and names are known while compiling. So this is fine:
+
+```rust
+let a = &mut p.name;
+let b = &mut p.city;
+a.push('!');
+b.push('!');
+```
+
+It works only where the compiler sees the fields. A method such as `p.name_mut()` borrows the whole `p`, because its signature does not say which field it uses.
+
+## Change it
+
+In the first program, write `let name = p.name.clone();`. Nothing moves, and `p` stays whole. In the second, change `split_at_mut(2)` to `split_at_mut(1)`. `right[0]` is now the second number, and the program prints `[9, 8, 3, 4]`.
+
+## Check
+
+<Ask
+  final
+  ask="You moved p.name out. What can you still do?"
+  options={[
+    { text: 'Pass p to a function that takes a Person', why: 'A Person without a name is not a complete Person.' },
+    { text: 'Nothing with p', why: 'The fields that did not move still work.' },
+    { text: 'Read p.city', right: true, why: 'p.city is still in place. If p is mut, you can even give p.name a new text, and p is whole again.' },
+  ]}
+/>

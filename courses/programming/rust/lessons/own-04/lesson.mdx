@@ -1,0 +1,111 @@
+---
+title: Copy and Clone
+question: Why can you still use a number after you assign it, but not a String?
+description: Which Rust values are copied on assignment, what clone does, and when cloning is fine.
+map:
+  - idea: "`Copy`"
+    points: ["Happens by itself with `=`", "The bytes on the stack are the whole value"]
+  - idea: Which types
+    points: ["Numbers, `bool`, `char`, `&T`", "Your own type, with `derive`"]
+  - idea: "`Clone`"
+    points: ["You write `.clone()`", "Can copy the heap too"]
+  - idea: Never `Copy`
+    points: ["`String`, `Vec`, `Box`", "Anything that owns one of them"]
+sources:
+  - { title: "Stack-only data: Copy (The Rust book)", url: "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html#stack-only-data-copy" }
+  - { title: "Copy (standard library)", url: "https://doc.rust-lang.org/std/marker/trait.Copy.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Assigning a `String` moves it, and the old name is gone. Now try a number:
+
+```rust
+fn main() {
+    let a = 5;
+    let b = a;
+    println!("{a} {b}");
+}
+```
+
+This compiles and prints `5 5`. It looks like the same code. Why is `a` still alive?
+
+## Predict
+
+<Ask
+  ask="What is the difference between 5 and a String?"
+  options={[
+    { text: 'A number is small, and a String is large', why: 'A String is only 24 bytes on the stack. An array of a thousand numbers is larger, and it is still copied.' },
+    { text: 'A number has nothing on the heap that must be freed', right: true, why: 'Its bytes on the stack are the whole value. Two copies can end without a conflict. Two owners of the same letters cannot.' },
+    { text: 'Rust makes an exception for numbers', why: 'There is no special rule for numbers. Your own types can do the same, as the second program below shows.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Copy and clone" choose="Type of a" focus={1} />
+
+In the first two programs, a copy of the stack bytes is a complete second value. In the third, it would be a second owner of the same letters. So Rust makes you ask for a real copy, with `clone`.
+
+## The rule
+
+<Rule>
+A type that is `Copy` is copied by `=`. Every other type moves, and `.clone()` makes a second value when you ask.
+</Rule>
+
+## Which types are Copy
+
+- All integers and floating-point numbers, `bool` and `char`
+- Shared references, `&T`
+- Tuples and arrays, when everything inside them is `Copy`
+- Your own types, when you write `#[derive(Clone, Copy)]` above them and every field is `Copy`
+
+`derive` asks the compiler to write the code for you. Section 8 explains it.
+
+## Break it
+
+Ask for `Copy` on a type that owns text:
+
+```rust
+#[derive(Clone, Copy)]
+struct User {
+    age: u32,
+    name: String,
+}
+```
+
+```text
+error[E0204]: the trait `Copy` cannot be implemented for this type
+ --> main.rs:2:8
+  |
+1 | #[derive(Clone, Copy)]
+  |                 ---- in this derive macro expansion
+2 | struct User {
+  |        ^^^^
+3 |     age: u32,
+4 |     name: String,
+  |     ------------ this field does not implement `Copy`
+```
+
+The compiler points at the field that is in the way. `name` owns heap memory, so copying the bytes of a `User` would give one text two owners. Remove `Copy` and keep `Clone`, and it compiles.
+
+## When cloning is fine
+
+`clone` on a long text takes time and memory, because every letter is copied. That does not make it wrong. While you learn, a `clone` that gets your program working is a good trade. Later, look at the ones inside loops first.
+
+## Change it
+
+Take the program with `Point`, and delete the first line. The compiler reports `E0382` at `a.x`: a value used after a move. Without `Copy`, your own types move, even when they hold only numbers.
+
+## Check
+
+<Ask
+  final
+  ask="A struct has two fields: id, a u32, and tags, a Vec<String>. What can you derive?"
+  options={[
+    { text: 'Copy and Clone', why: 'The Vec owns heap memory. Copying its bytes would give that memory two owners.' },
+    { text: 'Clone only', right: true, why: 'clone can make a new Vec with new texts. Copy is refused, because of the field tags.' },
+    { text: 'Neither, because of the Vec', why: 'A Vec can be cloned if the values inside can, and String can.' },
+  ]}
+/>

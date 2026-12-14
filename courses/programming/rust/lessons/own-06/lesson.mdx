@@ -1,0 +1,97 @@
+---
+title: Shared references
+question: How can a function read your value and leave it with you?
+description: Borrow a Rust value with a shared reference, and see why any number of readers is allowed.
+map:
+  - idea: "`&s`"
+    points: ["The address of `s`", "8 bytes, whatever the size of `s`"]
+  - idea: Borrowing
+    points: ["Reads without owning", "Frees nothing at the end"]
+  - idea: Many readers
+    points: ["Any number at the same time", "The owner can read too"]
+  - idea: Not allowed
+    points: ["Changing through `&T`: `E0596`"]
+sources:
+  - { title: References and borrowing (The Rust book), url: "https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html" }
+  - { title: "Primitive type reference (standard library)", url: "https://doc.rust-lang.org/std/primitive.reference.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to know how long a text is. If the function takes the `String`, it has to give it back:
+
+```rust
+fn length(text: String) -> (String, usize) {
+    let n = text.len();
+    (text, n)
+}
+```
+
+You get your own text back, together with the answer. That is a lot of work for a question about 2 letters.
+
+## Predict
+
+A `&` in front of a variable makes a **reference**: a value that holds an address. Using a value through a reference is called **borrowing**.
+
+<Ask
+  ask="s is a String with a million letters. How many bytes does &s copy on a 64-bit computer?"
+  options={[
+    { text: '8', right: true, why: 'A reference is one address. The size of the text makes no difference.' },
+    { text: '24', why: 'That is the size of the String itself: pointer, length and capacity. The reference holds only the address of those 24 bytes.' },
+    { text: 'A million', why: 'That is what clone would do. A reference leaves everything in place.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Shared references" choose="Choose a program" focus={1} />
+
+The arrow of a reference goes to `s`, not to the letters. To read a letter, the program follows two arrows. Rust does this for you, so you can write `text.len()`.
+
+## The rule
+
+<Rule>
+`&T` lets you read a value that someone else owns. There can be any number of readers at the same time.
+</Rule>
+
+## Break it
+
+Try to change the text through the reference:
+
+```rust
+fn add_mark(text: &String) {
+    text.push('!');
+}
+```
+
+```text
+error[E0596]: cannot borrow `*text` as mutable, as it is behind a `&` reference
+ --> main.rs:2:5
+  |
+2 |     text.push('!');
+  |     ^^^^ `text` is a `&` reference, so it cannot be borrowed as mutable
+  |
+help: consider changing this to be a mutable reference
+  |
+1 | fn add_mark(text: &mut String) {
+  |                    +++
+```
+
+A shared reference is a promise: the value stays the same while you look at it. `*text` in the message means the value behind the reference. The help shows the kind of reference that may change it.
+
+## Change it
+
+In the first program, call the function twice: `let n = length(&s) + length(&s);`. It prints `hi 4`. Lending a value does not use it up.
+
+## Check
+
+<Ask
+  final
+  ask="When a shared reference goes out of scope, what is freed?"
+  options={[
+    { text: 'The value it points to', why: 'Then the owner would be left with freed memory. Only the owner frees.' },
+    { text: 'The value, if it was the last reference', why: 'Rust does not count references. The owner decides, however many readers there were.' },
+    { text: 'Nothing', right: true, why: 'A reference does not own anything. Its 8 bytes on the stack disappear, and that is all.' },
+  ]}
+/>

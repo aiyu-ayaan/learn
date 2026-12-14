@@ -1,0 +1,131 @@
+---
+title: Slices and &str
+question: How do you point at part of a text without copying it?
+description: String slices and other slices in Rust, a pointer with a length, and why functions take &str.
+map:
+  - idea: A slice
+    points: ["A pointer and a length", "Borrows, never owns"]
+  - idea: Ranges
+    points: ["`&s[1..3]`: from 1, before 3", "`&s[..2]`, `&s[2..]`, `&s[..]`"]
+  - idea: "`&str`"
+    points: ["A slice of text", "\"hi\" in your code is one"]
+  - idea: "`&[T]`"
+    points: ["A slice of a `Vec` or an array"]
+  - idea: Positions are bytes
+    points: ["Cutting a letter in half panics"]
+sources:
+  - { title: The slice type (The Rust book), url: "https://doc.rust-lang.org/book/ch04-03-slices.html" }
+  - { title: "Primitive type str (standard library)", url: "https://doc.rust-lang.org/std/primitive.str.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want the first word of a text. You could return its position, as a number:
+
+```rust
+let end = 5;       // the first word ends here
+s.clear();         // the text is empty now
+```
+
+`end` is still 5, and nothing warns you. The number has lost its connection with the text. You could also copy the word into a new `String`, but then you copy letters that are already in memory.
+
+## Predict
+
+A **slice** is a reference to a part of something. `&s[1..3]` is the part from position 1 up to, but not including, position 3.
+
+<Ask
+  ask='s is "hello". What must &s[1..3] store?'
+  options={[
+    { text: 'Only an address', why: 'An address says where the part starts. Nothing would say where it ends.' },
+    { text: 'The letters e and l', why: 'That would be a copy. The letters stay where they are.' },
+    { text: 'An address and a length', right: true, why: 'Start at the second letter, and take two. That is 16 bytes on a 64-bit computer, for a slice of any length.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="String slices" focus={2} />
+
+Compare this with `&String`. That reference points at `s` on the stack. A slice points straight at the letters, so it does not need a `String` at all.
+
+## The rule
+
+<Rule>
+A slice is a pointer and a length. It borrows a part, and copies nothing.
+</Rule>
+
+## Text in your code is a slice
+
+```rust
+let word = "hi";
+```
+
+The type of `word` is `&str`, a string slice. Its letters are not on the heap. They are stored in the program file, and are there as long as the program runs.
+
+So a function that only reads text should take `&str`. It then accepts both kinds:
+
+```rust
+fn first_word(text: &str) -> &str {
+    match text.find(' ') {
+        Some(end) => &text[..end],
+        None => text,
+    }
+}
+
+fn main() {
+    let s = String::from("good morning");
+    println!("{}", first_word(&s));          // good
+    println!("{}", first_word("one two"));   // one
+}
+```
+
+Rust turns `&s`, a `&String`, into a `&str` by itself.
+
+Other lists have slices too. `&v[1..3]` of a `Vec<i32>` has the type `&[i32]`, and it is also a pointer and a length.
+
+## Break it
+
+A slice is a loan, so the connection that the number 5 lost is now checked:
+
+```text
+error[E0502]: cannot borrow `s` as mutable because it is also borrowed as immutable
+ --> main.rs:4:5
+  |
+3 |     let part = &s[0..2];
+  |                 - immutable borrow occurs here
+4 |     s.clear();
+  |     ^^^^^^^^^ mutable borrow occurs here
+5 |     println!("{part}");
+  |                ---- immutable borrow later used here
+```
+
+There is one mistake the compiler cannot find. Positions count **bytes**, and some letters take more than one. The letter `é` takes two:
+
+```rust
+let s = String::from("é!");
+println!("{}", &s[0..1]);
+```
+
+```text
+thread 'main' panicked at main.rs:4:22:
+end byte index 1 is not a char boundary; it is inside 'é' (bytes 0..2 of string)
+```
+
+Rust stops and does not give you half a letter. Use positions that come from methods such as `find`. They are always between letters.
+
+## Change it
+
+In the traced program, replace `1..3` with `3..`. It prints `hello lo`. Then try `1..9`. The text has only 5 bytes, so the program panics.
+
+## Check
+
+<Ask
+  final
+  ask="A function only reads some text. Which parameter type is best?"
+  options={[
+    { text: '&str', right: true, why: 'It accepts a &String, a part of a String, and text written in the code.' },
+    { text: '&String', why: 'It works for a whole String, but not for "hi" in your code, or for a part of a text.' },
+    { text: 'String', why: 'This takes the text away from the caller, only to read it.' },
+  ]}
+/>

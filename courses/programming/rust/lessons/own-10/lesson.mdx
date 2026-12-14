@@ -1,0 +1,115 @@
+---
+title: Reborrowing
+question: A mutable reference is not Copy. How can you pass the same one to two functions?
+description: How Rust lends a mutable reference again, when that happens by itself, and what two-phase borrows do.
+map:
+  - idea: "`&mut *a`"
+    points: ["A new loan of the value behind `a`", "`a` waits until it ends"]
+  - idea: By itself
+    points: ["When you pass `a` to a function", "When you call a method"]
+  - idea: A real move
+    points: ["`let b = a;`", "Then `a` is gone"]
+  - idea: Two-phase borrow
+    points: ["`v.push(v.len())`", "Reads first, writes after"]
+sources:
+  - { title: "Borrow operators (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/operator-expr.html#borrow-operators" }
+  - { title: "Two-phase borrows (Rust compiler guide)", url: "https://rustc-dev-guide.rust-lang.org/borrow-check/two-phase-borrows.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A mutable reference is not `Copy`. If it were, you would have two writers. So this should fail on the second call, because the first call took `a`:
+
+```rust
+fn add_mark(text: &mut String) {
+    text.push('!');
+}
+
+fn main() {
+    let mut s = String::from("hi");
+    let a = &mut s;
+    add_mark(a);
+    add_mark(a);
+    println!("{s}");
+}
+```
+
+It compiles, and prints `hi!!`.
+
+## Predict
+
+<Ask
+  ask="What does add_mark(a) do with a?"
+  options={[
+    { text: 'It moves a, and Rust gives it back at the end', why: 'Nothing is given back in Rust unless a function returns it.' },
+    { text: 'It copies a', why: 'Then there would be two usable writers. &mut is never Copy.' },
+    { text: 'It lends what a points to, for the time of the call', right: true, why: 'The function gets a new, shorter loan. a waits, and works again after the call.' },
+  ]}
+/>
+
+## Watch it run
+
+Here the second loan is written out. `*a` is the value behind `a`, so `&mut *a` borrows that value again. This is called a **reborrow**.
+
+<Trace traces={traces} name="Reborrowing" focus={2} />
+
+Both arrows go to `s`, but the label always names the one that may be used.
+
+## The rule
+
+<Rule>
+A reborrow is a loan made from a loan. The older reference waits until the newer one is done.
+</Rule>
+
+## When it happens by itself
+
+Rust adds `&mut *` for you when it knows that a `&mut` is expected:
+
+- `add_mark(a)`, because the parameter is written as `&mut String`
+- `a.push('!')`, because `push` takes `&mut self`
+- `let b: &mut String = a;`, because you wrote the type
+
+In `let b = a;` there is no such hint, so `a` moves. Using `a` after that is `E0382`, the same error as with a `String`.
+
+## Break it
+
+Make a reader from a writer, and use the writer too early:
+
+```rust
+fn main() {
+    let mut s = String::from("hi");
+    let a = &mut s;
+    let b = &*a;
+    a.push('!');
+    println!("{b}");
+}
+```
+
+This is `E0502`. `&*a` is a shared reborrow. While `b` is in use, `a` may still read, but it may not write. People say that `a` is **frozen**. Swap the last two lines, and it compiles.
+
+## One more special case
+
+```rust
+let mut v = vec![7, 7];
+v.push(v.len());
+println!("{v:?}"); // [7, 7, 2]
+```
+
+`v.push` needs `&mut v`, and `v.len()` needs `&v` at the same time. It works because the loan for `push` starts in two phases. First it only reserves its place, and others may still read. It becomes a real mutable loan when the call starts, and `v.len()` is finished by then. This is called a **two-phase borrow**.
+
+## Change it
+
+In the traced program, swap `b.push('!')` and `a.push('?')`. Now `a` is used while `b` is still needed. The compiler reports `E0499`, a second mutable loan.
+
+## Check
+
+<Ask
+  final
+  ask="r is a &mut Vec<i32>. You write helper(r); and then r.push(1);. The parameter of helper is list: &mut Vec<i32>. Does it compile?"
+  options={[
+    { text: 'Yes', right: true, why: 'The call reborrows. When helper returns, its loan is over and r works again.' },
+    { text: 'No, r was moved into helper', why: 'That would be so for let other = r;. For a parameter with the type &mut, Rust reborrows.' },
+    { text: 'Only if helper returns r', why: 'Returning it was never needed. The loan ends with the call.' },
+  ]}
+/>
