@@ -1,6 +1,6 @@
 # Learn: project documents
 
-A website that teaches programming languages with interactive memory drawings and animation. It holds six courses: Rust, Python, JavaScript, Go, C++ and Java. Rust has the most lessons. Research was done on 2026-12-14, and phase 0 was built the same day.
+A website that teaches programming languages with interactive memory drawings and animation. It holds six courses: Rust, Python, JavaScript, Go, C++ and Java. Rust has the most lessons. Development is paused, see [07-status.md](07-status.md). Research was done on 2026-12-14, and phase 0 was built the same day.
 
 | Document | Answers |
 | --- | --- |
@@ -11,6 +11,7 @@ A website that teaches programming languages with interactive memory drawings an
 | [create-course skill](../../.claude/skills/create-course/SKILL.md) | How to write a course or a lesson |
 | [05-coverage.md](05-coverage.md) | Official Rust documentation mapped to lessons, and what was not checked |
 | [06-phase-0-results.md](06-phase-0-results.md) | What the first experiments proved, with numbers |
+| [07-status.md](07-status.md) | What is written, what was checked and what was not, shared parts, how to go on |
 | [../TODO.md](../TODO.md) | Open decisions, phases and tasks |
 
 ## The plan in short
