@@ -1,0 +1,11 @@
+{
+  "name": "own-03-move",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx --yes hyperframes@0.10.43 preview",
+    "check": "npx --yes hyperframes@0.10.43 check",
+    "render": "npx --yes hyperframes@0.10.43 render",
+    "share": "npx --yes hyperframes@0.10.43 share"
+  }
+}
