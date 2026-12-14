@@ -1,0 +1,100 @@
+---
+title: Modules in files
+question: How does Rust find the file of a module?
+description: Move Rust modules into their own files with mod, in the newer layout or with mod.rs, and fix E0583.
+map:
+  - idea: "`mod garden;`"
+    points: ["A semicolon in place of braces", "Rust looks for the file"]
+  - idea: Where it looks
+    points: ["`src/garden.rs`", "or `src/garden/mod.rs`", "Never both"]
+  - idea: Inner modules
+    points: ["`src/garden/beds.rs`", "Declared in `garden.rs`"]
+  - idea: Once
+    points: ["`mod` declares it one time", "`use` everywhere else"]
+sources:
+  - { title: "Separating modules into different files (The Rust book)", url: "https://doc.rust-lang.org/book/ch07-05-separating-modules-into-different-files.html" }
+  - { title: "Module source filenames (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/modules.html#module-source-filenames" }
+---
+import Cases from '../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`main.rs` has grown to 900 lines. You cut out the module `garden` and save it in a new file, `garden.rs`. Now the compiler no longer knows `garden::water()`.
+
+In some languages, every file in the folder is part of the program. In Rust it is not.
+
+## Predict
+
+<Ask
+  ask="You put a new file garden.rs next to main.rs, and change nothing else. What does Rust do with it?"
+  options={[
+    { text: 'It becomes the module garden', why: 'Only if some file says mod garden;. Without that line, the file does not exist for the compiler.' },
+    { text: 'It reports that the file is not used', why: 'Nothing is reported, not even when the file is full of mistakes. Your editor may give you a hint.' },
+    { text: 'Nothing', right: true, why: 'The compiler starts at the crate root and follows the mod lines. Nothing leads to this file.' },
+  ]}
+/>
+
+## Watch it run
+
+The module tree is the same in all three cases.
+
+<Cases client:visible cases={cases} result="Content" />
+
+## The rule
+
+<Rule>
+`mod garden;` says: this module exists, and its content is in a file. Rust looks for `garden.rs` or `garden/mod.rs`.
+</Rule>
+
+## The file is already the module
+
+Do not write `mod garden { ... }` again inside `garden.rs`. The file is the content of the braces. If you do it anyway, you get a second level: `garden::garden::water`.
+
+## mod is not use
+
+The two look similar at the top of a file, but they do different things:
+
+| Line | Meaning | How often |
+| --- | --- | --- |
+| `mod garden;` | Adds the file to the tree | Once in the whole crate |
+| `use crate::garden;` | Gives a short name | Wherever you want it |
+
+If another file also needs `garden`, it writes `use crate::garden;`. With a second `mod garden;`, Rust would look for a new file at another place.
+
+## Which layout?
+
+In a large project with `mod.rs`, your editor shows ten tabs with the name `mod.rs`. That is why the newer layout came. Choose one for a project and stay with it.
+
+## Break it
+
+Write `mod garden;` without making the file:
+
+```text
+error[E0583]: file not found for module `garden`
+ --> src/main.rs:1:1
+  |
+1 | mod garden;
+  | ^^^^^^^^^^^
+  |
+  = help: to create the module `garden`, create file "src/garden.rs" or "src/garden/mod.rs"
+  = note: if there is a `mod garden` elsewhere in the crate already, import it with `use crate::...` instead
+```
+
+The help names both places. The note is for the mistake from above: a second `mod` where `use` was meant.
+
+## Change it
+
+Take a program with a module in braces. Move its content into a file, and write `mod garden;` in its place. No path in the rest of the program has to change, because the tree has not changed.
+
+## Check
+
+<Ask
+  final
+  ask="src/garden.rs contains the line pub mod beds;. Where does Rust look for beds?"
+  options={[
+    { text: 'src/beds.rs', why: 'That would be a module directly under the root.' },
+    { text: 'src/garden/beds.rs', right: true, why: 'beds is inside garden, so its file is in the folder garden. garden/beds/mod.rs would work too.' },
+    { text: 'src/garden.rs, further down', why: 'With a semicolon, the content is in another file.' },
+  ]}
+/>

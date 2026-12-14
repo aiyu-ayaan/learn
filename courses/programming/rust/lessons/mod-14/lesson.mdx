@@ -1,0 +1,118 @@
+---
+title: Editions
+question: How can a language change without breaking old programs?
+description: What the Rust editions 2015, 2018, 2021 and 2024 are, how they work together, and how to migrate.
+map:
+  - idea: Edition
+    points: ["A set of language rules", "`edition = \"2024\"` in `Cargo.toml`"]
+  - idea: Not a version
+    points: ["The newest compiler knows them all", "Old code still builds"]
+  - idea: Together
+    points: ["Each crate chooses for itself", "They can use each other"]
+  - idea: Move on
+    points: ["`cargo fix --edition`", "Then change `Cargo.toml`"]
+sources:
+  - { title: "What are editions? (Edition guide)", url: "https://doc.rust-lang.org/edition-guide/editions/index.html" }
+  - { title: "Transitioning to a new edition (Edition guide)", url: "https://doc.rust-lang.org/edition-guide/editions/transitioning-an-existing-project-to-a-new-edition.html" }
+---
+import Cases from '../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In 2015, this was a correct line of Rust:
+
+```rust
+let async = 1;
+```
+
+Later, the language needed `async` as a keyword. If the compiler had changed for everyone, old programs would no longer build. If it had not changed, the language could never grow.
+
+The answer stands in every `Cargo.toml`:
+
+```toml
+edition = "2024"
+```
+
+## Predict
+
+Your crate uses the 2024 edition. You want a library that was written for 2018.
+
+<Ask
+  ask="Can you use it?"
+  options={[
+    { text: 'No, all crates need the same edition', why: 'Then everyone would have to change at the same time. That is exactly what editions avoid.' },
+    { text: 'Only with an older compiler', why: 'The compiler of today knows all editions.' },
+    { text: 'Yes, each crate has its own edition', right: true, why: 'The edition decides how the text of a crate is read. Behind that, all crates speak the same language.' },
+  ]}
+/>
+
+## Watch it run
+
+The same compiler reads the same code with four sets of rules. The marked lines are refused.
+
+<Cases client:visible cases={cases} label="Choose an edition." />
+
+## The rule
+
+<Rule>
+An edition is a set of rules that a crate chooses for itself. A new compiler still understands all old editions.
+</Rule>
+
+## Edition and version are two things
+
+A new version of Rust comes every six weeks. Almost everything new in it works in all editions. Only a change that could break old code has to wait for a new edition. One has come every three years so far: 2015, 2018, 2021 and 2024.
+
+So with the 2021 edition you do not have an old Rust. You have a new compiler that reads your code by the rules of 2021.
+
+## Move to a new edition
+
+1. Run `cargo fix --edition`. It changes your code so that it works in both editions.
+2. Write the new edition into `Cargo.toml`. Newer versions of Cargo do this for you in step 1.
+3. Run `cargo test`.
+
+A function called `gen` is changed like this:
+
+```rust
+fn r#gen() -> u8 {
+    1
+}
+
+fn main() {
+    println!("{}", r#gen());
+}
+```
+
+You know `r#` from section 2. It makes a keyword into a name.
+
+## Break it
+
+```text
+error: expected identifier, found reserved keyword `gen`
+ --> main.rs:2:9
+  |
+2 |     let gen = 1;
+  |         ^^^ expected identifier, found reserved keyword
+  |
+help: escape `gen` to use it as an identifier
+```
+
+If a piece of code from a book or a forum does not compile, look at the edition first. The example may be older than your project.
+
+`rustc main.rs` without Cargo uses the 2015 edition. That surprises many people. Write `rustc --edition 2024 main.rs`.
+
+## Change it
+
+Make a project with `cargo new --edition 2021 old`. Write a function called `gen` and build it. Now change the edition in `Cargo.toml` to 2024 by hand, and build again. The error from above appears. Go back to 2021 and let `cargo fix --edition` do the work.
+
+## Check
+
+<Ask
+  final
+  ask="You keep the 2021 edition, and install the newest version of Rust. What changes?"
+  options={[
+    { text: 'You get new functions in the standard library, and your code still builds', right: true, why: 'New versions add things for all editions. The rules of your edition stay.' },
+    { text: 'Your crate moves to the 2024 edition', why: 'The edition changes only when you change it in Cargo.toml.' },
+    { text: 'Nothing, until you also change the edition', why: 'Most new things work in every edition.' },
+  ]}
+/>

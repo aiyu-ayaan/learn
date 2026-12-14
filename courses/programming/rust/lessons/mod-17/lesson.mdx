@@ -1,0 +1,131 @@
+---
+title: Overrides, vendoring and registries
+question: What if a crate should not come from crates.io?
+description: "Replace a Rust crate with patch, build offline with cargo vendor, and use git, path and private registries."
+map:
+  - idea: "`[patch]`"
+    points: ["Your copy in place of a crate", "For the whole build", "The version must fit"]
+  - idea: "`cargo vendor`"
+    points: ["All sources in your project", "Builds without a network"]
+  - idea: Other places
+    points: ["`path`, `git`, `registry`"]
+  - idea: "`cargo metadata`"
+    points: ["Everything Cargo knows, as JSON"]
+sources:
+  - { title: "Overriding dependencies (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/overriding-dependencies.html" }
+  - { title: "Source replacement (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/source-replacement.html" }
+  - { title: "Registries (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/registries.html" }
+---
+import Cases from '../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You find a mistake in the crate `itoa`. The author will repair it, but not today. You have a repaired copy on your computer. `itoa` is not even your own dependency: another crate uses it. How do you get your copy into the build?
+
+## Predict
+
+You write this into your `Cargo.toml`. Version 1.0.19 is in use, and your copy has version 2.0.0.
+
+```toml
+[patch.crates-io]
+itoa = { path = "itoa-fixed" }
+```
+
+<Ask
+  ask="Which one is built?"
+  options={[
+    { text: 'Your copy, because a patch always wins', why: 'A patch is only one more candidate. It must fit the version that was asked for.' },
+    { text: 'The one from crates.io, with a warning', right: true, why: 'The other crate asks for version 1. Your copy says 2.0.0, so it does not fit.' },
+    { text: 'Both', why: 'Nobody asks for version 2, so your copy is not used at all.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Where does the source code come from?" result="These lines go into" />
+
+## The rule
+
+<Rule>
+`[patch]` replaces a crate everywhere in your build, if the version fits. It counts only in the outermost `Cargo.toml`.
+</Rule>
+
+If you publish a library with a `[patch]`, your users do not get it. They are then the outermost project.
+
+## Where a dependency can come from
+
+```toml
+[dependencies]
+a = "1"                                                      # crates.io
+b = { path = "../b" }                                        # a folder
+c = { git = "https://example.com/c.git", rev = "4f1c2ab" }   # a Git repository
+d = { version = "1", registry = "company" }                  # another registry
+```
+
+With `git`, give a `rev` or a `tag`. Otherwise you get the newest state of the main branch at the next `cargo update`.
+
+A crate on crates.io may only depend on other crates from crates.io. With `{ version = "1", path = "../b" }` you can have both: the folder while you work, and the version for everyone else.
+
+## Build without a network
+
+Some companies build on computers without internet. Others want to keep a copy of all foreign code. `cargo vendor` puts the source code of every dependency into a folder:
+
+```text
+   Vendoring itoa v1.0.19 to vendor/itoa
+To use vendored sources, add this to your .cargo/config.toml for this project:
+
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"
+```
+
+Do not change files in `vendor`. Cargo checks their checksums and refuses to build. For a change, use `[patch]`.
+
+With `--offline`, Cargo does not use the network and takes what it downloaded before.
+
+## Ask Cargo
+
+`cargo metadata --format-version 1` prints all packages, versions and paths as JSON. Editors and other tools read it. For people, `cargo tree` is better. `cargo tree -i itoa` turns the tree around and shows who needs `itoa`.
+
+## Break it
+
+The patch with version 2.0.0 gives a warning:
+
+```text
+warning: patch `itoa v2.0.0 (itoa-fixed)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+```
+
+It is only a warning, so it is easy to miss. You then test the old code and wonder why your repair has no effect. The help names both reasons: the version does not fit, or `Cargo.lock` still holds the old one. Check with `cargo tree`.
+
+And this is a build with `--offline`, when the crate was never downloaded:
+
+```text
+error: no matching package named `itoa` found
+location searched: crates.io index
+required by package `pat2 v0.1.0`
+note: offline mode (via `--offline`) can sometimes cause surprising resolution failures
+help: if this error is too confusing you may wish to retry without `--offline`
+```
+
+## Change it
+
+Give your copy the version 1.0.99 and build again. The warning is still there: `Cargo.lock` says 1.0.19. Run `cargo update itoa`. Now `cargo tree` shows your folder behind the name.
+
+## Check
+
+<Ask
+  final
+  ask="A repair for a crate exists in its Git repository, but is not published yet. Three of your dependencies use this crate. What do you do?"
+  options={[
+    { text: 'Change each of the three dependencies', why: 'They are not yours, and you would need three copies.' },
+    { text: 'Add a [patch.crates-io] with the Git address', right: true, why: 'One entry is enough. It counts for everyone in the build who asks for this crate.' },
+    { text: 'Add the crate to your own [dependencies] with git', why: 'Then your code gets the repaired one, and the three others still use the old one.' },
+  ]}
+/>

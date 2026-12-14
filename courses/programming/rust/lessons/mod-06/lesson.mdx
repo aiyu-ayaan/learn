@@ -1,0 +1,135 @@
+---
+title: Namespaces, preludes and name resolution
+question: Why can two items have the same name?
+description: How Rust finds what a name means, with type, value and macro namespaces, globs and the prelude.
+map:
+  - idea: Three namespaces
+    points: ["Types and modules", "Values and functions", "Macros"]
+  - idea: The place decides
+    points: ["`color::`, `color()`, `color!()`"]
+  - idea: Who wins
+    points: ["Own names and `use`", "Then globs", "Then the prelude"]
+  - idea: Prelude
+    points: ["`String`, `Vec`, `Option`…", "Known without `use`"]
+sources:
+  - { title: "Namespaces (The Rust Reference)", url: "https://doc.rust-lang.org/reference/names/namespaces.html" }
+  - { title: "Preludes (The Rust Reference)", url: "https://doc.rust-lang.org/reference/names/preludes.html" }
+  - { title: "The Rust prelude (standard library)", url: "https://doc.rust-lang.org/std/prelude/index.html" }
+---
+import Cases from '../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You write `Vec::new()` without any `use`, but for `HashMap` you need one. And this program compiles, with three things called `color`:
+
+```rust
+mod color { pub fn mix() -> &'static str { "module" } }
+fn color() -> &'static str { "function" }
+macro_rules! color { () => { "macro" } }
+
+fn main() {
+    println!("{} {} {}", color::mix(), color(), color!());
+}
+```
+
+It prints `module function macro`. How does Rust know which one you mean?
+
+## Predict
+
+```rust
+struct Point;
+fn Point() {}
+```
+
+<Ask
+  ask="A struct without fields, and a function with the same name. Does this compile?"
+  options={[
+    { text: 'Yes, one is a type and the other is a function', why: 'A unit struct is also a value: let p = Point;. So the name is used twice for a value.' },
+    { text: 'No', right: true, why: 'struct Point; makes a type and a value. The function also wants the value name.' },
+    { text: 'Yes, but the second one hides the first', why: 'That is so for variables with let. Items of a module must be clear.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Where does Rust look for color?" />
+
+## The rule
+
+<Rule>
+Types, values and macros each have their own list of names. The place where a name stands tells Rust which list to read.
+</Rule>
+
+Each list is a **namespace**. That is also why `let u32 = 5;` is allowed. It is a variable next to a type. It is not a good idea, but it is clear for the compiler.
+
+## Who wins?
+
+A name can come from several places. Rust takes the first one that has it:
+
+1. Variables in the current block.
+2. What the module defines itself, and what it brings in with `use`.
+3. What comes in through a glob, such as `use a::*;`.
+4. The names of the crates from `Cargo.toml`.
+5. The prelude.
+
+So your own function wins over one from a glob, and you may define your own `Vec`. The one from the standard library is then still there as `std::vec::Vec`.
+
+## The prelude
+
+The **prelude** is a short list of names that every module gets for free. Among them are `Option`, `Some`, `None`, `Result`, `Ok`, `Err`, `String`, `Vec`, `Box`, `drop`, and common traits such as `Clone` and `Iterator`. `HashMap` is not used in every program, so it is not in the list.
+
+Some libraries offer a prelude of their own: `use some_crate::prelude::*;`. That one you must write.
+
+## Break it
+
+The program from the question:
+
+```text
+error[E0428]: the name `Point` is defined multiple times
+ --> main.rs:2:1
+  |
+1 | struct Point;
+  | ------------- previous definition of the value `Point` here
+2 | fn Point() {}
+  | ^^^^^^^^^^ `Point` redefined here
+  |
+  = note: `Point` must be defined only once in the value namespace of this module
+```
+
+The note says which list is meant: the value namespace.
+
+Two globs with the same name are allowed, until you use that name:
+
+```text
+error[E0659]: `go` is ambiguous
+ --> main.rs:7:20
+  |
+7 |     println!("{}", go());
+  |                    ^^ ambiguous name
+  |
+  = note: ambiguous because of multiple glob imports of a name in the same module
+note: `go` could refer to the function imported here
+ --> main.rs:3:5
+  |
+3 | use a::*;
+  |     ^^^^
+```
+
+*Ambiguous* means: it can be read in two ways. Write `a::go()`, or bring one of them in by name.
+
+## Change it
+
+Give the struct from the question a field: `struct Point { x: i32 }`. Now the program compiles. Such a struct is only a type. You cannot write `Point` alone as a value, so the value name is free for the function.
+
+## Check
+
+<Ask
+  final
+  ask="Your module defines fn max, and also has use std::cmp::*;, which brings in another max. Which one does max(1, 2) call?"
+  options={[
+    { text: 'The one from std::cmp', why: 'A glob is weaker than a name that the module defines.' },
+    { text: 'Neither, this is an error', why: 'It would be, if both came from globs.' },
+    { text: 'Your own', right: true, why: 'What the module defines wins over a glob. So a library can add new names without breaking your code.' },
+  ]}
+/>

@@ -1,0 +1,115 @@
+---
+title: Build scripts
+question: How can a program run before your code is compiled?
+description: "Use build.rs in Cargo to generate Rust code, link a C library, and tell Cargo when to run it again."
+map:
+  - idea: "`build.rs`"
+    points: ["A program next to `Cargo.toml`", "Runs before your crate is built"]
+  - idea: Output
+    points: ["Files go into `OUT_DIR`", "`include!` takes them in"]
+  - idea: Talk to Cargo
+    points: ["`println!(\"cargo::...\")`", "`rerun-if-changed`", "`rustc-link-lib`"]
+  - idea: Think twice
+    points: ["Every user has to run it"]
+sources:
+  - { title: "Build scripts (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/build-scripts.html" }
+  - { title: "Build script examples (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/build-script-examples.html" }
+---
+import Cases from '../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A word game has its words in `words.txt`. The program needs their number as a constant, for example for the length of an array. You could count them by hand and write the number into the code. With the next word, it is wrong.
+
+The number is known before the program runs. But someone has to calculate it, before the compiler starts.
+
+## Predict
+
+<Ask
+  ask="Cargo finds a file called build.rs next to Cargo.toml. What does it do?"
+  options={[
+    { text: 'It compiles and runs build.rs before it builds your crate', right: true, why: 'build.rs is a small program with its own main. It can read files, write code and give Cargo hints.' },
+    { text: 'It adds build.rs to your crate as a module', why: 'Then it would run together with your program. It must be finished before.' },
+    { text: 'Nothing, unless Cargo.toml mentions it', why: 'The name build.rs is enough, just as for src/main.rs.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Three steps of one cargo build." />
+
+## The rule
+
+<Rule>
+`build.rs` runs on the computer that builds, before your crate is compiled. It talks to Cargo by printing lines that start with `cargo::`.
+</Rule>
+
+## Lines for Cargo
+
+| Printed line | Meaning |
+| --- | --- |
+| `cargo::rerun-if-changed=words.txt` | Run me again only when this file changes |
+| `cargo::rustc-link-lib=sqlite3` | Link this library, which is not written in Rust |
+| `cargo::rustc-link-search=/opt/lib` | Look for libraries in this folder |
+| `cargo::rustc-cfg=fast` | Turn on `#[cfg(fast)]` |
+| `cargo::warning=text` | Show a warning |
+
+Without any `rerun-if` line, the script runs again whenever a file of the package changes. So add one as soon as you know what the script depends on.
+
+In older crates you see one colon: `cargo:rerun-if-changed`. It means the same.
+
+## Where to write
+
+Write only into the folder from the environment variable `OUT_DIR`. Cargo makes one for each package, under `target`. A script that changes files in `src` leads to surprises: with each build, Git shows changes that nobody made.
+
+Crates that only the script needs go into their own part of `Cargo.toml`: `[build-dependencies]`. The crate `cc`, which compiles C code, is the most common one.
+
+## Break it
+
+Delete `words.txt`:
+
+```text
+error: failed to run custom build command for `gen v0.1.0`
+
+Caused by:
+  process didn't exit successfully: `build_script_build` (exit status: 101)
+  --- stdout
+  cargo::rerun-if-changed=words.txt
+
+  --- stderr
+
+  thread 'main' panicked at build.rs:5:49:
+  called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+```
+
+The message is long, but it has a clear order. First comes which package failed. After `stdout` comes what the script printed. After `stderr` comes the reason: in line 5 of `build.rs`, a file was not found. You will see this form when a crate needs a C library that is not installed.
+
+## When not to use one
+
+A build script makes every build slower, for every user of your crate. It also runs foreign code on their computer. Check first whether one of these is enough:
+
+- `include_str!("words.txt")` puts the text of a file into the program.
+- A `const fn` can calculate many things while compiling. Section 18 shows it.
+
+## Change it
+
+Add this line to `build.rs`:
+
+```rust
+println!("cargo::warning=words.txt has {count} words");
+```
+
+The next build shows it as a warning. A normal `println!` in `build.rs` is not shown. This is the way to look inside.
+
+## Check
+
+<Ask
+  final
+  ask="build.rs prints cargo::rerun-if-changed=words.txt. You change only main.rs. What runs?"
+  options={[
+    { text: 'The script, and then the compiler', why: 'Without the line, that would happen. With it, only a change in words.txt starts the script again.' },
+    { text: 'Nothing, words.txt is the same', why: 'The line is only about the script. Your crate is still built when its files change.' },
+    { text: 'Only the compiler for your crate', right: true, why: 'The result of the script is still good, so Cargo uses it again.' },
+  ]}
+/>

@@ -1,0 +1,114 @@
+---
+title: Workspaces
+question: How do you keep several packages together?
+description: Put several Rust packages into one Cargo workspace with a shared Cargo.lock, target folder and versions.
+map:
+  - idea: Workspace
+    points: ["A `Cargo.toml` with `[workspace]`", "`members` lists the packages"]
+  - idea: Shared
+    points: ["One `Cargo.lock`", "One `target/`"]
+  - idea: Between members
+    points: ["`store = { path = \"../store\" }`"]
+  - idea: Commands
+    points: ["`cargo run -p app`", "`cargo test --workspace`"]
+sources:
+  - { title: "Cargo workspaces (The Rust book)", url: "https://doc.rust-lang.org/book/ch14-03-cargo-workspaces.html" }
+  - { title: "Workspaces (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/workspaces.html" }
+---
+import Cases from '../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Your shop has a program `app` and a library `store`. They are two packages, because others use `store` too. Now each has its own `Cargo.lock`, and one day they use different versions of the same crate. And every dependency is compiled twice.
+
+## Predict
+
+<Ask
+  ask="Two packages are members of one workspace, and both use rand = 0.8. How often is rand compiled?"
+  options={[
+    { text: 'Twice, once for each package', why: 'That is so for two separate packages, because each has its own target folder.' },
+    { text: 'Once', right: true, why: 'The members share one Cargo.lock and one target folder. So they use the same version and the same result.' },
+    { text: 'Never, it comes ready from crates.io', why: 'crates.io has only source code. Your computer compiles it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Look for Cargo.lock and target." />
+
+## The rule
+
+<Rule>
+A workspace is a group of packages that share one `Cargo.lock` and one `target` folder.
+</Rule>
+
+## Make one
+
+Write a `Cargo.toml` in the folder above, with no `[package]` in it:
+
+```toml
+[workspace]
+members = ["app", "store"]
+resolver = "3"
+```
+
+`resolver = "3"` chooses the newest rules for versions. A package with the 2024 edition uses them by itself, but a workspace without a package has no edition.
+
+Then make the packages with `cargo new app` and `cargo new store --lib`. `app` uses `store` through its path:
+
+```toml
+[dependencies]
+store = { path = "../store" }
+```
+
+This line is needed. Members of a workspace do not see each other by themselves.
+
+## Say things once
+
+The outer `Cargo.toml` can hold values for all members:
+
+```toml
+[workspace.dependencies]
+rand = "0.8"
+
+[workspace.package]
+edition = "2024"
+```
+
+A member then writes `rand.workspace = true` and `edition.workspace = true`. To go to a newer version, you change one line.
+
+## Break it
+
+List a member that does not exist yet:
+
+```text
+failed to load manifest for workspace member `/shop/store`
+referenced by workspace at `/shop/Cargo.toml`
+
+Caused by:
+  failed to read `/shop/store/Cargo.toml`
+
+Caused by:
+  No such file or directory (os error 2)
+```
+
+Read such a message from bottom to top. A file is missing. It is the `Cargo.toml` of `store`. It is needed because the workspace lists it. The **manifest** is another name for `Cargo.toml`.
+
+`cargo new` inside a workspace adds the new package to `members` for you.
+
+## Change it
+
+Run `cargo run -p app` in the outer folder. `-p` chooses the package. Then go into `app` and run `cargo run`. The result is the same, and `target` is still in the outer folder: Cargo looks upwards until it finds the workspace.
+
+## Check
+
+<Ask
+  final
+  ask="When is a workspace the right choice?"
+  options={[
+    { text: 'For every program with more than one module', why: 'Modules are enough to keep one program in order.' },
+    { text: 'For two projects that have nothing to do with each other', why: 'Then shared versions only get in the way.' },
+    { text: 'For several packages that you change together', right: true, why: 'One command builds and tests all of them, with the same versions.' },
+  ]}
+/>

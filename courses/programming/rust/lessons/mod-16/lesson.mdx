@@ -1,0 +1,127 @@
+---
+title: Cargo configuration and build speed
+question: Where do Cargo's settings live, and what makes a build slow?
+description: "Use .cargo/config.toml, aliases, environment variables and workspace lints, and speed up slow Rust builds."
+map:
+  - idea: "`Cargo.toml`"
+    points: ["About the project", "The same for everyone"]
+  - idea: "`.cargo/config.toml`"
+    points: ["About how Cargo works here", "Found in this folder and above"]
+  - idea: Who wins
+    points: ["Command line", "Environment variable", "The nearest file"]
+  - idea: Slow build
+    points: ["`cargo check` while you write", "`cargo build --timings` shows why"]
+sources:
+  - { title: "Configuration (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/config.html" }
+  - { title: "Optimizing build performance (The Cargo book)", url: "https://doc.rust-lang.org/cargo/guide/build-performance.html" }
+  - { title: "Build cache (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/build-cache.html" }
+---
+import Cases from '../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You type `cargo run --release` fifty times a day. A colleague wants the build results on another disk. The team wants that nobody ignores a warning. And the build takes two minutes.
+
+These are four settings, and they do not belong in the same file.
+
+## Predict
+
+<Ask
+  ask="You want your build results in a folder that exists only on your computer. Where do you write that?"
+  options={[
+    { text: 'In Cargo.toml', why: 'Cargo.toml describes the project. Everyone who has it would get your folder.' },
+    { text: 'In build.rs', why: 'A build script runs inside a build. It cannot choose where the results go.' },
+    { text: 'In .cargo/config.toml', right: true, why: 'This file says how Cargo behaves at this place. In your home folder, it counts for all your projects.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a setting. The title says where it stands." result="Effect" />
+
+## The rule
+
+<Rule>
+`Cargo.toml` says what the project is. `.cargo/config.toml` says how Cargo works on this computer or in this folder.
+</Rule>
+
+## Who wins?
+
+Cargo looks for `.cargo/config.toml` in the current folder, then in every folder above, and at last in your home folder. Settings are joined. If two files set the same thing, the nearest one wins. An environment variable is stronger than a file, and an option on the command line is stronger than both.
+
+Each setting has an environment variable. `build.target-dir` becomes `CARGO_BUILD_TARGET_DIR`. That is practical on a build server.
+
+In the other direction, Cargo gives values to your program:
+
+```rust
+println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+```
+
+`env!` reads the variable while compiling. The version stands only in `Cargo.toml`, and is never wrong.
+
+## The same lints for all members
+
+In a workspace, write the rules once in the outer `Cargo.toml`:
+
+```toml
+[workspace.lints.rust]
+unused_variables = "deny"
+```
+
+Each member takes them over with two lines:
+
+```toml
+[lints]
+workspace = true
+```
+
+## A slow build
+
+Cargo keeps results in `target`, and builds again only what changed. Your own crate is built after each change. A dependency is built once.
+
+To see where the time goes, run `cargo build --timings`. Cargo writes a page with a bar for each crate. Then try these, from the simplest to the largest:
+
+1. **Use `cargo check`** while you write. It finds all errors, but makes no program.
+2. **Remove dependencies** that you do not use. Cargo warns about them. Turn off features you do not need.
+3. **Write less debug information.** `debug = "line-tables-only"` under `[profile.dev]` is enough for useful panic messages, but not for a debugger.
+4. **Split a large crate** into several in a workspace. Crates that do not need each other are built at the same time.
+5. **Use a faster linker.** The linker joins all parts into one file at the end of each build.
+
+Measure before and after. What helps one project can slow down another.
+
+The folder `target` only grows. `cargo clean` empties it. The next build then starts from zero.
+
+## Break it
+
+With the rule from the workspace, an unused variable stops the build:
+
+```text
+error: unused variable: `n`
+ --> src/main.rs:2:9
+  |
+2 |     let n = 1;
+  |         ^ help: if this is intentional, prefix it with an underscore: `_n`
+  |
+  = note: requested on the command line with `-D unused-variables`
+```
+
+The note sounds strange, because you wrote nothing on the command line. Cargo did. It passes the rules from `Cargo.toml` to the compiler in this way.
+
+Many teams find `deny` too strict while writing. They keep `warn`, and make warnings an error only on the build server.
+
+## Change it
+
+Make a file `.cargo/config.toml` in a project, with an alias `t = "test --workspace"`. `cargo t` works in this project, and in all folders below it. In another project, it does not exist. Now move the alias into the file in your home folder, `~/.cargo/config.toml`.
+
+## Check
+
+<Ask
+  final
+  ask="The team wants the same strict lints for everyone. Where do they go?"
+  options={[
+    { text: 'Into Cargo.toml', right: true, why: 'They describe the project. Whoever builds it, on whatever computer, gets the same rules.' },
+    { text: 'Into ~/.cargo/config.toml', why: 'This is the home folder of one person. The others do not have it.' },
+    { text: 'Into an environment variable', why: 'Each person would have to set it, and someone will forget.' },
+  ]}
+/>

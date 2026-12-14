@@ -1,0 +1,106 @@
+---
+title: Build profiles
+question: Why is the same program eight times faster with one more word?
+description: The dev and release profiles in Cargo, opt-level, LTO and overflow checks, and how to change them.
+map:
+  - idea: "`dev`"
+    points: ["`cargo build`", "Quick to build, slow to run", "Checks overflow"]
+  - idea: "`release`"
+    points: ["`cargo build --release`", "Slow to build, quick to run"]
+  - idea: Change it
+    points: ["`[profile.release]` in `Cargo.toml`", "`lto`, `strip`, `codegen-units`"]
+  - idea: Measure
+    points: ["Only ever time a release build"]
+sources:
+  - { title: "Profiles (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/profiles.html" }
+  - { title: "Customizing builds with release profiles (The Rust book)", url: "https://doc.rust-lang.org/book/ch14-01-release-profiles.html" }
+---
+import Cases from '../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You heard that Rust is fast. You write a loop with 200 million turns, run it with `cargo run`, and wait almost 3 seconds. A friend runs the same file in a third of a second. Both computers are the same.
+
+## Predict
+
+<Ask
+  ask="What did your friend do?"
+  options={[
+    { text: 'Used cargo run --release', right: true, why: 'Without --release, Cargo builds a program that is quick to compile and good to search for mistakes, not a fast one.' },
+    { text: 'Wrote the loop with unsafe code', why: 'The file is the same. Safe Rust is not the slow part.' },
+    { text: 'Ran it twice, so it was already in the cache', why: 'Cargo keeps the built program, but it still has to run through all the turns.' },
+  ]}
+/>
+
+## Watch it run
+
+A **profile** is a set of settings for the compiler.
+
+<Cases client:visible cases={cases} label="The same program, built in two ways." result="Measured on one computer" />
+
+Your numbers will differ. The size of the gap depends on the program.
+
+## The rule
+
+<Rule>
+`dev` builds quickly, `release` runs quickly. Use `--release` for everything that you measure or give to others.
+</Rule>
+
+## Two differences to remember
+
+**Overflow.** In `dev`, a calculation that does not fit its type panics. In `release`, it goes around and continues with a wrong number. You met this in section 2. So a mistake can be loud on your computer and silent for your users. If you want the check there too, set `overflow-checks = true`.
+
+**Place.** The programs are in `target/debug` and `target/release`. Note that the profile is called `dev` and the folder `debug`.
+
+## Settings you may meet
+
+```toml
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+```
+
+| Setting | What it does | Price |
+| --- | --- | --- |
+| `opt-level` | 0 to 3 for speed, `"s"` and `"z"` for a small program | Build time |
+| `lto` | *Link-time optimisation*: improves across crates | Build time |
+| `codegen-units = 1` | The compiler works on each crate as one piece | Build time |
+| `strip` | Removes names that only help with searching mistakes | Less helpful crash reports |
+| `panic = "abort"` | Ends the program at once on a panic | A panic cannot be caught |
+
+For the small program above, the release file had 456 kB. With `lto` and `codegen-units = 1`, it had 376 kB. With `strip` and `panic = "abort"` too, 300 kB.
+
+## Break it
+
+Write the settings into the `Cargo.toml` of a member of a workspace. They have no effect, and Cargo tells you:
+
+```text
+warning: profiles for the non root package will be ignored, specify profiles at the workspace root:
+```
+
+Profiles count for the whole build, including all dependencies. So only the outermost `Cargo.toml` may set them.
+
+## Change it
+
+Put this into `Cargo.toml` and run `cargo run` without `--release`:
+
+```toml
+[profile.dev.package."*"]
+opt-level = 3
+```
+
+`"*"` means all dependencies, but not your own code. Your code still builds quickly, and the crates you use run fast. They are built only once. Many games in Rust do this.
+
+## Check
+
+<Ask
+  final
+  ask="Someone compares Rust with another language, and runs cargo run for it. What is wrong?"
+  options={[
+    { text: 'Nothing, this is the normal way to run Rust', why: 'It is normal while you write the program. For measuring, it gives the wrong picture.' },
+    { text: 'The program was built without optimisation', right: true, why: 'dev uses opt-level 0. Build with --release, and then measure.' },
+    { text: 'cargo run also measures the time to compile', why: 'That depends on how you measure. Even without the build time, the dev program is much slower.' },
+  ]}
+/>

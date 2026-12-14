@@ -1,0 +1,101 @@
+---
+title: Packages and crates
+question: What does Cargo build, and where does it begin?
+description: The difference between a package and a crate in Rust, binary and library crates, and the crate root.
+map:
+  - idea: Crate
+    points: ["What the compiler builds in one go", "Binary: a program", "Library: code for others"]
+  - idea: Crate root
+    points: ["The file where the compiler starts", "`src/main.rs` or `src/lib.rs`"]
+  - idea: Package
+    points: ["A folder with a `Cargo.toml`", "At most one library", "Any number of programs"]
+  - idea: Both together
+    points: ["`main.rs` calls `shop::total`", "Not `crate::total`"]
+sources:
+  - { title: "Packages and crates (The Rust book)", url: "https://doc.rust-lang.org/book/ch07-01-packages-and-crates.html" }
+  - { title: "Cargo targets (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/cargo-targets.html" }
+---
+import Cases from '../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Your program calculates prices. Now a second program, for the monthly report, needs the same calculation. You could copy the code. Then every change has to be made twice.
+
+You want one project with a shared part and two programs. Cargo can do that, but nobody told it where to look. How does it know which file is what?
+
+## Predict
+
+A project has `src/lib.rs` with a function `total`, and `src/main.rs` next to it.
+
+<Ask
+  code
+  ask="How does main.rs call the function?"
+  options={[
+    { text: 'crate::total(2, 3)', why: 'crate means "the crate I am in". main.rs is a crate of its own, and total is not in it.' },
+    { text: 'shop::total(2, 3)', right: true, why: 'The library is another crate. It has the name of the package, shop.' },
+    { text: 'lib::total(2, 3)', why: 'The file is called lib.rs, but the library gets the name of the package.' },
+  ]}
+/>
+
+## Watch it run
+
+Cargo does not need a list of your programs. It looks at file names.
+
+<Cases client:visible cases={cases} label="What is in the package?" result="Cargo builds" />
+
+## The rule
+
+<Rule>
+A crate is what the compiler builds in one go. A package is a folder with a `Cargo.toml` that holds one or more crates.
+</Rule>
+
+## The words
+
+- A **binary crate** becomes a program. It needs a function `main`.
+- A **library crate** has no `main`. Its functions are there for other crates. When people say "a crate", they usually mean this kind.
+- The **crate root** is the file where the compiler starts reading. It is `src/main.rs` for a program and `src/lib.rs` for a library.
+- A **package** is what `cargo new` makes. It has at most one library, and any number of programs.
+
+A useful habit: put the real work into `lib.rs`, and keep `main.rs` short. A library is easier to test, and a second program can use it.
+
+In older code you will find `extern crate rand;`. Before the 2018 edition, this line was needed for every crate you used. Today the entry in `Cargo.toml` is enough.
+
+## Break it
+
+Call the function with `crate::`:
+
+```text
+error[E0425]: cannot find function `total` in the crate root
+ --> src/main.rs:1:35
+  |
+1 | fn main() { println!("{}", crate::total(2, 3)); }
+  |                                   ^^^^^ not found in the crate root
+```
+
+"The crate root" is `main.rs` here, because the error is in `main.rs`. The two files stand next to each other, and still they are two crates.
+
+With two programs in the package, `cargo run` cannot decide:
+
+```text
+error: `cargo run` could not determine which binary to run. Use the `--bin` option to specify a binary, or the `default-run` manifest key.
+available binaries: report, shop
+```
+
+Write `cargo run --bin shop`.
+
+## Change it
+
+Make the project with `cargo new shop`. Add `src/lib.rs` with a function `pub fn total(a: u32, b: u32) -> u32`, and call it from `main.rs`. Then remove the word `pub`. The error is `E0603`, "function `total` is private". The next lessons are about this word.
+
+## Check
+
+<Ask
+  final
+  ask="A package has src/lib.rs, src/main.rs and src/bin/admin.rs. How many crates does it have?"
+  options={[
+    { text: 'One, because there is one Cargo.toml', why: 'Cargo.toml describes the package. The package holds several crates.' },
+    { text: 'Two: a library and a program', why: 'Each file in src/bin is a program of its own.' },
+    { text: 'Three: one library and two programs', right: true, why: 'Each of these files is a crate root, and the compiler starts once for each of them.' },
+  ]}
+/>
