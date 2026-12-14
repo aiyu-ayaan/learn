@@ -1,0 +1,107 @@
+---
+title: Variables and var
+question: Does var give up the type of a variable?
+description: "Declare Java variables with a type or with var, use final, and see why a local variable needs a first value."
+map:
+  - idea: "`int x = 5;`"
+    points: ["Type, name, value"]
+  - idea: "`var x = 5;`"
+    points: ["The compiler finds the type", "It never changes later", "Only for local variables"]
+  - idea: "`final`"
+    points: ["Can be assigned once", "The object behind it may change"]
+  - idea: First value
+    points: ["Local: you must give it", "Field: `0`, `false`, `null`"]
+sources:
+  - { title: "Creating variables and naming them (dev.java)", url: "https://dev.java/learn/language-basics/variables/" }
+  - { title: "Using the var type identifier (dev.java)", url: "https://dev.java/learn/language-basics/using-var/" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Java wants to know the type of every variable. Sometimes that looks like this:
+
+```java
+ArrayList<String> names = new ArrayList<String>();
+```
+
+The type is there twice. With `var`, you write it once. But is `names` then still a list of texts, or can it be anything?
+
+## Predict
+
+<Ask
+  ask="var x = 5; and then x = &quot;five&quot;;. What happens?"
+  options={[
+    { text: 'x is a text now', why: 'That is how Python and JavaScript work. In Java, a variable keeps its type.' },
+    { text: 'The program does not compile', right: true, why: 'From the 5, the compiler decided that x is an int. A text does not fit.' },
+    { text: 'The program stops when this line runs', why: 'The compiler finds it before anything runs.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Declare and assign" choose="Choose a program" focus={1} />
+
+## The rule
+
+<Rule>
+Every Java variable has one type for its whole life. With `var`, the compiler reads it from the first value.
+</Rule>
+
+## When to use var
+
+`var` works only for local variables with a first value. It does not work for fields, parameters or results of methods.
+
+Use it when the type is already clear from the line: `var names = new ArrayList<String>();`. Write the type when it helps the reader: in `var result = load();`, nobody can see what `result` is.
+
+## final
+
+A `final` variable can be assigned once. That says to the reader: this name will always mean the same thing. As the second program shows, it does not protect what is in the array.
+
+## Break it
+
+Read a variable that has no value yet:
+
+```java
+int n;
+System.out.println(n);
+```
+
+```text
+Main.java:4: error: variable n might not have been initialized
+        System.out.println(n);
+                           ^
+```
+
+For local variables, the compiler follows every way through your code. If one of them reaches this line without a value, it refuses.
+
+Fields of a class are different. They start with a default: `0`, `false` or `null`.
+
+And here is the error for a `final` variable:
+
+```java
+final int price = 5;
+price = 6;
+```
+
+```text
+Main.java:4: error: cannot assign a value to final variable price
+        price = 6;
+        ^
+```
+
+## Change it
+
+Write `var x = null;`. The compiler answers `cannot infer type for local variable x`, with the reason `(variable initializer is 'null')`. From `null` alone, it cannot know what you want to store later.
+
+## Check
+
+<Ask
+  final
+  ask="Where can you write var?"
+  options={[
+    { text: 'For a field: private var count = 0;', why: 'Fields need a written type. They are read in many places, far from their first value.' },
+    { text: 'For a parameter: void add(var n)', why: 'The method gets its values from its callers, so the compiler has no first value to look at.' },
+    { text: 'Inside a method: var count = 0;', right: true, why: 'A local variable with a first value is exactly what var is for.' },
+  ]}
+/>

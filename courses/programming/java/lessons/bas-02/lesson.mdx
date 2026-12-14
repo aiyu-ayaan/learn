@@ -1,0 +1,101 @@
+---
+title: Primitive types
+question: Which of the eight number and letter types do you need?
+description: "Learn the eight primitive types of Java: their size, smallest and largest value, defaults, and the suffix L."
+map:
+  - idea: Whole numbers
+    points: ["`int`: the normal choice", "`long`: above two thousand million", "`byte`, `short`: rare"]
+  - idea: Decimals
+    points: ["`double`: the normal choice"]
+  - idea: Others
+    points: ["`boolean`, `char`"]
+  - idea: Everywhere the same
+    points: ["The language fixes the sizes"]
+sources:
+  - { title: "Creating primitive type variables (dev.java)", url: "https://dev.java/learn/language-basics/primitive-types/" }
+  - { title: "Primitive types and values (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.2" }
+---
+import Sizes from '../../../Sizes.svelte';
+
+## Problem
+
+You store the number of people on Earth, about 8 000 000 000:
+
+```java
+int people = 8000000000;
+```
+
+The compiler says `integer number too large`. Why is there a limit, and where is it?
+
+## Predict
+
+<Ask
+  ask="How many bytes does an int have in Java?"
+  options={[
+    { text: '4, on every computer', right: true, why: 'The language fixes it. A Java program calculates the same everywhere.' },
+    { text: '4 or 8, it depends on the computer', why: 'In C++ and Go, a size can depend on the system. In Java it does not.' },
+    { text: 'As many as the number needs', why: 'That is how Python stores whole numbers. An int always takes the same room.' },
+  ]}
+/>
+
+## Watch it run
+
+<Sizes client:visible types={[
+  { name: 'int', bytes: 4, from: '-2147483648', to: '2147483647', say: 'The normal choice for whole numbers. A field of this type starts at 0.' },
+  { name: 'long', bytes: 8, from: '-9223372036854775808', to: '9223372036854775807', say: 'For large numbers, such as times in milliseconds. A field starts at 0.' },
+  { name: 'short', bytes: 2, from: '-32768', to: '32767', say: 'Rare. It saves room in very long arrays.' },
+  { name: 'byte', bytes: 1, from: '-128', to: '127', say: 'For data from files and networks. Note that it has a sign.' },
+  { name: 'double', bytes: 8, from: 'about -1.8e308', to: 'about 1.8e308', say: 'The normal choice for decimals. It is exact to about 15 digits.' },
+  { name: 'float', bytes: 4, from: 'about -3.4e38', to: 'about 3.4e38', say: 'Half the room, and exact to only about 7 digits.' },
+  { name: 'char', bytes: 2, from: '0', to: '65535', say: 'One unit of text. It is a number too, without a sign.' },
+]} />
+
+The eighth is `boolean`. It is `true` or `false`, and a field starts as `false`. The language does not say how much room it takes.
+
+## The rule
+
+<Rule>
+Use `int` and `double`. Use `long` when a whole number can pass two thousand million. Take the others only with a reason.
+</Rule>
+
+## Primitive means: the value itself
+
+A variable of a **primitive** type holds the value itself. All other variables in Java hold a reference to an object. This difference is the subject of the next section.
+
+You can also see it in the names. Primitive types start with a small letter: `int`. Classes start with a capital: `String`.
+
+## Break it
+
+```java
+long n = 3000000000;
+```
+
+```text
+Main.java:3: error: integer number too large
+        long n = 3000000000;
+                 ^
+```
+
+A `long` has room for it. But the number on the right side stands alone first, and a whole number without a mark is an `int`. Put an `L` behind it:
+
+```java
+long n = 3_000_000_000L;
+```
+
+The underscores are only for the reader. Do not use a small `l`: it looks like a 1.
+
+## Change it
+
+Print the limits from the program: `Integer.MAX_VALUE`, `Long.MAX_VALUE`, `Short.MAX_VALUE`. You get 2147483647, 9223372036854775807 and 32767.
+
+## Check
+
+<Ask
+  final
+  ask="You store the size of a video file in bytes. Which type?"
+  options={[
+    { text: 'int', why: 'The limit is about 2 GB. A long film is larger.' },
+    { text: 'double', why: 'It has no such limit here, but a number of bytes is a whole number, and a double becomes inexact when numbers are very large.' },
+    { text: 'long', right: true, why: 'It is made for whole numbers above two thousand million. The Java file functions give the size as a long too.' },
+  ]}
+/>

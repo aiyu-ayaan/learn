@@ -1,0 +1,110 @@
+---
+title: Integer arithmetic
+question: How can two positive numbers give a negative product?
+description: "See how Java integers overflow without an error, catch it with Math.addExact, and divide negative numbers."
+map:
+  - idea: Overflow
+    points: ["Starts again at the other end", "No exception"]
+  - idea: Catch it
+    points: ["`Math.addExact`, `multiplyExact`", "Or calculate with `long`"]
+  - idea: Division
+    points: ["Cuts off the fraction", "By zero: `ArithmeticException`", "`Math.floorMod` for the clock"]
+sources:
+  - { title: "Integer operations (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.2.2" }
+  - { title: "Math (Java API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Math.html" }
+---
+import Ints from '../../../Ints.svelte';
+
+## Problem
+
+How many microseconds does a day have?
+
+```java
+System.out.println(24 * 60 * 60 * 1000 * 1000);
+```
+
+The answer is 86 400 000 000. The program prints `500654080`.
+
+## Predict
+
+<Ask
+  ask="int m = Integer.MAX_VALUE; m++; What is m?"
+  options={[
+    { text: 'The program stops with an exception', why: 'Java checks array indexes and null, but not the results of ++, + and *.' },
+    { text: 'It becomes a long by itself', why: 'A variable keeps its type. m has 32 bits, before and after.' },
+    { text: 'The smallest int, -2147483648', right: true, why: 'The bits go on counting, and the first bit becomes 1. In an int, that means negative.' },
+  ]}
+/>
+
+## Watch it run
+
+<Ints client:visible lang="java" types={[{ name: 'byte', bits: 8, signed: true }, { name: 'short', bits: 16, signed: true }, { name: 'int', bits: 32, signed: true }, { name: 'long', bits: 64, signed: true }]} />
+
+## The rule
+
+<Rule>
+When a result does not fit, Java keeps the lower bits and goes on. You get a wrong number, not an exception.
+</Rule>
+
+## Calculate with enough room
+
+The type of the result depends on the two sides, not on the variable that takes it. So this does not help:
+
+```java
+long day = 24 * 60 * 60 * 1000 * 1000;
+```
+
+All factors are `int`, so the product is calculated as an `int`. Only then the wrong number goes into the `long`. One `L` at the first factor repairs it:
+
+```java
+long day = 24L * 60 * 60 * 1000 * 1000;
+```
+
+Now you get `86400000000`.
+
+## Dividing
+
+| Code | Result |
+| --- | --- |
+| `7 / 2` | `3` |
+| `7 / 2.0` | `3.5` |
+| `-7 / 2` | `-3` |
+| `-7 % 3` | `-1` |
+| `Math.floorMod(-7, 3)` | `2` |
+
+With two whole numbers, the fraction is cut off. The last row is for things that go in a circle, such as hours or weekdays: the result is never negative when the second number is positive.
+
+## Break it
+
+If a wrong number would be worse than a stop, let Java check:
+
+```java
+int m = Integer.MAX_VALUE;
+System.out.println(Math.addExact(m, 1));
+```
+
+```text
+Exception in thread "main" java.lang.ArithmeticException: integer overflow
+	at java.base/java.lang.Math.addExact(Math.java:911)
+	at Main.main(Main.java:4)
+```
+
+The last line shows your own code: line 4. There are also `subtractExact`, `multiplyExact` and `toIntExact`.
+
+Division by zero always stops, without any help: `java.lang.ArithmeticException: / by zero`. But only for whole numbers. `1.0 / 0` gives `Infinity`.
+
+## Change it
+
+Try `Math.abs(Integer.MIN_VALUE)`. It prints `-2147483648`. There is no positive 2147483648 in an `int`, so even `abs` gives a negative number here.
+
+## Check
+
+<Ask
+  final
+  ask="int a and int b are large. Which line gives the right sum in a long?"
+  options={[
+    { text: 'long s = a + b;', code: true, why: 'The sum is calculated as an int first, and may overflow before it reaches s.' },
+    { text: 'long s = (long) a + b;', code: true, right: true, why: 'One side is a long, so the other is converted too, and the sum has room.' },
+    { text: 'long s = (long) (a + b);', code: true, why: 'The brackets come first. The sum is an int, and the cast comes too late.' },
+  ]}
+/>
