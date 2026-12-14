@@ -47,7 +47,7 @@ Small throwaway experiments. Results: [docs/06-phase-0-results.md](docs/06-phase
 - [ ] Check components and the code editor with Run
 - [ ] Progress in `localStorage`: saving and backup are done. Upgrade and export are not
 - [ ] CI: snippets, site tests, accessibility, size budget
-- [ ] Lessons: `fnd-04`, `own-01`, `own-02`, `own-03` are written. `own-08` is not
+- [x] Lessons: `fnd-04`, `own-01`, `own-02`, `own-03` and `own-08` are written
 - [ ] Test with five learners. Compare answers before and after
 - [ ] Record how long each lesson took, then plan the rest from that number
 
@@ -56,13 +56,14 @@ Small throwaway experiments. Results: [docs/06-phase-0-results.md](docs/06-phase
 ## Phase 2: First public release
 
 - [x] Unit 0: Foundations (7)
-- [ ] Unit 1: Getting started (7)
+- [x] Unit 1: Getting started (7)
 - [ ] Unit 2: Language basics (19)
-- [ ] Unit 3: Ownership and borrowing (16)
+- [x] Unit 3: Ownership and borrowing (16)
 - [ ] Unit 4: Structs, enums and patterns (13)
 - [ ] First four HyperFrames clips
 - [ ] Home page, course map, search
-- [ ] Hosting, domain, privacy page
+- [x] Titles, descriptions, sitemap, structured data and pictures for shared links
+- [ ] Hosting, domain, privacy page. Set `SITE_URL` in the build settings, or the sitemap stays empty
 
 **Done when:** units 0 to 4 are public and pass all checks.
 

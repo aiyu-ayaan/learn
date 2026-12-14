@@ -123,7 +123,7 @@ Mona Sans for text. Headings use its wide cut. Atkinson Hyperlegible Mono for co
 - **Home:** the shelf of covers, then the same four lines in every language, in one player.
 - **Course:** a band in the course colour, a card with the start button, outcomes, and the outline in sections that open and close.
 - **Lesson:** text on the left, course content on the right, progress at the top, next lesson at the end.
-- **Mind map:** the course in one picture, then one map for each section. Every lesson also ends with a small map.
+- **Mind map:** the course in one picture, then one map for each section. "View all" shows every lesson in one tree that the reader can zoom and move. Every lesson also ends with a small map.
 
 ### Avoid
 
@@ -135,6 +135,8 @@ Required from the first lesson:
 
 - Everything works with a keyboard, with visible focus.
 - Motion respects the system setting, and nothing plays by itself.
+- Pages change without a reload. The course list beside a lesson keeps its place and its open sections.
+- A loading bar and the outline of a page appear only when the next page takes longer than 180 ms.
 - Every visual has a text form. A trace is also available as a step-by-step table.
 - Clips have transcripts, and captions if they ever have voice.
 - WCAG 2.2 AA contrast.

@@ -69,9 +69,9 @@ The mind map, the sources and the links to other lessons are added by the page.
 ### Front matter
 
 ```yaml
-title: Move                       # no Markdown
+title: Move                       # no Markdown. The page adds the course name
 question: Two variables, one piece of heap memory. Who frees it?
-description: One sentence for search engines.
+description: What the lesson teaches, in 60 to 110 characters, with the words people search for. Unique on the site.
 map:                              # 2 to 6 ideas, 1 to 4 short points each
   - idea: What is copied
     points: ["The 24 bytes: `ptr`, `len`, `cap`"]
@@ -103,7 +103,7 @@ These need no import in a lesson:
 
 ### Traces
 
-The format is in `src/lib/trace.ts`. Read `rust/lessons/own-03/traces.ts` before you write one.
+The format is in `src/lib/trace.ts`. Rust lessons build their steps with the helpers in `courses/programming/rust/memory.ts`. Read `rust/lessons/own-03/traces.ts` before you write one.
 
 - `source` must be a program that runs. `pnpm verify:traces` runs it and compares its output with the `output` of the last step. Loose lines are put in a main function.
 - Each step holds the full state. Keep the `id` of a variable or an allocation the same between steps, so the player can move it.
