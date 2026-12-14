@@ -1,0 +1,159 @@
+---
+title: Deriving behaviour
+question: Why can you not print or compare your own struct?
+description: "Use #[derive] in Rust to give your types Debug, Clone, PartialEq, Default and more, and know its limits."
+map:
+  - idea: A new type can do little
+    points: ["No `{:?}`, no `==`, no copy"]
+  - idea: "`#[derive(...)]`"
+    points: ["The compiler writes the code", "Field by field"]
+  - idea: Use often
+    points: ["`Debug`: print with `{:?}`", "`Clone`: `.clone()`", "`PartialEq`: `==`"]
+  - idea: The limit
+    points: ["Every field must be able to do it too", "No `Copy` with a `String` inside"]
+sources:
+  - { title: "Derivable traits (The Rust book)", url: "https://doc.rust-lang.org/book/appendix-03-derivable-traits.html" }
+  - { title: "Derive (The Rust Reference)", url: "https://doc.rust-lang.org/reference/attributes/derive.html" }
+---
+
+## Problem
+
+You made your first own type, and want to look at a value:
+
+```rust
+struct Point { x: i32, y: i32 }
+
+fn main() {
+    let p = Point { x: 1, y: 2 };
+    println!("{p:?}");
+}
+```
+
+This does not compile. Comparing two points with `==` does not work either. An `i32` can do both. Your type can do almost nothing, because you never said that it should.
+
+## Predict
+
+```rust
+#[derive(Clone, Copy)]
+struct Player { name: String, level: u32 }
+```
+
+This line asks the compiler to make `Player` a type that is copied by `=`.
+
+<Ask
+  ask="What happens?"
+  options={[
+    { text: 'A Player is now copied, with its name', why: 'A copy of the 24 bytes would give two owners for the same letters. Rust never does that.' },
+    { text: 'It does not compile', right: true, why: 'Copy is only possible if every field is Copy. A String is not.' },
+    { text: 'The level is copied and the name moves', why: 'A type is either Copy as a whole or not at all.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`#[derive(...)]` lets the compiler write common behaviour for your type. It works only if every field has that behaviour.
+</Rule>
+
+## What you can derive
+
+A named behaviour that many types share is a **trait**. Section 8 is about them. You can already use these:
+
+| Trait | What you get | Example |
+| --- | --- | --- |
+| `Debug` | Print for programmers | `println!("{p:?}")` |
+| `Clone` | A copy when you ask for it | `p.clone()` |
+| `Copy` | A copy with each `=` | `let b = a;` |
+| `PartialEq` | Compare | `a == b` |
+| `Eq` | A promise: every value equals itself | Needed by `HashMap` keys |
+| `PartialOrd`, `Ord` | Order | `a < b`, sorting a list |
+| `Hash` | A number made from the value | Key of a `HashMap` |
+| `Default` | A start value | `Point::default()` |
+
+Some of them belong together. `Copy` needs `Clone`, `Eq` needs `PartialEq`, and `Ord` needs all of `Eq`, `PartialEq` and `PartialOrd`.
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Point { x: i32, y: i32 }
+
+fn main() {
+    let a = Point { x: 1, y: 2 };
+    let b = a;
+    println!("{a:?} {}", a == b); // Point { x: 1, y: 2 } true
+}
+```
+
+With `{:#?}`, each field gets its own line. That helps with large values.
+
+## What the compiler writes
+
+It goes through the fields in the order in which you wrote them:
+
+- `==` compares all fields. All must be equal.
+- `<` compares the first field. Only if those are equal does it look at the next one. So `Point { x: 1, y: 9 }` is less than `Point { x: 2, y: 0 }`.
+- For an enum, an earlier variant is less than a later one.
+- `Default` takes the default of each field: 0, `false`, an empty text. For an enum you choose a variant:
+
+```rust
+#[derive(Debug, Default)]
+enum Level { #[default] Low, Middle, High }
+```
+
+If this is not what you want, write the behaviour yourself. `{}` can never be derived, because only you know how your type should look to a user.
+
+## Break it
+
+The program from the beginning:
+
+```text
+error[E0277]: `Point` doesn't implement `Debug`
+ --> main.rs:5:15
+  |
+5 |     println!("{p:?}");
+  |               ^^^^^ `Point` cannot be formatted using `{:?}` because it doesn't implement `Debug`
+  |
+help: consider annotating `Point` with `#[derive(Debug)]`
+  |
+1 + #[derive(Debug)]
+2 | struct Point { x: i32, y: i32 }
+  |
+```
+
+When a field cannot do it, the error points at that field:
+
+```text
+error[E0204]: the trait `Copy` cannot be implemented for this type
+ --> main.rs:2:8
+  |
+1 | #[derive(Clone, Copy)]
+  |                 ---- in this derive macro expansion
+2 | struct Player { name: String, level: u32 }
+  |        ^^^^^^   ------------ this field does not implement `Copy`
+```
+
+The same happens with `Eq` and an `f64`. NaN is not equal to itself, so an `f64` cannot make the promise of `Eq`. `PartialEq` is fine.
+
+## Which ones should you use?
+
+Derive `Debug` for nearly every type. Add `Clone` and `PartialEq` when you need them, and in tests you soon will: `assert_eq!` needs both `PartialEq` and `Debug`. Think before you add `Copy`. If the type gets a `String` later, you must remove it, and code that used the copies no longer compiles.
+
+## Change it
+
+Put a `Point` into another struct: `struct Line { from: Point, to: Point }`. Derive `Debug` for `Line` only. The error points at the field `from`, and the help tells you to derive `Debug` for `Point` too.
+
+## Check
+
+```rust
+#[derive(PartialEq, PartialOrd)]
+enum Size { Small, Medium, Large }
+```
+
+<Ask
+  final
+  ask="What is the value of Size::Small < Size::Large?"
+  options={[
+    { text: 'false, because S comes after L in the alphabet', why: 'The names play no part. They are not even in memory.' },
+    { text: 'An error, an enum has no order', why: 'It has one here, because PartialOrd was derived.' },
+    { text: 'true, because Small stands first in the enum', right: true, why: 'A derived order follows the order of the variants. If you move them, the result changes.' },
+  ]}
+/>

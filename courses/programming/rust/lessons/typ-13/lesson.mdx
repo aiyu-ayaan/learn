@@ -1,0 +1,166 @@
+---
+title: "Project: vending machine"
+question: Can you build a machine that cannot get into a wrong state?
+description: Build a vending machine in Rust as a state machine, with enums, match on a tuple, guards and tests.
+map:
+  - idea: States
+    points: ["One enum, one variant for each state", "Each state carries only its own data"]
+  - idea: Actions
+    points: ["A second enum"]
+  - idea: One step
+    points: ["`next(self, action)` returns the new state", "`match (self, action)`"]
+  - idea: Why it is safe
+    points: ["The old state moves", "A wrong state cannot be written down"]
+sources:
+  - { title: "Enums and pattern matching (The Rust book)", url: "https://doc.rust-lang.org/book/ch06-00-enums.html" }
+  - { title: "Patterns and matching (The Rust book)", url: "https://doc.rust-lang.org/book/ch19-00-patterns.html" }
+---
+import Vending from './Vending.svelte';
+
+## Problem
+
+A vending machine sells water for 100 cents and juice for 250. It takes coins, gives out an item, and returns the change.
+
+You could store it like this:
+
+```rust
+struct Machine {
+    paid: u32,
+    sold: Option<Item>,
+    change: u32,
+}
+```
+
+But this type allows a machine that has sold nothing and still owes change. Each function has to check for such cases. With enums, you can choose types in which they do not exist.
+
+Try the finished machine first. Which actions do nothing, and in which state?
+
+<Vending client:visible />
+
+## Step 1: the items
+
+Make a library with `cargo new --lib vending`. An item is one of two things, and each has a price. Write the enum `Item` and its method `price`, before you read on.
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Item {
+    Water,
+    Juice,
+}
+
+impl Item {
+    pub fn price(self) -> u32 {
+        match self {
+            Item::Water => 100,
+            Item::Juice => 250,
+        }
+    }
+}
+```
+
+`Item` is `Copy`, because it is only a small mark in memory. So `price` can take `self`, and the item stays usable.
+
+## Step 2: the states
+
+The machine is in one of three states. What does it have to remember in each one?
+
+```rust
+#[derive(Debug, PartialEq)]
+pub enum Machine {
+    Ready,
+    Paid(u32),
+    Sold { item: Item, change: u32 },
+}
+```
+
+`Ready` has no money. `Paid` knows the sum. `Sold` knows the item and the change. A machine that is ready and owes change cannot be written down.
+
+This is called a **state machine**: a fixed list of states, and rules for going from one to the next.
+
+## Step 3: the actions
+
+What can a person do?
+
+```rust
+pub enum Action {
+    Insert(u32),
+    Choose(Item),
+    Take,
+}
+```
+
+## Step 4: from one state to the next
+
+The new state depends on two things: the old state and the action. Put both into a tuple, and match on it:
+
+```rust
+impl Machine {
+    pub fn next(self, action: Action) -> Machine {
+        match (self, action) {
+            (Machine::Ready, Action::Insert(coin)) => Machine::Paid(coin),
+            (Machine::Paid(sum), Action::Insert(coin)) => Machine::Paid(sum + coin),
+            (Machine::Paid(sum), Action::Choose(item)) if sum >= item.price() => {
+                Machine::Sold { item, change: sum - item.price() }
+            }
+            (Machine::Sold { .. }, Action::Take) => Machine::Ready,
+            (state, _) => state,
+        }
+    }
+}
+```
+
+Read the arms one by one:
+
+- The first two take a coin. The names `sum` and `coin` come out of the two enums.
+- The third has a guard. It is used only if the money is enough.
+- The last one fits all that is left, and returns the state as it was.
+
+`next` takes `self`, not `&mut self`. The old state moves in, and a new one comes out. Nobody can go on with the old state by mistake, because using it would be `E0382`.
+
+Leave out the last arm, and the compiler lists what you did not think of:
+
+```text
+error[E0004]: non-exhaustive patterns: `(Machine::Ready, Action::Choose(_))`, `(Machine::Ready, Action::Take)`, `(Machine::Paid(_), Action::Take)` and 2 more not covered
+```
+
+This is a good way to work. First write the arms you know. Then read the error, and decide about each of the others.
+
+## Step 5: tests
+
+```rust
+#[test]
+fn buys_a_juice() {
+    let machine = Machine::Ready
+        .next(Action::Insert(200))
+        .next(Action::Insert(100))
+        .next(Action::Choose(Item::Juice));
+    assert_eq!(machine, Machine::Sold { item: Item::Juice, change: 50 });
+    assert_eq!(machine.next(Action::Take), Machine::Ready);
+}
+
+#[test]
+fn ignores_what_makes_no_sense() {
+    assert_eq!(Machine::Ready.next(Action::Choose(Item::Water)), Machine::Ready);
+    assert_eq!(Machine::Paid(100).next(Action::Choose(Item::Juice)), Machine::Paid(100));
+}
+```
+
+`assert_eq!` needs `PartialEq` to compare and `Debug` to show the values. That is why `Machine` derives both.
+
+## Go further
+
+- Add the action `Cancel`. In the state `Paid`, it returns the money. Which state can carry it?
+- Add a third item. Which places does the compiler show you?
+- A coin in the state `Sold` is swallowed without a word. Change `next` so that it returns `(Machine, u32)`: the new state, and the coins that come back.
+
+## Check
+
+<Ask
+  final
+  ask="Why does the enum protect you better than the struct with three fields?"
+  options={[
+    { text: 'It needs less memory', why: 'That can be so, but it does not protect you from mistakes.' },
+    { text: 'A state that makes no sense cannot be written down', right: true, why: 'A Ready has no field for change. So no function has to check for it, and no function can forget to.' },
+    { text: 'Its values can never change', why: 'A variable with a Machine can be mut, like any other.' },
+  ]}
+/>
