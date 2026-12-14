@@ -1,0 +1,98 @@
+---
+title: Two slices, one array
+question: Go copies every value. Why did changing b also change a?
+description: What is copied when a Go slice is assigned, and what is shared.
+map:
+  - idea: A slice
+    points: ["`ptr`, `len`, `cap`", "24 bytes on a 64-bit system"]
+  - idea: "`b := a`"
+    points: ["Copies the three parts", "Shares the array"]
+  - idea: "`b[0] = 'H'`"
+    points: ["Writes to the shared array", "`a` sees it"]
+  - idea: Cutting the link
+    points: ["`slices.Clone(a)`", "Or `copy` into a new slice"]
+sources:
+  - { title: "Go slices: usage and internals", url: "https://go.dev/blog/slices-intro" }
+  - { title: "Slice types (Go specification)", url: "https://go.dev/ref/spec#Slice_types" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+In Go, assignment copies. Copy an `int`, a struct or an array, and you have two independent values. Now do it with a slice:
+
+```go
+a := []byte{'h', 'i'}
+b := a
+b[0] = 'H'
+fmt.Println(string(a))
+```
+
+## Predict
+
+<Ask
+  ask="What does line 4 print?"
+  options={[
+    { text: 'Hi', right: true, why: 'The slice was copied, but the array it points at was not. Both slices see the change.' },
+    { text: 'hi', why: 'That would be true for an array, [2]byte. A slice only describes an array.' },
+    { text: 'Nothing, because the types do not match', why: 'b has the same type as a, []byte.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through it. Then choose the second version and compare the heap.
+
+<Trace traces={traces} name="One array or two" choose="Change line 2" focus={1} />
+
+## The rule
+
+<Rule>
+Assigning a slice copies the address, not the array. Two slices can write to the same elements.
+</Rule>
+
+## Length and capacity are not shared
+
+Each slice has its own `len` and `cap`. If `b` becomes shorter, `a` does not:
+
+```go
+a := []byte{'h', 'i'}
+b := a[:1]
+fmt.Println(len(a), len(b), cap(b)) // 2 1 2
+```
+
+`b` has length 1 but capacity 2. An `append` to `b` now writes over the second element of `a`. The lesson about `append` shows why.
+
+## Break it
+
+Because a slice is only a description, Go does not let you compare two of them with `==`. Would it mean "the same array" or "the same contents"?
+
+```go
+func main() {
+	a := []byte{0}
+	b := a
+	println(a == b)
+}
+```
+
+```text
+./main.go:6:10: invalid operation: a == b (slice can only be compared to nil)
+```
+
+Use `slices.Equal(a, b)` to compare the contents.
+
+## Change it
+
+Replace the slice with an array: `a := [2]byte{'h', 'i'}`. Line 4 needs `string(a[:])`. Now the program prints `hi`, because the array itself is copied.
+
+## Check
+
+<Ask
+  final
+  ask="A function receives a slice s and runs s[0] = 1. Does the caller see the change?"
+  options={[
+    { text: 'No, because Go passes a copy', why: 'The copy has the same address inside, so it writes to the same array.' },
+    { text: 'Yes, because the copy points at the same array', right: true, why: 'Passing an argument works like assignment: three parts are copied, and the array is shared.' },
+    { text: 'Only if the function takes a pointer to the slice', why: 'A pointer is needed to change the length or the address that the caller has, not the elements.' },
+  ]}
+/>

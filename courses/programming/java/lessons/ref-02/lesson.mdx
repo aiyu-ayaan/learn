@@ -1,0 +1,100 @@
+---
+title: Assignment shares objects
+question: You changed b. Why did a change too?
+description: What happens in memory when two Java variables refer to one array.
+map:
+  - idea: "`char[] b = a`"
+    points: ["Copies the reference", "One array, two variables"]
+  - idea: Primitives
+    points: ["`int`, `char`, `boolean` and others", "The value itself is copied"]
+  - idea: "`final`"
+    points: ["The variable cannot be reassigned", "The object can still change"]
+  - idea: When you need a copy
+    points: ["`a.clone()` for an array", "`List.copyOf` for a list"]
+sources:
+  - { title: "Reference types and values (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.3" }
+  - { title: "Arrays (dev.java)", url: "https://dev.java/learn/language-basics/arrays/" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to keep the original array and change a second one:
+
+```java
+char[] a = {'h', 'i'};
+char[] b = a;
+b[0] = 'H';
+System.out.println(a);
+```
+
+## Predict
+
+<Ask
+  ask="What does line 4 print?"
+  options={[
+    { text: 'hi', why: 'That would need two arrays. This program makes only one.' },
+    { text: 'Hi', right: true, why: 'a and b hold references to the same array.' },
+    { text: 'A NullPointerException', why: 'b is not null. It refers to the array.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through it. Then choose the second version and compare the heap.
+
+<Trace traces={traces} name="One array or two" choose="Change line 2" focus={1} />
+
+## The rule
+
+<Rule>
+A variable of an object type holds a reference. Assignment copies the reference, never the object.
+</Rule>
+
+## Primitives are different
+
+Java has eight primitive types: `byte`, `short`, `int`, `long`, `float`, `double`, `char` and `boolean`. Their variables hold the value itself.
+
+```java
+int x = 1;
+int y = x;
+y = 2;
+System.out.println(x); // 1
+```
+
+Everything else is an object, and arrays are objects too, even an array of primitives.
+
+## Break it
+
+If nobody can change an object, sharing it is safe. `List.of` makes such a list, and refuses changes while the program runs:
+
+```java
+List<String> a = List.of("h", "i");
+List<String> b = a;
+b.set(0, "H");
+```
+
+```text
+Exception in thread "main" java.lang.UnsupportedOperationException
+	at java.base/java.util.ImmutableCollections.uoe(ImmutableCollections.java:142)
+	at java.base/java.util.ImmutableCollections$AbstractImmutableList.set(ImmutableCollections.java:262)
+	at Main.main(Main.java:7)
+```
+
+The first line says what happened. Then look for the first line that names your own file: here `Main.java`, line 7.
+
+## Change it
+
+Write `final char[] a` in the first program. It still prints `Hi`. `final` stops you from giving `a` another reference. It does not protect the array.
+
+## Check
+
+<Ask
+  final
+  ask="A method receives an int[] and sets its first element to 9. What does the caller see?"
+  options={[
+    { text: 'The old value, because Java passes by value', why: 'Java does pass a copy, but a copy of the reference. It leads to the same array.' },
+    { text: '9', right: true, why: 'The method received a copy of the reference, and both references lead to one array.' },
+    { text: 'It depends on whether the parameter is final', why: 'final would only stop the method from giving its parameter another reference.' },
+  ]}
+/>

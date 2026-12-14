@@ -1,0 +1,102 @@
+---
+title: Assignment shares objects
+question: Both variables are const. How can one change the other?
+description: What happens in memory when two JavaScript variables refer to one array.
+map:
+  - idea: "`const b = a`"
+    points: ["Copies the reference", "One array, two variables"]
+  - idea: "`const`"
+    points: ["The variable cannot be reassigned", "The array can still change"]
+  - idea: Primitives
+    points: ["Numbers, strings, booleans", "The value itself is copied"]
+  - idea: When you need a copy
+    points: ["`[...a]` or `{ ...o }`", "`structuredClone` for nested data"]
+sources:
+  - { title: "JavaScript data types (MDN)", url: "https://developer.mozilla.org/docs/Web/JavaScript/Guide/Data_structures" }
+  - { title: "const (MDN)", url: "https://developer.mozilla.org/docs/Web/JavaScript/Reference/Statements/const" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to keep the original array and change a second one. `const` sounds like protection, so you write this:
+
+```js
+const a = ['h', 'i'];
+const b = a;
+b[0] = 'H';
+console.log(a);
+```
+
+## Predict
+
+<Ask
+  ask="What happens on line 3?"
+  options={[
+    { text: 'An error, because b is const', why: 'const stops you from giving b another value. Line 3 does not do that. It changes the array.' },
+    { text: 'Only b changes', why: 'That would need two arrays. This program makes only one.' },
+    { text: 'The one array changes, and a shows it too', right: true, why: 'a and b hold references to the same array.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through it. Then choose the second version and compare the heap.
+
+<Trace traces={traces} name="One array or two" choose="Change line 2" focus={1} />
+
+## The rule
+
+<Rule>
+A variable never holds an array or an object. It holds a reference, and assignment copies the reference.
+</Rule>
+
+## Primitives are different
+
+Numbers, strings, booleans, `null`, `undefined`, symbols and big integers are **primitives**. They cannot be changed, so it never matters if two variables share one.
+
+```js
+let x = 'hi';
+let y = x;
+y = y.toUpperCase();
+console.log(x, y); // hi HI
+```
+
+`toUpperCase` returned a new string. The old one is still the same.
+
+## Break it
+
+This is what `const` does refuse:
+
+```js
+const a = ['h', 'i'];
+a = ['H', 'i'];
+```
+
+```text
+main.js:2
+a = ['H', 'i'];
+  ^
+
+TypeError: Assignment to constant variable.
+```
+
+Line 2 tries to make the variable hold another reference.
+
+## Change it
+
+`Object.freeze(a)` protects the array itself. Add it after line 1 of the first program. In a module, or after `'use strict'`, line 3 then throws a `TypeError`. In an old-style script it fails silently, which is one more reason to use modules.
+
+Freezing is shallow: objects inside the array can still change.
+
+## Check
+
+<Ask
+  final
+  ask="const a = { n: 1 }; const b = { ...a }; b.n = 2; What is a.n?"
+  options={[
+    { text: '2', why: 'The spread made a new object, so b is not the same object as a.' },
+    { text: '1', right: true, why: '{ ...a } copies the properties into a new object. The change lands only there.' },
+    { text: 'undefined', why: 'The object a still has its property.' },
+  ]}
+/>

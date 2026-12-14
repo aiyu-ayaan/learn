@@ -1,0 +1,110 @@
+---
+title: Assignment shares, it does not copy
+question: You changed b. Why did a change too?
+description: What happens in memory when one Python list gets a second name.
+map:
+  - idea: "`b = a`"
+    points: ["One list, two names", "Nothing is copied"]
+  - idea: Changing the list
+    points: ["`b[0] = 'H'`", "Every name sees it"]
+  - idea: Changing the name
+    points: ["`b = ['x']`", "Only `b` moves to another list"]
+  - idea: When you need a copy
+    points: ["`a.copy()` or `a[:]`", "Copies only the outer list"]
+sources:
+  - { title: "More on lists (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/datastructures.html#more-on-lists" }
+  - { title: "Naming and binding (Python Language Reference)", url: "https://docs.python.org/3/reference/executionmodel.html#naming-and-binding" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to keep the original list and change a second one. So you write this:
+
+```python
+a = ['h', 'i']
+b = a
+b[0] = 'H'
+print(a)
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: "['h', 'i']", why: 'That would need two lists. This program makes only one.' },
+    { text: "['H', 'i']", right: true, why: 'a and b are two names for one list, so a change through b is visible through a.' },
+    { text: 'An error, because b was never made as a list', why: 'b refers to a list: the one that a refers to.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through it. Then choose the second version and compare the heap.
+
+<Trace traces={traces} name="One list or two" choose="Change line 2" focus={1} />
+
+<Clip name="two-names" length="24 seconds">
+A name is a label tied to an object. `b = a` ties a second label to the same list. A change through `b` changes that one list. `a.copy()` makes a second list. Now a change through `b` stays there.
+</Clip>
+
+## The rule
+
+<Rule>
+`b = a` gives the same object a second name. It never makes a copy.
+</Rule>
+
+## Two things that look alike
+
+```python
+b[0] = 'H'   # changes the list: a sees it
+b = ['x']    # moves the name b to another list: a does not see it
+```
+
+The first line changes an **object**. The second line changes what a **name** refers to. Most surprises in this section come from mixing them up.
+
+## Break it
+
+A tuple cannot be changed, so sharing it is always safe. Python refuses the change:
+
+```python
+a = ('h', 'i')
+b = a
+b[0] = 'H'
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 3, in <module>
+    b[0] = 'H'
+    ~^^^
+TypeError: 'tuple' object does not support item assignment
+```
+
+Read it from the last line up: what went wrong, then the exact place.
+
+## Change it
+
+Ask Python if two names refer to the same object:
+
+```python
+a = ['h', 'i']
+b = a
+c = a.copy()
+print(b is a, c is a, c == a)
+```
+
+This prints `True False True`. `is` asks "the same object?", and `==` asks "equal contents?".
+
+## Check
+
+<Ask
+  final
+  ask="After a = [1]; b = a; b = b + [2], what is a?"
+  options={[
+    { text: '[1]', right: true, why: 'b + [2] makes a new list, and the name b moves to it. The list that a refers to never changed.' },
+    { text: '[1, 2]', why: 'That would happen with b.append(2), which changes the shared list.' },
+    { text: '[2]', why: 'No line puts only 2 in a list that a refers to.' },
+  ]}
+/>

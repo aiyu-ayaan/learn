@@ -1,0 +1,104 @@
+---
+title: Copying
+question: In C++, what does b get when you write b = a?
+description: How C++ copies an object, what a deep copy is, and how a reference avoids it.
+map:
+  - idea: "`auto b = a`"
+    points: ["Runs the copy constructor", "Two independent objects"]
+  - idea: Deep copy
+    points: ["The heap part is copied too", "Costs time for large data"]
+  - idea: "`auto& b = a`"
+    points: ["Another name", "No copy"]
+  - idea: Types that refuse
+    points: ["`std::unique_ptr`", "Copying is deleted"]
+sources:
+  - { title: "Copy constructors (cppreference)", url: "https://en.cppreference.com/w/cpp/language/copy_constructor" }
+  - { title: "C++ Core Guidelines: C.20, the rule of zero", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rc-zero" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+In many languages, `b = a` makes two names for one object. C++ treats objects like numbers: after the assignment, each variable has its own.
+
+```cpp
+std::vector a{'h', 'i'};
+auto b = a;
+b[0] = 'H';
+std::cout << a[0] << a[1];
+```
+
+A `std::vector` keeps its elements on the heap. So what has to be copied?
+
+## Predict
+
+<Ask
+  ask="What does line 4 print?"
+  options={[
+    { text: 'Hi', why: 'That happens when b is a reference. Here b is a separate vector.' },
+    { text: 'It does not compile', why: 'A vector can be copied, so this is fine.' },
+    { text: 'hi', right: true, why: 'b got its own copy of the letters, so the change does not reach a.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through it. Then choose the second version, with one extra `&`.
+
+<Trace traces={traces} name="A copy or a reference" choose="Change line 2" focus={1} />
+
+## The rule
+
+<Rule>
+`auto b = a` copies the whole object, with everything it owns. `auto& b = a` copies nothing.
+</Rule>
+
+## Who does the copying
+
+The type decides. `std::vector` has a **copy constructor**: a function that makes a new vector from an old one. It asks the heap for memory and copies each element. This is a **deep copy**.
+
+If it copied only the three parts on the stack, both vectors would own the same memory, and both would delete it. That is why a class that owns something must say how it is copied. Most of your own classes will need nothing: members such as `std::vector` and `std::string` already do it right. This advice is called the **rule of zero**.
+
+Copies are easy to make by accident:
+
+```cpp
+void print(std::vector<char> v);        // copies every element
+void print(const std::vector<char>& v); // copies nothing
+```
+
+## Break it
+
+Some types must have exactly one owner. `std::unique_ptr` refuses to be copied.
+
+```cpp
+#include <memory>
+
+int main() {
+    auto a = std::make_unique<int>(7);
+    auto b = a;
+}
+```
+
+```text
+main.cpp:5:14: error: use of deleted function 'std::unique_ptr<_Tp, _Dp>::unique_ptr(const std::unique_ptr<_Tp, _Dp>&) [with _Tp = int; _Dp = std::default_delete<int>]'
+    5 |     auto b = a;
+      |              ^
+```
+
+The long name is the copy constructor of `unique_ptr`. "Deleted" means that the author of the type switched it off.
+
+## Change it
+
+Write `auto b = std::move(a);` in the last example, and it compiles. The pointer moves to `b`, and `a` is empty. The next lesson shows how.
+
+## Check
+
+<Ask
+  final
+  ask="A function is declared as int count(std::vector<int> v). You call it with a vector of a million numbers. What is copied?"
+  options={[
+    { text: 'Only the address', why: 'That would be a reference or a pointer. The parameter is a vector by value.' },
+    { text: 'All million numbers', right: true, why: 'A parameter by value is a new object. With const std::vector<int>& nothing is copied.' },
+    { text: 'Nothing, until the function changes v', why: 'std::vector copies at once. It does not wait for a change.' },
+  ]}
+/>
