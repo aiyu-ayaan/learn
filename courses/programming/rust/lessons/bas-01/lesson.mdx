@@ -1,0 +1,137 @@
+---
+title: Variables and mut
+question: Why does Rust refuse to change a variable, until you ask for it?
+description: Rust variables with let and mut, why they cannot change by default, and how to declare one first.
+map:
+  - idea: "`let`"
+    points: ["Gives a value a name", "The value stays the same"]
+  - idea: "`let mut`"
+    points: ["The value may be replaced", "The type stays the same"]
+  - idea: Declare first
+    points: ["`let x;` has no value yet", "Reading it is an error"]
+  - idea: Why it helps
+    points: ["No `mut`: nothing below changes it"]
+sources:
+  - { title: "Variables and mutability (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-01-variables-and-mutability.html" }
+  - { title: "Declare first (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/variable_bindings/declare.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A game starts with 10 points. The player finds a coin, so you store a new number:
+
+```rust
+fn main() {
+    let score = 10;
+    score = 15;
+    println!("{score}");
+}
+```
+
+In many languages this works. Rust refuses to compile it.
+
+A **variable** is a name for a value in memory. `let` makes one.
+
+## Predict
+
+<Ask
+  ask="Why does Rust refuse score = 15?"
+  options={[
+    { text: 'The type of score is missing', why: 'Rust works out the type from the value 10. You can write let score: i32 = 10, but the error stays.' },
+    { text: 'A variable keeps its first value, unless you say that it may change', right: true, why: 'This is the default in Rust. A variable that can change is marked, so every reader sees it.' },
+    { text: 'The program needs let again on the second line', why: 'A second let does compile, but it makes a new variable. The next lesson is about that. It is not why this line is refused.' },
+  ]}
+/>
+
+## Watch it run
+
+The word `mut` is short for **mutable**: able to change.
+
+<Trace traces={traces} name="A variable that changes, and one that gets its value later" choose="How score is made" />
+
+With `mut`, the new number replaces the old one in the same place. In the second program, the place is empty at first. Filling it once is not a change, so it needs no `mut`.
+
+## The rule
+
+<Rule>
+A variable gets one value. With `let mut`, the value can be replaced by another value of the same type.
+</Rule>
+
+## Break it
+
+The program from the beginning gives this error:
+
+```text
+error[E0384]: cannot assign twice to immutable variable `score`
+ --> main.rs:3:5
+  |
+2 |     let score = 10;
+  |         ----- first assignment to `score`
+3 |     score = 15;
+  |     ^^^^^^^^^^ cannot assign twice to immutable variable
+  |
+help: consider making this binding mutable
+  |
+2 |     let mut score = 10;
+  |         +++
+```
+
+*Immutable* means that it cannot change. *Binding* is another word for a variable: the name is bound to the value. The last part shows the fix, with `+++` under the letters to add.
+
+`mut` lets the value change, but never the type:
+
+```rust
+let mut score = 10;
+score = "ten";
+```
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:3:13
+  |
+2 |     let mut score = 10;
+  |                     -- expected due to this value
+3 |     score = "ten";
+  |             ^^^^^ expected integer, found `&str`
+```
+
+The place for `score` was made for a whole number. Text does not fit its type.
+
+## Reading before there is a value
+
+Some languages give you whatever was left in memory. Rust checks every path through your code, and refuses to read a variable that may have no value:
+
+```text
+error[E0381]: used binding `score` isn't initialized
+ --> main.rs:3:16
+  |
+2 |     let score: i32;
+  |         ----- binding declared here but left uninitialized
+3 |     println!("{score}");
+  |                ^^^^^ `score` used here but it isn't initialized
+```
+
+*Initialized* means that the first value has been stored.
+
+## When to write mut
+
+Start without `mut`. Add it when the value has to change, such as a counter or a total. If you add it and never change the value, the compiler warns: `variable does not need to be mutable`.
+
+This makes code quicker to read. When you see `let price = 30;`, you know that `price` is still 30 forty lines later.
+
+## Change it
+
+Take the first program in the player and delete `mut`. Before you compile, say which line the error will point at. It is line 4, the assignment. Line 2 is fine on its own.
+
+## Check
+
+<Ask
+  final
+  ask="Which program compiles?"
+  options={[
+    { text: 'let total = 0; total = total + 5;', why: 'The second statement replaces the value of a variable without mut.' },
+    { text: 'let mut total = 0; total = "five";', why: 'mut allows a new value, but only one of the same type.' },
+    { text: 'let total; total = 5; println!("{total}");', right: true, why: 'The variable is declared first and gets its one value later. It is read after that, so no mut is needed.' },
+  ]}
+/>

@@ -1,0 +1,161 @@
+---
+title: Functions
+question: How do values get into a function, and how does the answer get out?
+description: Write Rust functions with parameters, types and a return value, and see in which order calls run.
+map:
+  - idea: Parameters
+    points: ["Each one needs a type", "Filled by position, not by name"]
+  - idea: Return value
+    points: ["Its type stands after `->`", "The last expression, without `;`", "Or `return`, to leave early"]
+  - idea: Calls in calls
+    points: ["Arguments are worked out first", "From left to right"]
+  - idea: Signature
+    points: ["Name, parameters, return type", "Tells you how to use it"]
+sources:
+  - { title: "Functions (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-03-how-functions-work.html" }
+  - { title: "Functions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/functions.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A café bill is price times count. You need it for tea, for cake and for juice. If you copy the calculation three times, you must fix a mistake three times.
+
+A function gives the calculation a name:
+
+```rust
+fn total(price: i32, count: i32) -> i32 {
+    price * count
+}
+```
+
+`price` and `count` are **parameters**: variables that get their values from the call. The type after `->` says what comes back.
+
+## Predict
+
+```rust
+let price = 4;
+let count = 3;
+println!("{}", total(count, price));
+```
+
+<Ask
+  ask="Inside total, what is price?"
+  options={[
+    { text: '4, because the variable outside is also called price', why: 'Rust does not look at the names. It goes by position, and count stands first in the call.' },
+    { text: '3, because count is the first argument', right: true, why: 'The first value goes to the first parameter. The result is 12 either way, so nobody would notice this mistake until the calculation changes.' },
+    { text: 'The program does not compile', why: 'Both values are of the type i32, so the compiler has nothing to complain about.' },
+  ]}
+/>
+
+## Watch it run
+
+The values you give in a call are **arguments**.
+
+<Trace traces={traces} name="Calling a function with two parameters" choose="The call" />
+
+## The rule
+
+<Rule>
+Arguments are worked out first, from left to right, and copied or moved into the parameters by position. The value of the last expression goes back to the caller.
+</Rule>
+
+## Every parameter needs a type
+
+For a variable, Rust finds the type by itself. For a parameter you must write it. This is on purpose. The first line of a function, its **signature**, tells you and the compiler how to use it, without reading the code inside.
+
+```text
+error: expected one of `:`, `@`, or `|`, found `,`
+ --> main.rs:1:15
+  |
+1 | fn total(price, count: u32) -> u32 {
+  |               ^ expected one of `:`, `@`, or `|`
+  |
+help: if this is a parameter name, give it a type
+  |
+1 | fn total(price: TypeName, count: u32) -> u32 {
+  |               ++++++++++
+```
+
+## Leave early with return
+
+`return` ends the function at once. It is useful when a special case comes first:
+
+```rust
+fn share(cake: i32, people: i32) -> i32 {
+    if people == 0 {
+        return 0;
+    }
+    cake / people
+}
+```
+
+At the end of a function, Rust programmers leave `return` out.
+
+The order of functions in a file does not matter. `main` may call a function that stands below it.
+
+## Break it
+
+Forget an argument:
+
+```rust
+fn total(price: u32, count: u32) -> u32 {
+    price * count
+}
+
+fn main() {
+    println!("{}", total(3));
+}
+```
+
+```text
+error[E0061]: this function takes 2 arguments but 1 argument was supplied
+ --> main.rs:6:20
+  |
+6 |     println!("{}", total(3));
+  |                    ^^^^^--- argument #2 of type `u32` is missing
+  |
+note: function defined here
+ --> main.rs:1:4
+  |
+1 | fn total(price: u32, count: u32) -> u32 {
+  |    ^^^^^             ----------
+```
+
+The note shows the parameter you missed. Rust has no default values for parameters.
+
+Now forget the return type:
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:2:5
+  |
+1 | fn total(price: u32, count: u32) {
+  |                                 - help: try adding a return type: `-> u32`
+2 |     price * count
+  |     ^^^^^^^^^^^^^ expected `()`, found `u32`
+```
+
+Without `->`, a function promises to return `()`, the empty tuple.
+
+## Change it
+
+In the second program of the player, swap the order: `add(3, double(5))`. Before you step through it in your head, say which function gets the first frame. It is still `double`, because `add` cannot start without both values. The answer is still `13`.
+
+## Check
+
+```rust
+fn half(n: i32) -> i32 {
+    n / 2
+}
+```
+
+<Ask
+  final
+  ask="What is the value of half(half(20))?"
+  options={[
+    { text: '5', right: true, why: 'The inner call gives 10, and 10 goes into the outer call. Two frames were used, one after the other.' },
+    { text: '10', why: 'That is the result of the inner call. The outer call then halves it again.' },
+    { text: 'An error, because a function cannot be inside its own call', why: 'The inner call is finished before the outer one starts.' },
+  ]}
+/>

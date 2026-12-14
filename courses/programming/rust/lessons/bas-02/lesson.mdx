@@ -1,0 +1,160 @@
+---
+title: Scope and shadowing
+question: What happens when you use the same name for a second variable?
+description: Where a Rust variable can be used, what a block does, and how shadowing differs from mut.
+map:
+  - idea: Scope
+    points: ["From `let` to the closing brace", "Inner blocks see outer names"]
+  - idea: Shadowing
+    points: ["`let` again makes a new variable", "It may have another type", "The old one is hidden, not changed"]
+  - idea: After the block
+    points: ["The outer variable is visible again"]
+  - idea: Or `mut`
+    points: ["One variable, a new value", "The change stays after the block"]
+sources:
+  - { title: "Shadowing (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-01-variables-and-mutability.html#shadowing" }
+  - { title: "Scope and shadowing (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/variable_bindings/scope.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You read a number that someone typed. First it is text with spaces, then text without spaces, then a number. Three values, one meaning:
+
+```rust
+let input = " 42 ";
+let input_trimmed = input.trim();
+let input_number: i32 = input_trimmed.parse().unwrap();
+```
+
+The long names add nothing, and later you may use the wrong one by accident. Rust lets you write `input` all three times. What happens to the older ones?
+
+## Predict
+
+```rust
+fn main() {
+    let x = 5;
+    let x = x + 1;
+    {
+        let x = x * 2;
+        println!("{x}");
+    }
+    println!("{x}");
+}
+```
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '12', why: 'The let inside the block makes a new variable. It does not touch the x outside.' },
+    { text: '6', right: true, why: 'The x inside the block ends with the block. After that, x means the one made on the second line.' },
+    { text: 'Nothing. The program does not compile, because x exists already', why: 'Rust allows a second let with the same name. It makes a new variable.' },
+  ]}
+/>
+
+## Watch it run
+
+A **block** is the code between `{` and `}`. The **scope** of a variable is the part of the program where its name can be used: from its `let` to the end of the block it is in.
+
+<Trace traces={traces} name="Shadowing compared with mut" choose="How x changes" focus={4} />
+
+When a new variable hides an older one with the same name, this is called **shadowing**. The older one keeps its value. With `mut` there is only one variable, so the change is still there after the block.
+
+## The rule
+
+<Rule>
+`let` always makes a new variable. A name means the newest variable that is still in scope.
+</Rule>
+
+## A new variable can have a new type
+
+Now the example from the beginning works with one name:
+
+```rust
+fn main() {
+    let input = " 42 ";
+    let input = input.trim();
+    let input: i32 = input.parse().unwrap();
+    println!("{}", input + 1);
+}
+```
+
+It prints `43`. The first two are text, and the third is a number. `mut` cannot do this, because one variable has one type for its whole life.
+
+## Break it
+
+Use a variable after its block:
+
+```rust
+fn main() {
+    {
+        let inner = 5;
+    }
+    println!("{inner}");
+}
+```
+
+```text
+error[E0425]: cannot find value `inner` in this scope
+ --> main.rs:5:16
+  |
+5 |     println!("{inner}");
+  |                ^^^^^
+  |
+help: the binding `inner` is available in a different scope in the same function
+ --> main.rs:3:13
+  |
+3 |         let inner = 5;
+  |             ^^^^^
+```
+
+The compiler found the name, but in a scope that has ended. Move the `let` above the block, or move the `println!` into it.
+
+## Protect a value with shadowing
+
+A variable with `mut` can be shadowed by one without. Until the block ends, nobody can change it by accident:
+
+```rust
+fn main() {
+    let mut count = 1;
+    {
+        let count = count;
+        count = 2;
+    }
+    count += 1;
+    println!("{count}");
+}
+```
+
+```text
+error[E0384]: cannot assign twice to immutable variable `count`
+ --> main.rs:5:9
+  |
+4 |         let count = count;
+  |             ----- first assignment to `count`
+5 |         count = 2;
+  |         ^^^^^^^^^ cannot assign twice to immutable variable
+```
+
+This is sometimes called *freezing*. The outer `count` can still change after the block.
+
+## Change it
+
+Take the first program in the player. Delete the word `let` on line 5. The compiler now refuses the line, because the second `x` has no `mut`. Add `mut` on line 3, and the program prints `12` twice.
+
+## Check
+
+```rust
+let width = "80";
+let width = width.len();
+```
+
+<Ask
+  final
+  ask="Is this allowed, and why?"
+  options={[
+    { text: 'No, the type changes from text to a number', why: 'No variable changes its type here. There are two variables, and each has one type.' },
+    { text: 'No, the first line needs mut', why: 'mut is for replacing the value of one variable. The second let makes a new one.' },
+    { text: 'Yes, the second let makes a new variable with its own type', right: true, why: 'The second width is the number 2, the length of the text "80". The first one is hidden from here on.' },
+  ]}
+/>

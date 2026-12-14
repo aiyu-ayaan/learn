@@ -30,6 +30,10 @@ export const value = (name: string, type: string, fields: Field[], extra: Partia
   id: name, name, type, state: 'live', fields, ...extra,
 });
 
+/** An i32 on the stack. Without text, the bytes are reserved and nothing is stored yet. */
+export const int = (name: string, text?: string | number, extra: Partial<Local> = {}): Local =>
+  value(name, 'i32', [{ bytes: 4, text: text?.toString() }], extra);
+
 /** Letters on the heap, then the bytes that are reserved and not used. */
 export const letters = (id: string, word: string, cap = word.length, extra: Partial<Allocation> = {}): Allocation => ({
   id, state: 'live', cells: Array.from({ length: cap }, (_, i) => ({ bytes: 1, text: word[i] })), ...extra,
@@ -41,6 +45,9 @@ export const numbers = (id: string, list: number[], cap = list.length, extra: Pa
 
 export const gone = <T extends Local>(local: T, state: 'moved' | 'dropped' = 'dropped'): T => ({ ...local, state });
 export const freed = (alloc: Allocation): Allocation => ({ ...alloc, state: 'freed' });
+
+/** What most traces without heap memory leave out. */
+export const SMALL = 'One square is one byte. This is an illustration: the compiler may keep small values in the processor instead of the stack.';
 
 /** One step. `frames` goes from the first call to the newest. */
 export const step = (line: number, frames: Record<string, Local[]>, heap: Allocation[], note: string, output?: string): Step => ({

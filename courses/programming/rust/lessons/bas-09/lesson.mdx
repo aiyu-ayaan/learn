@@ -1,0 +1,140 @@
+---
+title: Arrays
+question: What happens when you ask for the fourth of three values?
+description: Rust arrays have a fixed length and one type. How indexing finds an element, and what a bounds check does.
+map:
+  - idea: Array
+    points: ["One type, fixed length", "Side by side in memory"]
+  - idea: Type
+    points: ["`[i32; 3]`: type, then length", "`[0; 4]`: the value 0, four times"]
+  - idea: Index
+    points: ["Counts from 0", "Has the type `usize`"]
+  - idea: Bounds check
+    points: ["Every index is checked", "Too large: the program panics", "`get` gives an `Option` instead"]
+sources:
+  - { title: "The array type (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-02-data-types.html#the-array-type" }
+  - { title: "array (standard library)", url: "https://doc.rust-lang.org/std/primitive.array.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You need the number of days in each month. Twelve variables, `days_january` to `days_december`, would work. But then you cannot ask for "month number 5", and you cannot go through all of them in a loop.
+
+You want one name for the whole row, and a number to choose from it.
+
+## Predict
+
+```rust
+let days = [31, 28, 31];
+```
+
+<Ask
+  ask="Which index gives the last value?"
+  options={[
+    { text: '3', why: 'There are three values, but counting starts at 0. Index 3 would be a fourth one.' },
+    { text: '2', right: true, why: 'The indexes are 0, 1 and 2. The index says how many elements to skip.' },
+    { text: '-1', why: 'In Python this works. In Rust an index has the type usize, which has no negative numbers.' },
+  ]}
+/>
+
+## Watch it run
+
+An **array** is a row of values with the same type. Each value is an **element**, and its position is its **index**.
+
+<Trace traces={traces} name="Reading and changing an array" choose="How the array is made" />
+
+All elements have the same size and no gaps between them. So Rust finds element number 1000 as quickly as element number 1: it multiplies the index by the size, and goes there.
+
+## The rule
+
+<Rule>
+An array holds a fixed number of values of one type. Every index is checked before memory is touched.
+</Rule>
+
+## The length is part of the type
+
+`[i32; 3]` and `[i32; 4]` are two different types. An array never grows or shrinks:
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:2:26
+  |
+2 |     let days: [i32; 4] = [31, 28, 31];
+  |               --------   ^^^^^^^^^^^^ expected an array with a size of 4, found one with a size of 3
+  |               |
+  |               expected due to this
+```
+
+When the number of values is not known before the program runs, use a `Vec`. Section 6 is about it.
+
+An array can hold arrays. `grid[1][0]` is row 1, then column 0:
+
+```rust
+let grid = [[1, 2, 3], [4, 5, 6]];
+println!("{}", grid[1][0]); // 4
+```
+
+## Break it
+
+Ask for an element that does not exist:
+
+```rust
+fn main() {
+    let days = [31, 28, 31];
+    println!("{}", days[3]);
+}
+```
+
+```text
+error: this operation will panic at runtime
+ --> main.rs:3:20
+  |
+3 |     println!("{}", days[3]);
+  |                    ^^^^^^^ index out of bounds: the length is 3 but the index is 3
+```
+
+The compiler knows both numbers here, so it stops you early. Usually the index comes from somewhere else, such as a file or a person:
+
+```rust
+fn main() {
+    let days = [31, 28, 31];
+    let month: usize = "3".parse().unwrap();
+    println!("{}", days[month]);
+}
+```
+
+This compiles. The check happens while the program runs:
+
+```text
+thread 'main' panicked at main.rs:4:20:
+index out of bounds: the len is 3 but the index is 3
+```
+
+The program stops before it reads anything. In C, the same mistake can read or change whatever comes after the array, and the program goes on with a wrong value.
+
+## Ask without a panic
+
+`get` gives you an answer for both cases. It returns `Some` with the element, or `None`:
+
+```rust
+println!("{:?} {:?}", days.get(1), days.get(3)); // Some(28) None
+```
+
+Use `get` when a wrong index can come from outside your program. You will learn to handle `Some` and `None` in section 4.
+
+## Change it
+
+Change the first program in the player so that `month` is `5`, and compile it. The compiler still finds the mistake, because it can follow the value from line 3 to line 4.
+
+## Check
+
+<Ask
+  final
+  ask="A program reads an index from the user. The array has 10 elements, and the user types 10. What happens?"
+  options={[
+    { text: 'The last element is used', why: 'The last index is 9. Index 10 would be element number eleven.' },
+    { text: 'The compiler reports an error', why: 'The compiler does not know what the user will type.' },
+    { text: 'The program panics', right: true, why: 'The indexes are 0 to 9. The check fails while the program runs, so it stops before touching memory outside the array.' },
+  ]}
+/>

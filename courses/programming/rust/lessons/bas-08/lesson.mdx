@@ -1,0 +1,144 @@
+---
+title: Tuples and unit
+question: How does a function give back two values?
+description: Rust tuples group values of different types. Take them apart with a pattern, and meet the empty tuple ().
+map:
+  - idea: Tuple
+    points: ["A fixed number of values", "Each can have its own type"]
+  - idea: Reading
+    points: ["`point.0`, `point.1`", "`let (x, y) = point;`", "`_` skips a part"]
+  - idea: Good for
+    points: ["Returning two or three values"]
+  - idea: Unit, `()`
+    points: ["The tuple with nothing in it", "What a function returns by default"]
+sources:
+  - { title: "The tuple type (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-02-data-types.html#the-tuple-type" }
+  - { title: "Tuples (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/primitives/tuples.html" }
+  - { title: "unit (standard library)", url: "https://doc.rust-lang.org/std/primitive.unit.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A function puts two numbers in order. The answer is two numbers, but a function returns one value.
+
+You could write two functions, `lower` and `higher`, and compare twice. There is a better way: make one value that holds both.
+
+## Predict
+
+```rust
+let point = (3, 7);
+println!("{}", point.1);
+```
+
+<Ask
+  ask="What does this print?"
+  options={[
+    { text: '7', right: true, why: 'point.0 is 3 and point.1 is 7. Counting starts at 0.' },
+    { text: '3', why: 'The parts are counted from 0. point.0 is the first one.' },
+    { text: '(3, 7)', why: 'That is the whole value. .1 takes one part out of it.' },
+  ]}
+/>
+
+## Watch it run
+
+A **tuple** is a group of values with a fixed length. You write it with round brackets.
+
+<Trace traces={traces} name="Making a tuple and taking it apart" choose="Program" />
+
+`(x, y)` on the left of `=` is a **pattern**: a shape with names in it. Taking a value apart with a pattern is called **destructuring**.
+
+## The rule
+
+<Rule>
+A tuple stores a fixed number of values together, and each has its own type. Read one by its position, or take all of them with a pattern.
+</Rule>
+
+## Different types together
+
+The type of a tuple lists the type of every part:
+
+```rust
+let person: (&str, u8, bool) = ("Ana", 34, true);
+let (name, age, _) = person;
+println!("{name} is {age}");
+```
+
+`_` means that you do not need this part.
+
+A pattern also works for variables that exist already. This line swaps two of them, without a third:
+
+```rust
+(a, b) = (b, a);
+```
+
+## Unit: the empty tuple
+
+A tuple with nothing in it is written `()` and is called **unit**. It takes 0 bytes. A function without `->` returns it:
+
+```rust
+fn hello() {
+    println!("hi");
+}
+
+fn main() {
+    let result = hello();
+    println!("{result:?}");
+}
+```
+
+The second line of the output is `()`. You rarely write it yourself, but you will see it in error messages. There it often means: *this code gives no useful value*.
+
+## Break it
+
+The pattern needs the same number of parts:
+
+```rust
+fn main() {
+    let point = (3, 7);
+    let (x, y, z) = point;
+    println!("{x} {y} {z}");
+}
+```
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:3:9
+  |
+3 |     let (x, y, z) = point;
+  |         ^^^^^^^^^   ----- this expression has type `({integer}, {integer})`
+  |         |
+  |         expected a tuple with 2 elements, found one with 3 elements
+```
+
+The length is part of the type, so this is found before the program runs. The same is true for a position that does not exist:
+
+```text
+error[E0609]: no field `2` on type `({integer}, {integer})`
+ --> main.rs:3:26
+  |
+3 |     println!("{}", point.2);
+  |                          ^ unknown field
+  |
+  = note: available fields are: `0`, `1`
+```
+
+## When a tuple is not enough
+
+After some weeks, nobody remembers what `person.2` was. For more than two or three parts, or for a value you use in many places, give the parts names with a struct. Section 4 starts with that.
+
+## Change it
+
+Change `sorted` in the second program so that it also returns the difference: `(i32, i32, i32)`. The compiler shows you every line that must change. With `9` and `4`, the third number is `5`.
+
+## Check
+
+<Ask
+  final
+  ask="You write let one = (5); and want a tuple with one part. What is one?"
+  options={[
+    { text: 'A tuple with the number 5 in it', why: 'Round brackets alone only group things, as in (2 + 3) * 4. A tuple with one part needs a comma: (5,).' },
+    { text: 'The number 5', right: true, why: 'These brackets only group. The comma makes the tuple: (5,) is one, and it prints as (5,).' },
+    { text: 'An error, because a tuple needs two parts', why: 'Both (5) and (5,) compile. The first is a number, and the second is a tuple with one part.' },
+  ]}
+/>
