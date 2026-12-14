@@ -1,0 +1,135 @@
+---
+title: "Project: word counter"
+question: Which words does a text use most?
+description: "Build a word counter in Rust: split a text into words, count them in a HashMap, sort the result and test it."
+map:
+  - idea: Split
+    points: ["On everything that is not part of a word", "Throw away empty pieces", "Lower case"]
+  - idea: Count
+    points: ["`HashMap` and `entry`"]
+  - idea: Sort
+    points: ["`HashMap` has no order", "Move the pairs into a `Vec`", "By count, then by word"]
+sources:
+  - { title: "str::split (std)", url: "https://doc.rust-lang.org/std/primitive.str.html#method.split" }
+  - { title: "Entry (std)", url: "https://doc.rust-lang.org/std/collections/hash_map/enum.Entry.html" }
+  - { title: "slice::sort_by (std)", url: "https://doc.rust-lang.org/std/primitive.slice.html#method.sort_by" }
+---
+
+## Problem
+
+Write a program that reads a text and shows the words that appear most often. For this text:
+
+```text
+The tea is hot. The cup isn't. Is the TEA ready?
+```
+
+it prints the first four:
+
+```text
+  3  the
+  2  is
+  2  tea
+  1  cup
+```
+
+Before you start, decide three things. Are `The` and `the` the same word? Is `isn't` one word? And which word comes first when two have the same count?
+
+Here: yes, yes, and the order of the alphabet.
+
+## Step 1: find the words
+
+Write `fn words(text: &str) -> Vec<String>`. A first try is to split at spaces. That gives:
+
+```text
+["The", "tea", "is", "hot.", "The"]
+```
+
+The dot belongs to `hot.` now, so `hot` and `hot.` would be counted apart. Split at every character that cannot be part of a word:
+
+```rust
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|word| !word.is_empty())
+        .map(|word| word.to_lowercase())
+        .collect()
+}
+```
+
+`split` takes a function here: for each character, cut or not? Between the dot and the space after it is an empty piece, so `filter` is needed. `is_alphanumeric` knows letters of all languages, not only English ones.
+
+## Step 2: count them
+
+Write `fn count(words: Vec<String>) -> HashMap<String, u32>`. It is the line from the entry lesson:
+
+```rust
+fn count(words: Vec<String>) -> HashMap<String, u32> {
+    let mut counts = HashMap::new();
+    for word in words {
+        *counts.entry(word).or_insert(0) += 1;
+    }
+    counts
+}
+```
+
+Each word moves into the map and becomes a key. No text is copied here.
+
+## Step 3: sort them
+
+A `HashMap` cannot be sorted. Move its pairs into a `Vec` first:
+
+```rust
+fn top(counts: HashMap<String, u32>, n: usize) -> Vec<(String, u32)> {
+    let mut list: Vec<_> = counts.into_iter().collect();
+    list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    list.truncate(n);
+    list
+}
+```
+
+`b` before `a` puts the largest count first. `then` is used only when the counts are equal. Without it, `is` and `tea` would change places from run to run, because the map has no fixed order.
+
+`truncate` cuts the list after `n` items. If there are fewer, it does nothing.
+
+## Step 4: put it together
+
+```rust
+use std::collections::HashMap;
+
+fn main() {
+    let text = "The tea is hot. The cup isn't. Is the TEA ready?";
+    for (word, n) in top(count(words(text)), 4) {
+        println!("{n:>3}  {word}");
+    }
+}
+```
+
+To read a file, replace the text with `std::fs::read_to_string("text.txt").unwrap()`, and write `&text` in the call.
+
+## Step 5: test the difficult cases
+
+```rust
+#[test]
+fn finds_words() {
+    assert_eq!(words("Hi, hi -- don't!"), ["hi", "hi", "don't"]);
+    assert_eq!(words(" ... "), Vec::<String>::new());
+}
+```
+
+Add one for equal counts, and one for `n` larger than the number of words.
+
+## Go further
+
+- Leave out words such as `the` and `is`. Which collection holds them?
+- A text in single quotes, such as `'hi'`, gives the word `'hi'` with its quotes. Repair it with `trim_matches`.
+
+## Check
+
+<Ask
+  final
+  ask="You leave out .then(a.0.cmp(&b.0)). Which problem do you get?"
+  options={[
+    { text: 'Words with the same count may change places between two runs', right: true, why: 'sort_by keeps equal items in the order in which they came, and they come out of a HashMap in no fixed order.' },
+    { text: 'Words with the same count are lost', why: 'Sorting never removes anything. The map has already counted each word once.' },
+    { text: 'The program panics when two counts are equal', why: 'Equal is a normal result of a comparison.' },
+  ]}
+/>

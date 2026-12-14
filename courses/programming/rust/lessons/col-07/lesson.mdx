@@ -1,0 +1,122 @@
+---
+title: Sets and ordered maps
+question: What if you need no values, or need the keys in order?
+description: Compare groups with a Rust HashSet, and keep keys sorted with BTreeMap and BTreeSet, including ranges.
+map:
+  - idea: "`HashSet`"
+    points: ["Each value once", "`insert` says if it was new"]
+  - idea: Compare two sets
+    points: ["`intersection`, `union`", "`difference`, `symmetric_difference`"]
+  - idea: "`BTreeMap`, `BTreeSet`"
+    points: ["Always sorted", "`range`, `first_key_value`", "The key needs `Ord`, not `Hash`"]
+sources:
+  - { title: "HashSet (std)", url: "https://doc.rust-lang.org/std/collections/struct.HashSet.html" }
+  - { title: "BTreeMap (std)", url: "https://doc.rust-lang.org/std/collections/struct.BTreeMap.html" }
+---
+import Sets from './Sets.svelte';
+
+## Problem
+
+Two questions that a `HashMap` does not answer well:
+
+1. Which guests are on both lists?
+2. Which meetings start between nine and eleven?
+
+The first needs no values, only membership. The second needs the keys in order.
+
+## Predict
+
+<Ask
+  ask="A set contains 3. You insert 3 again. What happens?"
+  options={[
+    { text: 'insert gives false, and the set stays as it is', right: true, why: 'A value is in a set or not. There is no second 3.' },
+    { text: 'The set now contains two threes', why: 'That would be a list. A set holds each value once.' },
+    { text: 'The program panics', why: 'Adding a value twice is normal, and a good way to find repeats.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch numbers on and off in both sets. The result is drawn in order here. A real `HashSet` gives it in any order.
+
+<Sets client:visible />
+
+## The rule
+
+<Rule>
+A set answers "is it in there?". A B-tree collection keeps its keys sorted, so it also answers "what comes next?".
+</Rule>
+
+## A set is a map without values
+
+A `HashSet<T>` is built on a `HashMap<T, ()>`. So everything from the last two lessons holds: the place comes from the hash, the order is not fixed, and `T` needs `Eq` and `Hash`.
+
+A short way to find repeats:
+
+```rust
+let mut seen = HashSet::new();
+for id in ids {
+    if !seen.insert(id) {
+        println!("{id} appears twice");
+    }
+}
+```
+
+## Sorted maps
+
+A `BTreeMap` has nearly the same methods as a `HashMap`. Change the name of the type, and most programs still compile. But its keys are always in order:
+
+```rust
+let mut count = BTreeMap::new();
+for word in "the cat and the dog and the bird".split(' ') {
+    *count.entry(word).or_insert(0) += 1;
+}
+println!("{count:?}");
+println!("{:?}", count.range("b".."d").collect::<Vec<_>>());
+```
+
+```text
+{"and": 2, "bird": 1, "cat": 1, "dog": 1, "the": 3}
+[("bird", 1), ("cat", 1)]
+```
+
+`range` goes straight to the first key and walks on from there. That is the answer to the meetings question. `first_key_value` and `last_key_value` give the ends.
+
+How does it stay sorted? The keys are in blocks with several keys each, and the blocks form a tree. A search compares keys on the way down. It is a little slower than a hash for a single key.
+
+## Break it
+
+Put a decimal number into a set:
+
+```rust
+let mut s = HashSet::new();
+s.insert(1.5);
+```
+
+```text
+error[E0277]: the trait bound `{float}: Eq` is not satisfied
+    --> main.rs:5:7
+     |
+   5 |     s.insert(1.5);
+     |       ^^^^^^ --- `{float}` doesn't satisfy the trait bound
+     |       |
+     |       the trait `Eq` is not implemented for `{float}`
+```
+
+A `BTreeSet` does not help, because it needs `Ord`, which decimals do not have either. Store whole numbers: 150 cents in place of 1.5.
+
+## Change it
+
+In the word count, replace `BTreeMap` with `HashMap` and run it a few times. The order of the words changes. And `range` no longer compiles, because a hash knows no "between".
+
+## Check
+
+<Ask
+  final
+  ask="A game stores the score of each player and shows the list by name after every round. Which map fits best?"
+  options={[
+    { text: 'HashMap, and sort before showing', why: 'This works, but you sort after each round what a BTreeMap keeps sorted.' },
+    { text: 'HashSet', why: 'A set has no place for the score.' },
+    { text: 'BTreeMap', right: true, why: 'A loop over it gives the names in order, without extra work.' },
+  ]}
+/>

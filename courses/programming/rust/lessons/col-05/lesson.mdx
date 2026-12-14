@@ -1,0 +1,122 @@
+---
+title: HashMap
+question: How does a map find a key without looking at all of them?
+description: Use a Rust HashMap to insert, look up and remove, and see how hashing and buckets make it fast.
+map:
+  - idea: How it finds
+    points: ["The hash of the key tells the place", "Only keys there are compared"]
+  - idea: Use
+    points: ["`insert` gives back the old value", "`get` gives an `Option`", "`map[key]` panics when missing"]
+  - idea: Ownership
+    points: ["A `String` key moves in", "`get` needs only a `&str`"]
+  - idea: Order
+    points: ["None", "It can differ at every run"]
+sources:
+  - { title: "Storing keys with associated values in hash maps (The Rust book)", url: "https://doc.rust-lang.org/book/ch08-03-hash-maps.html" }
+  - { title: "HashMap (std)", url: "https://doc.rust-lang.org/std/collections/struct.HashMap.html" }
+---
+import Buckets from './Buckets.svelte';
+
+## Problem
+
+A shop has 50 000 items, and you need the stock of `"tea"`. With a list of pairs, you compare name after name until you find it. For an item that does not exist, you compare all 50 000.
+
+A **map** stores pairs of a key and a value, and goes almost straight to the right one.
+
+## Predict
+
+<Ask
+  ask="A HashMap holds 50 000 names. You look for a name that is not in it. How many names are compared?"
+  options={[
+    { text: 'All of them, to be sure', why: 'The place of a key follows from the key itself. If it is not there, it is nowhere.' },
+    { text: 'About half of them', why: 'That would be the average for a search through a list, when the item exists.' },
+    { text: 'Only a few', right: true, why: 'The map calculates where the name would be, and looks only there.' },
+  ]}
+/>
+
+## Watch it run
+
+A **hash** is a number calculated from a key. This toy adds up the letters, and has four groups.
+
+<Buckets client:visible />
+
+The real `HashMap` has a much better hash, and it makes more places when it fills up. The idea is the same: calculate the place, then compare only there.
+
+## The rule
+
+<Rule>
+The hash of the key says where to look. So the time to find a key hardly depends on the size of the map.
+</Rule>
+
+## Use it
+
+```rust
+use std::collections::HashMap;
+
+let mut stock = HashMap::new();
+stock.insert("tea", 3);
+println!("{:?}", stock.insert("tea", 5));
+println!("{:?} {:?}", stock.get("tea"), stock.get("milk"));
+```
+
+```text
+Some(3)
+Some(5) None
+```
+
+There is one value for each key. The second `insert` replaces the 3 and gives it back to you.
+
+`stock["tea"]` works too, but only for reading. If the key is missing, the program stops with `no entry found for key`.
+
+## There is no order
+
+This loop fills a new map with the keys 0 to 4, four times in one run:
+
+```text
+[0, 2, 4, 3, 1]
+[0, 3, 4, 1, 2]
+[3, 1, 2, 0, 4]
+[2, 3, 1, 4, 0]
+```
+
+Each map gets its own random start value for the hash. That protects a server from someone who sends keys that all land in one place. If you need an order, use a `BTreeMap`. It comes two lessons later.
+
+## Break it
+
+```rust
+let name = String::from("tea");
+let mut m = HashMap::new();
+m.insert(name, 3);
+println!("{name}");
+```
+
+```text
+error[E0382]: borrow of moved value: `name`
+ --> main.rs:7:16
+  |
+4 |     let name = String::from("tea");
+  |         ---- move occurs because `name` has type `String`, which does not implement the `Copy` trait
+5 |     let mut m = HashMap::new();
+6 |     m.insert(name, 3);
+  |              ---- value moved here
+7 |     println!("{name}");
+  |                ^^^^ value borrowed here after move
+```
+
+The map owns its keys. It must: if someone changed a key from outside, its place would be wrong. For looking up, a borrow is enough: `m.get("tea")` works with a map of `String` keys.
+
+## Change it
+
+Write `stock["tea"] = 5;` in place of `insert`. The compiler answers with E0594 and the help `use .insert() to insert a value`. Square brackets only read.
+
+## Check
+
+<Ask
+  final
+  ask="A test prints all entries of a HashMap and compares the text with a saved one. Sometimes it fails. Why?"
+  options={[
+    { text: 'The order of the entries is not fixed', right: true, why: 'Each map has its own hash start value. Sort the entries first, or use a BTreeMap.' },
+    { text: 'Two keys landed in the same place, and one was lost', why: 'Keys in one place are all kept, and told apart by comparing them.' },
+    { text: 'The map had to grow, and forgot entries', why: 'When a map grows, every entry gets a new place. None is lost.' },
+  ]}
+/>

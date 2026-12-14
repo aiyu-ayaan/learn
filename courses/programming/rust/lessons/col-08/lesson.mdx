@@ -1,0 +1,116 @@
+---
+title: Queues, heaps and lists
+question: How do you take from the front without moving the rest?
+description: Use a Rust VecDeque as a queue and a BinaryHeap for priorities, and learn why LinkedList is rarely right.
+map:
+  - idea: "`VecDeque`"
+    points: ["Cheap at both ends", "The block is used as a ring"]
+  - idea: "`BinaryHeap`"
+    points: ["`pop` gives the largest", "`Reverse` gives the smallest", "Items need `Ord`"]
+  - idea: "`LinkedList`"
+    points: ["One block for each item", "Almost always the wrong choice"]
+sources:
+  - { title: "VecDeque (std)", url: "https://doc.rust-lang.org/std/collections/struct.VecDeque.html" }
+  - { title: "BinaryHeap (std)", url: "https://doc.rust-lang.org/std/collections/struct.BinaryHeap.html" }
+  - { title: "LinkedList (std)", url: "https://doc.rust-lang.org/std/collections/struct.LinkedList.html" }
+---
+import Ring from './Ring.svelte';
+
+## Problem
+
+Remember the job queue: `jobs.remove(0)` moved all other jobs. Two collections are made for such work. One takes items from the front at no cost. The other always gives you the most important one.
+
+## Predict
+
+<Ask
+  ask="A VecDeque has its items in one block, like a Vec. How can pop_front avoid moving the rest?"
+  options={[
+    { text: 'Each item knows the address of the next one', why: 'That is a linked list. A VecDeque has one block.' },
+    { text: 'It remembers where the front is', right: true, why: 'After pop_front, the front is one place further. The items stay where they are.' },
+    { text: 'It stores the items in reverse order', why: 'Then pop_front would be cheap, but push_back would not.' },
+  ]}
+/>
+
+## Watch it run
+
+In `VecDeque`, push at the back and pop at the front until the items run over the end of the block. Then look at `BinaryHeap`.
+
+<Ring client:visible />
+
+## The rule
+
+<Rule>
+First in, first out: `VecDeque`. Largest first: `BinaryHeap`. For everything else, start with a `Vec`.
+</Rule>
+
+## A queue
+
+```rust
+use std::collections::VecDeque;
+
+let mut jobs = VecDeque::from(["print", "scan"]);
+jobs.push_back("fax");
+while let Some(job) = jobs.pop_front() {
+    println!("{job}");
+}
+```
+
+The block is a ring: behind the last place comes place 0 again. Indexing works as usual, and `jobs[0]` is always the front.
+
+## Priorities
+
+A **heap** here is a collection, and has nothing to do with the heap in memory. They only share a name. In a `BinaryHeap`, no item is larger than its parent. So the largest is always at the top, and the rest is not sorted.
+
+Tuples are compared from left to right, so put the priority first:
+
+```rust
+let mut tasks = BinaryHeap::from([(2, "mail"), (9, "fire"), (5, "call")]);
+while let Some((priority, task)) = tasks.pop() {
+    print!("{priority}:{task} ");
+}
+```
+
+```text
+9:fire 5:call 2:mail
+```
+
+To get the smallest first, wrap the items: `heap.push(Reverse(5))`, with `use std::cmp::Reverse;`.
+
+## Linked lists
+
+In a `LinkedList`, each item has its own block on the heap, with the addresses of its neighbours. To reach item 500, the program follows hundreds of pointers. The documentation itself says that it is almost always better to use `Vec` or `VecDeque`, because they are generally faster and use less memory.
+
+## Break it
+
+```rust
+let mut heap = BinaryHeap::new();
+heap.push(2.5);
+```
+
+```text
+error[E0277]: the trait bound `{float}: Ord` is not satisfied
+   --> main.rs:5:10
+    |
+  5 |     heap.push(2.5);
+    |          ^^^^ --- `{float}` doesn't satisfy the trait bound
+    |          |
+    |          the trait `Ord` is not implemented for `{float}`
+```
+
+You know this one from `sort`. A heap compares items all the time, so any two must have an order.
+
+## Change it
+
+`into_sorted_vec` turns a heap into a list. `BinaryHeap::from([3, 9, 4, 7]).into_sorted_vec()` gives `[3, 4, 7, 9]`: smallest first, although `pop` would start with 9.
+
+## Check
+
+<Ask
+  final
+  ask="You loop over a BinaryHeap with for x in &heap. In which order do the items come?"
+  options={[
+    { text: 'Largest first', why: 'Only pop gives them in this order, because it repairs the heap after each item.' },
+    { text: 'In the order in which they were pushed', why: 'push lets an item climb, so the order of arrival is lost.' },
+    { text: 'In no order that you can rely on', right: true, why: 'You see the items as they stand in memory, which is only partly sorted.' },
+  ]}
+/>

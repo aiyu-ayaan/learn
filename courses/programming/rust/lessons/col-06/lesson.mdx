@@ -1,0 +1,144 @@
+---
+title: Entry API and custom keys
+question: Is the key there? Change it. If not, add it. Can that be one line?
+description: Count and group with the entry API of a Rust HashMap, and use your own struct as a key with Hash and Eq.
+map:
+  - idea: "`entry(key)`"
+    points: ["Finds the place once", "Occupied or vacant"]
+  - idea: Then
+    points: ["`or_insert(0)`, `or_default()`", "`and_modify`", "You get a `&mut` to the value"]
+  - idea: Own keys
+    points: ["`#[derive(PartialEq, Eq, Hash)]`", "No `f64`"]
+  - idea: The hasher
+    points: ["SipHash 1-3 by default", "Can be replaced"]
+sources:
+  - { title: "Entry (std)", url: "https://doc.rust-lang.org/std/collections/hash_map/enum.Entry.html" }
+  - { title: "HashMap (std)", url: "https://doc.rust-lang.org/std/collections/struct.HashMap.html" }
+  - { title: "Hash (std)", url: "https://doc.rust-lang.org/std/hash/trait.Hash.html" }
+---
+import Entry from './Entry.svelte';
+
+## Problem
+
+You count words. For each one there are two cases:
+
+```rust
+if count.contains_key(word) {
+    let n = count[word];
+    count.insert(word, n + 1);
+} else {
+    count.insert(word, 1);
+}
+```
+
+This works, but a word that is already there is looked up three times.
+
+## Predict
+
+<Ask
+  ask="count.entry(word).or_insert(0) gives you something. What is it?"
+  options={[
+    { text: 'The number 0', why: '0 is only what is stored when the word is new.' },
+    { text: 'true if the word was new', why: 'A set answers like this. An entry gives access to the value.' },
+    { text: 'A changeable reference to the value in the map', right: true, why: 'It is a &mut, for an old value or for the 0 that was stored a moment ago. So you can add 1 through it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Entry client:visible />
+
+## The rule
+
+<Rule>
+`entry` looks for the key once and gives you its place, used or free. `or_insert` fills a free place, and gives you a reference to the value.
+</Rule>
+
+## More ways to use an entry
+
+To collect values in groups, start with an empty `Vec`:
+
+```rust
+let mut by_color: HashMap<&str, Vec<&str>> = HashMap::new();
+for (color, flower) in [("red", "rose"), ("blue", "iris"), ("red", "poppy")] {
+    by_color.entry(color).or_default().push(flower);
+}
+```
+
+Now `by_color["red"]` is `["rose", "poppy"]`. `or_default` stores the default value of the type, here an empty list.
+
+When the first time differs from all others, use `and_modify`:
+
+```rust
+stock.entry("tea").and_modify(|n| *n += 1).or_insert(10);
+```
+
+## Your own type as a key
+
+A map needs two things from a key: a hash, to find the place, and `==`, to compare what is there. Derive both:
+
+```rust
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct Seat { row: u32, place: u32 }
+
+guests.insert(Seat { row: 1, place: 2 }, "Ana");
+println!("{:?}", guests.get(&Seat { row: 1, place: 2 }));
+println!("{:?}", guests.get(&Seat { row: 2, place: 1 }));
+```
+
+```text
+Some("Ana")
+None
+```
+
+If you write them yourself, keep one promise: two keys that are equal must have the same hash. Otherwise the map looks in the wrong place.
+
+## Break it
+
+Leave out the derive line:
+
+```text
+error[E0277]: the trait bound `Point: Eq` is not satisfied
+    --> main.rs:7:7
+     |
+   7 |     m.insert(Point { x: 1, y: 2 }, "home");
+     |       ^^^^^^ -------------------- `Point` doesn't satisfy the trait bound
+     |       |
+     |       the trait `Eq` is not implemented for `Point`
+     |
+help: consider annotating `Point` with `#[derive(Eq)]`
+```
+
+A second error says the same about `Hash`. An `f64` cannot be a key at all, because `NaN` is not equal to itself.
+
+## The hasher
+
+By default, a `HashMap` uses an algorithm called SipHash 1-3. It is made to resist attackers who choose the keys. For small keys such as integers, other algorithms are faster, and the documentation says so. Crates offer them. Change the hasher only after you have measured that it matters.
+
+## Change it
+
+Remove the star from the counting line:
+
+```text
+error[E0368]: binary assignment operation `+=` cannot be applied to type `&mut i32`
+ --> main.rs:5:5
+  |
+5 |     count.entry("tea").or_insert(0) += 1;
+  |     -------------------------------^^^^^
+  |     |
+  |     cannot use `+=` on type `&mut i32`
+```
+
+You have a reference, and the star goes to the number behind it.
+
+## Check
+
+<Ask
+  final
+  ask="You write your own Hash and Eq for a User. Two users are equal when their id is equal. What must hash use?"
+  options={[
+    { text: 'All fields, for a better hash', why: 'Then two equal users with different names would have different hashes, and the map would not find them.' },
+    { text: 'Only the id', right: true, why: 'Equal users then always have the same hash. That is the promise.' },
+    { text: 'The address in memory', why: 'Two equal users stand at different addresses, so they would get different hashes.' },
+  ]}
+/>

@@ -1,0 +1,101 @@
+---
+title: Choosing a collection
+question: Vec, VecDeque, HashMap, BTreeMap or BinaryHeap?
+description: Choose the right Rust collection by what your program does most often, with the costs from the documentation.
+map:
+  - idea: Start here
+    points: ["A list: `Vec`", "Key and value: `HashMap`"]
+  - idea: Change when you need
+    points: ["The front: `VecDeque`", "Order, ranges: `BTreeMap`", "Always the largest: `BinaryHeap`"]
+  - idea: Costs
+    points: ["Fixed, log n, or n", "n hurts only when n is large"]
+sources:
+  - { title: "When should you use which collection? (std::collections)", url: "https://doc.rust-lang.org/std/collections/index.html#when-should-you-use-which-collection" }
+  - { title: "Cost of collection operations (std::collections)", url: "https://doc.rust-lang.org/std/collections/index.html#cost-of-collection-operations" }
+---
+import Costs from './Costs.svelte';
+
+## Problem
+
+You know seven collections now. A new program needs to store things, and you have to pick one. If you pick wrong, the program still gives the right answer. It only becomes slow, and often not before it has real data.
+
+## Predict
+
+<Ask
+  ask="You store 20 settings and look each one up once, at the start. HashMap or Vec of pairs?"
+  options={[
+    { text: 'It must be a HashMap, because a Vec has to search', why: 'A search through 20 pairs is very short work. The size matters more than the rule.' },
+    { text: 'It must be a Vec, because it is always faster', why: 'Not with many items. A search through a million pairs takes long.' },
+    { text: 'Both are fine, so take the one that reads better', right: true, why: 'With 20 items you cannot feel the difference. A HashMap says more clearly what you mean.' },
+  ]}
+/>
+
+## Watch it run
+
+The bars grow in steps of ten, or the long ones would not fit on the screen.
+
+<Costs client:visible />
+
+A "step" is one item that is looked at or moved. It is not a time: a step in a tree or a hash costs more than a step in a `Vec`.
+
+## The rule
+
+<Rule>
+Start with `Vec` for a list and `HashMap` for keys. Take another one when you can name the operation that needs it.
+</Rule>
+
+That is also the advice of the documentation: you should probably use these two.
+
+## What you need, and what to take
+
+| You need | Take |
+| --- | --- |
+| A list, used from the end | `Vec` |
+| A queue | `VecDeque` |
+| A value for each key | `HashMap` |
+| Keys in order, or a range of keys | `BTreeMap` |
+| To know whether you have seen something | `HashSet`, or `BTreeSet` when sorted |
+| Always the most important item | `BinaryHeap` |
+
+## How to say the costs
+
+The documentation writes `O(1)`, `O(log n)` and `O(n)`. Read them like this:
+
+- **O(1):** the same work, however many items there are.
+- **O(log n):** twice as many items cost one more step.
+- **O(n):** twice as many items cost twice the work.
+
+A star behind it means: on average over many calls. You know why. Most calls of `push` are cheap, and now and then one moves all items.
+
+## Break it
+
+This code finds repeated names:
+
+```rust
+let mut seen = Vec::new();
+for name in names {
+    if seen.contains(&name) {
+        println!("{name} again");
+    }
+    seen.push(name);
+}
+```
+
+There is no error message, and the result is right. But `contains` looks at every name seen so far. With twice as many names, the program has four times as much to do. With a `HashSet`, it has twice as much.
+
+## Change it
+
+Rewrite the loop with a `HashSet` and `insert`, as in the lesson on sets. Loop over `&names`, so that the set can borrow each name from the list. The condition becomes `if !seen.insert(name)`, and the `push` goes away.
+
+## Check
+
+<Ask
+  final
+  ask="A calendar shows the next meeting after a given time, and new meetings come in all day. What do you take, with the time as the key?"
+  options={[
+    { text: 'HashMap', why: 'It finds an exact time. For the next one, you would have to look at all meetings.' },
+    { text: 'BTreeMap', right: true, why: 'range(now..).next() goes straight to the next meeting, and inserting stays cheap.' },
+    { text: 'BinaryHeap', why: 'It gives one end of the order only. You cannot ask it for the next one after any time you like.' },
+    { text: 'A Vec, sorted again after each insert', why: 'This gives the right answer, but each new meeting causes work for all the others.' },
+  ]}
+/>

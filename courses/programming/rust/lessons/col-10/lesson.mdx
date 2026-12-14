@@ -1,0 +1,120 @@
+---
+title: Other string types
+question: Why does Rust need five kinds of text?
+description: "Meet the other Rust string types: byte strings, OsString, Path and CString, and convert them to str safely."
+map:
+  - idea: "`str` promises UTF-8"
+    points: ["Other text may not keep it"]
+  - idea: From outside
+    points: ["Bytes: `[u8]`, `Vec<u8>`", "System: `OsStr`, `Path`", "C: `CStr`, with a zero at the end"]
+  - idea: To `str`
+    points: ["`from_utf8` gives a `Result`", "`to_str` gives an `Option`", "The `lossy` forms replace what is wrong"]
+sources:
+  - { title: "std::ffi", url: "https://doc.rust-lang.org/std/ffi/index.html" }
+  - { title: "Path (std)", url: "https://doc.rust-lang.org/std/path/struct.Path.html" }
+  - { title: "str::from_utf8 (std)", url: "https://doc.rust-lang.org/std/str/fn.from_utf8.html" }
+---
+import Cases from '../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to print the path of a file, and the compiler says that `PathBuf` cannot be formatted. Then a function for the network wants `&[u8]`. Then a C library asks for a `CString`. All of these look like text. Why is `String` not enough?
+
+## Predict
+
+<Ask
+  ask="A String is always valid UTF-8. Is every file name on Linux valid UTF-8 too?"
+  options={[
+    { text: 'No, a file name may hold almost any bytes', right: true, why: 'Only the zero byte and the slash are not allowed. So Rust needs another type for names from the system.' },
+    { text: 'Yes, the system checks it', why: 'Linux does not check. Most names are UTF-8, because most programs write them so.' },
+    { text: 'Yes, or Rust could not open the file', why: 'Rust can open it, because the file functions take a Path and not a str.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a type." result="Bytes in memory on Linux" />
+
+## The rule
+
+<Rule>
+`str` is a promise: this is valid UTF-8. Text from outside gets another type until somebody has checked it.
+</Rule>
+
+## From bytes to text
+
+```rust
+println!("{:?}", std::str::from_utf8(&[0x68, 0xff]));
+println!("{}", String::from_utf8_lossy(&[0x68, 0xff]));
+```
+
+```text
+Err(Utf8Error { valid_up_to: 1, error_len: Some(1) })
+h�
+```
+
+`from_utf8` checks, and tells you where the problem is. The `lossy` form never fails: it puts the sign � where something is wrong. Use it for showing, not for storing, because the original bytes are lost.
+
+## Paths
+
+Do not build paths with `format!`. `Path` knows the rules of the system:
+
+```rust
+let mut p = PathBuf::from("/home/ana");
+p.push("a.tar.gz");
+println!("{:?} {:?}", p.file_name(), p.extension());
+p.push("/etc");
+println!("{p:?}");
+```
+
+```text
+Some("a.tar.gz") Some("gz")
+"/etc"
+```
+
+Look at the last line. Pushing a path that starts with `/` replaces everything before it. Be careful with names that a user typed.
+
+## ASCII only
+
+**ASCII** is the first 128 characters: English letters, digits and signs. For file formats and protocols, the `ascii` methods are the right ones, and they leave all other letters alone:
+
+| Code | Result |
+| --- | --- |
+| `"Hé".to_ascii_uppercase()` | `"Hé"` |
+| `"Hello".eq_ignore_ascii_case("hELLO")` | `true` |
+
+## Break it
+
+```rust
+let p = PathBuf::from("/home/ana");
+println!("{p}");
+```
+
+```text
+error[E0277]: `PathBuf` doesn't implement `std::fmt::Display`
+ --> main.rs:5:15
+  |
+5 |     println!("{p}");
+  |               ^^^ `PathBuf` cannot be formatted with the default formatter; call `.display()` on it
+  |
+  = note: call `.display()` or `.to_string_lossy()` to safely print paths, as they may contain non-Unicode data
+```
+
+Rust does not hide that something may be lost. With `p.display()`, you agree to it.
+
+## Change it
+
+Try to put a zero into a text for C: `CString::new("a\0b")`. You get `Err(NulError(1, [97, 0, 98]))`. The 1 is the place of the zero. Without this check, C would read only the `a`.
+
+## Check
+
+<Ask
+  final
+  ask="You read a file that should contain text, as Vec<u8>. A wrong file must be reported to the user. What do you use?"
+  options={[
+    { text: 'String::from_utf8_lossy(&bytes)', code: true, why: 'It never reports anything. The wrong file would be shown with strange signs.' },
+    { text: 'String::from_utf8(bytes)', code: true, right: true, why: 'It checks the bytes and gives a Result. With Ok, you get a String without a copy.' },
+    { text: 'String::from(bytes)', code: true, why: 'There is no such conversion, because it could fail.' },
+  ]}
+/>
