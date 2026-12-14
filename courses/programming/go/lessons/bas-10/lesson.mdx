@@ -1,0 +1,103 @@
+---
+title: Shadowing
+question: You set the variable. Why is it still the old value?
+description: "Find the Go mistake where := in an inner block makes a second variable with the same name, and avoid it."
+map:
+  - idea: A block
+    points: ["From `{` to `}`", "Also `if`, `for`, `switch`"]
+  - idea: "`:=` inside"
+    points: ["Makes a new variable", "Hides the outer one"]
+  - idea: "`=` inside"
+    points: ["Changes the outer one"]
+  - idea: Typical case
+    points: ["`err` in an `if`"]
+sources:
+  - { title: "Declarations and scope (Go specification)", url: "https://go.dev/ref/spec#Declarations_and_scope" }
+  - { title: "Redeclaration and reassignment (Effective Go)", url: "https://go.dev/doc/effective_go#redeclaration" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A program chooses a file name:
+
+```go
+name := "default.txt"
+if len(os.Args) > 1 {
+	name := os.Args[1]
+	fmt.Println("using", name)
+}
+open(name)
+```
+
+It prints `using notes.txt`, and then it opens `default.txt`.
+
+## Predict
+
+<Ask
+  ask="x := 1, and inside an if block x := 2. What is x after the block?"
+  options={[
+    { text: '2', why: 'This is what x = 2 would do. := made a second variable.' },
+    { text: '1', right: true, why: 'The 2 went into a new variable that ended with the block.' },
+    { text: 'It does not compile, x exists already', why: 'Twice in the same block is an error. In an inner block it is allowed.' },
+  ]}
+/>
+
+## Watch it run
+
+The two programs differ by one character.
+
+<Trace traces={traces} name="One x or two" choose="Choose line 3" focus={1} />
+
+## The rule
+
+<Rule>
+`:=` in an inner block makes a new variable, even if the name exists outside. The new one hides the old one until the block ends.
+</Rule>
+
+This is called **shadowing**. Sometimes it is what you want: in `if err := save(); err != nil`, the short life of `err` is a good thing.
+
+## The case that hurts
+
+```go
+var user User
+if cached {
+	user, err := load()
+	// ...
+}
+```
+
+You wanted to fill the outer `user`. But `err` is new, so you wrote `:=`, and that made a new `user` as well. Declare `err` before, and use `=`:
+
+```go
+var err error
+user, err = load()
+```
+
+In the same block, there is no such problem. There, `a, err := f()` and then `b, err := g()` use one `err`, because `:=` makes only the names that do not exist in this block yet.
+
+## Break it
+
+There is no error message for shadowing. The compiler helps only if the inner variable is never read:
+
+```text
+./main.go:4:2: n declared and not used
+```
+
+When you see this for a variable that you surely use, look for a `:=` that should be a `=`. Many editors can mark shadowed variables.
+
+## Change it
+
+Repair the program from the beginning: remove the colon, so that the line is `name = os.Args[1]`.
+
+## Check
+
+<Ask
+  final
+  ask="Inside a for loop you write total := total + n. The outer total stays 0. Why?"
+  options={[
+    { text: 'Each round makes a new total, and throws it away', right: true, why: 'The right side reads the outer total, which is 0, and the result goes into a new variable. Write total += n.' },
+    { text: 'The loop does not run', why: 'It runs, but its work is lost after each round.' },
+    { text: 'n is a copy, so nothing is added', why: 'A copy of a number has the same value. The sum is right, but it is stored in the wrong variable.' },
+  ]}
+/>

@@ -1,0 +1,111 @@
+---
+title: Functions
+question: How can a function give back two values?
+description: "Write Go functions with several results, named results and a variable number of arguments, and ignore one with _."
+map:
+  - idea: Parameters
+    points: ["The type stands behind the name", "Arguments are copied"]
+  - idea: Results
+    points: ["Several are normal", "Often the last one is an `error`"]
+  - idea: Named results
+    points: ["Variables that start at zero"]
+  - idea: "`nums ...int`"
+    points: ["Any number of arguments", "A slice inside the function"]
+sources:
+  - { title: "Functions (Effective Go)", url: "https://go.dev/doc/effective_go#functions" }
+  - { title: "Function declarations (Go specification)", url: "https://go.dev/ref/spec#Function_declarations" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You divide 7 by 2 and need two answers: 3, and the rest 1. In many languages, a function gives back one value, so you put both into an object or call two functions. And where does a function put the news that something went wrong?
+
+## Predict
+
+<Ask
+  ask="divide returns (int, int). What does the line q := divide(7, 2) do?"
+  options={[
+    { text: 'q gets the first result', why: 'Go does not throw away a result silently. It wants to see that you mean it.' },
+    { text: 'q gets a pair of both results', why: 'Go has no pairs. Two results need two variables.' },
+    { text: 'It does not compile', right: true, why: 'Two results need two places. Write q, _ := divide(7, 2) to ignore the second.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Into a function and back" choose="Choose a function" focus={1} />
+
+## The rule
+
+<Rule>
+A function can give back several values, and the caller must take all of them. `_` throws one away.
+</Rule>
+
+## The most common pair
+
+A function that can fail gives back its result and an error:
+
+```go
+n, err := strconv.Atoi("42")
+```
+
+If `err` is `nil`, everything went well. You will see this everywhere in Go.
+
+## Any number of arguments
+
+```go
+func total(nums ...int) int {
+	sum := 0
+	for _, n := range nums {
+		sum += n
+	}
+	return sum
+}
+```
+
+`total(1, 2, 3)` gives 6, and `total()` gives 0. Inside, `nums` is a slice. If you already have a slice, put three dots behind it: `total(list...)`.
+
+## Named results
+
+Use names when they explain the results to the reader, or when a `defer` must change them. In a long function, avoid the `return` without values: the reader has to search for what it returns.
+
+## Break it
+
+```go
+q := divide(7, 2)
+```
+
+```text
+./main.go:6:7: assignment mismatch: 1 variable but divide returns 2 values
+```
+
+And a function must give back something on every way through it:
+
+```go
+func sign(n int) string {
+	if n > 0 {
+		return "plus"
+	}
+}
+```
+
+```text
+./main.go:7:1: missing return
+```
+
+## Change it
+
+Write `func add(a, b int) int` in the long form: `func add(a int, b int) int`. Both mean the same. When neighbours share a type, you may write it once.
+
+## Check
+
+<Ask
+  final
+  ask="nums is a []int. How do you call func total(nums ...int) int with it?"
+  options={[
+    { text: 'total(nums)', code: true, why: 'This passes one argument of type []int, but the function wants int values.' },
+    { text: 'total(nums...)', code: true, right: true, why: 'The dots say: use this slice as the list of arguments.' },
+    { text: 'total(...nums)', code: true, why: 'JavaScript writes it like this. In Go, the dots stand behind the slice.' },
+  ]}
+/>

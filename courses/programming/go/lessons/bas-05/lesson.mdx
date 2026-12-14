@@ -1,0 +1,97 @@
+---
+title: Strings, bytes and runes
+question: Why is len("né") three?
+description: "Learn how Go stores text as bytes, what a rune is, and what range gives you when you loop over a string."
+map:
+  - idea: A string
+    points: ["Bytes that cannot change", "Usually UTF-8"]
+  - idea: "`len` and `s[i]`"
+    points: ["Count bytes"]
+  - idea: A rune
+    points: ["One code point, an `int32`", "`[]rune(s)`"]
+  - idea: "`range`"
+    points: ["Gives runes", "The index counts bytes"]
+sources:
+  - { title: "Strings, bytes, runes and characters in Go (The Go Blog)", url: "https://go.dev/blog/strings" }
+  - { title: "unicode/utf8 (Go standard library)", url: "https://pkg.go.dev/unicode/utf8" }
+---
+import Units from '../../../Units.svelte';
+
+## Problem
+
+You want to show the first two letters of a name: `name[:2]`. For `Ana` it works. For `Néa` you see a strange sign at the end.
+
+## Predict
+
+<Ask
+  ask="s := &quot;né&quot;. What does len(s) give?"
+  options={[
+    { text: '2', why: 'A reader sees two letters, but len counts bytes.' },
+    { text: '3', right: true, why: 'n takes one byte, and é takes two.' },
+    { text: '4', why: 'That would be two bytes for each letter. In UTF-8, the size differs from letter to letter.' },
+  ]}
+/>
+
+## Watch it run
+
+Each button is one byte, written in hexadecimal. Press one to ask for it.
+
+<Units client:visible unit="byte" length="len(s)" index="s[#]" />
+
+## The rule
+
+<Rule>
+A Go string is a row of bytes. `len` and `s[i]` count bytes, not letters. A **rune** is one code point.
+</Rule>
+
+**UTF-8** writes each character of the Unicode list with one to four bytes. The number in that list is the **code point**, and Go calls it a rune.
+
+## Loop over letters
+
+`range` reads whole runes:
+
+```go
+for i, r := range "né" {
+	fmt.Println(i, r, string(r))
+}
+```
+
+```text
+0 110 n
+1 233 é
+```
+
+`r` is a number, so use `string(r)` or the verb `%c` to see the letter. `i` is the place of the first byte. In a longer text it jumps, when a rune takes more than one byte.
+
+To count runes, use `utf8.RuneCountInString(s)`. To take the first two, convert: `string([]rune(s)[:2])`.
+
+Some pictures, such as 👍🏽, are made of two runes. For those you need a package from outside the standard library.
+
+## Break it
+
+```go
+s := "hi"
+s[0] = 'H'
+```
+
+```text
+./main.go:5:2: cannot assign to s[0] (neither addressable nor a map index expression)
+```
+
+A string can never be changed. That is why Go can share it without copying. To change letters, convert to `[]byte` or `[]rune`, change that, and convert back. To build a long text piece by piece, use `strings.Builder`.
+
+## Change it
+
+Print `string(s[1])` for `"né"`. You get `Ã`. `s[1]` is the byte 195, half of the é. Seen as a code point, 195 is another letter.
+
+## Check
+
+<Ask
+  final
+  ask="How do you get the second letter of s, also when the text is not English?"
+  options={[
+    { text: 'string(s[1])', code: true, why: 'This takes the second byte, which may be a part of a letter.' },
+    { text: 's[1:2]', code: true, why: 'This cuts out one byte. For é, that is half a letter.' },
+    { text: 'string([]rune(s)[1])', code: true, right: true, why: 'The conversion reads the text as runes first, and then you take the second one.' },
+  ]}
+/>

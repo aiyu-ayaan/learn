@@ -1,0 +1,106 @@
+---
+title: if and switch
+question: Where are the brackets, and where is break?
+description: "Choose between ways in Go: if with a first statement, and switch without break, with lists and conditions."
+map:
+  - idea: "`if`"
+    points: ["No round brackets", "The braces are needed", "Only `bool`"]
+  - idea: "`if v := f(); v > 3`"
+    points: ["`v` lives only here"]
+  - idea: "`switch`"
+    points: ["Ends after each case", "Several values in one case", "Without a value: conditions"]
+sources:
+  - { title: "If statements (Go specification)", url: "https://go.dev/ref/spec#If_statements" }
+  - { title: "Switch (Effective Go)", url: "https://go.dev/doc/effective_go#switch" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In C, Java and JavaScript, a forgotten `break` lets a `switch` run into the next case. It is one of the oldest mistakes there is. You open a Go program, and there is no `break` in any `switch`. Are they all wrong?
+
+## Predict
+
+<Ask
+  ask="A case of a Go switch has run. What comes next?"
+  options={[
+    { text: 'The switch is over', right: true, why: 'Go ends it after each case. You say fallthrough when you want to go on.' },
+    { text: 'The next case runs too', why: 'That is the behaviour of C, Java and JavaScript without break.' },
+    { text: 'The remaining cases are tested too', why: 'Only the first case that fits runs.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A `switch` runs the first case that fits, and then ends. Without a value behind `switch`, each case is a condition.
+</Rule>
+
+## if with a first step
+
+The most common line in Go programs has this form:
+
+```go
+if n, err := strconv.Atoi(text); err != nil {
+	fmt.Println("not a number")
+} else {
+	fmt.Println(n)
+}
+```
+
+Before the semicolon stands a first step, behind it the condition. `n` and `err` exist only in this `if` and its `else`. So the names do not stay around in the rest of the function.
+
+## No else needed
+
+Many Go programmers return early instead:
+
+```go
+if err != nil {
+	return err
+}
+// go on with the normal case here
+```
+
+The normal way stays at the left side, and the special cases leave. This is easier to read than many levels of `else`.
+
+## Break it
+
+```go
+n := 1
+if n {
+}
+```
+
+```text
+./main.go:5:5: non-boolean condition in if statement
+```
+
+Go does not treat 1 as true. Write what you mean: `if n != 0`.
+
+A case that appears twice is found by the compiler too:
+
+```text
+./main.go:6:7: duplicate case 1 (constant of type int) in expression switch
+	./main.go:5:7: previous case
+```
+
+## Change it
+
+In the second example, exchange the first two cases. Now `t < 20` stands first, and minus 5 gives `cool`. The order of conditions matters.
+
+## Check
+
+<Ask
+  final
+  ask="You want the same code for 1, 2 and 3. How do you write it?"
+  options={[
+    { text: 'case 1: case 2: case 3:', code: true, why: 'Cases 1 and 2 would be empty. They would run nothing, and the switch would end.' },
+    { text: 'case 1 || 2 || 3:', code: true, why: '|| works only with bool values, so this does not compile.' },
+    { text: 'case 1, 2, 3:', code: true, right: true, why: 'One case can list several values, separated by commas.' },
+  ]}
+/>

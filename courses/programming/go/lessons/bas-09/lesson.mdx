@@ -1,0 +1,102 @@
+---
+title: defer
+question: How do you make sure that a file is always closed?
+description: "Use defer in Go to clean up: when the call runs, when its arguments are calculated, and in which order."
+map:
+  - idea: When
+    points: ["At the end of the function", "Also after a panic"]
+  - idea: Arguments
+    points: ["Calculated at the `defer` line"]
+  - idea: Order
+    points: ["Last in, first out"]
+  - idea: Trap
+    points: ["In a loop: all wait until the function ends"]
+sources:
+  - { title: "Defer, panic, and recover (The Go Blog)", url: "https://go.dev/blog/defer-panic-and-recover" }
+  - { title: "Defer statements (Go specification)", url: "https://go.dev/ref/spec#Defer_statements" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A function opens a file, and must close it at the end. But it has four places with `return`. You need `file.Close()` before each of them. Next month someone adds a fifth `return` and forgets it.
+
+## Predict
+
+```go
+x := 1
+defer fmt.Println("first", x)
+x = 2
+```
+
+<Ask
+  ask="The function ends after these lines. What is printed?"
+  options={[
+    { text: 'first 1', right: true, why: 'The call runs at the end, but its arguments were calculated in the defer line.' },
+    { text: 'first 2', why: 'This would be true if x were read at the end. Only a function without arguments, such as func() { ... }(), does that.' },
+    { text: 'Nothing, because the function is over', why: 'The waiting calls belong to the function. It runs them before it returns.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Calls that wait" focus={1} />
+
+## The rule
+
+<Rule>
+`defer` puts a call aside until the function ends. The arguments are calculated at once. The last one put aside runs first.
+</Rule>
+
+The order makes sense: what you opened last often depends on what you opened first, so it must be closed first.
+
+## Where you use it
+
+Write the `defer` directly behind the line that opens something:
+
+```go
+file, err := os.Open("notes.txt")
+if err != nil {
+	return err
+}
+defer file.Close()
+```
+
+Opening and closing stand together, and no `return` can be forgotten. The same form is used for locks: `mu.Lock()`, then `defer mu.Unlock()`.
+
+Check the error first. If the file was not opened, there is nothing to close.
+
+## Break it
+
+The waiting calls run even when the program crashes:
+
+```go
+func main() {
+	defer fmt.Println("cleaned up")
+	var p *int
+	fmt.Println(*p)
+}
+```
+
+```text
+cleaned up
+panic: runtime error: invalid memory address or nil pointer dereference
+```
+
+But beware of a loop. With `defer file.Close()` inside a loop over 10 000 files, none is closed before the whole function ends. Put the body of the loop into a function of its own.
+
+## Change it
+
+Write `defer func() { fmt.Println("first", x) }()` in place of the first `defer`. Now it prints `first 3`. The call has no arguments to keep, so it reads `x` at the end.
+
+## Check
+
+<Ask
+  final
+  ask="A function runs defer A(), then defer B(), then returns. In which order do they run?"
+  options={[
+    { text: 'A, then B', why: 'This is the order in which they were put aside. They run the other way round.' },
+    { text: 'Both at the same time', why: 'defer starts nothing in parallel. The calls run one after the other.' },
+    { text: 'B, then A', right: true, why: 'Last in, first out, as with a pile of plates.' },
+  ]}
+/>

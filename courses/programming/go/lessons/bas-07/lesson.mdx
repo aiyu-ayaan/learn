@@ -1,0 +1,118 @@
+---
+title: for
+question: One word for every loop. How?
+description: "Write every kind of loop with the Go word for: counters, conditions, range, labels, and a new variable each round."
+map:
+  - idea: Three forms
+    points: ["`for i := 0; i < n; i++`", "`for x < 100`", "`for { }`"]
+  - idea: "`range`"
+    points: ["Index and a copy of the item", "`range 3` counts 0, 1, 2"]
+  - idea: Leaving
+    points: ["`break`, `continue`", "A label for the outer loop"]
+  - idea: The variable
+    points: ["New in each round, since Go 1.22"]
+sources:
+  - { title: "For statements (Go specification)", url: "https://go.dev/ref/spec#For_statements" }
+  - { title: "Fixing for loops in Go 1.22 (The Go Blog)", url: "https://go.dev/blog/loopvar-preview" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You search the list of Go's reserved words for `while`, and it is not there. Neither is `do` or `foreach`. There is only `for`. And then you write a loop that sets all items of a list to 0, and the list does not change.
+
+## Predict
+
+```go
+nums := [2]int{10, 20}
+for _, n := range nums {
+	n = 0
+	_ = n
+}
+fmt.Println(nums)
+```
+
+<Ask
+  ask="What is printed?"
+  options={[
+    { text: '[0 0]', why: 'n is a variable of its own. Assigning it does not reach the array.' },
+    { text: '[10 20]', right: true, why: 'In each round, n holds a copy of one item.' },
+    { text: 'Nothing, because n is not used', why: 'The line _ = n uses it, so the program compiles.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Round by round" choose="Choose a loop" focus={2} />
+
+## The rule
+
+<Rule>
+`for` repeats as long as its condition is true. With `range`, each round gets the index and a copy of the item.
+</Rule>
+
+## All forms
+
+| Code | Runs |
+| --- | --- |
+| `for i := 0; i < 3; i++ { }` | three times, with a counter |
+| `for x < 100 { }` | while the condition is true |
+| `for { }` | until `break` or `return` |
+| `for i, v := range items { }` | once for each item |
+| `for i := range items { }` | with the index only |
+| `for i := range 3 { }` | with 0, 1, 2 (since Go 1.22) |
+
+To change the items of a list, use the index: `nums[i] = 0`.
+
+## Leave an outer loop
+
+`break` leaves one loop. For two, give the outer one a name, called a **label**:
+
+```go
+search:
+	for _, row := range table {
+		for _, cell := range row {
+			if cell == 0 {
+				break search
+			}
+		}
+	}
+```
+
+`continue search` would go on with the next row.
+
+## Break it
+
+This program stores three functions and calls them later:
+
+```go
+var fs []func()
+for i := 0; i < 3; i++ {
+	fs = append(fs, func() { fmt.Print(i, " ") })
+}
+for _, f := range fs {
+	f()
+}
+```
+
+```text
+0 1 2
+```
+
+This is what you expect. But before Go 1.22, it printed `3 3 3`, because all rounds shared one `i`. The version in your `go.mod` decides which rule you get. In older code you still find the repair `i := i` at the top of the body.
+
+## Change it
+
+In the first program, put `continue` into the body when `i` is 1: `if i == 1 { continue }` before the addition. The sum becomes 2.
+
+## Check
+
+<Ask
+  final
+  ask="How do you set every item of the slice nums to 0?"
+  options={[
+    { text: 'for i := range nums { nums[i] = 0 }', code: true, right: true, why: 'The index leads to the item itself.' },
+    { text: 'for _, n := range nums { n = 0 }', code: true, why: 'n is a copy. The compiler even refuses this one, because n is never used.' },
+    { text: 'for nums { nums = 0 }', code: true, why: 'Behind for stands a condition, and a slice is not a bool.' },
+  ]}
+/>

@@ -1,0 +1,103 @@
+---
+title: Floating point
+question: Why is 0.1 + 0.2 not 0.3?
+description: "See what a Go float64 really stores, compare decimals with a tolerance, and learn when not to use them."
+map:
+  - idea: What is stored
+    points: ["Halves, quarters, eighths ...", "`0.1` is only close"]
+  - idea: Comparing
+    points: ["Not with `==`", "`math.Abs(a-b) < 1e-9`"]
+  - idea: Types
+    points: ["`float64`: the normal choice", "`float32`: about 7 digits"]
+  - idea: Not for money
+    points: ["Count cents in an `int64`"]
+sources:
+  - { title: "Numeric types (Go specification)", url: "https://go.dev/ref/spec#Numeric_types" }
+  - { title: "math (Go standard library)", url: "https://pkg.go.dev/math" }
+---
+import Floats from '../../../Floats.svelte';
+
+## Problem
+
+```go
+a, b := 0.1, 0.2
+fmt.Println(a+b, a+b == 0.3)
+```
+
+```text
+0.30000000000000004 false
+```
+
+A computer that cannot add 0.1 and 0.2? It adds correctly. But the numbers it adds are not 0.1 and 0.2.
+
+## Predict
+
+<Ask
+  ask="Which of these numbers can a float64 store exactly?"
+  options={[
+    { text: '0.1', why: 'In the binary system, 0.1 never ends, as 1/3 never ends in our decimal system. It is cut off.' },
+    { text: '0.75', right: true, why: 'It is a half plus a quarter. Such sums can be stored exactly.' },
+    { text: 'All numbers with a few digits', why: 'What counts is not the number of digits, but whether halves, quarters and so on add up to it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Floats client:visible wide="float64" narrow="float32" />
+
+## The rule
+
+<Rule>
+A `float64` stores the nearest number that it can. Never compare two results with `==`. Ask whether they are close.
+</Rule>
+
+```go
+math.Abs(a+b-0.3) < 1e-9
+```
+
+This gives `true`. How close is close enough? That depends on your numbers. For very large ones, 1e-9 is too strict.
+
+## Which type?
+
+Use `float64`. A `float32` takes half the room, but has only about seven digits. Take it for large amounts of data, such as graphics.
+
+For money, use neither. Store cents in an `int64`, and write the point only when you print.
+
+## Special values
+
+Dividing a decimal number by zero does not stop the program:
+
+```go
+var z float64
+fmt.Println(1 / z)
+```
+
+This prints `+Inf`. And `math.NaN()`, "not a number", is not equal to anything, not even to itself. Test for it with `math.IsNaN(x)`.
+
+## Break it
+
+```go
+fmt.Println(fmt.Sprintf("%.2f", 2.675))
+```
+
+```text
+2.67
+```
+
+By the rules from school, you expect 2.68. But the stored number is a little smaller than 2.675, so it is rounded down. There is no error message for this kind of mistake. That is why money belongs in whole cents.
+
+## Change it
+
+Convert a decimal to a whole number with `int(3.99 + z)`. You get `3`. Go cuts off the fraction. To round, use `math.Round(x)` first.
+
+## Check
+
+<Ask
+  final
+  ask="You add up prices in a shop. What do you use?"
+  options={[
+    { text: 'int64, counting cents', code: false, right: true, why: 'Whole numbers are exact. 10 cents and 20 cents are 30 cents.' },
+    { text: 'float64, rounded at the end', why: 'It often looks right. But small errors add up, and some sums are rounded the wrong way.' },
+    { text: 'float32, because prices are small', why: 'It is even less exact than float64.' },
+  ]}
+/>

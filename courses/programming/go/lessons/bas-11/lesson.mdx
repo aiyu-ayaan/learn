@@ -1,0 +1,135 @@
+---
+title: "Project: unit converter"
+question: Can you build a small tool for the command line?
+description: "Build a unit converter in Go that reads arguments, converts with a switch, and answers wrong input with a message."
+map:
+  - idea: One job each
+    points: ["`convert`: only calculates", "`run`: reads arguments, makes text", "`main`: prints"]
+  - idea: Results
+    points: ["Value, unit, and `ok`"]
+  - idea: Wrong input
+    points: ["Too few arguments", "Not a number", "Unknown unit"]
+sources:
+  - { title: "os.Args (Go standard library)", url: "https://pkg.go.dev/os#pkg-variables" }
+  - { title: "strconv.ParseFloat (Go standard library)", url: "https://pkg.go.dev/strconv#ParseFloat" }
+---
+
+## Problem
+
+Write a program for the command line that converts kilometres and miles, and degrees Celsius and Fahrenheit:
+
+```text
+$ convert 10 km
+10 km = 6.21 mi
+$ convert 100 c
+100 c = 212.00 f
+$ convert ten km
+not a number: ten
+$ convert 5 kg
+unknown unit: kg
+```
+
+One mile is 1.609344 kilometres. For Fahrenheit, multiply by 9, divide by 5 and add 32.
+
+Make a folder, run `go mod init convert` in it, and write `main.go`.
+
+## Step 1: calculate
+
+Write a function that only calculates. It gets a value and a unit, and gives back a value, a unit, and whether it knows the unit at all:
+
+```go
+func convert(value float64, unit string) (float64, string, bool) {
+	switch unit {
+	case "km":
+		return value / 1.609344, "mi", true
+	case "mi":
+		return value * 1.609344, "km", true
+	case "c":
+		return value*9/5 + 32, "f", true
+	case "f":
+		return (value - 32) * 5 / 9, "c", true
+	}
+	return 0, "", false
+}
+```
+
+The last result, usually called `ok`, is a common form in Go for "there may be no answer".
+
+Write `value*9/5`, not `value*(9/5)`. In brackets, `9/5` is a division of two whole constants and gives 1.
+
+## Step 2: read the arguments
+
+```go
+func run(args []string) string {
+	if len(args) != 2 {
+		return "usage: convert <number> <km|mi|c|f>"
+	}
+	value, err := strconv.ParseFloat(args[0], 64)
+	if err != nil {
+		return "not a number: " + args[0]
+	}
+	result, unit, ok := convert(value, args[1])
+	if !ok {
+		return "unknown unit: " + args[1]
+	}
+	return fmt.Sprintf("%g %s = %.2f %s", value, args[1], result, unit)
+}
+```
+
+Each wrong input leaves the function at once. The normal case stands at the end, without any `else`. `%g` prints a number as short as possible, and `%.2f` prints two digits behind the point.
+
+## Step 3: print
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
+
+func main() {
+	fmt.Println(run(os.Args[1:]))
+}
+```
+
+`os.Args[0]` is the name of the program, so the real arguments start at 1. Run it with `go run . 10 km`.
+
+## Step 4: test it
+
+`run` takes a list and gives back a text. It does not print, so a test can call it. Make a file `main_test.go`:
+
+```go
+package main
+
+import "testing"
+
+func TestRun(t *testing.T) {
+	if got := run([]string{"-40", "f"}); got != "-40 f = -40.00 c" {
+		t.Error(got)
+	}
+	if got := run([]string{"5", "kg"}); got != "unknown unit: kg" {
+		t.Error(got)
+	}
+}
+```
+
+Run `go test`. At minus 40, both scales show the same number, so it is a good test.
+
+## Go further
+
+- Add grams and ounces. How many places in the program change?
+- End the program with `os.Exit(1)` after wrong input, so that scripts notice it.
+
+## Check
+
+<Ask
+  final
+  ask="Why does convert give back a bool in place of printing 'unknown unit' itself?"
+  options={[
+    { text: 'Because a function cannot print and return', why: 'It can do both. The question is whether it should.' },
+    { text: 'Because printing is slow', why: 'One line costs nothing here.' },
+    { text: 'So that the caller decides what to do, and a test can check it', right: true, why: 'A function that only calculates can be used in a web page or a test as well.' },
+  ]}
+/>
