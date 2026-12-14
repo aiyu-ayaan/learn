@@ -1,0 +1,110 @@
+---
+title: Vec growth
+question: A Vec can always take one more item. Where does the room come from?
+description: See how a Rust Vec grows on the heap, what length and capacity mean, and when with_capacity helps.
+map:
+  - idea: Two numbers
+    points: ["Length: items stored", "Capacity: room on the heap"]
+  - idea: "`push`"
+    points: ["Free room: write there", "Full: a larger block, move, free the old one"]
+  - idea: Shrinking
+    points: ["`pop` and `clear` keep the room", "`shrink_to_fit` gives it back"]
+  - idea: References
+    points: ["`push` may move every item", "So no reference may be alive"]
+sources:
+  - { title: "Capacity and reallocation (std::vec::Vec)", url: "https://doc.rust-lang.org/std/vec/struct.Vec.html#capacity-and-reallocation" }
+  - { title: "Storing lists of values with vectors (The Rust book)", url: "https://doc.rust-lang.org/book/ch08-01-vectors.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You read numbers from a file, and you do not know how many there are. An array needs its length before the program runs. A `Vec` does not:
+
+```rust
+let mut v = Vec::new();
+v.push(5);
+v.push(6);
+```
+
+But the items of a `Vec` stand side by side in one block on the heap. Directly behind that block, other data may already be stored. So how can the `Vec` grow?
+
+## Predict
+
+<Ask
+  ask="A Vec has room for two numbers, and both places are used. What does push do with a third number?"
+  options={[
+    { text: 'It stores the number in a second block and links the two', why: 'Then the items would no longer stand side by side, and v[2] would need a search. A Vec always has one block.' },
+    { text: 'It moves all items to a larger block', right: true, why: 'The new block has room for more than one extra item, so this does not happen at every push.' },
+    { text: 'It panics, because the Vec is full', why: 'An array has a fixed length. A Vec grows by itself.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="A Vec and its room" choose="Choose a program" focus={3} />
+
+## The rule
+
+<Rule>
+Length is what is stored. Capacity is how much fits. When `push` finds no room, the `Vec` moves to a larger block.
+</Rule>
+
+## How much larger?
+
+This program prints the capacity each time it changes, while 20 numbers of type `i32` are pushed into `Vec::new()`:
+
+```text
+len 0 cap 0
+len 1 cap 4
+len 5 cap 8
+len 9 cap 16
+len 17 cap 32
+```
+
+An empty `Vec` has no block at all. After that, the room doubled each time, so moves became rare. The documentation does not promise these numbers, only that `push` is cheap on average.
+
+If you know the number of items, say it: `Vec::with_capacity(1000)`. Then the `Vec` asks for memory once. It is not a limit: item 1001 fits too, after a move.
+
+## Break it
+
+A reference points to an item. What if `push` moves that item away?
+
+```rust
+let mut v = vec![5, 6];
+let first = &v[0];
+v.push(7);
+println!("{first}");
+```
+
+```text
+error[E0502]: cannot borrow `v` as mutable because it is also borrowed as immutable
+ --> main.rs:4:5
+  |
+3 |     let first = &v[0];
+  |                  - immutable borrow occurs here
+4 |     v.push(7);
+  |     ^^^^^^^^^ mutable borrow occurs here
+5 |     println!("{first}");
+  |                ----- immutable borrow later used here
+```
+
+After the move, `first` would point to a freed block. Rust does not look whether there is still room. `push` may move the items, and that is enough to refuse.
+
+The smallest repair is to copy the number: `let first = v[0];`.
+
+## Change it
+
+Change `with_capacity(2)` to `with_capacity(3)` in the first program. It prints `3 3`: the third `push` fills the block exactly, and nothing moves.
+
+## Check
+
+<Ask
+  final
+  ask="A Vec held 1000 numbers, and you call clear(). What is true now?"
+  options={[
+    { text: 'Length 0, and the room for 1000 numbers is still reserved', right: true, why: 'clear removes the items only. Call shrink_to_fit if you want to give the memory back.' },
+    { text: 'Length 0 and capacity 0', why: 'The documentation says that clear has no effect on the capacity. That is useful when you fill the Vec again.' },
+    { text: 'The Vec can no longer be used', why: 'Only a move ends its use. After clear it is an empty Vec, and push works.' },
+  ]}
+/>

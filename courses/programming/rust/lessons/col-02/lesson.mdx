@@ -1,0 +1,123 @@
+---
+title: Working with Vec
+question: Which items have to move when you take one out?
+description: Insert, remove, sort and filter a Rust Vec, use chunks and windows, and see what each method costs.
+map:
+  - idea: At the end
+    points: ["`push`, `pop`", "Nothing else moves"]
+  - idea: In the middle
+    points: ["`insert`, `remove`: the rest moves", "`swap_remove`: fast, changes the order"]
+  - idea: Many at once
+    points: ["`retain`, `drain`, `extend`", "`sort`, then `dedup`"]
+  - idea: Look at parts
+    points: ["`get(i)` gives an `Option`", "`chunks`, `windows`"]
+sources:
+  - { title: "Vec (std)", url: "https://doc.rust-lang.org/std/vec/struct.Vec.html" }
+  - { title: "slice (std)", url: "https://doc.rust-lang.org/std/primitive.slice.html" }
+---
+import VecOps from './VecOps.svelte';
+
+## Problem
+
+A queue of 100 000 jobs is stored in a `Vec`. Your program always takes the first job with `jobs.remove(0)`. With ten jobs it was fast. Now it is slow, although each call takes out only one job.
+
+## Predict
+
+<Ask
+  ask="v has 1000 items. You call v.remove(0). How many of the other items move in memory?"
+  options={[
+    { text: 'None, the first place stays empty', why: 'A Vec never has a hole. The items stand side by side from index 0.' },
+    { text: 'One, the last item takes the free place', why: 'That is what swap_remove does. remove keeps the order.' },
+    { text: '999', right: true, why: 'Each item behind the gap moves one place to the left. At the end of a Vec, remove is cheap. At the front, it is not.' },
+  ]}
+/>
+
+## Watch it run
+
+<VecOps client:visible />
+
+## The rule
+
+<Rule>
+Work at the end of a `Vec` is cheap. `insert` and `remove` move every item behind the place that you name.
+</Rule>
+
+## Take out many
+
+`retain` keeps the items that pass a test. It goes through the list once, so it is much better than `remove` in a loop.
+
+`drain` takes a range out and gives you its items:
+
+```rust
+let mut v = vec![30, 10, 40, 10, 20];
+let part: Vec<i32> = v.drain(1..3).collect();
+println!("{part:?} {v:?}");
+```
+
+```text
+[10, 40] [30, 10, 20]
+```
+
+## Look without changing
+
+These methods belong to slices, so they work with a `Vec`, an array, or a part of either:
+
+| Code | With `[30, 10, 40, 10, 20]` |
+| --- | --- |
+| `v.get(1)` | `Some(10)` |
+| `v.get(9)` | `None` |
+| `v.contains(&40)` | `true` |
+| `v.chunks(2)` | `[30, 10]`, `[40, 10]`, `[20]` |
+| `v.windows(2)` | `[30, 10]`, `[10, 40]`, `[40, 10]`, `[10, 20]` |
+
+`chunks` cuts the list into pieces. `windows` slides over it, so neighbours can be compared.
+
+A sorted list can do more. `binary_search` looks in the middle first, and halves the rest each time. `[10, 20, 30].binary_search(&20)` gives `Ok(1)`. For 25 it gives `Err(2)`: not found, and it would belong at index 2.
+
+## Break it
+
+Sort decimal numbers:
+
+```rust
+let mut v = vec![2.5, 1.0];
+v.sort();
+```
+
+```text
+error[E0277]: the trait bound `{float}: Ord` is not satisfied
+   --> main.rs:3:7
+    |
+  3 |     v.sort();
+    |       ^^^^ the trait `Ord` is not implemented for `{float}`
+```
+
+`sort` needs a type in which any two values can be put in order. Floating point has `NaN`, which is not smaller, larger or equal to anything. So you must choose an order yourself:
+
+```rust
+v.sort_by(f64::total_cmp);
+```
+
+Now `v` is `[1.0, 2.5]`.
+
+## Change it
+
+Sort words by their length with `sort_by_key`:
+
+```rust
+let mut words = vec!["pear", "fig", "apple"];
+words.sort_by_key(|w| w.len());
+```
+
+The result is `["fig", "pear", "apple"]`.
+
+## Check
+
+<Ask
+  final
+  ask="The order of the items does not matter to you, and you often take one from the middle. Which method fits?"
+  options={[
+    { text: 'swap_remove', right: true, why: 'It moves at most one item, however long the list is.' },
+    { text: 'remove', why: 'It works, but it moves every item behind the gap to keep an order that you do not need.' },
+    { text: 'dedup', why: 'dedup removes equal neighbours. It does not take out an item that you name.' },
+  ]}
+/>

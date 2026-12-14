@@ -1,0 +1,119 @@
+---
+title: Working with String
+question: Does splitting a text copy its letters?
+description: "Build, split, trim and parse text in Rust: push_str, format!, split_once, parse, and what + does to a String."
+map:
+  - idea: Build
+    points: ["`push`, `push_str`", "`format!` takes nothing away", "`a + &b` moves `a`"]
+  - idea: Take apart
+    points: ["`split`, `split_once`, `lines`, `trim`", "You get slices, no copies"]
+  - idea: Text to number
+    points: ["`\"42\".parse::<i32>()`", "Gives a `Result`", "Spaces are an error: `trim` first"]
+sources:
+  - { title: "String (std)", url: "https://doc.rust-lang.org/std/string/struct.String.html" }
+  - { title: "str (std)", url: "https://doc.rust-lang.org/std/primitive.str.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A settings file has lines such as `tea=3`. You need the name as text and the 3 as a number. And at the end you want to write such a line again.
+
+So there are two jobs: take a text apart, and build one.
+
+## Predict
+
+<Ask
+  ask="line holds tea=3 on the heap. After line.split_once('='), where are the letters of tea?"
+  options={[
+    { text: 'In a new String', why: 'Nothing here needs its own copy. You would call to_string if you wanted one.' },
+    { text: 'Still inside line', right: true, why: 'You get two slices that point into line. That is fast, and line must stay alive as long as you use them.' },
+    { text: 'Moved out of line', why: 'A slice only borrows. line keeps all its letters.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Build and split" choose="Choose a program" focus={3} />
+
+## The rule
+
+<Rule>
+Methods that look at a text give slices into it. Methods that build a text make or change a `String`.
+</Rule>
+
+## Take a text apart
+
+| Code | Result |
+| --- | --- |
+| `" a ".trim()` | `"a"` |
+| `"a,b,,c".split(',')` | `"a"`, `"b"`, `""`, `"c"` |
+| `" x y ".split_whitespace()` | `"x"`, `"y"` |
+| `"key=v=1".split_once('=')` | `Some(("key", "v=1"))` |
+| `"abc".strip_prefix("a")` | `Some("bc")` |
+
+Look at the empty text in the second row. `split` gives one piece more than it finds commas.
+
+## Build a text
+
+`format!` works like `println!`, but gives you a `String`. It only borrows what you put in, so it is a good first choice:
+
+```rust
+let line = format!("{name}={count}");
+```
+
+In a loop, `push_str` on one `String` is better, because the block on the heap is used again.
+
+## Break it
+
+```rust
+let a = String::from("a");
+let b = String::from("b");
+let c = a + &b;
+println!("{a}");
+```
+
+```text
+error[E0382]: borrow of moved value: `a`
+ --> main.rs:5:16
+  |
+2 |     let a = String::from("a");
+  |         - move occurs because `a` has type `String`, which does not implement the `Copy` trait
+3 |     let b = String::from("b");
+4 |     let c = a + &b;
+  |             - value moved here
+5 |     println!("{a}");
+  |                ^ value borrowed here after move
+```
+
+`+` takes the left side and borrows the right side. That is why it is written `a + &b`. With `format!("{a}{b}")`, both stay usable.
+
+## When parse fails
+
+The text may not be a number, so `parse` gives a `Result`:
+
+| Text | Result as `i32` |
+| --- | --- |
+| `"42"` | `Ok(42)` |
+| `" 42"` | `Err(ParseIntError { kind: InvalidDigit })` |
+| `"4x"` | `Err(ParseIntError { kind: InvalidDigit })` |
+| `""` | `Err(ParseIntError { kind: Empty })` |
+
+The space in the second row is a common trap. Text from the keyboard ends with a line break, so call `trim()` before `parse()`.
+
+## Change it
+
+In the second program, change the text to `"tea = 3"`. Now `count` is `" 3"`, and `parse` fails. Repair it with `count.trim().parse()`.
+
+## Check
+
+<Ask
+  final
+  ask="You need a greeting from first and last, and both must stay usable. What do you write?"
+  options={[
+    { text: 'first + &last', code: true, why: 'This moves first.' },
+    { text: 'first.push_str(&last)', code: true, why: 'This changes first itself, and gives back nothing.' },
+    { text: 'first + last', code: true, why: 'The right side of + must be a &str, so this does not compile. And first would move.' },
+    { text: 'format!("{first} {last}")', code: true, right: true, why: 'format! only borrows its values and makes a new String.' },
+  ]}
+/>
