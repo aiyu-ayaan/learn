@@ -2,32 +2,82 @@
 import Page from '../layouts/Page.astro';
 import TracePlayer from '../components/TracePlayer.svelte';
 import { traces } from '../lib/own-03';
-import { total } from '../lib/curriculum';
+import { stages, total } from '../lib/curriculum';
+
+const steps = [
+  { name: 'Predict', text: 'Read a few lines of code and say what will happen.' },
+  { name: 'Watch', text: 'Step through it and see every value move.' },
+  { name: 'Break', text: 'Make it fail, then read the real compiler error.' },
+  { name: 'Check', text: 'Answer one question to see if the idea stuck.' },
+];
 ---
 <Page title="Learn Rust" description="Learn Rust by stepping through code and watching memory change.">
-  <h1>Step through Rust and watch memory change</h1>
-  <p class="lead">This program gives a string from one variable to another. Press Next and see what moves.</p>
-  <TracePlayer client:load traces={[traces[0]]} start={1} name="A move, step by step" />
+  <section class="hero">
+    <div class="wrap">
+      <h1>Step through Rust and watch memory change</h1>
+      <p class="lead">This program gives a string from one variable to another. Press Next and see what moves.</p>
+      <TracePlayer client:load traces={[traces[0]]} start={1} name="A move, step by step" />
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <h2>How a lesson works</h2>
+      <ol class="steps">
+        {steps.map((s) => <li><h3>{s.name}</h3><p>{s.text}</p></li>)}
+      </ol>
+      <p><a href="/rust/own-03">Try the Move lesson</a></p>
+    </div>
+  </section>
 
   <section>
-    <h2>Where to start</h2>
-    <dl>
-      <div><dt><a href="/rust#unit-0">I have never programmed</a></dt><dd>Begin with what a program is, then bytes, the stack and the heap.</dd></div>
-      <div><dt><a href="/rust#unit-1">I know another language</a></dt><dd>Install Rust, skim the basics, and slow down at ownership.</dd></div>
-      <div><dt><a href="/rust/own-03">Show me a lesson</a></dt><dd>Read the full lesson behind the program above.</dd></div>
-    </dl>
-    <p>The course is planned as {total} short lessons. One is written so far.</p>
+    <div class="wrap">
+      <h2>What you will learn</h2>
+      <p>{total} short lessons are planned. One is written so far.</p>
+      <div class="stages">
+        {stages.map((stage) => (
+          <div>
+            <h3>{stage.name}</h3>
+            <ul>{stage.units.map((u) => <li><a href={`/rust#unit-${u.number}`}>{u.title}</a> <span>{u.lessons.length} lessons</span></li>)}</ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <h2>Where to start</h2>
+      <div class="starts">
+        <div><h3><a href="/rust#unit-0">I have never programmed</a></h3><p>Begin with what a program is, then bytes, the stack and the heap.</p></div>
+        <div><h3><a href="/rust#unit-1">I know another language</a></h3><p>Install Rust, skim the basics, and slow down at ownership.</p></div>
+      </div>
+    </div>
   </section>
 </Page>
 
 <style>
-  h1 { max-width: 17ch; margin-top: clamp(1rem, 4vw, 3rem); }
+  section { padding-block: clamp(3rem, 7vw, 5.5rem); }
+  .hero { padding-top: clamp(1.5rem, 4vw, 3.5rem); }
+  .band { background: var(--panel); border-block: 1px solid var(--rule); }
+  .band:last-of-type { border-bottom: 0; }
+  h1 { max-width: 17ch; }
+  h2 { font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem); margin-bottom: 1rem; }
+  h3 { font-size: 1.25rem; }
   .lead { margin: 1rem 0 1.75rem; font-size: 1.25rem; }
-  section { margin-top: 5rem; }
-  dl { margin: 1.5rem 0 2.5rem; max-width: 60rem; }
-  dl div { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); gap: 0.25rem 2rem; padding: 1rem 0; border-top: 1px solid var(--rule); }
-  dl div:last-child { border-bottom: 1px solid var(--rule); }
-  dt { font-weight: 650; }
-  dd { margin: 0; }
-  @media (max-width: 40rem) { dl div { grid-template-columns: 1fr; } }
+  ol, ul { margin: 0; padding: 0; }
+
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 2rem; margin: 2rem 0 2.5rem; counter-reset: step; list-style: none; }
+  .steps li { counter-increment: step; border-top: 4px solid var(--ink); padding-top: 1rem; }
+  .steps h3::before { content: counter(step) '. '; }
+  .steps p { margin-top: 0.4rem; color: var(--ink-soft); }
+
+  .stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 2.5rem 3.5rem; margin-top: 2.5rem; }
+  .stages ul { list-style: none; margin-top: 0.75rem; }
+  .stages li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.55rem 0; border-top: 1px solid var(--rule); font-size: 1rem; }
+  .stages a { color: var(--ink); text-decoration-color: var(--ink-soft); }
+  .stages span { color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  .starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 2.5rem 3.5rem; margin-top: 2rem; }
+  .starts p { margin-top: 0.4rem; max-width: 40ch; }
 </style>

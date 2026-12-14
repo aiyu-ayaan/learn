@@ -183,17 +183,17 @@
 
 <style>
   .player { container-type: inline-size; }
-  .work { background: var(--card); border: 2px solid var(--ink); }
+  .work { background: var(--panel); border: 1px solid var(--rule); }
   .views { display: grid; grid-template-columns: minmax(0, 1fr); }
 
   .code { padding: 1rem 0; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; }
   ol { list-style: none; margin: 0; padding: 0; counter-reset: line; overflow-x: auto; }
   li { counter-increment: line; display: flex; padding: 0.15rem 1rem 0.15rem 0; white-space: pre; border-left: 6px solid transparent; min-width: max-content; }
   li::before { content: counter(line); width: 2.4rem; padding-right: 0.9rem; text-align: right; color: var(--ink-soft); font: 0.9rem/1.8 var(--code); }
-  li.now { background: #dfe8e6; border-color: var(--mat); }
+  li.now { background: var(--raised); border-color: var(--ink); }
   li code { font-size: 1rem; }
   .name { border-radius: 2px; }
-  .hot { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .hot { outline: 2px solid var(--link); outline-offset: 1px; }
   .output { padding: 0 1rem 0 2.8rem; font-size: 1rem; min-height: 1.6em; }
   .output span { font-family: var(--text); color: var(--ink-soft); margin-right: 0.75rem; }
 
@@ -205,20 +205,20 @@
   .grid > :not(svg) { position: absolute; left: 0; top: 0; translate: 0 0; transform: translate(calc(var(--cell) * var(--x)), calc(var(--cell) * var(--y))); transition: transform 0.6s cubic-bezier(0.3, 0, 0.1, 1); }
   .box { width: calc(var(--cell) * var(--w)); height: calc(var(--cell) * var(--h)); }
   .place { color: #fff; font-weight: 650; font-size: 1.15em; }
-  .sheet { background: var(--page); color: var(--ink); transition-property: transform, height; }
+  .sheet { background: var(--sheet); color: var(--ink); transition-property: transform, height; }
   .sheet > span { display: block; padding: 0.4em 0.5em; color: var(--ink-soft); }
   .label { color: var(--ink-soft); white-space: pre; height: var(--cell); display: flex; align-items: center; }
   .label b { color: var(--ink); }
-  .card { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
+  .card { background: var(--paper); color: var(--paper-ink); box-shadow: 0 0 0 1.5px var(--paper-ink); }
   .cell { position: absolute; left: calc(var(--cell) * var(--x)); top: calc(var(--cell) * var(--y)); width: calc(var(--cell) * var(--w)); height: var(--cell);
-    display: flex; align-items: center; justify-content: space-between; padding: 0 0.5em; font-family: var(--code); border-top: 1px solid var(--rule);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 0.5em; font-family: var(--code); border-top: 1px solid var(--paper-rule);
     /* One tick per byte along the lower edge. */
-    background: repeating-linear-gradient(90deg, transparent 0 calc(var(--cell) - 1px), var(--rule) calc(var(--cell) - 1px) var(--cell)) bottom / 100% 4px no-repeat; }
-  .cell.byte { justify-content: center; padding: 0; font-weight: 700; font-size: 1.15em; border-right: 1px solid var(--rule); }
+    background: repeating-linear-gradient(90deg, transparent 0 calc(var(--cell) - 1px), var(--paper-rule) calc(var(--cell) - 1px) var(--cell)) bottom / 100% 4px no-repeat; }
+  .cell.byte { justify-content: center; padding: 0; font-weight: 700; font-size: 1.15em; border-right: 1px solid var(--paper-rule); }
   .ghost { border: 1.5px dashed var(--ink-soft); color: var(--ink-soft); display: grid; place-items: center; }
   .cut { border: 1.5px dashed #a8c4be; color: #fff; }
   .cut span { position: absolute; top: calc(100% + 0.5em); left: 0; }
-  .tab { width: calc(var(--cell) * 3); height: calc(var(--cell) * 0.86); margin-top: calc(var(--cell) * 0.14); background: var(--owner); color: var(--ink); border: 1.5px solid var(--ink); border-bottom: 0; display: grid; place-items: center; font-weight: 650; }
+  .tab { width: calc(var(--cell) * 3); height: calc(var(--cell) * 0.86); margin-top: calc(var(--cell) * 0.14); background: var(--owner); color: var(--paper-ink); border: 1.5px solid var(--paper-ink); border-bottom: 0; display: grid; place-items: center; font-weight: 650; }
   .cover { pointer-events: none; display: flex; align-items: flex-end; justify-content: flex-end; }
   .cover span { color: #fff; padding: 0.3em 0.45em; }
   .cover.shared { background: rgb(40 96 184 / 0.16); border: 2.5px dotted var(--shared); }
@@ -233,15 +233,15 @@
   marker.owner { fill: var(--owner); } marker.shared { fill: var(--shared-on-mat); } marker.mut { fill: var(--mut-on-mat); }
   marker { overflow: visible; }
 
-  .controls { border-top: 2px solid var(--ink); padding: 1rem; background: var(--card); display: grid; gap: 0.9rem; }
+  .controls { border-top: 1px solid var(--rule); padding: 1rem; background: var(--panel); display: grid; gap: 0.9rem; }
   .note { min-height: 3.2em; max-width: 62ch; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-  button { min-height: 2.75rem; padding: 0 1.1rem; background: var(--card); border: 2px solid var(--ink); cursor: pointer; font-weight: 600; }
-  button:hover:not(:disabled) { background: var(--page); }
-  button:disabled { color: #6b7a7f; border-color: var(--rule); cursor: default; }
-  .next:not(:disabled) { background: var(--ink); color: #fff; }
-  .next:hover:not(:disabled) { background: var(--mat); }
-  input[type='range'] { flex: 1 1 7rem; min-width: 6rem; max-width: 16rem; height: 2.75rem; margin: 0 0.5rem; accent-color: var(--mat); }
+  button { min-height: 2.75rem; padding: 0 1.1rem; background: transparent; border: 2px solid var(--ink-soft); cursor: pointer; font-weight: 600; }
+  button:hover:not(:disabled) { background: var(--raised); }
+  button:disabled { color: #7f9193; border-color: var(--rule); cursor: default; }
+  .next:not(:disabled) { background: var(--ink); border-color: var(--ink); color: var(--page); }
+  .next:hover:not(:disabled) { background: #fff; }
+  input[type='range'] { flex: 1 1 7rem; min-width: 6rem; max-width: 16rem; height: 2.75rem; margin: 0 0.5rem; accent-color: var(--ink); }
   .count { font-variant-numeric: tabular-nums; }
   fieldset { border: 0; margin: 0; padding: 0 1rem 0.9rem; display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; align-items: center; }
   legend { float: left; padding: 0; margin-right: 1.5rem; font-weight: 650; }

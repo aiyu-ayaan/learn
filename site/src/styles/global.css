@@ -1,11 +1,19 @@
 :root {
+  color-scheme: dark;
+  --page: #0f1b20;
+  --panel: #17272e;
+  --raised: #223841;
+  --ink: #e8efed;
+  --ink-soft: #a9babb;
+  --rule: #38505a;
+  --link: #a9cbff;
+  /* Memory. Values stay white paper, so they are the brightest thing on the page. */
   --mat: #1e4f49;
   --mat-line: #2f625b;
-  --page: #eef2f1;
-  --ink: #14242b;
-  --ink-soft: #46575d;
-  --rule: #c3cecb;
-  --card: #fff;
+  --sheet: #10292b;
+  --paper: #f6f8f7;
+  --paper-ink: #14242b;
+  --paper-rule: #c3cecb;
   --owner: #f5c431;
   --shared: #2860b8;
   --shared-on-mat: #a9cbff;
@@ -29,8 +37,9 @@ p { margin: 0; max-width: 66ch; text-wrap: pretty; }
 code, pre, .mono { font-family: var(--code); font-variant-ligatures: none; }
 code { font-size: 0.95em; }
 pre { margin: 0; font-size: 1rem; line-height: 1.6; overflow-x: auto; }
-a { color: var(--shared); text-underline-offset: 0.18em; }
+a { color: var(--link); text-underline-offset: 0.18em; }
 a:hover { text-decoration-thickness: 2px; }
-:focus-visible { outline: 3px solid var(--shared); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 button, input { font: inherit; color: inherit; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wrap { --gutter: clamp(1rem, 4vw, 3.5rem); max-width: 86rem; margin-inline: auto; padding-inline: var(--gutter); }

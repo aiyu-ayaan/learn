@@ -20,5 +20,11 @@ export const units: Unit[] = source.split(/^## (?=\d+\. )/m).slice(1).map((block
 export const total = units.reduce((n, u) => n + u.lessons.length, 0);
 if (total !== 240) throw new Error(`Expected 240 lessons in the curriculum, found ${total}`);
 
+export const stages = [
+  { name: 'Core', title: 'Core: take these in order', units: units.slice(0, 10) },
+  { name: 'Intermediate', title: 'Intermediate: take these in any order', units: units.slice(10, 14) },
+  { name: 'Advanced', title: 'Advanced', note: 'Async needs Threads. Unsafe needs Smart pointers.', units: units.slice(14) },
+];
+
 /** Titles contain inline code in Markdown. Splits them so odd parts are code. */
 export const parts = (text: string) => text.split('`');

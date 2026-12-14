@@ -19,22 +19,32 @@ const here = Astro.url.pathname.replace(/\/$/, '');
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <header>
+      <div class="wrap">
       <a class="home" href="/">Learn Rust</a>
       <nav aria-label="Main">
         <a href="/rust" aria-current={here === '/rust' ? 'page' : undefined}>Course map</a>
       </nav>
+      </div>
     </header>
     <main id="main"><slot /></main>
+    <footer>
+      <div class="wrap">
+        <p>Learn Rust is being built one lesson at a time.</p>
+        <nav aria-label="Footer"><a href="/rust">Course map</a> <a href="https://doc.rust-lang.org/book/">The Rust book</a></nav>
+      </div>
+    </footer>
   </body>
 </html>
 
 <style>
-  header { display: flex; align-items: baseline; gap: 2rem; padding: 1rem var(--gutter); }
-  header, main { --gutter: clamp(1rem, 4vw, 3.5rem); max-width: 86rem; margin-inline: auto; }
-  main { padding: 0 var(--gutter) 6rem; }
-  header a { color: var(--ink); text-decoration: none; padding-block: 0.25rem; }
+  header { background: var(--panel); border-bottom: 1px solid var(--rule); }
+  header .wrap { display: flex; align-items: center; gap: 2rem; min-height: 4rem; }
+  header a { color: var(--ink); text-decoration: none; padding-block: 0.5rem; }
   header a:hover, header a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.35em; }
-  .home { font-weight: 720; }
+  .home { font-weight: 720; font-size: 1.25rem; }
+  footer { background: var(--panel); border-top: 1px solid var(--rule); font-size: 1rem; color: var(--ink-soft); }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 2rem; padding-block: 2rem; }
+  footer a + a { margin-left: 1.5rem; }
   .skip { position: absolute; left: -999px; }
-  .skip:focus { left: 1rem; top: 0.5rem; z-index: 10; background: var(--card); padding: 0.5rem 1rem; }
+  .skip:focus { left: 1rem; top: 0.5rem; z-index: 10; background: var(--panel); padding: 0.5rem 1rem; }
 </style>

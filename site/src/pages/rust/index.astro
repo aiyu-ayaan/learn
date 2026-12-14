@@ -1,20 +1,19 @@
 ---
 import Page from '../../layouts/Page.astro';
 import Code from '../../components/Code.astro';
-import { ready, total, units } from '../../lib/curriculum';
+import { ready, stages, total, units } from '../../lib/curriculum';
 
-const stages = [
-  { title: 'Take these in order', units: units.slice(0, 10) },
-  { title: 'Then these, in any order', units: units.slice(10, 14) },
-  { title: 'Go deeper', note: 'Async needs Threads. Unsafe needs Smart pointers.', units: units.slice(14) },
-];
 ---
 <Page title="Course map | Learn Rust" description="Every lesson in the Rust course, in order.">
-  <h1>Course map</h1>
-  <p class="lead">{total} lessons in {units.length} units. Lessons with a link are ready to read. The others are planned.</p>
+  <div class="top wrap">
+    <h1>Course map</h1>
+    <p class="lead">{total} lessons in {units.length} units. Lessons with a link are ready to read. The others are planned.</p>
+    <nav aria-label="Stages">{stages.map((s) => <a href={`#${s.name.toLowerCase()}`}>{s.name}</a>)}</nav>
+  </div>
 
   {stages.map((stage) => (
-    <section>
+    <section id={stage.name.toLowerCase()}>
+      <div class="wrap">
       <div class="stage"><h2>{stage.title}</h2>{stage.note && <p>{stage.note}</p>}</div>
       {stage.units.map((unit) => (
         <article id={`unit-${unit.number}`}>
@@ -33,22 +32,27 @@ const stages = [
           </ol>
         </article>
       ))}
+      </div>
     </section>
   ))}
 </Page>
 
 <style>
-  h1 { margin-top: clamp(1rem, 4vw, 3rem); }
-  .lead { margin: 1rem 0 0; font-size: 1.25rem; }
-  section { margin-top: 4rem; }
-  .stage { margin-bottom: 1.25rem; }
-  article { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: 1rem 3rem; padding: 1.5rem 0 1.75rem; border-top: 2px solid var(--ink); scroll-margin-top: 1rem; }
-  article:target { border-top-width: 8px; }
+  .top { padding-block: clamp(1.5rem, 4vw, 3.5rem) 3rem; }
+  .lead { margin: 1rem 0 1.5rem; font-size: 1.25rem; }
+  .top nav { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; }
+  section { padding-block: clamp(2.5rem, 5vw, 4rem); border-top: 1px solid var(--rule); }
+  section:nth-of-type(odd) { background: var(--panel); }
+  .stage { margin-bottom: 2rem; }
+  .stage p { margin-top: 0.5rem; }
+  h2 { font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem); }
+  article { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: 1rem 3rem; padding: 1.5rem 0 1.75rem; border-top: 1px solid var(--rule); scroll-margin-top: 1rem; }
+  article:target { border-top: 4px solid var(--ink); }
   h3 { font-size: 1.25rem; }
   .about p { margin-top: 0.4rem; font-size: 1rem; color: var(--ink-soft); }
   ol { list-style: none; margin: 0; padding: 0; columns: 3 13rem; column-gap: 2rem; font-size: 1rem; }
   li { break-inside: avoid; padding: 0.2rem 0; line-height: 1.4; }
   li span { color: var(--ink-soft); }
   li a { font-weight: 650; }
-  @media (max-width: 52rem) { article { grid-template-columns: 1fr; } }
+  @media (max-width: 52rem) { article { grid-template-columns: minmax(0, 1fr); } }
 </style>

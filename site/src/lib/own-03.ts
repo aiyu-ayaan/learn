@@ -1,4 +1,4 @@
-// Written by hand and checked against an Aquascope recording of the same programs.
+// Written by hand. The move matches an Aquascope recording of the same program, step for step.
 import type { Allocation, Field, Local, Step, Trace } from './trace.ts';
 
 const string = (alloc: string): Field[] => [
