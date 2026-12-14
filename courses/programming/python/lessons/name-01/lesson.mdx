@@ -1,0 +1,97 @@
+---
+title: A name is not a box
+question: What does a Python variable hold?
+description: Learn what x = 5 does in Python. A name refers to an object, and assignment ties the name to another one.
+map:
+  - idea: Object
+    points: ["Lives in memory", "Has a value and a type"]
+  - idea: Name
+    points: ["Refers to one object", "Several names may share it"]
+  - idea: "`x = ...`"
+    points: ["Finds the object on the right", "Ties the name to it", "Never changes the old object"]
+sources:
+  - { title: "Objects, values and types (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#objects-values-and-types" }
+  - { title: "Naming and binding (Python Language Reference)", url: "https://docs.python.org/3/reference/executionmodel.html#naming-and-binding" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Many books say that a variable is a box with a value in it. With that picture, `y = x` puts something into a second box. For numbers this gives the right answer. For lists it gives the wrong one, and you will meet that in the next lesson. So it is better to start with the true picture.
+
+## Predict
+
+```python
+x = 5
+y = x
+x = 6
+print(x, y)
+```
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: '6 5', right: true, why: 'Line 3 ties only the name x to another number. y still refers to the 5.' },
+    { text: '6 6', why: 'That would mean y follows x. But y refers to the number 5, not to the name x.' },
+    { text: '5 5', why: 'x gets a new object in line 3, so x gives 6.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Names and objects" choose="Choose a program" focus={2} />
+
+## The rule
+
+<Rule>
+A value is an **object** in memory. A variable is a **name** that refers to an object. `=` ties the name on the left to the object on the right.
+</Rule>
+
+So the right side always comes first. Python finds or makes an object, and then ties the name to it. That is why `x = x + 1` makes sense: it calculates 6, and then ties `x` to the 6.
+
+## Ask for the object
+
+`is` tells you whether two names refer to the same object:
+
+```python
+x = 5
+y = x
+print(x is y)
+```
+
+This prints `True`. `id(x)` gives a number that belongs to the object as long as it exists. It differs from run to run.
+
+## Break it
+
+A name that nobody has tied to an object does not exist:
+
+```python
+total = 5
+print(totl)
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    print(totl)
+          ^^^^
+NameError: name 'totl' is not defined. Did you mean: 'total'?
+```
+
+The last line says what is wrong, and even guesses what you meant.
+
+## Change it
+
+Add a line `y = y + 1` before the `print`. The result is `6 6`. There are two roads to it, but each name took its own.
+
+## Check
+
+<Ask
+  final
+  ask="After a = 1; b = a; c = b; b = 2, what does c refer to?"
+  options={[
+    { text: 'To b, so it gives 2', why: 'A name never refers to another name. It refers to an object.' },
+    { text: 'To nothing, because b has moved', why: 'Tying b to another object does not affect c.' },
+    { text: 'To the object 1', right: true, why: 'c = b tied c to the object that b had at that moment. That was the 1.' },
+  ]}
+/>

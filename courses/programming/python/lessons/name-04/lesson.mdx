@@ -1,0 +1,114 @@
+---
+title: Mutable and immutable
+question: Why does += change a list, but not a tuple?
+description: Learn which Python objects can change in place and which cannot, and why += behaves in two ways.
+map:
+  - idea: Mutable
+    points: ["Can change in place", "`list`, `dict`, `set`"]
+  - idea: Immutable
+    points: ["Never changes", "`int`, `float`, `str`, `tuple`, `bool`"]
+  - idea: What follows
+    points: ["Sharing an immutable object is safe", "Methods of `str` give a new text", "Methods such as `sort` give `None`"]
+sources:
+  - { title: "Objects, values and types (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#objects-values-and-types" }
+  - { title: "Augmented assignment statements (Python Language Reference)", url: "https://docs.python.org/3/reference/simple_stmts.html#augmented-assignment-statements" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You call a method on a text, and nothing happens:
+
+```python
+name = 'ana'
+name.upper()
+print(name)
+```
+
+This prints `ana`. But `numbers.append(3)` does change a list. Both are methods of an object. Why does only one of them work like this?
+
+## Predict
+
+<Ask
+  ask="a = (1, 2); b = a; a += (3,). What is b?"
+  options={[
+    { text: '(1, 2, 3)', why: 'With lists it would be [1, 2, 3]. But a tuple cannot get longer.' },
+    { text: 'An error, because a tuple cannot change', why: 'Nothing changes a tuple here. += makes a new one for a.' },
+    { text: '(1, 2)', right: true, why: 'a now refers to a new tuple. b still refers to the old one.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through both, and look at the heap in step 3.
+
+<Trace traces={traces} name="Change or replace" choose="Choose a type" focus={2} />
+
+## The rule
+
+<Rule>
+A **mutable** object can change in place, and every name sees it. An **immutable** object never changes, so you always get a new one.
+</Rule>
+
+| Mutable | Immutable |
+| --- | --- |
+| `list`, `dict`, `set` | `int`, `float`, `bool`, `str`, `tuple`, `None` |
+
+## Two kinds of methods
+
+A method of an immutable object must give you a new object. Keep it, or it is lost:
+
+```python
+name = name.upper()
+```
+
+A method that changes a list usually gives back `None`. Here the opposite is the mistake:
+
+```python
+a = [3, 1, 2]
+a = a.sort()
+print(a)
+```
+
+This prints `None`. The list was sorted, and then you tied the name `a` to `None`. Write `a.sort()` alone, or `a = sorted(a)`.
+
+## Break it
+
+```python
+s = 'hi'
+s[0] = 'H'
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    s[0] = 'H'
+    ~^^^
+TypeError: 'str' object does not support item assignment
+```
+
+This is a help, not a limit. A text can be shared everywhere without fear that someone changes it. That is also why a text can be a key in a dict, and a list cannot.
+
+## Change it
+
+A tuple never changes, but an object inside it may:
+
+```python
+t = ([1], 2)
+t[0].append(9)
+print(t)
+```
+
+This prints `([1, 9], 2)`. The tuple still refers to the same two objects. One of them is a list, and the list has grown.
+
+## Check
+
+<Ask
+  final
+  ask="text = 'tea'; text.replace('t', 's'); print(text). What is printed?"
+  options={[
+    { text: 'sea', why: 'You would need text = text.replace(...). The new text was made, but no name refers to it.' },
+    { text: 'tea', right: true, why: 'A text never changes. replace made a new one, and nobody kept it.' },
+    { text: 'None', why: 'None would appear for text = some_list.sort(). Here text is not assigned again.' },
+  ]}
+/>
