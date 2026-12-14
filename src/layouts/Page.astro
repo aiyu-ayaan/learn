@@ -78,6 +78,8 @@ const here = Astro.url.pathname.replace(/(index)?\.html$/, '');
   header { position: sticky; top: 0; z-index: 10; height: var(--bar); display: flex; align-items: center; gap: 0.5rem 1.5rem; padding-inline: clamp(1rem, 4vw, 3rem); background: var(--page); border-bottom: 1px solid var(--line); }
   .home { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; font-weight: 780; font-stretch: 118%; font-size: 1.2rem; text-decoration: none; }
   nav { margin-left: auto; display: flex; gap: 1.5rem; }
+  /* On a phone, a lesson needs the room for its counter. The logo leads to the courses too. */
+  @media (max-width: 40rem) { [data-lesson-page] nav { display: none; } }
   nav a { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: none; font-weight: 550; white-space: nowrap; }
   nav a:hover { text-decoration: underline; }
   footer { border-top: 1px solid var(--line); color: var(--soft); padding-block: 2rem; margin-top: 5rem; }
