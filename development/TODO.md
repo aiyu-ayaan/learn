@@ -99,11 +99,11 @@ Phase 4 can start any time after phase 2.
 
 Each has a full outline, a cover and one written lesson.
 
-- [ ] Python (112 lessons): `name-02` written
-- [ ] JavaScript (110): `val-03` written
-- [ ] Go (107): `mem-07` written
-- [ ] C++ (113): `cls-04` written
-- [ ] Java (121): `ref-02` written
+- [ ] Python (112 lessons): `name-01` to `name-04` written
+- [ ] JavaScript (110): `val-01` to `val-04` written
+- [ ] Go (107): `bas-01` to `bas-03` and `mem-07` written
+- [ ] C++ (113): `bas-01` to `bas-03` and `cls-04` written
+- [ ] Java (121): `bas-01` to `bas-03` and `ref-02` written
 - [ ] Compare each outline with its official documentation, as was done for Rust in [docs/05-coverage.md](docs/05-coverage.md)
 
 ## Phase 4: Accounts
