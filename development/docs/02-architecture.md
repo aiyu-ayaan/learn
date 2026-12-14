@@ -42,14 +42,13 @@ SQLite is enough for one server and small progress records. Move to PostgreSQL w
 ```text
 learn/
 ├── development/            research, decisions, TODO (this folder)
-├── site/                   Astro app
-│   ├── src/
-│   │   ├── components/     trace player, simulators, checks, editor
-│   │   ├── layouts/
-│   │   ├── lib/            progress store, code runner, trace types
-│   │   ├── pages/
-│   │   └── styles/
-│   └── public/clips/       rendered videos, posters, transcripts
+├── src/                    Astro app, with package.json at the root
+│   ├── components/         trace player, simulators, checks, editor
+│   ├── layouts/
+│   ├── lib/                progress store, code runner, trace types
+│   ├── pages/
+│   └── styles/
+├── public/clips/           rendered videos, posters, transcripts
 ├── content/
 │   └── rust/               one folder per language
 │       ├── course.toml     unit order and lesson order

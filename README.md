@@ -3,7 +3,6 @@
 Learn Rust by stepping through code and watching memory change.
 
 ```sh
-cd site
 npm install
 npm run dev     # local site
 npm test        # memory layout tests

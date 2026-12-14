@@ -1,5 +1,5 @@
 // The curriculum document is the only list of lessons until real content files exist.
-import source from '../../../development/docs/04-curriculum.md?raw';
+import source from '../../development/docs/04-curriculum.md?raw';
 
 export interface Lesson { id: string; title: string; covers: string }
 export interface Unit { number: number; title: string; intro: string; lessons: Lesson[] }

@@ -9,7 +9,7 @@ Phase 0 was built on the proposed answers. Phase 1 waits for your confirmation.
 - [ ] **Where Rust is used.** Proposed: Rust for build tools and the later API, Astro and Svelte for the interface. The alternative is an all-Rust interface with Leptos.
 - [ ] **Role of HyperFrames.** You asked for animation with HyperFrames. Proposed: use it for about 29 short clips, and Svelte for every animation the learner controls. Each live HyperFrames player is an iframe with about 283 KB of runtime, and it plays a timeline instead of tracking program state. The alternative is live HyperFrames players on trace lessons too.
 - [ ] **Running code.** Proposed: the official Rust Playground at launch, our own runner later.
-- [ ] **Visual direction.** Dark theme with paper on a cutting mat. Approve it from the pages in `site/`.
+- [ ] **Visual direction.** Dark theme with paper on a cutting mat. Approve it from the pages in `src/pages/`.
 - [ ] **First release.** Proposed: units 0 to 4 (62 lessons), released one unit at a time.
 - [ ] **Name and domain.** Not chosen.
 - [x] **GitHub repository.** Private repository `aiyu-ayaan/learn`. Phases are tracked on the dev board.
