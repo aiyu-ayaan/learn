@@ -13,6 +13,8 @@ Run on 2026-12-14. Each experiment answers one question from [TODO.md](../TODO.m
 
 `own-08` does not compile in normal Rust. Aquascope still ran it and reported the use after free, which is what the lesson needs to show.
 
+`own-02` matters most. Its inner `String` is never in a recorded step, so the drop at the inner brace, which is the whole lesson, cannot be seen. It is a phase 1 pilot, so plan a hand-written trace for it.
+
 What the converter in `xtask` must handle:
 
 - **Blocks and loops** give no inner steps. These lessons need hand-written traces, or snippets that put the block in a function.
