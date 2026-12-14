@@ -1,5 +1,7 @@
 // Written by hand. The move has the same memory state as an Aquascope recording at lines 2 to 5.
-import type { Allocation, Field, Local, Step, Trace } from './trace.ts';
+import type { Allocation, Field, Local, Step, Trace } from '../../../../../src/lib/trace.ts';
+
+const caveat = 'One square is one byte. This is an illustration: the compiler may store the three parts of a String in another order.';
 
 const string = (alloc: string): Field[] => [
   { name: 'ptr', bytes: 8, to: { alloc }, via: 'owner' },
@@ -22,7 +24,7 @@ const start = step(1, [], [], 'main starts. It has no variables yet.');
 const create = step(2, [local('s1', 'A')], [hi('A')], 'The letters h and i go on the heap. s1 keeps their address, length and capacity.');
 
 const move: Trace = {
-  version: 1, origin: 'authored', label: 'let s2 = s1',
+  version: 1, origin: 'authored', caveat, label: 'let s2 = s1',
   source: program('let s2 = s1;', '{s2}'),
   steps: [
     start,
@@ -41,7 +43,7 @@ const reference: Local = {
   fields: [{ name: 'ptr', bytes: 8, to: { local: 's1' }, via: 'shared' }],
 };
 const borrow: Trace = {
-  version: 1, origin: 'authored', label: 'let s2 = &s1',
+  version: 1, origin: 'authored', caveat, label: 'let s2 = &s1',
   source: program('let s2 = &s1;', '{s1} {s2}'),
   steps: [
     start,
@@ -54,7 +56,7 @@ const borrow: Trace = {
 };
 
 const clone: Trace = {
-  version: 1, origin: 'authored', label: 'let s2 = s1.clone()',
+  version: 1, origin: 'authored', caveat, label: 'let s2 = s1.clone()',
   source: program('let s2 = s1.clone();', '{s1} {s2}'),
   steps: [
     start,

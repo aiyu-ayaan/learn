@@ -1,0 +1,32 @@
+title: Rust
+tagline: Write fast programs that the compiler has already checked for memory bugs.
+description: Start with what a byte is, and finish by building your own Vec, async executor and web server. Every idea about memory is something you can step through.
+order: 1
+colour: "#c2410c"
+ink: light
+outcomes:
+  - Read a program and say what it does on the stack and on the heap
+  - Use ownership, borrowing and lifetimes without fighting the compiler
+  - Model data with structs, enums and patterns
+  - Handle errors as values instead of surprises
+  - Write generic code with traits, closures and iterators
+  - Share data safely between threads and async tasks
+  - Know what unsafe code must promise, and wrap it safely
+  - Build and ship a command-line tool, a web API and a small interpreter
+requirements:
+  - A computer with Windows, macOS or Linux
+  - No programming experience. Section 0 starts from zero
+starts:
+  - who: I have never programmed
+    advice: Begin with what a program is, then bytes, the stack and the heap.
+    section: 0
+  - who: I know another language
+    advice: Install Rust, read the basics quickly, and slow down at ownership.
+    section: 1
+stages:
+  - { title: Core, note: Take these in order., from: 0, to: 9 }
+  - { title: Intermediate, note: Take these in any order., from: 10, to: 13 }
+  - { title: Advanced, note: Async needs Threads. Unsafe needs Smart pointers., from: 14, to: 19 }
+sources:
+  - { title: The Rust Programming Language, url: "https://doc.rust-lang.org/book/" }
+  - { title: The Rust Reference, url: "https://doc.rust-lang.org/reference/" }

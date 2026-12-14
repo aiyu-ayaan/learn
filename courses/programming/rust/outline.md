@@ -1,4 +1,4 @@
-# Curriculum: Rust
+# Rust outline
 
 240 lessons in 20 units. Each ID is permanent: progress is stored against it, so a lesson can be renamed or moved but its ID never changes or gets reused.
 

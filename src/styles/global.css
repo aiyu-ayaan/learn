@@ -1,45 +1,57 @@
 :root {
   color-scheme: dark;
-  --page: #0f1b20;
-  --panel: #17272e;
-  --raised: #223841;
-  --ink: #e8efed;
-  --ink-soft: #a9babb;
-  --rule: #38505a;
-  --link: #a9cbff;
-  /* Memory. Values stay white paper, so they are the brightest thing on the page. */
-  --mat: #1e4f49;
-  --mat-line: #2f625b;
-  --sheet: #10292b;
-  --paper: #f6f8f7;
-  --paper-ink: #14242b;
-  --paper-rule: #c3cecb;
+  /* Neutral surfaces. Strong colour belongs to the courses. */
+  --page: #1d1e22;
+  --panel: #282a30;
+  --raised: #34363e;
+  --line: #4b4e59;
+  --ink: #f4f4f2;
+  --soft: #bcbec8;
+  --off: #8b8e9a;
+  --focus: #8cbcff;
+  --good: #6fd69a;
+  --code-bg: #15161a;
+  --string: #a9d8b0;
+  /* Memory. Values are white paper, so they are the brightest thing on the page. */
+  --paper: #fbfbf9;
+  --paper-ink: #17181b;
+  --paper-rule: #c9cacf;
   --owner: #f5c431;
   --shared: #2860b8;
   --shared-on-mat: #a9cbff;
   --mut: #c42a66;
   --mut-on-mat: #ffb0cc;
-  --text: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --radius: 12px;
+  --radius-s: 7px;
+  --bar: 4rem;
+  --text: 'Mona Sans Variable', system-ui, sans-serif;
   --code: 'Atkinson Hyperlegible Mono Variable', ui-monospace, monospace;
 }
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-body {
-  margin: 0;
-  background: var(--page);
-  color: var(--ink);
-  font: 400 1.125rem/1.6 var(--text);
-}
-h1, h2, h3 { line-height: 1.15; text-wrap: balance; margin: 0; font-weight: 720; letter-spacing: -0.015em; }
-h1 { font-size: clamp(2.25rem, 1.5rem + 3vw, 3.75rem); }
-h2 { font-size: 1.625rem; }
-p { margin: 0; max-width: 66ch; text-wrap: pretty; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--bar) + 1rem); }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 1.0625rem/1.65 var(--text); min-height: 100dvh; display: flex; flex-direction: column; }
+main { flex: 1; }
+h1, h2, h3 { line-height: 1.12; text-wrap: balance; margin: 0; font-weight: 700; }
+h1, h2 { font-stretch: 118%; letter-spacing: -0.025em; font-weight: 780; }
+h1 { font-size: clamp(2.2rem, 1.4rem + 3.4vw, 4rem); }
+h2 { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2.1rem); }
+h3 { font-size: 1.2rem; }
+p { margin: 0; max-width: 68ch; text-wrap: pretty; }
 code, pre, .mono { font-family: var(--code); font-variant-ligatures: none; }
 code { font-size: 0.95em; }
 pre { margin: 0; font-size: 1rem; line-height: 1.6; overflow-x: auto; }
-a { color: var(--link); text-underline-offset: 0.18em; }
-a:hover { text-decoration-thickness: 2px; }
-:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+a { color: inherit; text-underline-offset: 0.2em; text-decoration-color: var(--off); }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
 button, input { font: inherit; color: inherit; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.wrap { --gutter: clamp(1rem, 4vw, 3.5rem); max-width: 86rem; margin-inline: auto; padding-inline: var(--gutter); }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wrap { --gutter: clamp(1rem, 4vw, 3rem); width: 100%; max-width: 82rem; margin-inline: auto; padding-inline: var(--gutter); }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 3rem; padding: 0.4rem 1.4rem; border: 1.5px solid var(--ink); border-radius: var(--radius-s); background: var(--ink); color: var(--page); font-weight: 650; text-decoration: none; cursor: pointer; }
+.button:hover { background: #fff; }
+.button.quiet { background: transparent; color: inherit; border-color: var(--line); }
+.button.quiet:hover { background: var(--raised); border-color: var(--soft); }
+progress { appearance: none; display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--raised); }
+progress::-webkit-progress-bar { background: var(--raised); }
+progress::-webkit-progress-value { background: var(--good); }
+progress::-moz-progress-bar { background: var(--good); }

@@ -1,0 +1,130 @@
+---
+import Page from '../../layouts/Page.astro';
+import Cover from '../../components/Cover.astro';
+import Outline from '../../components/Outline.astro';
+import Icon from '../../components/Icon.svelte';
+import { getCourses, plural, tint, type Course } from '../../lib/courses';
+export const getStaticPaths = async () => (await getCourses()).map((course) => ({ params: { course: course.slug }, props: { course } }));
+const { course } = Astro.props as { course: Course };
+const { data, sections, lessons, ready, slug } = course;
+const first = lessons.find((l) => ready.has(l.id));
+const count = (kind: string) => lessons.filter((l) => l.kind === kind).length;
+const includes = [
+  { icon: 'trace', text: `${count('trace')} lessons you step through` },
+  { icon: 'simulator', text: `${count('simulator')} simulators` },
+  { icon: 'drawing', text: `${count('drawing')} interactive drawings` },
+  { icon: 'project', text: plural(count('project'), 'project') },
+] as const;
+---
+<Page title={data.title} description={data.tagline} tint={tint(course)}>
+  <div class="band">
+    <div class="wrap">
+      <p class="crumb"><a href="/#courses">Courses</a></p>
+      <h1>{data.title}</h1>
+      <p class="tagline">{data.tagline}</p>
+      <p>{data.description}</p>
+    </div>
+  </div>
+
+  <div class="wrap columns">
+    <aside aria-label="About this course">
+      <div class="thumb"><Cover {course} untitled /></div>
+      <p class="caption">What <code>b = a</code> does to memory in {data.title}.</p>
+      {first && <a class="button" href={`/${slug}/${first.id}`} data-continue={slug}>Start the course</a>}
+      <a class="button quiet" href={`/${slug}/map`}><Icon name="map" />Mind map</a>
+      <div class="progress" data-course-progress={slug} data-when-started hidden>
+        <p><span data-count>0</span> of {ready.size} ready lessons completed</p>
+        <progress value="0" max={ready.size} aria-label="Course progress"></progress>
+      </div>
+      <h2>The plan</h2>
+      <ul>{includes.map((i) => <li><Icon name={i.icon} />{i.text}</li>)}</ul>
+      <p class="caption">{plural(ready.size, 'lesson')} of {lessons.length} {ready.size === 1 ? 'is' : 'are'} written so far. All are free.</p>
+    </aside>
+
+    <div class="body">
+      <section>
+        <h2>What you will learn</h2>
+        <ul class="outcomes">{data.outcomes.map((o) => <li><Icon name="check" /><span>{o}</span></li>)}</ul>
+      </section>
+
+      <section>
+        <h2>Where to start</h2>
+        <ul class="starts">{data.starts.map((s) => <li><a href={`#section-${s.section}`}>{s.who}</a><p>{s.advice}</p></li>)}</ul>
+      </section>
+
+      <section id="content">
+        <div class="head">
+          <h2>Course content</h2>
+          <button type="button" class="button quiet" data-expand>Expand all sections</button>
+        </div>
+        <p class="soft">{plural(sections.length, 'section')}, {plural(lessons.length, 'lesson')}. Lessons with a solid circle are ready. The others are planned.</p>
+        {data.stages.map((stage) => (
+          <div class="stage">
+            <h3>{stage.title}</h3><p class="soft">{stage.note}</p>
+            <Outline {course} sections={sections.slice(stage.from, stage.to + 1)} />
+          </div>
+        ))}
+      </section>
+
+      <section>
+        <h2>What you need</h2>
+        <ul class="plain">{data.requirements.map((r) => <li>{r}</li>)}</ul>
+      </section>
+      <section>
+        <h2>Official sources</h2>
+        <ul class="plain">{data.sources.map((s) => <li><a href={s.url}>{s.title}</a></li>)}</ul>
+      </section>
+    </div>
+  </div>
+</Page>
+
+<script>
+  const sections = [...document.querySelectorAll<HTMLDetailsElement>('#content details')];
+  const button = document.querySelector<HTMLButtonElement>('[data-expand]')!;
+  button.addEventListener('click', () => {
+    const open = sections.some((s) => !s.open);
+    for (const s of sections) s.open = open;
+    button.textContent = open ? 'Collapse all sections' : 'Expand all sections';
+  });
+  // A link to a section also opens it.
+  const reveal = () => { const target = document.getElementById(location.hash.slice(1)); if (target instanceof HTMLDetailsElement) target.open = true; };
+  addEventListener('hashchange', reveal);
+  reveal();
+</script>
+
+<style>
+  .band { background: var(--course); color: var(--on-course); padding-block: clamp(1.5rem, 4vw, 3rem) clamp(2rem, 5vw, 3.5rem); }
+  .band p:not(.crumb) { max-width: 44rem; }
+  .crumb { margin-bottom: 1.5rem; }
+  .crumb a { text-decoration-color: currentColor; display: inline-block; padding-block: 0.3rem; }
+  h1 { font-size: clamp(3rem, 2rem + 6vw, 6rem); font-weight: 840; font-stretch: 125%; line-height: 0.95; margin-bottom: 1.25rem; }
+  .tagline { font-size: clamp(1.2rem, 1rem + 0.8vw, 1.5rem); line-height: 1.35; font-weight: 600; margin-bottom: 0.8rem; text-wrap: balance; }
+  .columns { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 2rem clamp(2rem, 5vw, 4.5rem); align-items: start; }
+  aside { grid-column: 2; grid-row: 1; display: grid; gap: 0.9rem; background: var(--panel); border-radius: var(--radius); padding: 1rem 1rem 1.4rem; margin-top: -11rem; position: sticky; top: calc(var(--bar) + 1rem); }
+  .thumb { container-type: inline-size; border: 1.5px solid color-mix(in srgb, var(--on-course) 35%, transparent); border-radius: 6px 11px 11px 6px; }
+  .caption { font-size: 0.95rem; color: var(--soft); line-height: 1.45; }
+  aside h2 { font-size: 1.1rem; margin-top: 0.5rem; }
+  aside ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+  aside li { display: flex; gap: 0.7rem; align-items: center; }
+  .progress { display: grid; gap: 0.5rem; font-size: 0.95rem; }
+  .body { grid-column: 1; grid-row: 1; padding-top: 3rem; display: grid; gap: 3.75rem; }
+  section > h2 { margin-bottom: 1.25rem; }
+  .outcomes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 0.9rem 2rem; }
+  .outcomes li { display: flex; gap: 0.7rem; line-height: 1.5; }
+  .outcomes :global(svg) { margin-top: 0.15rem; color: var(--good); }
+  .starts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.5rem 2rem; }
+  .starts a { font-weight: 650; }
+  .starts p, .soft { color: var(--soft); }
+  .starts p { margin-top: 0.25rem; }
+  .head { display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
+  .stage { margin-top: 2.25rem; }
+  .stage h3 { font-size: 1.35rem; }
+  .stage > p { margin: 0.25rem 0 0.5rem; }
+  .plain { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.4rem; }
+  @media (max-width: 64rem) {
+    .columns { grid-template-columns: minmax(0, 1fr); }
+    aside { grid-column: 1; grid-row: auto; position: static; margin-top: -1.25rem; }
+    .thumb { max-width: 22rem; }
+    .body { grid-row: auto; padding-top: 1rem; }
+  }
+</style>

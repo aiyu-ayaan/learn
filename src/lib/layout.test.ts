@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { layout } from './layout.ts';
-import { traces } from './own-03.ts';
+import { traces } from '../../courses/programming/rust/lessons/own-03/traces.ts';
 
 const [move, borrow, clone] = traces;
 

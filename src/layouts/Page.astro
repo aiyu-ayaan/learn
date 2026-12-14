@@ -1,11 +1,11 @@
 ---
-import '@fontsource-variable/atkinson-hyperlegible-next';
+import '@fontsource-variable/mona-sans/wdth.css';
 import '@fontsource-variable/atkinson-hyperlegible-mono';
 import '../styles/global.css';
 
-interface Props { title: string; description: string }
-const { title, description } = Astro.props;
-const here = Astro.url.pathname.replace(/\/$/, '');
+interface Props { title: string; description: string; tint?: string; /** Set on a lesson page: "<course>/<lesson ID>". */ lesson?: string }
+const { title, description, tint, lesson } = Astro.props;
+const here = Astro.url.pathname;
 ---
 <!doctype html>
 <html lang="en">
@@ -14,37 +14,39 @@ const here = Astro.url.pathname.replace(/\/$/, '');
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>{title}</title>
+    <title>{title === 'Learn' ? title : `${title} | Learn`}</title>
   </head>
-  <body>
+  <body style={tint} data-lesson-page={lesson}>
     <a class="skip" href="#main">Skip to content</a>
     <header>
-      <div class="wrap">
-      <a class="home" href="/">Learn Rust</a>
+      <a class="home" href="/">
+        <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="4 3" d="M3 5h15v15H3z"/><path fill="currentColor" d="M13 12h16v16H13z"/></svg>
+        Learn
+      </a>
+      <slot name="bar" />
       <nav aria-label="Main">
-        <a href="/rust" aria-current={here === '/rust' ? 'page' : undefined}>Course map</a>
+        <a href="/#courses" aria-current={here === '/' ? 'page' : undefined}>Courses</a>
+        {!lesson && <a data-continue hidden>Continue learning</a>}
       </nav>
-      </div>
     </header>
     <main id="main"><slot /></main>
-    <footer>
-      <div class="wrap">
-        <p>Learn Rust is being built one lesson at a time.</p>
-        <nav aria-label="Footer"><a href="/rust">Course map</a> <a href="https://doc.rust-lang.org/book/">The Rust book</a></nav>
-      </div>
-    </footer>
+    {!lesson && (
+      <footer><div class="wrap">
+        <p>Free courses. Your progress stays in this browser.</p>
+        <p data-storage-error role="status" hidden>This browser blocks storage, so progress will not be saved.</p>
+      </div></footer>
+    )}
+    <script>import '../lib/progress-ui';</script>
   </body>
 </html>
 
 <style>
-  header { background: var(--panel); border-bottom: 1px solid var(--rule); }
-  header .wrap { display: flex; align-items: center; gap: 2rem; min-height: 4rem; }
-  header a { color: var(--ink); text-decoration: none; padding-block: 0.5rem; }
-  header a:hover, header a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.35em; }
-  .home { font-weight: 720; font-size: 1.25rem; }
-  footer { background: var(--panel); border-top: 1px solid var(--rule); font-size: 1rem; color: var(--ink-soft); }
-  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 2rem; padding-block: 2rem; }
-  footer a + a { margin-left: 1.5rem; }
-  .skip { position: absolute; left: -999px; }
-  .skip:focus { left: 1rem; top: 0.5rem; z-index: 10; background: var(--panel); padding: 0.5rem 1rem; }
+  header { position: sticky; top: 0; z-index: 10; height: var(--bar); display: flex; align-items: center; gap: 0.5rem 1.5rem; padding-inline: clamp(1rem, 4vw, 3rem); background: var(--page); border-bottom: 1px solid var(--line); }
+  .home { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; font-weight: 780; font-stretch: 118%; font-size: 1.2rem; text-decoration: none; }
+  nav { margin-left: auto; display: flex; gap: 1.5rem; }
+  nav a { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: none; font-weight: 550; white-space: nowrap; }
+  nav a:hover { text-decoration: underline; }
+  footer { border-top: 1px solid var(--line); color: var(--soft); padding-block: 2rem; margin-top: 5rem; }
+  .skip { position: absolute; left: -999px; z-index: 20; }
+  .skip:focus { left: 1rem; top: 0.5rem; background: var(--ink); color: var(--page); padding: 0.5rem 1rem; }
 </style>

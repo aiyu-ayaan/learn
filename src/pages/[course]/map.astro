@@ -1,0 +1,27 @@
+---
+import Page from '../../layouts/Page.astro';
+import MindMap from '../../components/MindMap.astro';
+import { getCourses, plural, tint, type Course } from '../../lib/courses';
+export const getStaticPaths = async () => (await getCourses()).map((course) => ({ params: { course: course.slug }, props: { course } }));
+const { course } = Astro.props as { course: Course };
+---
+<Page title={`${course.data.title} mind map`} description={`Every section and lesson of the ${course.data.title} course in one picture.`} tint={tint(course)}>
+  <div class="wrap">
+    <p class="crumb"><a href={`/${course.slug}`}>{course.data.title} course</a></p>
+    <h1>{course.data.title} mind map</h1>
+    <p class="lead">The whole course in one picture. Choose a section to see what is inside it.</p>
+    <MindMap centre={course.data.title} branches={course.sections.map((s) => ({ idea: s.title, points: [plural(s.lessons.length, 'lesson')], href: `#map-${s.number}` }))} />
+    {course.sections.map((s) => (
+      <section id={`map-${s.number}`}>
+        <h2>{s.number}. {s.title}</h2>
+        <MindMap centre={s.title} branches={s.lessons.map((l) => ({ idea: l.title, points: [l.covers], href: course.ready.has(l.id) ? `/${course.slug}/${l.id}` : undefined }))} />
+      </section>
+    ))}
+  </div>
+</Page>
+<style>
+  .crumb { padding-top: 2rem; margin-bottom: 1rem; }
+  .lead { font-size: 1.2rem; margin: 1rem 0 3rem; }
+  section { border-top: 1px solid var(--line); margin-top: 4rem; padding-top: 2.5rem; scroll-margin-top: var(--bar); }
+  h2 { margin-bottom: 2rem; }
+</style>

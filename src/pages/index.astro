@@ -1,83 +1,86 @@
 ---
 import Page from '../layouts/Page.astro';
+import Cover from '../components/Cover.astro';
 import TracePlayer from '../components/TracePlayer.svelte';
-import { traces } from '../lib/own-03';
-import { stages, total } from '../lib/curriculum';
+import { getCourses, plural } from '../lib/courses';
 
+const courses = await getCourses();
+const categories = [...new Set(courses.map((c) => c.category))].map((name) => ({
+  name: name[0].toUpperCase() + name.slice(1).replaceAll('-', ' '),
+  courses: courses.filter((c) => c.category === name),
+}));
+const traces = courses.map((c) => ({ ...c.cover, label: c.data.title, tint: c.data.colour }));
 const steps = [
   { name: 'Predict', text: 'Read a few lines of code and say what will happen.' },
   { name: 'Watch', text: 'Step through it and see every value move.' },
-  { name: 'Break', text: 'Make it fail, then read the real compiler error.' },
-  { name: 'Check', text: 'Answer one question to see if the idea stuck.' },
+  { name: 'Break', text: 'Make it fail, then read the real error.' },
+  { name: 'Check', text: 'Answer one question. A right answer completes the lesson.' },
 ];
 ---
-<Page title="Learn Rust" description="Learn Rust by stepping through code and watching memory change.">
-  <section class="hero">
-    <div class="wrap">
-      <h1>Step through Rust and watch memory change</h1>
-      <p class="lead">This program gives a string from one variable to another. Press Next and see what moves.</p>
-      <TracePlayer client:load traces={[traces[0]]} start={1} name="A move, step by step" />
+<Page title="Learn" description="Free programming courses that show what your code does in memory, one step at a time.">
+  <div class="wrap">
+    <div class="intro">
+      <h1>Learn a language by watching its memory</h1>
+      <p>Each cover shows the same line, <code>b = a</code>, in a different language. The pictures differ because the languages do.</p>
     </div>
-  </section>
 
-  <section class="band">
-    <div class="wrap">
+    <div id="courses">
+      {categories.map((category) => (
+        <section>
+          <h2>{category.name}</h2>
+          <ul class="shelf">
+            {category.courses.map((course) => (
+              <li>
+                <div class="cover"><Cover {course} /></div>
+                <h3><a href={`/${course.slug}`}>{course.data.title}</a></h3>
+                <p>{course.data.tagline}</p>
+                <p class="facts">{plural(course.sections.length, 'section')}, {plural(course.lessons.length, 'lesson')}<br />{course.ready.size} ready to read</p>
+                <div data-course-progress={course.slug} data-when-started hidden>
+                  <progress value="0" max={course.ready.size} aria-label={`${course.data.title} progress`}></progress>
+                  <p class="facts"><span data-count>0</span> completed</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+
+    <section>
+      <h2>Change b. Does a change too?</h2>
+      <p class="lead">Four lines: make <code>a</code>, assign <code>b</code>, change <code>b</code>, print. Decide on an answer, then step through it in each language.</p>
+      <TracePlayer client:visible {traces} start={1} focus={0} plain choose="Language" name="The same four lines in each language" />
+    </section>
+
+    <section>
       <h2>How a lesson works</h2>
-      <ol class="steps">
-        {steps.map((s) => <li><h3>{s.name}</h3><p>{s.text}</p></li>)}
-      </ol>
-      <p><a href="/rust/own-03">Try the Move lesson</a></p>
-    </div>
-  </section>
-
-  <section>
-    <div class="wrap">
-      <h2>What you will learn</h2>
-      <p>{total} short lessons are planned. One is written so far.</p>
-      <div class="stages">
-        {stages.map((stage) => (
-          <div>
-            <h3>{stage.name}</h3>
-            <ul>{stage.units.map((u) => <li><a href={`/rust#unit-${u.number}`}>{u.title}</a> <span>{u.lessons.length} lessons</span></li>)}</ul>
-          </div>
-        ))}
-      </div>
-    </div>
-  </section>
-
-  <section class="band">
-    <div class="wrap">
-      <h2>Where to start</h2>
-      <div class="starts">
-        <div><h3><a href="/rust#unit-0">I have never programmed</a></h3><p>Begin with what a program is, then bytes, the stack and the heap.</p></div>
-        <div><h3><a href="/rust#unit-1">I know another language</a></h3><p>Install Rust, skim the basics, and slow down at ownership.</p></div>
-      </div>
-    </div>
-  </section>
+      <ol class="steps">{steps.map((s) => <li><h3>{s.name}</h3><p>{s.text}</p></li>)}</ol>
+    </section>
+  </div>
 </Page>
 
 <style>
-  section { padding-block: clamp(3rem, 7vw, 5.5rem); }
-  .hero { padding-top: clamp(1.5rem, 4vw, 3.5rem); }
-  .band { background: var(--panel); border-block: 1px solid var(--rule); }
-  .band:last-of-type { border-bottom: 0; }
-  h1 { max-width: 17ch; }
-  h2 { font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem); margin-bottom: 1rem; }
-  h3 { font-size: 1.25rem; }
-  .lead { margin: 1rem 0 1.75rem; font-size: 1.25rem; }
-  ol, ul { margin: 0; padding: 0; }
-
-  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 2rem; margin: 2rem 0 2.5rem; counter-reset: step; list-style: none; }
-  .steps li { counter-increment: step; border-top: 4px solid var(--ink); padding-top: 1rem; }
+  .intro { padding-block: clamp(2rem, 5vw, 4rem) clamp(1.5rem, 3vw, 2.5rem); }
+  h1 { max-width: 16ch; }
+  .intro p { font-size: 1.2rem; margin-top: 1.1rem; max-width: 56ch; }
+  section + section, #courses + section { margin-top: clamp(3.5rem, 8vw, 6rem); }
+  h2 { margin-bottom: 1.25rem; }
+  .lead { margin-bottom: 1.75rem; font-size: 1.1rem; }
+  .shelf { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.75rem clamp(1.25rem, 2.5vw, 2.25rem); }
+  .shelf li { position: relative; }
+  .cover { container-type: inline-size; aspect-ratio: 4 / 3; margin-bottom: 1rem; transition: translate 0.18s; }
+  .shelf li:hover .cover { translate: 0 -5px; }
+  .shelf h3 a { text-decoration: none; }
+  .shelf h3 a::after { content: ''; position: absolute; inset: 0; }
+  .shelf li:hover h3 a { text-decoration: underline; }
+  .shelf h3 + p { margin-top: 0.3rem; line-height: 1.5; }
+  .facts { color: var(--soft); font-size: 0.95rem; margin-top: 0.5rem; }
+  progress { margin-top: 0.7rem; }
+  .steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1.75rem 2.5rem; }
+  .steps li { counter-increment: step; }
   .steps h3::before { content: counter(step) '. '; }
-  .steps p { margin-top: 0.4rem; color: var(--ink-soft); }
-
-  .stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 2.5rem 3.5rem; margin-top: 2.5rem; }
-  .stages ul { list-style: none; margin-top: 0.75rem; }
-  .stages li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.55rem 0; border-top: 1px solid var(--rule); font-size: 1rem; }
-  .stages a { color: var(--ink); text-decoration-color: var(--ink-soft); }
-  .stages span { color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
-
-  .starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 2.5rem 3.5rem; margin-top: 2rem; }
-  .starts p { margin-top: 0.4rem; max-width: 40ch; }
+  .steps p { margin-top: 0.3rem; color: var(--soft); }
+  @media (max-width: 60rem) { .shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 36rem) { .shelf { grid-template-columns: minmax(0, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { .cover { transition: none; } }
 </style>

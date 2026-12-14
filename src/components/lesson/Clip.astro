@@ -1,0 +1,18 @@
+---
+/** A rendered HyperFrames clip from public/clips. The slot holds its transcript. */
+const files = import.meta.glob('/public/clips/*', { query: '?url' });
+interface Props { name: string; length: string }
+const { name, length } = Astro.props;
+for (const file of [`${name}.mp4`, `${name}.webp`]) if (!(`/public/clips/${file}` in files)) throw new Error(`public/clips/${file} is missing`);
+---
+<figure>
+  <video controls preload="none" poster={`/clips/${name}.webp`} width="1920" height="1080" src={`/clips/${name}.mp4`} aria-describedby={`${name}-text`}></video>
+  <figcaption>{length}, no sound.</figcaption>
+  <details><summary>Read the clip as text</summary><div id={`${name}-text`}><slot /></div></details>
+</figure>
+<style>
+  figure { margin-inline: 0; max-width: 56rem; }
+  video { display: block; width: 100%; height: auto; border-radius: var(--radius); background: var(--code-bg); }
+  figcaption, summary { font-size: 1rem; color: var(--soft); margin-top: 0.5rem; }
+  summary { cursor: pointer; width: fit-content; padding-block: 0.3rem; }
+</style>

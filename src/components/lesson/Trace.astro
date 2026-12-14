@@ -1,0 +1,6 @@
+---
+import TracePlayer from '../TracePlayer.svelte';
+import type { Trace } from '../../lib/trace';
+interface Props { traces: Trace[]; name: string; start?: number; choose?: string; focus?: number; plain?: boolean }
+---
+<div class="wide"><TracePlayer client:visible {...(Astro.props as Props)} /></div>

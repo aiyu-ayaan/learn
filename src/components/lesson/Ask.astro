@@ -1,0 +1,7 @@
+---
+import Question from '../Question.svelte';
+interface Props { ask: string; options: { text: string; right?: boolean; why: string }[]; code?: boolean; final?: boolean }
+const props = Astro.props as Props;
+if (props.options.filter((o) => o.right).length !== 1) throw new Error(`Question "${props.ask}" needs exactly one right answer`);
+---
+<Question client:visible {...props} />

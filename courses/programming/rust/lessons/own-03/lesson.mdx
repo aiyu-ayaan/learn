@@ -1,0 +1,106 @@
+---
+title: Move
+question: Two variables, one piece of heap memory. Who frees it?
+description: What happens in memory when a String is assigned to another variable.
+map:
+  - idea: What is copied
+    points: ["The 24 bytes: `ptr`, `len`, `cap`", "The same cost for any length of text"]
+  - idea: What stays
+    points: ["The letters on the heap", "Their address"]
+  - idea: The old name
+    points: ["Cannot be used after the move", "Using it is error `E0382`"]
+  - idea: Why
+    points: ["One owner means one free", "Two frees would be a bug"]
+  - idea: If you need both names
+    points: ["`&s1` lends the string", "`s1.clone()` makes a second one"]
+sources:
+  - { title: What is ownership? (The Rust book), url: "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html" }
+  - { title: Moved and copied types (The Rust Reference), url: "https://doc.rust-lang.org/reference/expressions.html#moved-and-copied-types" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A `String` keeps its letters on the heap. When its variable goes out of scope, Rust frees them. Now assign that variable to a second one:
+
+```rust
+fn main() {
+    let s1 = String::from("hi");
+    let s2 = s1;
+    println!("{s2}");
+}
+```
+
+If both variables owned the letters, both would free them. Freeing the same memory twice is a serious bug.
+
+## Predict
+
+<Ask
+  ask="After line 3, have the letters been copied?"
+  options={[
+    { text: 'Yes, both variables get their own letters', why: 'The letters are not copied. Copying a long text on every = would be slow, so Rust never does it without being asked.' },
+    { text: 'No, the letters stay where they are', right: true, why: 'Only the 24 bytes that describe the string are copied. Step through it below.' },
+    { text: 'It depends on how long the text is', why: 'The length makes no difference. Assignment does the same thing for 2 letters and for 2 million.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Move, borrow and clone" choose="Change line 3" focus={2} />
+
+## The rule
+
+<Rule>
+Assigning a `String` moves ownership. The old name can no longer be used.
+</Rule>
+
+## Why only one owner
+
+<Clip name="own-03-move" length="30 seconds">
+`s1` owns the text on the heap. `let s2 = s1` copies only `ptr`, `len` and `cap`, so now two variables point at the same text. If both owned it, both would free it, and the second free is a bug. So Rust moves ownership, and `s1` can no longer be used. When `s2` ends, the text is freed. Once.
+</Clip>
+
+## Break it
+
+Print `s1` after the move, and the program does not compile.
+
+```rust
+fn main() {
+    let s1 = String::from("hi");
+    let s2 = s1;
+    println!("{s1}");
+}
+```
+
+```text
+error[E0382]: borrow of moved value: `s1`
+ --> src/main.rs:4:16
+  |
+2 |     let s1 = String::from("hi");
+  |         -- move occurs because `s1` has type `String`, which does not implement the `Copy` trait
+3 |     let s2 = s1;
+  |              -- value moved here
+4 |     println!("{s1}");
+  |                ^^ value borrowed here after move
+```
+
+Read it from the bottom. Line 4 uses a value that line 3 already moved. In the picture, `s1` is the dashed outline: there is nothing left to print.
+
+## Change it
+
+There are two common fixes. `&s1` lends the string and keeps the owner. `s1.clone()` makes a second string. Choose each one under [Watch it run](#watch-it-run) and compare the heap. Cloning is fine while you are learning.
+
+## Check
+
+<Ask
+  final
+  code
+  ask="Press the line where the letters are freed."
+  options={[
+    { text: 'fn main() {', why: 'The program starts here. Nothing is on the heap yet.' },
+    { text: '    let s1 = String::from("hi");', why: 'This line asks for the memory. The letters are still needed after it.' },
+    { text: '    let s2 = s1;', why: 'Ownership changes here, but s2 still needs the letters.' },
+    { text: '    println!("{s2}");', why: 'This line reads the letters. They must stay until it is done.' },
+    { text: '}', right: true, why: 'The closing brace ends the scope of s2, the only owner, so the letters are freed here.' },
+  ]}
+/>

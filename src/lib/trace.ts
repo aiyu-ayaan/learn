@@ -43,6 +43,10 @@ export interface Trace {
   label: string;
   source: string;
   origin: 'recorded' | 'authored';
+  /** What the picture leaves out or draws differently. Shown under the player. */
+  caveat: string;
+  /** Colour of the memory surface. Without it, the player uses the colour of the course. */
+  tint?: string;
   steps: Step[];
 }
 
@@ -58,4 +62,41 @@ export function describe(step: Step): { stack: string; heap: string } {
     (a) => `${a.id}: ${a.state === 'freed' ? 'freed' : a.cells.map((c) => c.text ?? '_').join(' ')}`,
   );
   return { stack: stack.join('; ') || 'empty', heap: heap.join('; ') || 'empty' };
+}
+
+/**
+ * Cover trace for languages where `b = a` gives one value a second name.
+ * The program has four lines: make a, assign b, change b, print a.
+ */
+export function aliased(o: {
+  source: string;
+  output: string;
+  caveat: string;
+  /** Name of the part that points to the letters. */
+  pointer: string;
+  /** Bytes one letter takes. */
+  letter: number;
+  /** Parts stored next to the pointer, such as a length. */
+  rest?: Field[];
+  notes: [string, string, string, string];
+}): Trace {
+  const variable = (name: string): Local => ({
+    id: name, name, type: '', state: 'live',
+    fields: [{ name: o.pointer, bytes: 8, to: { alloc: 'A' }, via: 'shared' }, ...(o.rest ?? [])],
+  });
+  const a = variable('a');
+  const b = variable('b');
+  const step = (line: number, locals: Local[], first: string, output?: string): Step => ({
+    line, frames: [{ name: 'main', locals }], note: o.notes[line - 1], output,
+    heap: [{ id: 'A', state: 'live', cells: [first, 'i'].map((text) => ({ bytes: o.letter, text })) }],
+  });
+  return {
+    version: 1, origin: 'authored', label: 'b = a', source: o.source, caveat: o.caveat,
+    steps: [
+      step(1, [a], 'h'),
+      step(2, [a, { ...b, copiedFrom: 'a' }], 'h'),
+      step(3, [a, b], 'H'),
+      step(4, [a, b], 'H', o.output),
+    ],
+  };
 }
