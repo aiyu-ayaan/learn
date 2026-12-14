@@ -1,0 +1,165 @@
+---
+title: for and ranges
+question: How do you go through every value, without counting by hand?
+description: The Rust for loop over ranges and arrays, 1..4 against 1..=4, and why for is safer than an index.
+map:
+  - idea: "`for`"
+    points: ["One round for each item", "Ends by itself"]
+  - idea: Ranges
+    points: ["`1..4`: 1, 2, 3", "`1..=4`: 1, 2, 3, 4"]
+  - idea: Lists
+    points: ["`for n in list`", "`.enumerate()` adds the position"]
+  - idea: Change the order
+    points: ["`.rev()` goes backwards", "`.step_by(5)` takes every fifth"]
+sources:
+  - { title: "Looping through a collection with for (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-05-control-flow.html#looping-through-a-collection-with-for" }
+  - { title: "Range expressions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/range-expr.html" }
+  - { title: "std::range (standard library)", url: "https://doc.rust-lang.org/std/range/index.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+With `while`, going through a list needs four things: a counter, a condition, the index, and the step.
+
+```rust
+fn main() {
+    let list = [10, 20, 30];
+    let mut i = 0;
+    while i <= 3 {
+        println!("{}", list[i]);
+        i += 1;
+    }
+}
+```
+
+Each of the four can be wrong. One of them is. Do you see it? The program prints 10, 20 and 30, and then panics, because index 3 does not exist.
+
+## Predict
+
+```rust
+for n in 1..4 {
+    print!("{n} ");
+}
+```
+
+<Ask
+  ask="What does this print?"
+  options={[
+    { text: '1 2 3 4', why: 'The end of .. does not belong to the range. For that you write 1..=4.' },
+    { text: '1 4', why: 'The two numbers are the start and the end. The loop gets every number between them.' },
+    { text: '1 2 3', right: true, why: '1..4 starts at 1 and stops before 4.' },
+  ]}
+/>
+
+## Watch it run
+
+A **range** is a row of numbers with a start and an end. `for` takes one item after the other, and runs the block for each.
+
+<Trace traces={traces} name="Three for loops" choose="What the loop goes through" />
+
+## The rule
+
+<Rule>
+`for` runs its block once for each item, and ends when there are no more. `a..b` stops before `b`, and `a..=b` includes it.
+</Rule>
+
+## Why the end is left out
+
+Indexes start at 0, so a list of 3 items has the indexes 0, 1 and 2. That is `0..3`, and `0..list.len()` fits every list. The number of rounds is `b - a`.
+
+When `a` is larger than `b`, the range is empty. `5..1` gives nothing. To count down, turn the range around:
+
+```rust
+for n in (1..4).rev() {
+    print!("{n} "); // 3 2 1
+}
+```
+
+Ranges also work for letters: `'a'..='e'`.
+
+## When you need the position too
+
+```rust
+for (i, n) in [10, 20].into_iter().enumerate() {
+    println!("{i} {n}");
+}
+```
+
+```text
+0 10
+1 20
+```
+
+`enumerate` gives a tuple with the position and the item, and the pattern `(i, n)` takes it apart.
+
+## Break it
+
+Go through a list by index, and write `..=` by mistake:
+
+```rust
+fn main() {
+    let list = [10, 20, 30];
+    for i in 0..=list.len() {
+        println!("{}", list[i]);
+    }
+}
+```
+
+```text
+10
+20
+30
+thread 'main' panicked at main.rs:4:24:
+index out of bounds: the len is 3 but the index is 3
+```
+
+`for n in list` cannot make this mistake, because there is no index.
+
+The variable of the loop cannot change, like any other variable without `mut`:
+
+```text
+error[E0384]: cannot assign twice to immutable variable `n`
+ --> main.rs:4:9
+  |
+3 |     for n in list {
+  |         - first assignment to `n`
+4 |         n += 1;
+  |         ^^^^^^ cannot assign twice to immutable variable
+```
+
+`for mut n in list` compiles, but it changes only the copy in `n`. The list stays the same. Changing the items themselves needs a mutable reference, from section 3.
+
+## Use a range twice
+
+A range in a variable can go through a loop only once. The loop takes it:
+
+```rust
+fn main() {
+    let r = 1..4;
+    for n in r { println!("{n}"); }
+    for n in r { println!("{n}"); }
+}
+```
+
+```text
+error[E0382]: use of moved value: `r`
+```
+
+Section 3 explains what *moved* means. Here the easiest fix is to write `1..4` in both loops. The standard library also has newer range types, in `std::range`, which can be copied and used again.
+
+## Change it
+
+Change the third program in the player so that it adds the numbers from 1 to 100. You need no array: `for n in 1..=100`. The answer is `5050`.
+
+## Check
+
+<Ask
+  final
+  ask="A list has 5 items. Which loop goes through all the indexes, and no more?"
+  options={[
+    { text: 'for i in 0..5', right: true, why: 'It gives 0, 1, 2, 3 and 4. That is five rounds, and each index exists.' },
+    { text: 'for i in 1..5', why: 'This skips index 0, so the first item is missing.' },
+    { text: 'for i in 0..=5', why: 'The last round uses index 5. The program panics there.' },
+  ]}
+/>

@@ -1,0 +1,148 @@
+---
+title: while
+question: How do you repeat something as long as a condition is true?
+description: The Rust while loop checks its condition before every round. See when it stops, and why a loop can panic.
+map:
+  - idea: "`while`"
+    points: ["Condition first, then the block", "The block may run zero times"]
+  - idea: The condition
+    points: ["Must be a `bool`", "Checked only at the top"]
+  - idea: The end
+    points: ["Something in the block must change", "`u32` cannot go below 0"]
+  - idea: Which loop
+    points: ["`while`: a condition", "`loop`: exit in the middle, or a value", "`for`: going through items"]
+sources:
+  - { title: "Conditional loops with while (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-05-control-flow.html#streamlining-conditional-loops-with-while" }
+  - { title: "while (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/flow_control/while.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A countdown prints 2, then 1, then *go*. With `loop` you write the test and the `break` yourself:
+
+```rust
+fn main() {
+    let mut count = 2;
+    loop {
+        if count <= 0 {
+            break;
+        }
+        println!("{count}");
+        count -= 1;
+    }
+    println!("go");
+}
+```
+
+"Stop when this is no longer true" is so common that it has its own word.
+
+## Predict
+
+```rust
+let mut count = 0;
+while count > 0 {
+    println!("{count}");
+    count -= 1;
+}
+println!("go");
+```
+
+<Ask
+  ask="count starts at 0. What is printed?"
+  options={[
+    { text: '0, then go', why: 'The condition is checked before the first round, not after it.' },
+    { text: 'Only go', right: true, why: '0 > 0 is false at the first check, so the block never runs.' },
+    { text: 'It never stops', why: 'The loop never starts, because its condition is false.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="A countdown" choose="Start value" plain />
+
+## The rule
+
+<Rule>
+`while` checks its condition before every round. When it is false, the program goes on after the block.
+</Rule>
+
+## Break it
+
+This countdown should include 0, so the condition is `>= 0`:
+
+```rust
+fn main() {
+    let mut count: u32 = 2;
+    while count >= 0 {
+        println!("{count}");
+        count -= 1;
+    }
+}
+```
+
+It compiles, with a warning:
+
+```text
+warning: comparison is useless due to type limits
+ --> main.rs:3:11
+  |
+3 |     while count >= 0 {
+  |           ^^^^^^^^^^
+```
+
+A `u32` has no negative numbers, so it is always at least 0. The condition can never be false. The program prints 2, 1 and 0, and then stops itself:
+
+```text
+thread 'main' panicked at main.rs:5:9:
+attempt to subtract with overflow
+```
+
+0 - 1 does not fit in a `u32`. The warning told you about this before you ran the program. Read warnings, even when the program compiles.
+
+A small typing mistake, `=` in place of `==`, does not compile at all:
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:3:11
+  |
+3 |     while n = 1 {
+  |           ^^^^^ expected `bool`, found `()`
+  |
+help: you might have meant to compare for equality
+  |
+3 |     while n == 1 {
+  |              +
+```
+
+## No value from while
+
+A `while` loop can end without ever reaching a `break`. Then there would be no value to hand out. So only `loop` can give one:
+
+```text
+error[E0571]: `break` with value from a `while` loop
+```
+
+## Which loop?
+
+- You go through a list or a range of numbers: `for`, in the next lesson.
+- You have a condition that is checked at the start: `while`.
+- The exit is in the middle, or you need a value: `loop`.
+
+`while true` works too, but the compiler suggests `loop` in its place.
+
+## Change it
+
+Make the countdown go down in steps of 2, from 5. Choose the condition so that it prints 5, 3 and 1. With `i32`, both `count > 0` and `count >= 1` work. With `!=`, the condition `count != 0` would step over 0 and go on to -1.
+
+## Check
+
+<Ask
+  final
+  ask="In the middle of the block, the condition becomes false. What happens?"
+  options={[
+    { text: 'The loop stops at once', why: 'The condition is not watched all the time. It is checked only at the top.' },
+    { text: 'The compiler reports an error', why: 'This is how every while loop ends. Something in the block makes the condition false.' },
+    { text: 'The rest of the block still runs, and then the loop ends', right: true, why: 'The next check is at the top, before the next round. If you want to leave at once, use break.' },
+  ]}
+/>

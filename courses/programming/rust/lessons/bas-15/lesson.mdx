@@ -1,0 +1,137 @@
+---
+title: loop
+question: How do you repeat something until it works, and keep the result?
+description: Rust loop runs until break. Give a value back with break, skip a round with continue, and use loop labels.
+map:
+  - idea: "`loop`"
+    points: ["Repeats without a condition", "Ends only with `break` or `return`"]
+  - idea: "`break`"
+    points: ["Ends the nearest loop", "`break n` gives the loop a value"]
+  - idea: "`continue`"
+    points: ["Skips the rest of this round"]
+  - idea: Label
+    points: ["`'rows: loop`", "`break 'rows` ends that loop"]
+sources:
+  - { title: "Repeating code with loop (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-05-control-flow.html#repeating-code-with-loop" }
+  - { title: "Loops (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/loop-expr.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You look for the first power of 3 that is greater than 5. You do not know how many steps that takes. You only know when to stop.
+
+```rust
+fn main() {
+    let mut n = 1;
+    let first = loop {
+        n = n * 3;
+        if n > 5 {
+            break n;
+        }
+    };
+    println!("{first}");
+}
+```
+
+`loop` repeats its block again and again. `break` ends it.
+
+## Predict
+
+<Ask
+  ask="What is stored in first?"
+  options={[
+    { text: '9', right: true, why: 'n is 3 after the first round and 9 after the second. break n ends the loop and hands out 9.' },
+    { text: '3', why: '3 is not greater than 5, so the loop goes round once more.' },
+    { text: 'Nothing. A loop has no value', why: 'In many languages that is true. In Rust, break can give the loop a value.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Two ways to leave a loop" choose="The exit" />
+
+In the second program, one loop is inside another. `break` alone always ends the nearest one. A **label** such as `'rows` gives a loop a name, so `break 'rows` can end it from inside.
+
+## The rule
+
+<Rule>
+`loop` repeats until `break`. A value after `break` becomes the value of the whole loop.
+</Rule>
+
+## Skip a round
+
+`continue` ends this round and starts the next one. This program prints `1` and `3`:
+
+```rust
+fn main() {
+    let mut n = 0;
+    loop {
+        n += 1;
+        if n == 2 {
+            continue;
+        }
+        if n > 3 {
+            break;
+        }
+        println!("{n}");
+    }
+}
+```
+
+`n += 1` is a short form of `n = n + 1`. It stands before `continue`. If it stood at the end of the block, `continue` would skip it, `n` would stay 2, and the loop would never end. Press Ctrl+C to stop a program that hangs like this.
+
+## Break it
+
+Forget the value after `break`:
+
+```rust
+fn main() {
+    let mut n = 1;
+    let first = loop {
+        n *= 2;
+        if n > 50 {
+            break;
+        }
+    };
+    println!("{}", first + 1);
+}
+```
+
+```text
+error[E0369]: cannot add `{integer}` to `()`
+ --> main.rs:9:26
+  |
+9 |     println!("{}", first + 1);
+  |                    ----- ^ - {integer}
+  |                    |
+  |                    ()
+```
+
+A `break` without a value gives `()`, the empty tuple. The compiler complains later, where you use `first` as a number. The mistake is on line 6. When you see `()` in an error and expected a value, look at the place where the value is made.
+
+`break` also needs a loop around it. An `if` is not one:
+
+```text
+error[E0268]: `break` outside of a loop or labeled block
+ --> main.rs:4:9
+  |
+4 |         break;
+  |         ^^^^^ cannot `break` outside of a loop or labeled block
+```
+
+## Change it
+
+In the second program of the player, remove the label after `break`. Now `break` ends only the inner loop, and the outer one goes on. In the next round `row` is 2, and `2 x 1` is 2, so the inner loop ends again. From then on, the product is never 2, and the outer loop goes on. After a billion rounds the program panics, because `row * seat` no longer fits in an `i32`.
+
+## Check
+
+<Ask
+  final
+  ask="A loop is inside another loop. The inner one runs break without a label. What happens?"
+  options={[
+    { text: 'Both loops end', why: 'Only a label on the outer loop can do that.' },
+    { text: 'The inner loop ends, and the outer one goes on', right: true, why: 'break without a label means the nearest loop around it.' },
+    { text: 'The inner loop starts its next round', why: 'That is continue. break leaves the loop.' },
+  ]}
+/>
