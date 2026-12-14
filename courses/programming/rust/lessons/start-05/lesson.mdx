@@ -1,0 +1,136 @@
+---
+title: Printing and formatting
+question: How do you put values into text, in neat columns, with two digits after the point?
+description: println!, format!, placeholders, width, alignment, precision and debug output in Rust.
+map:
+  - idea: Placeholders
+    points: ["`{name}` puts in a variable", "`{}` takes the next argument", "`{{` prints one brace"]
+  - idea: Two ways to show
+    points: ["`{}` for people", "`{:?}` for programmers"]
+  - idea: After the colon
+    points: ["Side: `<` `^` `>`", "Width: `8`", "Precision: `.2`"]
+  - idea: Where it goes
+    points: ["`println!` to the screen", "`format!` into a `String`", "`eprintln!` for errors"]
+sources:
+  - { title: "std::fmt (standard library)", url: "https://doc.rust-lang.org/std/fmt/" }
+  - { title: "Formatted print (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/hello/print.html" }
+---
+import Format from './Format.svelte';
+
+## Problem
+
+You print a list of prices, and it looks like this:
+
+```text
+Tea 2.5
+Orange juice 12.25
+```
+
+You want columns, and two digits after the point:
+
+```text
+Tea               2.50
+Orange juice     12.25
+```
+
+Counting spaces by hand works until a name changes.
+
+## Predict
+
+```rust
+let pi = 3.14159;
+println!("[{pi:8.2}]");
+```
+
+<Ask
+  ask="What does this print?"
+  options={[
+    { text: '[3.14159 ]', why: 'The 8 makes the text 8 wide, but .2 also cuts the number to two digits after the point.' },
+    { text: '[    3.14]', right: true, why: '.2 keeps two digits after the point. 8 makes the whole result 8 characters wide. Numbers stand on the right.' },
+    { text: '[8.2]', why: 'The part after the colon is not printed. It says how to print pi.' },
+  ]}
+/>
+
+## Watch it run
+
+A **placeholder** is the part between `{` and `}`. Build one, and see the text it makes.
+
+<Format client:visible />
+
+Try these:
+
+1. Choose `name`. On which side does it stand, compared with a number?
+2. Set the width to 5, and the precision of `pi` to *Not set*. The text is longer than 5. Nothing is cut off: width is the least room, not the most.
+3. Turn on zeros for `n`.
+
+## The rule
+
+<Rule>
+In `{value:side width .precision}`, every part is optional, and the order is fixed.
+</Rule>
+
+## For people or for programmers
+
+`{}` shows a value the way a person wants to read it. `{:?}` shows it the way a programmer wants to see it. This is called **debug output**:
+
+```rust
+let name = "Ana";
+let list = [1, 2, 3];
+println!("{name}");    // Ana
+println!("{name:?}");  // "Ana"
+println!("{list:?}");  // [1, 2, 3]
+```
+
+When you only want to look at a value, `dbg!(value)` is even shorter. It prints the file, the line and the value.
+
+## Break it
+
+A list has no single right form for people, so Rust has no `{}` for it:
+
+```text
+error[E0277]: `[{integer}; 3]` doesn't implement `std::fmt::Display`
+ --> main.rs:3:15
+  |
+3 |     println!("{list}");
+  |               ^^^^^^ `[{integer}; 3]` cannot be formatted with the default formatter
+  |
+  = note: in format strings you may be able to use `{:?}` (or `{:#?}` for pretty-print) instead
+```
+
+The note gives the answer: use `{list:?}`. The compiler also counts for you:
+
+```text
+error: 2 positional arguments in format string, but there is 1 argument
+ --> main.rs:2:15
+  |
+2 |     println!("{} {}", 1);
+  |               ^^ ^^   -
+```
+
+## Change it
+
+Make the price list from the beginning:
+
+```rust
+fn main() {
+    for (item, price) in [("Tea", 2.5), ("Orange juice", 12.25)] {
+        println!("{item:<14}{price:>8.2}");
+    }
+}
+```
+
+Add a third item, and the columns stay straight. Then change `<14` to `.<14`. The sign before the side fills the empty room, so you get dots.
+
+`format!` takes the same placeholders and gives you a `String` instead of printing.
+
+## Check
+
+<Ask
+  final
+  ask="You want 7 to be printed as 007. Which placeholder do you use?"
+  options={[
+    { text: '{n:03}', right: true, why: '0 fills with zeros, and 3 is the width.' },
+    { text: '{n:.3}', why: '.3 is precision. It does nothing to a whole number, so you get 7.' },
+    { text: '{n:>3}', why: 'This gives the right width, but fills it with spaces.' },
+  ]}
+/>

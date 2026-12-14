@@ -1,0 +1,106 @@
+---
+title: Daily tools
+question: Which work can the tools do, so you can think about the program?
+description: rustfmt, Clippy, rust-analyzer and cargo doc, and when to use each of them.
+map:
+  - idea: rustfmt
+    points: ["`cargo fmt`", "Changes the layout, never the meaning"]
+  - idea: Clippy
+    points: ["`cargo clippy`", "Finds code that could be better"]
+  - idea: rust-analyzer
+    points: ["Works in your editor", "Types, errors, jump to definition"]
+  - idea: cargo doc
+    points: ["`cargo doc --open`", "Your code and every library you use"]
+sources:
+  - { title: Useful development tools (The Rust book), url: "https://doc.rust-lang.org/book/appendix-04-useful-development-tools.html" }
+  - { title: Clippy documentation, url: "https://doc.rust-lang.org/clippy/" }
+---
+import Tools from './Tools.svelte';
+
+## Problem
+
+This program compiles and runs:
+
+```rust
+fn main() {
+let name = "Ana".to_string();
+    if name.len() == 0 { return; }
+  println!("Hello, {}!",name);
+}
+```
+
+Still, nobody wants to read a thousand lines like it. People could discuss spaces all day. Rust projects let a tool decide.
+
+## Predict
+
+<Ask
+  ask="What does the compiler say about the crooked spaces?"
+  options={[
+    { text: 'It gives an error', why: 'In Python, spaces at the start of a line have a meaning. In Rust, braces show the structure.' },
+    { text: 'Nothing', right: true, why: 'Spaces do not matter to rustc. They matter to people, so another tool takes care of them.' },
+    { text: 'It corrects the file', why: 'The compiler never changes your source files.' },
+  ]}
+/>
+
+## Watch it run
+
+The same file, after each tool:
+
+<Tools client:visible />
+
+## The rule
+
+<Rule>
+Before each commit: `cargo fmt`, `cargo clippy`, `cargo test`.
+</Rule>
+
+## The editor
+
+**rust-analyzer** runs inside your editor. It shows the type of each variable, marks errors while you type, and takes you to the place where a function is written. In VS Code, install the extension named rust-analyzer. Many other editors can use it too.
+
+It can also help you learn. Rest the pointer on a name, and you see its type and its documentation.
+
+## Documentation on your disk
+
+`cargo doc --open` makes a web page for your project and for every library it uses, in the versions you use. `rustup doc --std` opens the standard library. Both work without internet.
+
+## Break it
+
+Clippy has levels. Most of its findings are warnings, but some mistakes are nearly always bugs, and then it stops:
+
+```rust
+fn main() {
+    let n = 5;
+    if n == n {
+        println!("same");
+    }
+}
+```
+
+```text
+error: equal expressions as operands to `==`
+ --> src/main.rs:3:8
+  |
+3 |     if n == n {
+  |        ^^^^^^
+  |
+  = note: `#[deny(clippy::eq_op)]` on by default
+```
+
+`cargo run` accepts this program. The condition is always true, so the writer surely meant something else.
+
+## Change it
+
+Put the crooked program in a project. Run `cargo fmt`, then `cargo clippy --fix --allow-dirty`. Open the file again: `name.len() == 0` is now `name.is_empty()`. The option `--allow-dirty` is needed when you have changes that are not in Git yet. Without it, Clippy waits until you can undo its work.
+
+## Check
+
+<Ask
+  final
+  ask="Which tool tells you that a loop could be written in a clearer way?"
+  options={[
+    { text: 'rustfmt', why: 'rustfmt moves spaces and line breaks. It never asks if the code is a good idea.' },
+    { text: 'cargo check', why: 'check finds code that is not allowed. A clumsy loop is allowed.' },
+    { text: 'Clippy', right: true, why: 'Clippy knows hundreds of patterns that work, but could be clearer, faster or safer.' },
+  ]}
+/>

@@ -1,0 +1,175 @@
+---
+title: "Project: guessing game"
+question: Can you build a complete program that asks, checks and answers?
+description: Build a number guessing game in Rust with input, parsing, a loop and a first dependency.
+map:
+  - idea: Input
+    points: ["`read_line` adds to a `String`", "The Enter key comes with it"]
+  - idea: From text to number
+    points: ["`trim`, then `parse`", "`parse` can fail"]
+  - idea: Compare
+    points: ["`cmp` gives Less, Equal or Greater", "`match` handles all three"]
+  - idea: Repeat
+    points: ["`loop` runs until `break`", "`continue` starts the next round"]
+  - idea: A library
+    points: ["`cargo add rand`"]
+sources:
+  - { title: Programming a guessing game (The Rust book), url: "https://doc.rust-lang.org/book/ch02-00-guessing-game-tutorial.html" }
+  - { title: "random_range (rand)", url: "https://docs.rs/rand/latest/rand/fn.random_range.html" }
+---
+
+## Problem
+
+The computer picks a number from 1 to 100. You guess, and it says *too small* or *too big*, until you find it.
+
+```text
+Guess a number from 1 to 100.
+50
+Too small.
+75
+You found it!
+```
+
+You will meet a few ideas before their own lessons. Type the code, see that it works, and do not try to understand every sign yet. Sections 2 to 4 come back to all of them.
+
+## Step 1: read a line
+
+```sh
+cargo new guess
+cd guess
+```
+
+Put this in `src/main.rs`:
+
+```rust
+use std::io;
+
+fn main() {
+    println!("Guess a number from 1 to 100.");
+    let mut line = String::new();
+    io::stdin().read_line(&mut line).expect("could not read the line");
+    println!("You typed {line:?}");
+}
+```
+
+- `use std::io` brings in the part of the standard library for input and output.
+- `String::new()` makes an empty text. `mut` allows it to change.
+- `&mut line` lends the text to `read_line`, which writes into it. Section 3 is about this.
+- `expect` stops the program with your message if reading fails.
+
+Run it and type `42`. You see `You typed "42\n"`. The `\n` is the Enter key. It matters in the next step.
+
+## Step 2: make it a number
+
+`"42"` is text. You cannot compare it with a number:
+
+```text
+error[E0277]: can't compare `String` with `{integer}`
+ --> src/main.rs:6:13
+  |
+6 |     if line == secret {
+  |             ^^ no implementation for `String == {integer}`
+```
+
+`trim` removes the Enter key, and `parse` reads a number from the text. `parse` gives one of two answers: `Ok` with the number, or `Err` with the problem. `match` picks the code for the answer you got:
+
+```rust
+let guess: u32 = match line.trim().parse() {
+    Ok(number) => number,
+    Err(_) => {
+        println!("Type a whole number.");
+        return;
+    }
+};
+```
+
+Try `abc` and `-3`. Both give the message. `u32` holds no negative numbers, so `-3` is not a valid one.
+
+## Step 3: a random number
+
+The standard library has no random numbers. Use a crate from [crates.io](https://crates.io), the place where Rust libraries are shared:
+
+```sh
+cargo add rand
+```
+
+This adds one line to `Cargo.toml`:
+
+```toml
+[dependencies]
+rand = "0.10.5"
+```
+
+Now `main` can start with a secret:
+
+```rust
+let secret = rand::random_range(1..=100);
+```
+
+`1..=100` means from 1 to 100, with 100 included. If you skip `cargo add`, the compiler tells you:
+
+```text
+error[E0433]: cannot find module or crate `rand` in this scope
+  = help: if you wanted to use a crate named `rand`, use `cargo add rand` to add it to your `Cargo.toml`
+```
+
+## Step 4: compare and repeat
+
+Here is the whole game. Asking is now inside `loop`, which repeats until `break`:
+
+```rust
+use std::cmp::Ordering;
+use std::io;
+
+fn main() {
+    let secret = rand::random_range(1..=100);
+    println!("Guess a number from 1 to 100.");
+
+    loop {
+        let mut line = String::new();
+        let bytes = io::stdin().read_line(&mut line).expect("could not read the line");
+        if bytes == 0 {
+            break;
+        }
+
+        let guess: u32 = match line.trim().parse() {
+            Ok(number) => number,
+            Err(_) => {
+                println!("Type a whole number.");
+                continue;
+            }
+        };
+
+        match guess.cmp(&secret) {
+            Ordering::Less => println!("Too small."),
+            Ordering::Greater => println!("Too big."),
+            Ordering::Equal => {
+                println!("You found it!");
+                break;
+            }
+        }
+    }
+}
+```
+
+`return` became `continue`: a typing mistake starts a new round and does not end the game. `read_line` gives 0 bytes when the input has ended, for example when you press Ctrl+D. Without that check, the loop would run forever.
+
+Remove one line of the last `match`, such as `Ordering::Greater`. The program no longer compiles. `match` must handle every case, so you cannot forget one.
+
+## Go further
+
+- Count the guesses, and print the number at the end.
+- Say *very close* when the guess is at most 3 away. The method `secret.abs_diff(guess)` helps.
+- Let the player choose the highest number.
+
+## Check
+
+<Ask
+  final
+  ask="Your game has let mut line = String::new(); before the loop, not inside it. The first guess works. What happens with the second?"
+  options={[
+    { text: 'It replaces the first', why: 'read_line adds to the text. It does not clear it first.' },
+    { text: 'It is added to the first, and parse fails', right: true, why: 'After 50 and 75 the text is "50\\n75\\n". That is not one number. Make a new String in each round, or call line.clear().' },
+    { text: 'The program does not compile', why: 'The types are fine. This is a mistake the compiler cannot see.' },
+  ]}
+/>

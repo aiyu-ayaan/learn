@@ -1,0 +1,112 @@
+---
+title: Installing Rust
+question: What do you need on your computer before the first program can run?
+description: Install Rust with rustup, check that it works, and learn what toolchains and channels are.
+map:
+  - idea: rustup
+    points: ["Installs and updates Rust", "Keeps several versions side by side"]
+  - idea: Toolchain
+    points: ["`rustc`, the compiler", "`cargo`, the build tool", "The standard library"]
+  - idea: Channels
+    points: ["stable: every six weeks", "beta: the next stable", "nightly: every night"]
+  - idea: Useful commands
+    points: ["`rustc --version`", "`rustup update`"]
+sources:
+  - { title: Installation (The Rust book), url: "https://doc.rust-lang.org/book/ch01-01-installation.html" }
+  - { title: Channels (The rustup book), url: "https://rust-lang.github.io/rustup/concepts/channels.html" }
+---
+import Channels from './Channels.svelte';
+
+## Problem
+
+Your computer cannot run Rust code yet. It needs a compiler, the standard library, and a tool that builds projects. These three have to fit together, and a new version comes out every six weeks.
+
+You do not collect them yourself. A program called **rustup** does it.
+
+## Predict
+
+<Ask
+  ask="You install a newer Rust. What happens to a program you compiled last year?"
+  options={[
+    { text: 'It stops until you compile it again', why: 'The finished program is machine code. It does not need the compiler, so a new compiler does not change it.' },
+    { text: 'Nothing, it still runs', right: true, why: 'The compiler was needed only to make the program. The finished file runs without it.' },
+    { text: 'It becomes faster', why: 'A newer compiler may make faster code, but only for programs you compile again.' },
+  ]}
+/>
+
+## Install it
+
+On Linux and macOS, open a terminal and run the command from [rustup.rs](https://rustup.rs):
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+On Windows, download `rustup-init.exe` from the same page. If it asks for the Visual Studio C++ build tools, accept. Rust uses their linker, the tool that joins compiled pieces into one program.
+
+Close the terminal, open a new one, and ask for the version:
+
+```sh
+rustc --version
+```
+
+```text
+rustc 1.100.1 (20ddd0171 2026-11-25)
+```
+
+Your number may be higher. That is fine.
+
+## Watch it run
+
+A compiler with its standard library and tools is called a **toolchain**. You can have more than one. The series a toolchain comes from, such as stable or nightly, is its **channel**.
+
+<Channels client:visible />
+
+## The rule
+
+<Rule>
+rustup manages toolchains. One toolchain is the default, and you can ask for another by name.
+</Rule>
+
+## Break it
+
+The two most common problems, and what they mean. The first:
+
+```text
+rustc: command not found
+```
+
+Rust is installed, but this terminal does not know where. The installer adds the folder `~/.cargo/bin` to the list of places where the terminal looks for programs, and a terminal reads that list when it starts. Open a new one.
+
+The second appears when you compile on Linux:
+
+```text
+error: linker `cc` not found
+  |
+  = note: No such file or directory (os error 2)
+```
+
+Rust works, but the linker is missing. Install the C tools of your system. On Ubuntu and Debian that is `sudo apt install build-essential`. On macOS it is `xcode-select --install`.
+
+## Change it
+
+Run these two commands:
+
+```sh
+rustup show
+rustup doc --book
+```
+
+The first lists your toolchains and marks the active one. The second opens the Rust book from your own disk, so it also works without internet.
+
+## Check
+
+<Ask
+  final
+  ask="Your project must build with Rust 1.99.1, but you want the newest stable for everything else. What do you do?"
+  options={[
+    { text: 'Install 1.99.1 as a second toolchain', right: true, why: 'Toolchains live next to each other. The project can name the one it needs in rust-toolchain.toml.' },
+    { text: 'Remove stable and install 1.99.1', why: 'Then everything else loses the newest version. You do not have to choose.' },
+    { text: 'Use a second computer', why: 'That is the problem rustup solves: several versions on one computer.' },
+  ]}
+/>

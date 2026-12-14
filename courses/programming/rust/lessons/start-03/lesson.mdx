@@ -1,0 +1,92 @@
+---
+title: Cargo
+question: How do you build a program with many files and libraries without typing long commands?
+description: Create, check, build and run a Rust project with Cargo, and read Cargo.toml.
+map:
+  - idea: Make
+    points: ["`cargo new name`"]
+  - idea: Work
+    points: ["`cargo check`: errors only", "`cargo run`: build and start"]
+  - idea: Ship
+    points: ["`cargo build --release`", "Slower to compile, faster to run"]
+  - idea: Files
+    points: ["`Cargo.toml`: you write it", "`Cargo.lock`: Cargo writes it", "`target/`: can be deleted"]
+sources:
+  - { title: "Hello, Cargo! (The Rust book)", url: "https://doc.rust-lang.org/book/ch01-03-hello-cargo.html" }
+  - { title: First steps with Cargo (The Cargo book), url: "https://doc.rust-lang.org/cargo/getting-started/first-steps.html" }
+---
+import Commands from './Commands.svelte';
+
+## Problem
+
+`rustc main.rs` is enough for one file. A real project has many files, uses libraries of other people, and has tests. You would have to list all of them in every command.
+
+**Cargo** does this for you. It came with rustup, so you already have it.
+
+## Predict
+
+<Ask
+  ask="You run cargo run twice, and change nothing in between. What does Cargo do the second time?"
+  options={[
+    { text: 'It compiles again and runs', why: 'Cargo compares your files with the last build. Compiling the same code again would waste time.' },
+    { text: 'It refuses, because the program exists', why: 'Running the same program many times is normal.' },
+    { text: 'It runs without compiling', right: true, why: 'Nothing changed, so the finished program is still right. Cargo starts it at once.' },
+  ]}
+/>
+
+## Watch it run
+
+Go through the commands from left to right, as you would in a new project.
+
+<Commands client:visible />
+
+## The rule
+
+<Rule>
+Use `cargo check` while you write, `cargo run` to try it, and `cargo build --release` when it must be fast.
+</Rule>
+
+## Cargo.toml
+
+This file describes the project. `cargo new` writes it, and you change it:
+
+```toml
+[package]
+name = "hello"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+```
+
+- `name` is also the name of the finished program.
+- `edition` chooses a set of language rules. New editions come out every few years, and old projects keep their own.
+- `[dependencies]` lists the libraries you use. A library or a program in Rust is called a **crate**.
+
+Cargo writes the exact version of each library to `Cargo.lock`. Do not edit that file. Do keep it in Git, so everyone builds the same thing.
+
+## Break it
+
+Run `cargo run` in a folder that is not a project:
+
+```text
+error: could not find `Cargo.toml` in `/tmp` or any parent directory
+```
+
+Cargo looks in the current folder, then in the folder above, and so on. Use `cd hello` to go into your project. You can be in any folder inside it.
+
+## Change it
+
+Change the text in `src/main.rs` and run `cargo run`. The `Compiling` line is back, because a file changed. Then delete the whole `target` folder and run it again. Everything in `target` is made from your source code, so you can always delete it.
+
+## Check
+
+<Ask
+  final
+  ask="A friend says your Rust program is slow. They started it with cargo run. What do you try first?"
+  options={[
+    { text: 'cargo run --release', right: true, why: 'Without --release you get a debug build, which is not optimized. Never measure speed with it.' },
+    { text: 'Delete the target folder', why: 'This only makes Cargo build everything again. The result is the same debug program.' },
+    { text: 'cargo check', why: 'check looks for errors. It does not make a program at all.' },
+  ]}
+/>

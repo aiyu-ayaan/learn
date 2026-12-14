@@ -1,0 +1,121 @@
+---
+title: Comments and doc comments
+question: How do you leave a note in your code, and how does a note become a web page?
+description: Line comments, block comments and doc comments in Rust, and examples in comments that are tested.
+map:
+  - idea: "`//`"
+    points: ["A note for people who read the code", "Ends with the line"]
+  - idea: "`///`"
+    points: ["Describes the item below it", "Becomes documentation"]
+  - idea: "`//!`"
+    points: ["Describes the file it is in"]
+  - idea: Examples
+    points: ["Code in `///` is run by `cargo test`", "A wrong example fails"]
+sources:
+  - { title: Comments (The Rust Reference), url: "https://doc.rust-lang.org/reference/comments.html" }
+  - { title: Documentation tests (The rustdoc book), url: "https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html" }
+---
+
+## Problem
+
+You wrote this last month:
+
+```rust
+let wait = 86_400;
+```
+
+What is 86,400? The compiler does not care, but you do. A **comment** is text for people. The compiler skips it:
+
+```rust
+// One day in seconds. The server allows one request a day.
+let wait = 86_400;
+```
+
+The good part is the second sentence. It says *why*, and the code cannot say that.
+
+## Predict
+
+<Ask
+  ask="Does a long comment make the finished program bigger or slower?"
+  options={[
+    { text: 'Yes, a little', why: 'In some languages the source text is read when the program runs. Rust translates it first, and comments are gone by then.' },
+    { text: 'Only in a debug build', why: 'Both kinds of build leave comments out.' },
+    { text: 'No', right: true, why: 'Comments are removed before any machine code is made.' },
+  ]}
+/>
+
+## The kinds of comment
+
+| Write | Use it for |
+| --- | --- |
+| `// text` | A note about the next line. The usual choice |
+| `/* text */` | A note inside a line, or around several lines |
+| `/// text` | Documentation of the function or type below |
+| `//! text` | Documentation of the whole file, at its top |
+
+The last two are **doc comments**. Here are both in a small library:
+
+````rust
+//! Areas of simple shapes.
+
+/// Returns the area of a rectangle.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(shapes::area(3, 4), 12);
+/// ```
+pub fn area(width: u32, height: u32) -> u32 {
+    width * height
+}
+````
+
+Run `cargo doc --open`, and your browser shows these words as a page. The documentation of the standard library is made in the same way.
+
+## The rule
+
+<Rule>
+Write `//` to say why. Write `///` to tell others how to use it.
+</Rule>
+
+## Break it
+
+The example inside the doc comment is real code. `cargo test` runs it. Change 12 to 13, and the test fails:
+
+```text
+test src/lib.rs - area (line 7) ... FAILED
+
+assertion `left == right` failed
+  left: 12
+ right: 13
+```
+
+This keeps examples honest. When the function changes and the example does not, you find out.
+
+A doc comment also needs something to describe. At the end of a function there is nothing below it:
+
+```text
+error[E0585]: found a documentation comment that doesn't document anything
+ --> main.rs:3:5
+  |
+3 |     /// What is this?
+  |     ^^^^^^^^^^^^^^^^^
+  |
+  = help: doc comments must come before what they document, if a comment was intended use `//`
+```
+
+## Change it
+
+Make a library with `cargo new --lib shapes`, and put the code above in `src/lib.rs`. Run `cargo test`. Near the end you see `test src/lib.rs - area (line 7) ... ok`. Then add a function for the area of a square, with its own example.
+
+## Check
+
+<Ask
+  final
+  ask="Which comment helps the next reader most?"
+  options={[
+    { text: '// Add 1 to n', why: 'The code n += 1 says this already. If the code changes, the comment becomes wrong.' },
+    { text: '// Users count from 1, the list counts from 0', right: true, why: 'It gives the reason. Nobody could learn this from the code alone.' },
+    { text: '// Important!', why: 'It asks for attention and gives no information.' },
+  ]}
+/>

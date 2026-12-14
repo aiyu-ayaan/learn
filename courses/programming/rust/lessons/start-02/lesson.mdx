@@ -1,0 +1,120 @@
+---
+title: Hello, world
+question: What does every part of the smallest Rust program do?
+description: Write, compile and run the first Rust program, and learn what main, println! and the semicolon mean.
+map:
+  - idea: "`fn main`"
+    points: ["The program starts here", "Every program has one"]
+  - idea: "`println!`"
+    points: ["Prints one line", "The `!` marks a macro"]
+  - idea: Two steps
+    points: ["`rustc main.rs` compiles", "`./main` runs"]
+  - idea: The finished file
+    points: ["Holds machine code", "Runs without Rust"]
+sources:
+  - { title: "Hello, World! (The Rust book)", url: "https://doc.rust-lang.org/book/ch01-02-hello-world.html" }
+  - { title: "println! (standard library)", url: "https://doc.rust-lang.org/std/macro.println.html" }
+---
+import Anatomy from './Anatomy.svelte';
+
+## Problem
+
+You have a compiler. Now give it something to compile. Make a file named `main.rs` with this text:
+
+```rust
+fn main() {
+    println!("Hello, world!");
+}
+```
+
+Three lines, and almost every sign in them has a job.
+
+## Predict
+
+<Ask
+  ask="You run rustc main.rs. What appears on the screen?"
+  options={[
+    { text: 'Hello, world!', why: 'rustc translates the program. It does not run it.' },
+    { text: 'Nothing', right: true, why: 'No message means that everything was fine. There is now a new file next to main.rs, and running that file prints the text.' },
+    { text: 'The machine code', why: 'The machine code goes into a file, not onto the screen.' },
+  ]}
+/>
+
+## Run it
+
+Compiling and running are two steps:
+
+```sh
+rustc main.rs
+./main
+```
+
+```text
+Hello, world!
+```
+
+On Windows the new file is `main.exe`, and you start it with `.\main`. You can copy this file to another computer of the same kind and run it there, without installing Rust.
+
+## Watch it run
+
+Press each part to see what it does.
+
+<Anatomy client:visible />
+
+## The rule
+
+<Rule>
+A Rust program starts at `main`. A name that ends with `!` is a macro, not a function.
+</Rule>
+
+## Why println! is a macro
+
+A **macro** is replaced by other code before the program is compiled. `println!` needs this for two reasons. It accepts any number of values, and a Rust function cannot. It also reads your text while compiling, so a mistake in it is found before the program runs.
+
+You will write your own macros much later. Until then, remember the `!`.
+
+## Break it
+
+Forget the `!`:
+
+```text
+error[E0423]: cannot find function `println` in this scope
+ --> main.rs:2:5
+  |
+2 |     println("Hello, world!");
+  |     ^^^^^^^ not found in this scope
+  |
+  = note: a macro named `println` exists in another namespace
+help: use `!` to invoke the macro
+  |
+2 |     println!("Hello, world!");
+  |            +
+```
+
+The last part shows the corrected line, with a `+` under the sign to add. Now write `Main` with a capital letter:
+
+```text
+error[E0601]: `main` function not found in crate `main`
+ --> main.rs:3:2
+  |
+3 | }
+  |  ^ consider adding a `main` function to `main.rs`
+```
+
+Rust sees `Main` and `main` as two different names.
+
+## Change it
+
+Print two lines. Add a second `println!` below the first, with your name in it. Then change the first `println!` to `print!`. The two texts now share one line, because `print!` does not go to a new line at the end.
+
+## Check
+
+<Ask
+  final
+  ask="You change the text in main.rs, then run ./main again. What is printed?"
+  options={[
+    { text: 'The new text', why: 'main.rs changed, but ./main is the file that was made before the change.' },
+    { text: 'An error, because the files do not match', why: 'The finished program does not know its source file. It runs as it was compiled.' },
+    { text: 'The old text', right: true, why: 'You run the old machine code until you compile again. The next lesson shows a tool that does both steps at once.' },
+  ]}
+/>
