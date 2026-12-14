@@ -1,0 +1,131 @@
+---
+title: How an enum is stored
+question: How does a program know which variant is in memory?
+description: The tag, the largest variant and the niche in Rust enums, and why Option of a reference costs no extra byte.
+map:
+  - idea: Tag
+    points: ["A number that says which variant it is"]
+  - idea: Size
+    points: ["Room for the largest variant", "Every value has the same size"]
+  - idea: Niche
+    points: ["A bit pattern the data never uses", "It marks another variant", "`Option<&T>` is as small as `&T`"]
+  - idea: Enum in itself
+    points: ["`E0072`: the size would be infinite", "Put a `Box` in between"]
+sources:
+  - { title: "Type layout (The Rust Reference)", url: "https://doc.rust-lang.org/reference/type-layout.html" }
+  - { title: "Representation of Option (standard library)", url: "https://doc.rust-lang.org/std/option/index.html#representation" }
+---
+import Layout from './Layout.svelte';
+
+## Problem
+
+An array puts its items side by side, and each item has the same size. Now make an array of messages:
+
+```rust
+enum Message { Quit, Byte(u8), Text(String) }
+
+let inbox = [Message::Quit, Message::Byte(7), Message::Text(String::from("hi"))];
+```
+
+A `Quit` has no data, and a `String` needs 24 bytes. How can they stand in the same array?
+
+## Predict
+
+```rust
+enum Signal { Quit, Num(u32) }
+```
+
+<Ask
+  ask="A u32 has 4 bytes. How many bytes does a Signal have?"
+  options={[
+    { text: '8', right: true, why: '4 bytes for the number, and 4 for the mark that says which variant it is.' },
+    { text: '4 for Num and 0 for Quit', why: 'All values of one type have the same size. Otherwise a variable could not hold first one and then the other.' },
+    { text: '4', why: 'Every pattern of 4 bytes is already a valid u32. There is no room left to say "this is a Quit".' },
+  ]}
+/>
+
+## Watch it run
+
+<Layout client:visible />
+
+Measured with Rust 1.100.1 on a 64-bit computer. The language does not promise these sizes, so another version may choose others.
+
+## The rule
+
+<Rule>
+An enum has room for its largest variant, and usually a mark that says which variant it is. All its values have the same size.
+</Rule>
+
+The mark is called a **tag**, or **discriminant**. A `match` reads it and then knows which arm to run.
+
+## When the mark is free
+
+Some types never use all their bit patterns. A `bool` has 1 byte with 256 patterns, and uses two: 0 and 1. A reference is never address 0. Such an unused pattern is a **niche**. The compiler can use it as the mark:
+
+| Type | Bytes | Inside `Option` |
+| --- | --- | --- |
+| `u8` | 1 | 2 |
+| `u32` | 4 | 8 |
+| `f64` | 8 | 16 |
+| `bool` | 1 | 1 |
+| `char` | 4 | 4 |
+| `&u8` | 8 | 8 |
+| `String` | 24 | 24 |
+
+For `&T`, this is a promise of the language: `Option<&T>` has the size of `&T`, and `None` is stored as address 0. So you get a pointer that may be missing, as in C. The difference is that you cannot forget the check.
+
+## One large variant
+
+Every value has the size of the largest variant. An enum with `Quit` and `Picture([u8; 10000])` needs more than 10000 bytes, also for a `Quit`. If you have many values and the large variant is rare, put its data on the heap with `Box`. Then the enum stores only a pointer. Section 11 explains `Box`.
+
+## Break it
+
+A list is either at its end, or it is a number and then another list:
+
+```rust
+enum List {
+    End,
+    Item(i32, List),
+}
+```
+
+```text
+error[E0072]: recursive type `List` has infinite size
+ --> main.rs:1:1
+  |
+1 | enum List {
+  | ^^^^^^^^^
+2 |     End,
+3 |     Item(i32, List),
+  |               ---- recursive without indirection
+  |
+help: insert some indirection (e.g., a `Box`, `Rc`, or `&`) to break the cycle
+  |
+3 |     Item(i32, Box<List>),
+  |               ++++    +
+```
+
+A `List` needs room for an `Item`, which needs room for a `List`, and so on without an end. *Indirection* means a pointer. It has 8 bytes, no matter how long the list behind it is.
+
+## Change it
+
+Measure it yourself:
+
+```rust
+println!("{}", size_of::<Option<u8>>());
+println!("{}", size_of::<Option<Option<bool>>>());
+```
+
+The first prints 2. The second prints 1: a `bool` has enough unused patterns for both levels.
+
+## Check
+
+<Ask
+  final
+  ask="Why does Option<&u8> need no extra byte, while Option<u8> does?"
+  options={[
+    { text: 'A reference is smaller than a u8', why: 'It is larger: 8 bytes against 1.' },
+    { text: 'None is never stored for references', why: 'It is stored, as address 0.' },
+    { text: 'A reference is never 0, but a u8 uses all its patterns', right: true, why: 'Address 0 is free to mean None. In a u8, all 256 patterns are already numbers.' },
+  ]}
+/>

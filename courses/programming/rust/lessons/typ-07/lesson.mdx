@@ -1,0 +1,175 @@
+---
+title: match
+question: How do you handle every case, and know that none is missing?
+description: Use Rust match with enums, numbers and guards, and let the compiler find the case you forgot.
+map:
+  - idea: Arms
+    points: ["`pattern => value`", "From top to bottom", "The first one that fits runs"]
+  - idea: Every case
+    points: ["A missing one is `E0004`", "`_` fits all that is left"]
+  - idea: Data
+    points: ["`Message::Write(text)` names what is inside"]
+  - idea: Guard
+    points: ["`n if n > 10`", "Does not count as covered"]
+  - idea: Value
+    points: ["All arms give the same type"]
+sources:
+  - { title: "The match control flow construct (The Rust book)", url: "https://doc.rust-lang.org/book/ch06-02-match.html" }
+  - { title: "Match expressions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/match-expr.html" }
+---
+import Arms from './Arms.svelte';
+
+## Problem
+
+A traffic light decides how long you wait:
+
+```rust
+enum Light { Red, Yellow, Green }
+```
+
+With `if` and `else`, you test one colour after the other. If you forget yellow, the program still runs, and does something wrong at the crossing. You want a form that knows the whole list.
+
+```rust
+fn wait(light: Light) -> u32 {
+    match light {
+        Light::Red => 30,
+        Light::Yellow => 3,
+        Light::Green => 0,
+    }
+}
+```
+
+`match` compares a value with one pattern after another. Each line is an **arm**: a pattern, `=>`, and the code for it.
+
+## Predict
+
+```rust
+let t = 15;
+let word = match t {
+    _ => "warm",
+    1..=20 => "cool",
+};
+```
+
+`1..=20` means 1 to 20, and `_` fits everything.
+
+<Ask
+  ask="What is word?"
+  options={[
+    { text: '"cool", because 1..=20 describes 15 better', why: 'Rust does not look for the best arm. It takes the first one that fits.' },
+    { text: '"warm"', right: true, why: 'The arms are tried from top to bottom, and _ fits at once. The second arm can never run.' },
+    { text: 'An error, because two arms fit', why: 'That is allowed. The order decides. You only get a warning here.' },
+  ]}
+/>
+
+## Watch it run
+
+<Arms client:visible />
+
+## The rule
+
+<Rule>
+The first arm that fits runs. Together, the arms must cover every possible value.
+</Rule>
+
+The official word for "covers every value" is **exhaustive**.
+
+## Get the data out
+
+A pattern can name the data of a variant. The names are variables inside the arm:
+
+```rust
+match m {
+    Message::Quit => println!("bye"),
+    Message::Move { x, y } => println!("to {x}, {y}"),
+    Message::Write(text) => println!("{text}"),
+}
+```
+
+That is the answer to the question from three lessons ago. `x` exists only in the arm in which `m` is a `Move`.
+
+`match` is an expression, like `if`. All arms give a value of the same type. If an arm needs more than one line, use a block with `{ }`.
+
+## Guards
+
+A **guard** is a condition after the pattern. The arm runs only if the pattern fits and the condition is true:
+
+```rust
+match seat {
+    Some(n) if n > 100 => println!("upper floor, {n}"),
+    Some(n) => println!("lower floor, {n}"),
+    None => println!("no seat"),
+}
+```
+
+The compiler does not check whether your guards cover everything. So the last arm of a group needs no guard. Otherwise you get an error with this line: `match arms with guards don't count towards exhaustivity`.
+
+## Break it
+
+Forget yellow:
+
+```text
+error[E0004]: non-exhaustive patterns: `Light::Yellow` not covered
+ --> main.rs:4:11
+  |
+4 |     match light {
+  |           ^^^^^ pattern `Light::Yellow` not covered
+  |
+note: `Light` defined here
+ --> main.rs:1:6
+  |
+1 | enum Light { Red, Yellow, Green }
+  |      ^^^^^        ------ not covered
+  = note: the matched value is of type `Light`
+```
+
+The error names the missing case. The best part comes later: when you add a variant to an enum, every `match` that needs a new arm is reported. With `_` as the last arm, you lose this help. For your own enums, write all variants when you can.
+
+The next mistake compiles. A name in a pattern is a **new** variable. It is not compared with the old one:
+
+```rust
+let max = 10;
+let n = 3;
+match n {
+    max => println!("full"),
+    _ => println!("room left"),
+}
+```
+
+This prints `full`. `max` in the arm fits every number. The compiler warns you:
+
+```text
+warning: unreachable pattern
+ --> main.rs:6:9
+  |
+5 |         max => println!("full"),
+  |         --- matches any value
+6 |         _ => println!("room left"),
+  |         ^ no value can reach this
+```
+
+To compare with a variable, use a guard: `n if n == max`.
+
+## Change it
+
+In the first code of this lesson, write `_ => 3` in place of `Light::Yellow => 3`. It works the same. Then add a variant `Broken` to the enum. The program compiles, and you wait 3 seconds at a broken light. Put the arm for yellow back, and the compiler asks you what `Broken` should do.
+
+## Check
+
+```rust
+match seat {
+    Some(n) if n > 10 => "back",
+    Some(n) if n <= 10 => "front",
+    None => "none",
+}
+```
+
+<Ask
+  final
+  ask="Does this compile? seat is an Option<i32>."
+  options={[
+    { text: 'Yes, every number is either above 10 or not', why: 'You can see that. The compiler does not work out conditions in guards.' },
+    { text: 'No, strings cannot be the value of an arm', why: 'They can. All arms give the same type here.' },
+    { text: 'No, the guards do not count as covering Some', right: true, why: 'Leave out the second guard: Some(n) => "front". Then everything is covered.' },
+  ]}
+/>

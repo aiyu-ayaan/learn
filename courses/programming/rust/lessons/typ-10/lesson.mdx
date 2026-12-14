@@ -1,0 +1,156 @@
+---
+title: Pattern syntax
+question: How exactly can a pattern describe a value?
+description: "Rust pattern syntax with examples: ranges, | for or, @ to name a value, .. for the rest, and slices."
+map:
+  - idea: Values
+    points: ["`3`", "`1 | 3 | 7`: one of these", "`1..=5`: a range"]
+  - idea: Ignore
+    points: ["`_`: one part", "`..`: all the rest"]
+  - idea: Name and test
+    points: ["`n @ 1..=5`"]
+  - idea: Lists
+    points: ["`[a, b]`: exactly two", "`[first, ..]`: at least one", "`rest @ ..`: the rest as a slice"]
+  - idea: Inside each other
+    points: ["`Some((x, 0))`"]
+sources:
+  - { title: "Pattern syntax (The Rust book)", url: "https://doc.rust-lang.org/book/ch19-03-pattern-syntax.html" }
+  - { title: "Patterns (The Rust Reference)", url: "https://doc.rust-lang.org/reference/patterns.html" }
+---
+import Patterns from './Patterns.svelte';
+
+## Problem
+
+A program gets its commands as a list of words: `["add", "milk"]`, `["list"]`, or `["move", "3", "1"]`. With `if`, you check the length first, then the first word, then take out the others. One wrong position, and the program panics.
+
+A pattern says all of it at once:
+
+```rust
+match words {
+    ["list"] => println!("show all"),
+    ["add", item] => println!("add {item}"),
+    ["move", from, to] => println!("from {from} to {to}"),
+    _ => println!("I do not know this command"),
+}
+```
+
+## Predict
+
+```rust
+match numbers {
+    [first, .., last] => println!("{first} {last}"),
+    _ => println!("other"),
+}
+```
+
+`..` stands for any number of items.
+
+<Ask
+  ask="numbers is [10]. What is printed?"
+  options={[
+    { text: '10 10', why: 'One item cannot fill two places. first and last are two different items.' },
+    { text: '10, and then the program panics', why: 'A pattern never reads outside the list. If it does not fit, the next arm is tried.' },
+    { text: 'other', right: true, why: 'The pattern needs at least two items. .. may stand for none, but first and last may not.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a pattern, and see which values fit and which names you get.
+
+<Patterns client:visible />
+
+## The rule
+
+<Rule>
+A pattern looks like the value it describes. Plain names take a part, `_` and `..` ignore parts, and everything else is a test.
+</Rule>
+
+## In structs
+
+Name the fields you need, and use `..` for the others. After a colon comes a pattern for the field:
+
+```rust
+match point {
+    Point { x: 0, .. } => println!("on the vertical line"),
+    Point { x, y: 0 } => println!("on the horizontal line, at {x}"),
+    Point { x, y } => println!("{x}, {y}"),
+}
+```
+
+## _ and _name
+
+`_` takes nothing. `_name` is a normal variable that does not cause a warning. The difference matters for a `String`:
+
+| Pattern | What happens to the `String` |
+| --- | --- |
+| `Some(_)` | It stays where it is |
+| `Some(_name)` | It moves into `_name` |
+
+## Break it
+
+With `|`, every side must give the same names:
+
+```rust
+match pair {
+    (x, 0) | (0, y) => println!("on a line"),
+    _ => println!("somewhere"),
+}
+```
+
+```text
+error[E0408]: variable `y` is not bound in all patterns
+ --> main.rs:4:9
+  |
+4 |         (x, 0) | (0, y) => println!("on a line"),
+  |         ^^^^^^       - variable not in all patterns
+  |         |
+  |         pattern doesn't bind `y`
+```
+
+If the left side fits, what would `y` be? *Bind* means: give a value to a name. Use the same name on both sides: `(n, 0) | (0, n)`.
+
+A list pattern works for arrays and slices. A `Vec` needs one more step:
+
+```text
+error[E0529]: expected an array or slice, found `Vec<{integer}>`
+ --> main.rs:4:9
+  |
+4 |         [first, ..] => println!("{first}"),
+  |         ^^^^^^^^^^^ pattern cannot match with input type `Vec<{integer}>`
+  |
+help: consider slicing here
+  |
+3 |     match v[..] {
+  |            ++++
+```
+
+`match v.as_slice()` does the same, and lends the list without moving anything out.
+
+## Change it
+
+Write a function that adds up a list, with only two arms:
+
+```rust
+fn sum(list: &[i32]) -> i32 {
+    match list {
+        [] => 0,
+        [first, rest @ ..] => first + sum(rest),
+    }
+}
+```
+
+`sum(&[1, 2, 3])` gives 6. Remove the arm for `[]`. The error `E0004` names the missing pattern: `&[]`.
+
+## Check
+
+<Ask
+  final
+  code
+  ask="You want to accept the ages 13 to 19 and use the number afterwards. Which arm fits?"
+  options={[
+    { text: 'age @ 13..=19 => println!("{age}")', right: true, why: 'The range is the test, and age @ gives the number a name.' },
+    { text: 'age | 13..=19 => println!("{age}")', why: '| means or. The right side gives no value for age, so this is an error.' },
+    { text: '13..=19 => println!("{age}")', why: 'The test is right, but there is no variable age.' },
+  ]}
+/>
