@@ -1,0 +1,117 @@
+# TODO
+
+Status on 2026-12-14: research finished, development not started. Documents: [docs/README.md](docs/README.md).
+
+## Decisions needed from you
+
+Development waits for these.
+
+- [ ] **Where Rust is used.** Proposed: Rust for build tools and the later API, Astro and Svelte for the interface. The alternative is an all-Rust interface with Leptos.
+- [ ] **Role of HyperFrames.** You asked for animation with HyperFrames. Proposed: use it for about 29 short clips, and Svelte for every animation the learner controls. Each live HyperFrames player is an iframe with about 283 KB of runtime, and it plays a timeline instead of tracking program state. The alternative is live HyperFrames players on trace lessons too.
+- [ ] **Running code.** Proposed: the official Rust Playground at launch, our own runner later.
+- [ ] **Visual direction.** Proposed: paper on a cutting mat. Approve it from mockups in phase 0.
+- [ ] **First release.** Proposed: units 0 to 4 (62 lessons), released one unit at a time.
+- [ ] **Name and domain.** Not chosen.
+- [x] **GitHub repository.** Private repository `aiyu-ayaan/learn`. Phases are tracked on the dev board.
+
+## Research (done)
+
+- [x] How people learn from visualisation, and what makes Rust hard
+- [x] Existing products
+- [x] Sources of memory traces
+- [x] Options for running Rust code
+- [x] Frontend framework
+- [x] Where HyperFrames fits
+- [x] Full curriculum, checked against seven official books (see [coverage](docs/05-coverage.md) for limits)
+- [x] Progress storage and path to accounts
+- [x] Learning template and visual proposal
+
+## Phase 0: Prove the risky parts
+
+Small throwaway experiments. Each one ends with a written result in `docs/`.
+
+- [ ] Run Aquascope on 15 real lesson snippets. Record which ones work. If fewer than 10 work, plan for mostly hand-written traces
+- [ ] Draw one trace (`own-03`) in Svelte on desktop and phone
+- [ ] Render one 30-second HyperFrames clip in the same visual style. Note the time it took and the file size
+- [ ] Mock up the home page, a lesson and the course map with `/frontend-design:frontend-design`
+- [ ] Ask the Rust Playground maintainers whether this use is welcome
+- [ ] Update local Rust from 1.99.1 to the current stable release
+
+**Done when:** the trace approach is confirmed and you have approved the mockups.
+
+## Phase 1: Five pilot lessons
+
+- [ ] Site skeleton, lesson layout, fonts and colours
+- [ ] `cargo xtask content`: lesson check, snippet tests, real compiler errors
+- [ ] Trace format, recorder and player
+- [ ] Check components and the code editor with Run
+- [ ] Progress in `localStorage`, with upgrade, backup and export
+- [ ] CI: snippets, site tests, accessibility, size budget
+- [ ] Lessons: `fnd-04`, `own-01`, `own-02`, `own-03`, `own-08`
+- [ ] Test with five learners. Compare answers before and after
+- [ ] Record how long each lesson took, then plan the rest from that number
+
+**Done when:** five learners finished the pilots and the lesson template is fixed.
+
+## Phase 2: First public release
+
+- [ ] Unit 0: Foundations (7)
+- [ ] Unit 1: Getting started (7)
+- [ ] Unit 2: Language basics (19)
+- [ ] Unit 3: Ownership and borrowing (16)
+- [ ] Unit 4: Structs, enums and patterns (13)
+- [ ] First four HyperFrames clips
+- [ ] Home page, course map, search
+- [ ] Hosting, domain, privacy page
+
+**Done when:** units 0 to 4 are public and pass all checks.
+
+## Phase 3: Complete the course
+
+Core:
+
+- [ ] Unit 5: Modules, crates and Cargo (17)
+- [ ] Unit 6: Collections and text (11)
+- [ ] Unit 7: Error handling (8)
+- [ ] Unit 8: Generics and traits (19)
+- [ ] Unit 9: Lifetimes (9)
+
+Intermediate:
+
+- [ ] Unit 10: Closures and iterators (10)
+- [ ] Unit 11: Smart pointers (11)
+- [ ] Unit 12: Testing and diagnosis (8)
+- [ ] Unit 13: Files, processes and networks (10)
+
+Advanced:
+
+- [ ] Unit 14: Threads (14)
+- [ ] Unit 15: Async (16)
+- [ ] Unit 16: Macros (9)
+- [ ] Unit 17: Unsafe and low level (17)
+- [ ] Unit 18: Advanced language and design (12)
+- [ ] Unit 19: Capstones (7)
+
+Phase 4 can start any time after phase 2.
+
+## Phase 4: Accounts
+
+- [ ] Axum API with SQLite
+- [ ] GitHub login and server sessions
+- [ ] Merge local progress at first login, with tests for repeated merges
+- [ ] Data export and account deletion
+- [ ] Security review before release
+
+## Phase 5: Own code runner
+
+- [ ] Isolated runner on a separate machine, with strict limits
+- [ ] Memory traces for code the learner writes
+- [ ] Security review before release
+
+## Every Rust release (six weeks)
+
+Next: 1.101, due 2026-12-24.
+
+- [ ] Run all snippets on the new version
+- [ ] Read the release notes and update [docs/05-coverage.md](docs/05-coverage.md)
+- [ ] Compare the official book outlines for new sections
