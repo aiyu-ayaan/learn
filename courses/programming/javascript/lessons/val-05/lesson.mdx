@@ -1,0 +1,109 @@
+---
+title: Equality
+question: Why do two equal objects compare as different?
+description: "Compare values in JavaScript with ===, == and Object.is, and learn why two equal objects are not equal."
+map:
+  - idea: "`===`"
+    points: ["Your normal choice", "No conversion"]
+  - idea: "`==`"
+    points: ["Converts first", "Useful only for `x == null`"]
+  - idea: Objects
+    points: ["Compared by reference", "Same contents is not enough"]
+  - idea: "`NaN`"
+    points: ["Not equal to itself", "`Number.isNaN`"]
+sources:
+  - { title: "Equality comparisons and sameness (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Equality_comparisons_and_sameness" }
+  - { title: "Object.is (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/is" }
+---
+import Pairs from '../../../Pairs.svelte';
+
+## Problem
+
+You look for a point in a list, and you know that it is there. The comparison still says `false`:
+
+```js
+console.log({ n: 1 } === { n: 1 });
+```
+
+Somewhere else, `0 == ''` says `true`, although a number and a text have little in common.
+
+## Predict
+
+<Ask
+  ask="What does { n: 1 } === { n: 1 } give?"
+  options={[
+    { text: 'true, because the contents are equal', why: 'For objects, JavaScript does not look at the contents.' },
+    { text: 'An error, because objects cannot be compared', why: 'They can be compared. The question is only: is it the same object?' },
+    { text: 'false, because they are two objects', right: true, why: 'Each pair of braces makes a new object, and === compares references.' },
+  ]}
+/>
+
+## Watch it run
+
+<Pairs client:visible pairs={[
+  { name: '{ n: 1 } twice', same: false, rows: [['a === b', 'false'], ['a == b', 'false']], say: 'Two objects. Both operators compare the references.' },
+  { name: 'b = a', same: true, rows: [['a === b', 'true'], ['a == b', 'true']], say: 'Two variables, one object.' },
+  { name: "1 and '1'", same: false, rows: [['1 === "1"', 'false'], ['1 == "1"', 'true']], say: '== makes a number from the text first. === does not convert, so different types are never equal.' },
+  { name: "0 and ''", same: false, rows: [['0 === ""', 'false'], ['0 == ""', 'true']], say: 'An empty text becomes the number 0. This is why == causes surprises.' },
+  { name: 'null and undefined', same: false, rows: [['null === undefined', 'false'], ['null == undefined', 'true']], say: 'With ==, these two are equal to each other and to nothing else.' },
+  { name: 'NaN twice', same: false, rows: [['NaN === NaN', 'false'], ['Object.is(NaN, NaN)', 'true']], say: 'NaN means "not a number". By definition it is not equal to itself.' },
+]} />
+
+## The rule
+
+<Rule>
+Write `===`. It compares primitives by value and objects by reference, and it never converts.
+</Rule>
+
+## The one good use of ==
+
+`x == null` is true for `null` and for `undefined`, and for nothing else. So it asks "is there no value?" in one short test. Many teams allow `==` only here.
+
+## Comparing contents
+
+JavaScript has no built-in operator that compares the contents of two objects. Choose one of these:
+
+- Compare the parts that matter: `a.id === b.id`.
+- In tests, use the function of your test tool, such as `assert.deepStrictEqual` in Node.
+
+Comparing with `JSON.stringify` looks clever, but the order of the properties counts:
+
+```js
+const a = JSON.stringify({ a: 1, b: 2 });
+const b = JSON.stringify({ b: 2, a: 1 });
+console.log(a === b);
+```
+
+This prints `false`.
+
+## Break it
+
+Search for `NaN` in a list:
+
+```js
+console.log([NaN].indexOf(NaN));
+console.log([NaN].includes(NaN));
+```
+
+```text
+-1
+true
+```
+
+`indexOf` uses `===`, so it never finds `NaN`. `includes` was added later, and does find it. To test one value, use `Number.isNaN(x)`.
+
+## Change it
+
+Try `'' == false`, then `'0' == false`, then `[] == false`. All three print `true`. With `===`, all three print `false`.
+
+## Check
+
+<Ask
+  final
+  ask="users is an array of objects. How do you find the user with the same id as me?"
+  options={[
+    { text: 'users.includes(me)', code: true, why: 'This finds only the very same object, not another one with the same id.' },
+    { text: 'users.find((u) => u.id === me.id)', code: true, right: true, why: 'It compares a primitive, the id, by value.' },
+    { text: 'users.find((u) => u == me)', code: true, why: 'For two objects, == compares references, exactly like ===.' },
+  ]}
+/>

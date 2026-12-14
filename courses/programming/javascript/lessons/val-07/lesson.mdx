@@ -1,0 +1,94 @@
+---
+title: Shallow and deep copies
+question: You copied with three dots. Why does the original change?
+description: "Copy JavaScript objects with spread or structuredClone, and know which parts of the copy are still shared."
+map:
+  - idea: Shallow
+    points: ["`{ ...a }`, `[...a]`, `slice()`", "One level is new", "Inner objects are shared"]
+  - idea: Deep
+    points: ["`structuredClone(a)`", "Everything is new"]
+  - idea: Limits
+    points: ["No functions", "Instances lose their class"]
+sources:
+  - { title: "structuredClone (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/structuredClone" }
+  - { title: "Spread syntax (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Spread_syntax" }
+  - { title: "Shallow copy (MDN)", url: "https://developer.mozilla.org/en-US/docs/Glossary/Shallow_copy" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A form edits a copy of the user, made with `{ ...user }`. When the visitor presses Cancel, the name is as before. The street is not: the change went into the original.
+
+```js
+const user = { name: 'Ana', address: { street: 'Main Road' } };
+```
+
+## Predict
+
+<Ask
+  ask="const b = { ...a }, where a has an inner object. How many inner objects exist now?"
+  options={[
+    { text: 'One, shared by a and b', right: true, why: 'The three dots copy the reference to it, not the object.' },
+    { text: 'Two, one for each', why: 'That would be a deep copy. Spread copies one level.' },
+    { text: 'None in b, only a has it', why: 'b has the property inner too. It leads to the same object.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="One level or all levels" choose="Choose a copy" focus={1} />
+
+## The rule
+
+<Rule>
+Spread copies one level. Objects inside are shared. `structuredClone` copies every level.
+</Rule>
+
+## Often you need neither
+
+If you change one inner value, copy only the way to it:
+
+```js
+const next = { ...user, address: { ...user.address, street: 'Side Road' } };
+```
+
+The outer object and the address are new. Everything else is shared, and that is fine as long as nobody changes it. Libraries such as React expect you to work like this.
+
+## What about JSON?
+
+In old code you see `JSON.parse(JSON.stringify(a))`. It makes a deep copy, but it damages some values:
+
+| Value | After JSON | After `structuredClone` |
+| --- | --- | --- |
+| A `Date` | a text | a `Date` |
+| `undefined` | the property is gone | `undefined` |
+| `NaN` | `null` | `NaN` |
+
+## Break it
+
+```js
+structuredClone({ f: () => 1 });
+```
+
+```text
+DOMException [DataCloneError]: () => 1 could not be cloned.
+```
+
+A function cannot be cloned. An instance of your own class can, but the result is a plain object without your methods. For such objects, write a method `copy()` yourself.
+
+## Change it
+
+Use `structuredClone` on an array: `structuredClone([[1], [2]])`. It works for arrays, maps, sets and dates too.
+
+## Check
+
+<Ask
+  final
+  ask="const copy = [...rows], where rows is an array of arrays. Which line also changes rows?"
+  options={[
+    { text: 'copy.push([3]);', code: true, why: 'This changes the new outer array only.' },
+    { text: 'copy[0] = [9];', code: true, why: 'This replaces a reference in the new outer array. rows keeps the old one.' },
+    { text: 'copy[0].push(9);', code: true, right: true, why: 'copy[0] and rows[0] lead to the same inner array.' },
+  ]}
+/>

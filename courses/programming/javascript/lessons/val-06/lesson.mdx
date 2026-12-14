@@ -1,0 +1,100 @@
+---
+title: Passing arguments
+question: Can a function change the variable that you pass?
+description: "See how JavaScript passes arguments: the value is copied, and for an object that value is a reference."
+map:
+  - idea: The call
+    points: ["Copies what the variable holds", "Into the parameter"]
+  - idea: Visible outside
+    points: ["Changing the object", "`items.push(3)`"]
+  - idea: Not visible
+    points: ["Assigning the parameter", "`items = [9]`"]
+  - idea: Good habit
+    points: ["Return a new value", "Leave the argument alone"]
+sources:
+  - { title: "Functions: passing arguments (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions#passing_arguments" }
+  - { title: "Functions guide (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Functions" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A function should raise a price. You pass the variable, the function adds 1, and the price is the same as before. Another function sorts an array that you pass, and your array is in another order afterwards.
+
+## Predict
+
+```js
+function replace(items) {
+  items = [9];
+}
+const nums = [1, 2];
+replace(nums);
+console.log(nums);
+```
+
+<Ask
+  ask="What is printed?"
+  options={[
+    { text: '[ 9 ]', why: 'The assignment changes only the parameter. nums is another variable.' },
+    { text: 'An error, because nums is a const', why: 'Nobody assigns nums. items is a variable of its own, and may be assigned.' },
+    { text: '[ 1, 2 ]', right: true, why: 'items got a new reference. nums still holds the old one.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Into a function" choose="What does the function do?" focus={2} />
+
+## The rule
+
+<Rule>
+A call copies what the variable holds into the parameter. A function can change an object through this copy, but never your variable.
+</Rule>
+
+## Return what is new
+
+A function that calculates something should return it:
+
+```js
+function raised(price) {
+  return price + 1;
+}
+price = raised(price);
+```
+
+The last line shows the reader that `price` changes. For arrays, return a new one too: `return [...items, 3];`. Then the caller decides what to do with it.
+
+If your function must change its argument, say it in the name, such as `sortInPlace`.
+
+## Break it
+
+Call a function without its argument:
+
+```js
+function show(user) {
+  console.log(user.name);
+}
+show();
+```
+
+```text
+TypeError: Cannot read properties of undefined (reading 'name')
+```
+
+JavaScript does not complain about the missing argument. The parameter is `undefined`, and the error comes one step later, when you ask `undefined` for a name. When you see this message, look at what was passed.
+
+## Change it
+
+In `replace`, write `items.length = 0; items.push(9);`. Now `nums` is `[ 9 ]`. These two lines change the array itself.
+
+## Check
+
+<Ask
+  final
+  ask="function rename(user) { user.name = 'Bo'; } You call it with const me = { name: 'Ana' }. What is me.name?"
+  options={[
+    { text: "'Ana', because me is a const", why: 'const protects the variable me. The object behind it can change.' },
+    { text: "'Bo'", right: true, why: 'The parameter holds a reference to your object, and the function changes that object.' },
+    { text: "'Ana', because the function has its own copy", why: 'It has its own copy of the reference. There is still only one object.' },
+  ]}
+/>

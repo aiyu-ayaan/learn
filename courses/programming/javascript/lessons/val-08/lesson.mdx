@@ -1,0 +1,82 @@
+---
+title: Garbage collection
+question: You never free memory. Who does it?
+description: "See how JavaScript decides which objects to free: reachability, circles, and what keeps memory in use."
+map:
+  - idea: Reachable
+    points: ["Some way leads there", "From a variable in use"]
+  - idea: Not reachable
+    points: ["Freed at some later time", "A circle does not help"]
+  - idea: Leaks
+    points: ["Forgotten lists and maps", "Timers and event listeners"]
+sources:
+  - { title: "Memory management (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Memory_management" }
+---
+import Reach from '../../../Reach.svelte';
+
+## Problem
+
+A page shows messages, and stays open all day. In the morning it is quick. In the evening it is slow, and the browser says that the page uses a lot of memory. You never asked for memory, so how can you have too much?
+
+## Predict
+
+<Ask
+  ask="Two objects refer to each other. No variable leads to them any more. What happens?"
+  options={[
+    { text: 'They stay for ever, because each one is still used', why: 'Being used by an object that nobody can reach does not count.' },
+    { text: 'The browser frees them at some time', right: true, why: 'What counts is whether your program can still reach them. It cannot.' },
+    { text: 'They are freed in the same moment', why: 'The engine decides when it cleans up. You cannot know the moment.' },
+  ]}
+/>
+
+## Watch it run
+
+Let X and Y refer to each other, then switch off both variables.
+
+<Reach client:visible mode="reach" />
+
+## The rule
+
+<Rule>
+An object stays in memory as long as your program can reach it from a variable. Everything else is freed later by the **garbage collector**.
+</Rule>
+
+The collector starts at what is certainly in use: global variables, and the variables of running functions. It follows every reference. What it never meets is garbage.
+
+## What keeps an object alive
+
+So a **leak** in JavaScript is an object that you do not need, but can still reach. The usual ways there:
+
+- A global array or `Map` that only grows.
+- A timer from `setInterval` that nobody stops. Its function keeps everything that it uses.
+- An event listener on something that stays, such as `window`.
+
+## Break it
+
+```js
+const seen = [];
+function onMessage(message) {
+  seen.push(message);
+  show(message);
+}
+```
+
+There is no error. Each message stays reachable through `seen`, so none is ever freed. This is the page from the beginning. Keep only what you need, for example the last hundred: `if (seen.length > 100) seen.shift();`.
+
+In the browser, open the developer tools and look at the panel called Memory. Take two snapshots, some minutes apart, and compare them.
+
+## Change it
+
+You do not have to write `x = null` at the end of a function. Its variables go away by themselves. It is useful only for a variable that lives long and holds something large.
+
+## Check
+
+<Ask
+  final
+  ask="let big = makeBigObject(); const list = [big]; big = null; Can the object be freed now?"
+  options={[
+    { text: 'No, list still leads to it', right: true, why: 'The variable big is empty, but the array holds another reference.' },
+    { text: 'Yes, null deletes the object', why: 'null only replaces the reference in this one variable.' },
+    { text: 'Yes, because a const array does not count', why: 'const says nothing about memory. Every reachable reference counts.' },
+  ]}
+/>
