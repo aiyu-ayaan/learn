@@ -181,7 +181,8 @@
     <p>{trace.caveat}</p>
     <details>
       <summary>Read every step as a table</summary>
-      <div class="scroll">
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div class="scroll" role="region" aria-label="Every step" tabindex="0">
         <table>
           <thead><tr><th>Line</th><th>What happens</th><th>Stack</th><th>Heap</th></tr></thead>
           <tbody>
@@ -211,13 +212,13 @@
   input[type='radio'] { position: absolute; opacity: 0; pointer-events: none; }
 
   .code { padding: 1.1rem 0; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; }
-  ol { list-style: none; margin: 0; padding: 0; counter-reset: line; overflow-x: auto; }
-  li { counter-increment: line; display: flex; padding: 0.2rem 1rem 0.2rem 0; white-space: pre; min-width: max-content; }
-  li::before { content: counter(line); width: 2.8rem; padding-right: 1rem; text-align: right; color: var(--soft); font: 0.9rem/1.8 var(--code); }
-  li.now { background: color-mix(in oklab, var(--tint, var(--course, #4a4d57)) 55%, #15161a); }
+  ol { list-style: none; margin: 0; padding: 0; counter-reset: line; }
+  li { counter-increment: line; display: flex; padding: 0.2rem 1rem 0.2rem 0; white-space: pre-wrap; }
+  li::before { content: counter(line); flex: none; width: 2.8rem; padding-right: 1rem; text-align: right; color: var(--soft); font: 0.9rem/1.8 var(--code); }
+  li.now { background: color-mix(in oklab, var(--tint, var(--course, #4a4d57)) 45%, #15161a); }
   li.now::before { color: #fff; content: '\25B8  ' counter(line); white-space: pre; }
-  li code { font-size: 1rem; }
-  li i { color: var(--string); font-style: normal; } li em { color: var(--soft); }
+  li code { font-size: 1rem; min-width: 0; overflow-wrap: anywhere; }
+  li i { color: var(--string); font-style: normal; } li em { color: var(--soft); } li.now :is(i, em) { color: inherit; }
   .name { border-radius: 2px; }
   .hot { outline: 2px solid var(--focus); outline-offset: 1px; }
   .output { padding: 0 1rem 0 2.8rem; font-size: 1rem; min-height: 1.6em; white-space: pre-wrap; }
@@ -270,7 +271,7 @@
   input[type='range'] { flex: 1 1 7rem; min-width: 6rem; max-width: 16rem; height: 2.75rem; margin: 0 0.5rem; accent-color: var(--ink); }
   .count { font-variant-numeric: tabular-nums; }
 
-  .under { font-size: 1rem; color: var(--soft); margin-top: 0.75rem; display: grid; gap: 0.25rem; }
+  .under { font-size: 1rem; color: var(--soft); margin-top: 0.75rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
   summary { cursor: pointer; padding-block: 0.4rem; width: fit-content; }
   .scroll { overflow-x: auto; }
   table { border-collapse: collapse; color: var(--ink); min-width: 44rem; }

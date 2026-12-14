@@ -30,7 +30,7 @@ const includes = [
     <aside aria-label="About this course">
       <div class="thumb"><Cover {course} untitled /></div>
       <p class="caption">What <code>b = a</code> does to memory in {data.title}.</p>
-      {first && <a class="button" href={`/${slug}/${first.id}`} data-continue={slug}>Start the course</a>}
+      {first && <a class="button" href={`/${slug}/${first.id}`} data-continue={slug}>{first === lessons[0] ? 'Start the course' : 'Read the first ready lesson'}</a>}
       <a class="button quiet" href={`/${slug}/map`}><Icon name="map" />Mind map</a>
       <div class="progress" data-course-progress={slug} data-when-started hidden>
         <p><span data-count>0</span> of {ready.size} ready lessons completed</p>

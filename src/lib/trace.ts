@@ -65,10 +65,13 @@ export function describe(step: Step): { stack: string; heap: string } {
 }
 
 /**
- * Cover trace for languages where `b = a` gives one value a second name.
+ * Trace for languages where `b = a` gives one value a second name.
  * The program has four lines: make a, assign b, change b, print a.
  */
 export function aliased(o: {
+  label?: string;
+  /** Line 2 makes a separate copy instead. */
+  copy?: boolean;
   source: string;
   output: string;
   caveat: string;
@@ -80,21 +83,24 @@ export function aliased(o: {
   rest?: Field[];
   notes: [string, string, string, string];
 }): Trace {
-  const variable = (name: string): Local => ({
+  const variable = (name: string, alloc: string): Local => ({
     id: name, name, type: '', state: 'live',
-    fields: [{ name: o.pointer, bytes: 8, to: { alloc: 'A' }, via: 'shared' }, ...(o.rest ?? [])],
+    fields: [{ name: o.pointer, bytes: 8, to: { alloc }, via: 'shared' }, ...(o.rest ?? [])],
   });
-  const a = variable('a');
-  const b = variable('b');
+  const a = variable('a', 'A');
+  const b = variable('b', o.copy ? 'B' : 'A');
+  const letters = (id: string, first: string, copiedFrom?: string): Allocation => ({
+    id, state: 'live', copiedFrom, cells: [first, 'i'].map((text) => ({ bytes: o.letter, text })),
+  });
   const step = (line: number, locals: Local[], first: string, output?: string): Step => ({
     line, frames: [{ name: 'main', locals }], note: o.notes[line - 1], output,
-    heap: [{ id: 'A', state: 'live', cells: [first, 'i'].map((text) => ({ bytes: o.letter, text })) }],
+    heap: !o.copy ? [letters('A', first)] : line === 1 ? [letters('A', 'h')] : [letters('A', 'h'), letters('B', first, line === 2 ? 'A' : undefined)],
   });
   return {
-    version: 1, origin: 'authored', label: 'b = a', source: o.source, caveat: o.caveat,
+    version: 1, origin: 'authored', label: o.label ?? 'b = a', source: o.source, caveat: o.caveat,
     steps: [
       step(1, [a], 'h'),
-      step(2, [a, { ...b, copiedFrom: 'a' }], 'h'),
+      step(2, [a, o.copy ? b : { ...b, copiedFrom: 'a' }], 'h'),
       step(3, [a, b], 'H'),
       step(4, [a, b], 'H', o.output),
     ],

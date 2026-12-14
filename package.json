@@ -7,7 +7,7 @@
     "build": "astro check && astro build",
     "preview": "astro preview",
     "test": "node --test src/lib/*.test.ts",
-    "verify:covers": "node tools/verify-covers.mjs"
+    "verify:traces": "node tools/verify-traces.mjs"
   },
   "dependencies": {
     "@astrojs/mdx": "^8.2.0",
