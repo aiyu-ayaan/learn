@@ -1,0 +1,30 @@
+title: C++
+tagline: Decide when a value is copied, moved or destroyed.
+description: "Modern C++, taught through the life of an object: how it is made, copied, moved and destroyed. Low-level control comes after the safe defaults."
+order: 5
+colour: "#5140a8"
+ink: light
+outcomes:
+  - "Say when an object is copied, moved and destroyed"
+  - "Own memory with smart pointers and scope, not with delete"
+  - "Choose containers and algorithms by cost"
+  - "Write templates with constraints that give readable errors"
+  - "Recognise undefined behaviour, and find it with tools"
+  - "Share data between threads without races"
+  - "Build, test and profile a multi-file project"
+requirements:
+  - "A computer with a C++20 compiler. Section 0 helps you choose one"
+  - "No programming experience, but expect more detail than in other languages"
+starts:
+  - who: I have never programmed
+    advice: "Take sections 0 to 4 in order. Take your time in section 2."
+    section: 0
+  - who: I know C or an older C++
+    advice: "Start at classes and lifetime, then smart pointers."
+    section: 3
+stages:
+  - { title: Core, note: "Take these in order.", from: 0, to: 6 }
+  - { title: Intermediate, note: "Templates first. The rest in any order.", from: 7, to: 9 }
+  - { title: Advanced, note: "Take these in any order. Finish with a capstone.", from: 10, to: 12 }
+sources:
+  - { title: C++ reference, url: "https://en.cppreference.com/" }

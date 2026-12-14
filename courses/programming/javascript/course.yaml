@@ -1,0 +1,30 @@
+title: JavaScript
+tagline: Follow values through functions, closures and the event loop.
+description: "Values and references first, then functions, objects and the event loop. After that: the browser, TypeScript and Node."
+order: 3
+colour: "#f2c522"
+ink: dark
+outcomes:
+  - "Tell a shared object from a separate copy"
+  - "Explain what a closure keeps alive, and what this refers to"
+  - "Predict the order in which async code runs"
+  - "Build accessible pages that respond to people"
+  - "Cancel work and avoid out-of-order responses"
+  - "Add types with TypeScript, and check data at the border"
+  - "Write and test a small server in Node"
+requirements:
+  - "A computer with a current browser"
+  - "No programming experience"
+starts:
+  - who: I have never programmed
+    advice: "Take sections 0 to 5 in order, and do every project."
+    section: 0
+  - who: I know another language
+    advice: "Read values and references, then functions and scope."
+    section: 1
+stages:
+  - { title: Core, note: "Take these in order.", from: 0, to: 6 }
+  - { title: Intermediate, note: "The browser needs asynchronous JavaScript.", from: 7, to: 10 }
+  - { title: Advanced, note: "Take these in any order. Finish with a capstone.", from: 11, to: 13 }
+sources:
+  - { title: JavaScript Guide on MDN, url: "https://developer.mozilla.org/docs/Web/JavaScript/Guide" }

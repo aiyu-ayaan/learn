@@ -1,0 +1,30 @@
+title: Go
+tagline: Know when a slice is shared, and when it is not.
+description: "Go copies every value, yet slices and maps share. This course draws that difference first, then builds up to goroutines, servers and profiling."
+order: 4
+colour: "#0b7285"
+ink: light
+outcomes:
+  - "Know when a slice, map or pointer shares data"
+  - "Design small interfaces and useful zero values"
+  - "Return, wrap and inspect errors"
+  - "Start goroutines that always stop"
+  - "Find data races, deadlocks and leaks"
+  - "Build an HTTP service that shuts down cleanly"
+  - "Profile a program and reduce its allocations"
+requirements:
+  - "A computer with Windows, macOS or Linux"
+  - "Some programming in any language helps, but is not required"
+starts:
+  - who: I have never programmed
+    advice: "Take sections 0 to 6 in order, and do every project."
+    section: 0
+  - who: I know another language
+    advice: "Skim the basics, then slow down at values, pointers and slices."
+    section: 2
+stages:
+  - { title: Core, note: "Take these in order.", from: 0, to: 5 }
+  - { title: Intermediate, note: "Goroutines need interfaces and errors.", from: 6, to: 10 }
+  - { title: Advanced, note: "Measure before you use these.", from: 11, to: 12 }
+sources:
+  - { title: Effective Go, url: "https://go.dev/doc/effective_go" }

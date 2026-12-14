@@ -1,0 +1,30 @@
+title: Python
+tagline: See which names share a value before one of them changes it.
+description: "Start by running one line, and finish by writing your own interpreter. Names, objects and references come early, because most Python surprises start there."
+order: 2
+colour: "#1f5fa8"
+ink: light
+outcomes:
+  - "Say which names share an object, and what a change will do to each"
+  - "Choose between a list, tuple, dict and set by what it costs"
+  - "Write functions, closures, decorators and generators"
+  - "Design classes that behave like built-in types"
+  - "Raise, catch and clean up after errors"
+  - "Organise, type-check and test a real project"
+  - "Pick threads, processes or async for a job"
+requirements:
+  - "A computer with Windows, macOS or Linux"
+  - "No programming experience"
+starts:
+  - who: I have never programmed
+    advice: "Take sections 0 to 5 in order, and do every project."
+    section: 0
+  - who: I know another language
+    advice: "Run the tools, then go to names and objects. They work differently here."
+    section: 1
+stages:
+  - { title: Core, note: "Take these in order.", from: 0, to: 5 }
+  - { title: Intermediate, note: "Iterators before classes. The rest in any order.", from: 6, to: 11 }
+  - { title: Advanced, note: "Concurrency needs generators. Inside Python needs classes.", from: 12, to: 14 }
+sources:
+  - { title: The Python Tutorial, url: "https://docs.python.org/3/tutorial/" }

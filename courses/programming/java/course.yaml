@@ -1,0 +1,30 @@
+title: Java
+tagline: Tell a reference from the object it points to.
+description: "From one small file to a service in production. References and objects come first, and modern Java is used throughout: records, sealed types and virtual threads."
+order: 6
+colour: "#a3263f"
+ink: light
+outcomes:
+  - "Tell a reference from the object it points to"
+  - "Write types with correct equals and hashCode"
+  - "Model data with records, enums and sealed types"
+  - "Process data with collections and streams"
+  - "Handle errors and always close resources"
+  - "Share state between threads, and use virtual threads"
+  - "Test, package and run a small service"
+requirements:
+  - "A computer with Windows, macOS or Linux"
+  - "No programming experience"
+starts:
+  - who: I have never programmed
+    advice: "Take sections 0 to 6 in order, and do every project."
+    section: 0
+  - who: I know another language
+    advice: "Skim the basics, then read objects and references."
+    section: 2
+stages:
+  - { title: Core, note: "Take these in order.", from: 0, to: 6 }
+  - { title: Intermediate, note: "Take these in any order.", from: 7, to: 10 }
+  - { title: Advanced, note: "Concurrency first.", from: 11, to: 14 }
+sources:
+  - { title: Learn Java, url: "https://dev.java/learn/" }
