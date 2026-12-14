@@ -1,0 +1,106 @@
+---
+import Page from '../../layouts/Page.astro';
+import Code from '../../components/Code.astro';
+import TracePlayer from '../../components/TracePlayer.svelte';
+import Question from '../../components/Question.svelte';
+import { traces } from '../../lib/own-03';
+import { ready, units } from '../../lib/curriculum';
+
+const unit = units.find((u) => u.lessons.some((l) => l.id === 'own-03'))!;
+const broken = `fn main() {
+    let s1 = String::from("hi");
+    let s2 = s1;
+    println!("{s1}");
+}`;
+// Copied from rustc 1.99.1. Phase 1 replaces this with output captured by the build.
+const error = `error[E0382]: borrow of moved value: \`s1\`
+ --> src/main.rs:4:16
+  |
+2 |     let s1 = String::from("hi");
+  |         -- move occurs because \`s1\` has type \`String\`, which does not implement the \`Copy\` trait
+3 |     let s2 = s1;
+  |              -- value moved here
+4 |     println!("{s1}");
+  |                ^^ value borrowed here after move`;
+
+const predict = [
+  { text: 'Yes, both variables get their own letters', why: 'The letters are not copied. Copying a long text on every = would be slow, so Rust never does it without being asked.' },
+  { text: 'No, the letters stay where they are', right: true, why: 'Only the 24 bytes that describe the string are copied. Step through it below.' },
+  { text: 'It depends on how long the text is', why: 'The length makes no difference. Assignment does the same thing for 2 letters and for 2 million.' },
+];
+const lines = traces[0].source.split('\n');
+const why = [
+  'The program starts here. Nothing is on the heap yet.',
+  'This line asks for the memory. The letters are still needed after it.',
+  'Ownership changes here, but s2 still needs the letters.',
+  'This line reads the letters. They must stay until it is done.',
+  'The closing brace ends the scope of s2, the only owner, so the letters are freed here.',
+];
+const check = lines.map((text, i) => ({ text, why: why[i], right: i === 4 }));
+---
+<Page title="Move | Learn Rust" description="What happens in memory when a String is assigned to another variable.">
+  <div class="lesson">
+    <nav aria-label={unit.title}>
+      <a href={`/rust#unit-${unit.number}`}>{unit.title}</a>
+      <ol>
+        {unit.lessons.map((l) => (
+          <li>{ready.has(l.id) ? <a href={`/rust/${l.id}`} aria-current={l.id === 'own-03' ? 'page' : undefined}><Code text={l.title} /></a> : <span><Code text={l.title} /></span>}</li>
+        ))}
+      </ol>
+    </nav>
+
+    <article>
+      <h1>Move</h1>
+      <p class="lead">Two variables, one piece of heap memory. Who frees it?</p>
+
+      <p>A <code>String</code> keeps its letters on the heap. When its variable goes out of scope, Rust frees them. Now assign that variable to a second one:</p>
+      <pre class="block">{traces[0].source}</pre>
+      <p>If both variables owned the letters, both would free them. Freeing the same memory twice is a serious bug.</p>
+
+      <h2>Predict</h2>
+      <Question client:visible question="After line 3, have the letters been copied?" options={predict} />
+
+      <h2 id="watch-it-run">Watch it run</h2>
+      <TracePlayer client:visible {traces} name="Move, borrow and clone" />
+
+      <h2>The rule</h2>
+      <p class="rule">Assigning a <code>String</code> moves ownership. The old name can no longer be used.</p>
+
+      <h2>Break it</h2>
+      <p>Print <code>s1</code> after the move, and the program does not compile.</p>
+      <pre class="block">{broken}</pre>
+      <pre class="block error" tabindex="0" aria-label="Compiler error">{error}</pre>
+      <p>Read it from the bottom. Line 4 uses a value that line 3 already moved. In the picture, <code>s1</code> is the dashed outline: there is nothing left to print.</p>
+
+      <h2>Change it</h2>
+      <p>There are two common fixes. <code>&amp;s1</code> lends the string and keeps the owner. <code>s1.clone()</code> makes a second string. Pick each one under <a href="#watch-it-run">Watch it run</a> and compare the heap. Cloning is fine while you are learning.</p>
+
+      <h2>Check</h2>
+      <Question client:visible code question="Press the line where the letters are freed." options={check} />
+
+      <p class="links">More detail: <a href="https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html">What is ownership?</a> in the Rust book.</p>
+    </article>
+  </div>
+</Page>
+
+<style>
+  .lesson { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 4rem; margin-top: clamp(1rem, 3vw, 2rem); }
+  nav { font-size: 1rem; line-height: 1.4; }
+  nav > a { font-weight: 650; color: var(--ink); }
+  nav ol { list-style: none; margin: 0.75rem 0 0; padding: 0; }
+  nav li { padding: 0.3rem 0 0.3rem 0.9rem; border-left: 2px solid var(--rule); color: var(--ink-soft); }
+  nav li:has([aria-current]) { border-left: 6px solid var(--ink); padding-left: calc(0.9rem - 4px); }
+  nav [aria-current] { color: var(--ink); font-weight: 650; text-decoration: none; }
+  article > * { margin-bottom: 1.25rem; }
+  article > h2 { margin: 3.5rem 0 1rem; }
+  .lead { font-size: 1.375rem; margin-bottom: 2rem; }
+  .block { background: var(--card); border: 2px solid var(--ink); padding: 0.9rem 1.1rem; max-width: 42rem; }
+  .error { border-style: dashed; font-size: 0.95rem; }
+  .rule { font-size: 1.5rem; line-height: 1.4; max-width: 34ch; font-weight: 600; }
+  .links { margin-top: 3.5rem; }
+  @media (max-width: 64rem) {
+    .lesson { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    nav ol { display: none; }
+    nav { margin-bottom: 1rem; }
+  }
+</style>

@@ -1,0 +1,33 @@
+---
+import Page from '../layouts/Page.astro';
+import TracePlayer from '../components/TracePlayer.svelte';
+import { traces } from '../lib/own-03';
+import { total } from '../lib/curriculum';
+---
+<Page title="Learn Rust" description="Learn Rust by stepping through code and watching memory change.">
+  <h1>Step through Rust and watch memory change</h1>
+  <p class="lead">This program gives a string from one variable to another. Press Next and see what moves.</p>
+  <TracePlayer client:load traces={[traces[0]]} start={1} name="A move, step by step" />
+
+  <section>
+    <h2>Where to start</h2>
+    <dl>
+      <div><dt><a href="/rust#unit-0">I have never programmed</a></dt><dd>Begin with what a program is, then bytes, the stack and the heap.</dd></div>
+      <div><dt><a href="/rust#unit-1">I know another language</a></dt><dd>Install Rust, skim the basics, and slow down at ownership.</dd></div>
+      <div><dt><a href="/rust/own-03">Show me a lesson</a></dt><dd>Read the full lesson behind the program above.</dd></div>
+    </dl>
+    <p>The course is planned as {total} short lessons. One is written so far.</p>
+  </section>
+</Page>
+
+<style>
+  h1 { max-width: 17ch; margin-top: clamp(1rem, 4vw, 3rem); }
+  .lead { margin: 1rem 0 1.75rem; font-size: 1.25rem; }
+  section { margin-top: 5rem; }
+  dl { margin: 1.5rem 0 2.5rem; max-width: 60rem; }
+  dl div { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); gap: 0.25rem 2rem; padding: 1rem 0; border-top: 1px solid var(--rule); }
+  dl div:last-child { border-bottom: 1px solid var(--rule); }
+  dt { font-weight: 650; }
+  dd { margin: 0; }
+  @media (max-width: 40rem) { dl div { grid-template-columns: 1fr; } }
+</style>

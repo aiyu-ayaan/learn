@@ -1,0 +1,6 @@
+---
+/** Text with `code` marked by backticks. */
+import { parts } from '../lib/curriculum';
+const { text } = Astro.props as { text: string };
+---
+{parts(text).map((part, i) => (i % 2 ? <code>{part}</code> : part))}

@@ -1,0 +1,36 @@
+:root {
+  --mat: #1e4f49;
+  --mat-line: #2f625b;
+  --page: #eef2f1;
+  --ink: #14242b;
+  --ink-soft: #46575d;
+  --rule: #c3cecb;
+  --card: #fff;
+  --owner: #f5c431;
+  --shared: #2860b8;
+  --shared-on-mat: #a9cbff;
+  --mut: #c42a66;
+  --mut-on-mat: #ffb0cc;
+  --text: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --code: 'Atkinson Hyperlegible Mono Variable', ui-monospace, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 400 1.125rem/1.6 var(--text);
+}
+h1, h2, h3 { line-height: 1.15; text-wrap: balance; margin: 0; font-weight: 720; letter-spacing: -0.015em; }
+h1 { font-size: clamp(2.25rem, 1.5rem + 3vw, 3.75rem); }
+h2 { font-size: 1.625rem; }
+p { margin: 0; max-width: 66ch; text-wrap: pretty; }
+code, pre, .mono { font-family: var(--code); font-variant-ligatures: none; }
+code { font-size: 0.95em; }
+pre { margin: 0; font-size: 1rem; line-height: 1.6; overflow-x: auto; }
+a { color: var(--shared); text-underline-offset: 0.18em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--shared); outline-offset: 2px; }
+button, input { font: inherit; color: inherit; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
