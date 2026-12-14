@@ -5,3 +5,4 @@ target/
 clips/*/renders/
 clips/*/snapshots/
 clips/*/.hyperframes/
+__pycache__/
