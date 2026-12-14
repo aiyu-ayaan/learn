@@ -1,0 +1,126 @@
+---
+title: Publishing and extending Cargo
+question: How does your crate get to other people?
+description: Publish a Rust crate on crates.io, yank a broken version, install programs and add Cargo subcommands.
+map:
+  - idea: Before
+    points: ["`description` and `license`", "`cargo publish --dry-run`"]
+  - idea: Publish
+    points: ["`cargo login`, `cargo publish`", "A version stays for ever"]
+  - idea: A bad version
+    points: ["`cargo yank`", "Existing projects still build"]
+  - idea: Programs
+    points: ["`cargo install ripgrep`"]
+  - idea: Own commands
+    points: ["`cargo-hello` becomes `cargo hello`"]
+sources:
+  - { title: "Publishing on crates.io (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/publishing.html" }
+  - { title: "cargo install (The Cargo book)", url: "https://doc.rust-lang.org/cargo/commands/cargo-install.html" }
+  - { title: "Custom subcommands (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/external-tools.html#custom-subcommands" }
+---
+
+## Problem
+
+Your library is finished, and others want to use it. They need a place to find it, and they need to know that version 1.0.0 is the same today and in five years. This place is **crates.io**, the public collection of Rust crates.
+
+## Predict
+
+You publish version 1.0.1 and find a bad mistake an hour later.
+
+<Ask
+  ask="What can you do?"
+  options={[
+    { text: 'Upload 1.0.1 again, repaired', why: 'A version can be uploaded only once. Otherwise the same number could mean different code.' },
+    { text: 'Yank 1.0.1 and publish 1.0.2', right: true, why: 'To yank means to mark a version as not to be used. New projects no longer choose it, and 1.0.2 has the repair.' },
+    { text: 'Delete 1.0.1, so that nobody has it', why: 'Projects that already use it could then no longer be built. A yank does not delete anything.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A published version stays. You can tell new projects not to use it, but you cannot change it.
+</Rule>
+
+## Publish step by step
+
+1. Fill in `Cargo.toml`. `description` and `license` are required:
+
+```toml
+[package]
+name = "text-tools"
+version = "0.1.0"
+edition = "2024"
+description = "Small functions for reading and cleaning text"
+license = "MIT OR Apache-2.0"
+repository = "https://example.com/text-tools"
+```
+
+2. Look at what would be sent with `cargo package --list`. Check that no file with a password is in it.
+3. Try it with `cargo publish --dry-run`. Cargo packs everything and builds it from the package, as a user would.
+4. Make an account on crates.io, create a token there, and run `cargo login` once.
+5. Run `cargo publish`.
+
+The documentation appears on docs.rs by itself.
+
+The name must be free, and nobody else can use it afterwards. So do not publish experiments. For the next version, change `version` by the rules from the lesson about dependencies.
+
+## Yank
+
+```text
+cargo yank --version 1.0.1
+cargo yank --version 1.0.1 --undo
+```
+
+A project that has 1.0.1 in its `Cargo.lock` still builds. A new project does not get it any more.
+
+The code can still be downloaded. If you published a password, a yank does not help. Change the password at once.
+
+## Install programs
+
+`cargo install` downloads a program from crates.io, builds it with the `release` profile and puts it into `~/.cargo/bin`:
+
+```text
+cargo install ripgrep
+```
+
+It ignores the `Cargo.lock` of the program and takes newer dependencies that fit. With `--locked`, you get exactly the versions that the author tested.
+
+## Your own Cargo command
+
+When you type `cargo hello`, and Cargo has no such command, it looks for a program called `cargo-hello`. If it is found, Cargo starts it. That is the whole mechanism. Well-known tools such as `cargo-expand` and `cargo-nextest` work like this, and you can write one too.
+
+`cargo --list` shows all commands, also the installed ones.
+
+## Break it
+
+Try a publish with a fresh project:
+
+```text
+warning: manifest has no description, license, license-file, documentation, homepage or repository
+  |
+  = note: see https://doc.rust-lang.org/cargo/reference/manifest.html#package-metadata for more info
+   Packaging publ v0.1.0
+    Packaged 4 files, 1.1KiB (790B compressed)
+   Verifying publ v0.1.0
+   Uploading publ v0.1.0
+warning: aborting upload due to dry run
+```
+
+The dry run only warns. The real upload would be refused, because crates.io requires a description and a license.
+
+## Change it
+
+Write a program in a package called `cargo-hello`. Let it print a greeting, and install it with `cargo install --path .`. Now `cargo hello` works in every folder. If you print the arguments, you see that the first one is the word `hello`. Cargo passes its own command on.
+
+## Check
+
+<Ask
+  final
+  ask="Version 1.2.0 of a crate was yanked. Your Cargo.lock contains it. What happens at the next build?"
+  options={[
+    { text: 'The build fails', why: 'That is what yank avoids. Everyone who already uses the version can continue.' },
+    { text: 'Cargo replaces it with 1.2.1 by itself', why: 'Cargo.lock is changed only when you ask for it, for example with cargo update.' },
+    { text: 'It builds as before', right: true, why: 'A yanked version is still there. It is only no longer chosen for new lock files.' },
+  ]}
+/>

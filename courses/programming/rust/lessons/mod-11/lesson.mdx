@@ -1,0 +1,146 @@
+---
+title: Documentation
+question: How do you write examples that can never be out of date?
+description: Write Rust documentation with ///, build it with cargo doc, and let cargo test check the examples.
+map:
+  - idea: Write
+    points: ["`///` for the next item", "`//!` for the file or crate"]
+  - idea: Parts
+    points: ["One short sentence first", "`# Examples`, `# Panics`, `# Errors`"]
+  - idea: Doc test
+    points: ["Each code block is a test", "`cargo test` runs it"]
+  - idea: Read
+    points: ["`cargo doc --open`", "docs.rs for published crates"]
+sources:
+  - { title: "How to write documentation (The rustdoc book)", url: "https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html" }
+  - { title: "Documentation tests (The rustdoc book)", url: "https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html" }
+---
+
+## Problem
+
+Your library has a function `half`. In the README you wrote an example: "`half(10)` gives 5". A year later someone changes the function, and forgets the README. From then on, the example is wrong, and nobody notices until a user complains.
+
+You know doc comments from section 1. They can do more than explain.
+
+## Predict
+
+````rust
+/// Returns half of a number.
+///
+/// ```
+/// assert_eq!(doc::half(10), 4);
+/// ```
+pub fn half(n: u32) -> u32 {
+    n / 2
+}
+````
+
+<Ask
+  ask="The example in the comment is wrong. Who notices?"
+  options={[
+    { text: 'Nobody, it is a comment', why: 'A comment with /// is documentation, and Rust knows that the block inside is code.' },
+    { text: 'cargo build', why: 'Building ignores the examples. They would make every build slower.' },
+    { text: 'cargo test', right: true, why: 'Each code block in the documentation is compiled and run as a test.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A code block in a doc comment is also a test. `cargo test` compiles and runs it.
+</Rule>
+
+## Write for the reader
+
+The first line is a short sentence. It also appears in lists and in search results. After an empty line come the details. These headings are usual:
+
+| Heading | Answers |
+| --- | --- |
+| `# Examples` | How do I use it? |
+| `# Panics` | When does it panic? |
+| `# Errors` | Which errors can it return? |
+| `# Safety` | What must I promise? Only for `unsafe` functions |
+
+The text is Markdown. A name in square brackets and backticks becomes a link: `` [`half`] ``.
+
+`//!` at the top of `lib.rs` describes the whole crate. It is the first page that a user sees.
+
+## Examples are programs
+
+A doc test sees your crate from outside, as a user does. So it can only use what is `pub`, and it writes the name of the crate: `doc::half`.
+
+Sometimes a line is needed for the test, but not for the reader. Put `# ` in front, and it is compiled but not shown:
+
+```text
+/// ```
+/// # use doc::half;
+/// assert_eq!(half(10), 5);
+/// ```
+```
+
+After the three backticks you can write what should happen:
+
+| Word | Meaning |
+| --- | --- |
+| `no_run` | Compile it, do not run it. For example for a server |
+| `should_panic` | The test passes if the code panics |
+| `compile_fail` | The test passes if the code does not compile |
+| `text` | This is not Rust |
+
+## Break it
+
+Run `cargo test` with the wrong example:
+
+```text
+test src/lib.rs - half (line 5) ... FAILED
+
+failures:
+
+---- src/lib.rs - half (line 5) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' panicked at
+assertion `left == right` failed
+  left: 5
+ right: 4
+```
+
+`left` is the first value in `assert_eq!`, and `right` is the second. The function gives 5, and the example says 4. The line number shows you where the code block starts.
+
+A link to something that does not exist is found by `cargo doc`:
+
+```text
+warning: unresolved link to `Nope`
+ --> src/lib.rs:5:11
+  |
+5 | /// See [`Nope`].
+  |           ^^^^ no item named `Nope` in scope
+```
+
+## Change it
+
+Put `#![warn(missing_docs)]` at the top of `lib.rs`. The compiler now warns about each public item without documentation:
+
+```text
+warning: missing documentation for a function
+ --> src/lib.rs:4:1
+  |
+4 | pub fn f() {}
+  | ^^^^^^^^^^
+```
+
+Then run `cargo doc --open` and look at the result in your browser.
+
+## Check
+
+<Ask
+  final
+  ask="Your example starts a web server and never ends. What do you write after the three backticks?"
+  options={[
+    { text: 'no_run', right: true, why: 'The example is still compiled, so a wrong name or type is found. It is only not started.' },
+    { text: 'text', why: 'Then nothing is checked at all, and the example can become wrong without notice.' },
+    { text: 'should_panic', why: 'A server that runs forever does not panic.' },
+  ]}
+/>

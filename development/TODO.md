@@ -71,7 +71,7 @@ Small throwaway experiments. Results: [docs/06-phase-0-results.md](docs/06-phase
 
 Core:
 
-- [ ] Unit 5: Modules, crates and Cargo (17)
+- [x] Unit 5: Modules, crates and Cargo (17)
 - [ ] Unit 6: Collections and text (11)
 - [ ] Unit 7: Error handling (8)
 - [ ] Unit 8: Generics and traits (19)

@@ -1,0 +1,171 @@
+---
+title: Attributes
+question: What do the lines with # and square brackets do?
+description: "Read and write Rust attributes: lints with allow, warn and expect, must_use, deprecated, inline and limits."
+map:
+  - idea: Form
+    points: ["`#[...]` for the next item", "`#![...]` for all around it"]
+  - idea: Lints
+    points: ["`allow`, `expect`, `warn`, `deny`, `forbid`"]
+  - idea: For your users
+    points: ["`#[must_use]`", "`#[deprecated]`"]
+  - idea: For the compiler
+    points: ["`#[inline]`: only a hint", "`#[derive]`, `#[cfg]`, `#[test]`"]
+sources:
+  - { title: "Attributes (The Rust Reference)", url: "https://doc.rust-lang.org/reference/attributes.html" }
+  - { title: "Lint levels (The rustc book)", url: "https://doc.rust-lang.org/rustc/lints/levels.html" }
+---
+
+## Problem
+
+You have seen these lines for a while:
+
+```rust
+#[derive(Debug)]
+#[test]
+#[cfg(windows)]
+```
+
+They are not code that runs. They are notes for the compiler about the item below. Such a note is an **attribute**. Now you want to write some yourself. Your function returns a result, and users keep forgetting to look at it.
+
+## Predict
+
+```rust
+#[must_use]
+fn area(w: u32, h: u32) -> u32 {
+    w * h
+}
+
+fn main() {
+    area(2, 3);
+}
+```
+
+<Ask
+  ask="What does #[must_use] do here?"
+  options={[
+    { text: 'The program does not compile', why: 'It is a warning, not an error. The project can decide to make it an error.' },
+    { text: 'The compiler warns that the result is thrown away', right: true, why: 'area only calculates. A call without using the result is almost certainly a mistake.' },
+    { text: 'area runs twice', why: 'Attributes of this kind never change what the program does.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`#[...]` speaks about the item below it. `#![...]`, with an exclamation mark, speaks about the file, module or function it stands in.
+</Rule>
+
+The first form is called an **outer** attribute, and the second an **inner** one. The inner form usually stands at the top of `main.rs` or `lib.rs`, and then counts for the whole crate.
+
+## Lints
+
+A **lint** is a check for code that is allowed but suspicious, such as a variable that nobody uses. Each lint has a name, and it stands in the warning. You choose how strict it is:
+
+| Level | What happens |
+| --- | --- |
+| `allow` | Nothing |
+| `expect` | Nothing, but a warning if the problem is *not* there |
+| `warn` | A warning |
+| `deny` | An error |
+| `forbid` | An error, and no one can allow it further down |
+
+```rust
+#[allow(dead_code)]
+fn for_later() {}
+```
+
+Prefer `#[expect(...)]` when you want to silence one warning for a while. When the reason is gone, the compiler tells you that the line can go:
+
+```text
+warning: this lint expectation is unfulfilled
+ --> main.rs:1:10
+  |
+1 | #[expect(unused_variables)]
+  |          ^^^^^^^^^^^^^^^^
+```
+
+To set levels for a whole package, use `[lints.rust]` in `Cargo.toml`. The lesson about Cargo settings shows it.
+
+## Help your users
+
+```rust
+#[deprecated(note = "use area")]
+fn size() {}
+```
+
+*Deprecated* means: it still works, but do not use it in new code. The compiler shows your note at every call:
+
+```text
+warning: use of deprecated function `size`: use area
+  --> main.rs:11:5
+   |
+11 |     size();
+   |     ^^^^
+```
+
+`must_use` also works on a type. `Result` has it, so Rust reminds you when you ignore a possible error.
+
+## Help the compiler
+
+- `#[inline]` suggests copying a small function into the place of its call. It is only a hint. The compiler often does it without being asked, so measure before you add it.
+- `#[cold]` says that a function is rarely called.
+- `#![recursion_limit = "256"]` raises a limit for macros that call themselves. The error message tells you when you need it.
+
+## Break it
+
+Write a name that does not exist:
+
+```text
+error: cannot find attribute `inlin` in this scope
+ --> main.rs:2:3
+  |
+2 | #[inlin]
+  |   ^^^^^
+  |
+help: a built-in attribute with a similar name exists
+  |
+2 | #[inline]
+  |        +
+```
+
+Or put a real one at the wrong place:
+
+```text
+error[E0774]: `derive` may only be applied to `struct`s, `enum`s and `union`s
+ --> main.rs:1:1
+  |
+1 | #[derive(Debug)]
+  | ^^^^^^^^^^^^^^^^ not applicable here
+2 | #[inlin]
+3 | fn f() {}
+  | --------- not a `struct`, `enum` or `union`
+```
+
+## Change it
+
+The program from the question gives this warning:
+
+```text
+warning: unused return value of `area` that must be used
+  --> main.rs:10:5
+   |
+10 |     area(2, 3);
+   |     ^^^^^^^^^^
+   |
+help: use `let _ = ...` to ignore the resulting value
+```
+
+Put `#![deny(unused_must_use)]` into the first line of the file. The same message is now an error. Then write `let _ = area(2, 3);`. This says clearly that you do not want the value.
+
+## Check
+
+<Ask
+  final
+  ask="Where does #![allow(unused_variables)] in the first line of main.rs have an effect?"
+  options={[
+    { text: 'Only for the next function', why: 'That is the form without the exclamation mark.' },
+    { text: 'In the whole crate', right: true, why: 'The inner form speaks about what it stands in. At the top of the crate root, that is the crate.' },
+    { text: 'In all crates of the project, also the dependencies', why: 'Each crate has its own levels. Cargo does not even show you the warnings of your dependencies.' },
+  ]}
+/>
