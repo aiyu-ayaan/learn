@@ -1,0 +1,158 @@
+---
+title: Structs
+question: How do you keep values together that belong together?
+description: Define a Rust struct, make and change its values, take fields from another one, and see it in memory.
+map:
+  - idea: Define
+    points: ["`struct Player { level: u32 }`", "Each field has a name and a type"]
+  - idea: Make
+    points: ["Every field needs a value", "Any order is fine"]
+  - idea: Use
+    points: ["`ana.level`", "To change it, the whole variable is `mut`"]
+  - idea: Take the rest
+    points: ["`Player { level: 2, ..ana }`", "Fields that are not `Copy` move"]
+  - idea: In memory
+    points: ["All fields side by side", "The compiler chooses the order"]
+sources:
+  - { title: "Defining and instantiating structs (The Rust book)", url: "https://doc.rust-lang.org/book/ch05-01-defining-structs.html" }
+  - { title: "Type layout (The Rust Reference)", url: "https://doc.rust-lang.org/reference/type-layout.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A game stores a name, a level, and whether the player is alive. With a tuple, it looks like this:
+
+```rust
+let ana = (String::from("Ana"), 1, true);
+println!("{}", ana.1);
+```
+
+What was `ana.1`? You have to look it up each time. And nothing stops you from mixing up two tuples that have the same types but another meaning.
+
+A **struct** is a type of your own. It puts values together and gives each one a name:
+
+```rust
+struct Player {
+    name: String,
+    level: u32,
+    alive: bool,
+}
+```
+
+The named parts are **fields**. This code makes no value yet. It only describes what a `Player` looks like.
+
+## Predict
+
+```rust
+let ana = Player { name: String::from("Ana"), level: 1, alive: true };
+let next = Player { level: 2, ..ana };
+```
+
+`..ana` means: take all other fields from `ana`.
+
+<Ask
+  ask="What can you still read from ana after line 2?"
+  options={[
+    { text: 'Everything. The fields were copied', why: 'Only types that are Copy are copied, such as u32 and bool. A String moves, as it does with =.' },
+    { text: 'ana.level and ana.alive, but not ana.name', right: true, why: 'The name moved into next. level was not used, and alive is a bool, which is copied.' },
+    { text: 'Nothing. ana moved', why: 'The compiler looks at each field. Only the String moved.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="A struct with three fields" choose="Choose a program" focus={1} />
+
+## The rule
+
+<Rule>
+A struct is one value made of named fields. To make one, you give every field a value.
+</Rule>
+
+## Short ways to write it
+
+When a variable has the same name as the field, write it once:
+
+```rust
+fn new_player(name: String) -> Player {
+    Player { name, level: 1, alive: true }
+}
+```
+
+You can also take a struct apart with `let`, as you did with a tuple. `..` skips the fields you do not need:
+
+```rust
+let Player { name, level, .. } = ana;
+```
+
+## In memory
+
+The fields stand side by side in one value. There is no header and no list of names: names exist only in the source code. A measurement with Rust 1.100.1 on a 64-bit computer gives 32 bytes for a `Player`:
+
+| Field | Bytes | Starts at |
+| --- | --- | --- |
+| `name` | 24 | 0 |
+| `level` | 4 | 24 |
+| `alive` | 1 | 28 |
+| unused | 3 | 29 |
+
+The three unused bytes are **padding**. They make the size a multiple of 8, so that in a list each pointer stands at an address that the processor can read well. The compiler may change the order of the fields to need less padding. Section 17 shows the details.
+
+## Break it
+
+Leave out a field:
+
+```rust
+let p = Player { name: String::from("Ana"), level: 1 };
+```
+
+```text
+error[E0063]: missing field `alive` in initializer of `Player`
+ --> main.rs:4:13
+  |
+4 |     let p = Player { name: String::from("Ana"), level: 1 };
+  |             ^^^^^^ missing `alive`
+```
+
+Rust never fills a field with 0 or with nothing. A `Player` is complete, or it does not exist.
+
+Now change a field of a variable without `mut`:
+
+```text
+error[E0594]: cannot assign to `ana.level`, as `ana` is not declared as mutable
+ --> main.rs:5:5
+  |
+5 |     ana.level = 2;
+  |     ^^^^^^^^^^^^^ cannot assign
+  |
+help: consider changing this to be mutable
+  |
+4 |     let mut ana = Player { name: String::from("Ana"), level: 1, alive: true };
+  |         +++
+```
+
+`mut` belongs to the variable, and counts for all its fields. You cannot mark one field as `mut`.
+
+## Change it
+
+In the second program of the player, write `Player { level: 2, name: String::from("Bo"), ..ana }`. Now only `alive` comes from `ana`, and a `bool` is copied. So `ana` stays whole, and you can print `ana.name` at the end.
+
+## Check
+
+```rust
+struct Point { x: i32, y: i32 }
+
+let a = Point { x: 1, y: 2 };
+let b = Point { x: 5, ..a };
+```
+
+<Ask
+  final
+  ask="Can you still use all of a?"
+  options={[
+    { text: 'Yes, y is an i32 and was copied', right: true, why: 'Nothing moved out of a. Only fields that are not Copy would leave a hole.' },
+    { text: 'No, a.y moved into b', why: 'An i32 is Copy. The old value stays usable.' },
+    { text: 'No, .. always uses up the whole value', why: '.. takes only the fields you did not write, and it copies or moves each one by its type.' },
+  ]}
+/>

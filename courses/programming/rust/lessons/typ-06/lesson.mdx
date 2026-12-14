@@ -1,0 +1,147 @@
+---
+title: Option
+question: How do you say that there may be no value?
+description: Rust has no null. Use Option with Some and None, and get the value out with match, unwrap_or and take.
+map:
+  - idea: Two cases
+    points: ["`Some(value)`", "`None`"]
+  - idea: Its own type
+    points: ["`Option<i32>` is not an `i32`", "You cannot forget the empty case"]
+  - idea: Get the value
+    points: ["`match`: handle both cases", "`unwrap_or(0)`: a value for `None`", "`unwrap()`: panics on `None`"]
+  - idea: Change it
+    points: ["`map`: only when there is a value", "`take`: move it out, leave `None`"]
+sources:
+  - { title: "The Option enum (The Rust book)", url: "https://doc.rust-lang.org/book/ch06-01-defining-an-enum.html#the-option-enum" }
+  - { title: "Option (standard library)", url: "https://doc.rust-lang.org/std/option/index.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You look for the first space in a text. What should the function return when there is none?
+
+Some languages return -1. Others return **null**, a special mark for "nothing here". Both look like a normal result, so it is possible to forget the check. Then the program calculates with -1, or stops when it uses the null.
+
+Rust has no null. A value that may be missing has another type, an enum from the standard library:
+
+```rust
+enum Option<T> {
+    None,
+    Some(T),
+}
+```
+
+`T` stands for any type. `Option<i32>` is either `None`, or `Some` with an `i32` inside. `Option`, `Some` and `None` can be used in every file without `Option::`.
+
+## Predict
+
+```rust
+let seat: Option<i32> = Some(5);
+println!("{}", seat + 1);
+```
+
+<Ask
+  ask="What happens?"
+  options={[
+    { text: 'It prints 6', why: 'There is a 5 inside, but seat is not an i32. Rust does not take the value out by itself.' },
+    { text: 'It does not compile', right: true, why: 'An Option<i32> is not a number. First you have to say what should happen if it is None.' },
+    { text: 'It prints Some(6)', why: 'You can get that with seat.map(|n| n + 1). The sign + does not do it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Option in memory" choose="Choose a program" focus={1} />
+
+## The rule
+
+<Rule>
+A value that may be missing has the type `Option<T>`. To use what is inside, you must handle `None`.
+</Rule>
+
+## Get the value out
+
+`match` handles both cases, one after the other:
+
+```rust
+match seat {
+    Some(n) => println!("seat {n}"),
+    None => println!("no seat"),
+}
+```
+
+In `Some(n)`, the name `n` gets the value from inside. The next lesson is about `match`. For common cases there are short methods:
+
+| Method | With `Some(5)` | With `None` |
+| --- | --- | --- |
+| `unwrap_or(0)` | `5` | `0` |
+| `is_some()` | `true` | `false` |
+| `map(\|n\| n + 1)` | `Some(6)` | `None` |
+| `unwrap()` | `5` | The program panics |
+
+## FizzBuzz again
+
+In the project of section 2, one question stayed open. `word(n)` has an answer for multiples of 3 and 5. What does it return for the other numbers? It returns `None`:
+
+```rust
+fn word(n: u32) -> Option<&'static str> {
+    if n % 15 == 0 {
+        Some("FizzBuzz")
+    } else if n % 3 == 0 {
+        Some("Fizz")
+    } else if n % 5 == 0 {
+        Some("Buzz")
+    } else {
+        None
+    }
+}
+```
+
+The signature now says that there is not always a word. The caller decides what to do then, such as print the number.
+
+## Break it
+
+The line from the beginning gives this:
+
+```text
+error[E0369]: cannot add `{integer}` to `Option<i32>`
+   --> main.rs:3:25
+    |
+  3 |     println!("{}", seat + 1);
+    |                    ---- ^ - {integer}
+    |                    |
+    |                    Option<i32>
+```
+
+This is the check that you can forget in other languages. Here it is an error before the program runs.
+
+`unwrap` skips the question. It says: I am sure that there is a value. If you are wrong, the program stops:
+
+```text
+thread 'main' panicked at main.rs:3:25:
+called `Option::unwrap()` on a `None` value
+```
+
+Use it in small experiments and in tests. In a real program, `expect("every row has a seat")` is better, because its text tells the reader why you are sure.
+
+## Change it
+
+In the first program of the player, write `let guest = seat;` in place of `seat.take()`. The line with `println!` now reports `E0382`, because `seat` moved. `take` needs only `&mut seat`. That makes it useful for a field of a struct that you have borrowed.
+
+## Check
+
+```rust
+let scores = [7, 9];
+let third = scores.get(2);
+```
+
+<Ask
+  final
+  ask="get returns an Option. What is third?"
+  options={[
+    { text: 'Some(0)', why: 'Rust does not invent a value. There is no third score.' },
+    { text: 'The program panics', why: 'scores[2] would be refused or panic. get answers with an Option.' },
+    { text: 'None', right: true, why: 'The positions are 0 and 1. get(2) finds nothing, and says so with its type.' },
+  ]}
+/>

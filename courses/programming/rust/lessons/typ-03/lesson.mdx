@@ -1,0 +1,166 @@
+---
+title: Methods and associated functions
+question: What does the dot in c.add() do with c?
+description: Write Rust methods with impl, choose between self, &self and &mut self, and make values with new.
+map:
+  - idea: "`impl` block"
+    points: ["Functions that belong to a type", "Not stored in the value"]
+  - idea: "`&self`"
+    points: ["Reads", "The usual choice"]
+  - idea: "`&mut self`"
+    points: ["Changes the value", "The variable must be `mut`"]
+  - idea: "`self`"
+    points: ["Takes the value", "It is gone afterwards"]
+  - idea: Without self
+    points: ["`Counter::new()`", "Called with `::`, not with a dot"]
+sources:
+  - { title: "Methods (The Rust book)", url: "https://doc.rust-lang.org/book/ch05-03-method-syntax.html" }
+  - { title: "Associated items (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/associated-items.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You have a struct for a counter, and some functions for it:
+
+```rust
+struct Counter { count: u32 }
+
+fn add_to_counter(counter: &mut Counter) {
+    counter.count += 1;
+}
+```
+
+The name `counter` stands there four times. And in a large program, nobody finds all the functions that belong to a `Counter`.
+
+An `impl` block puts them in one place. *impl* is short for *implementation*:
+
+```rust
+impl Counter {
+    fn add(&mut self) {
+        self.count += 1;
+    }
+}
+```
+
+Now you can write `c.add()`. A function with `self` as its first parameter is a **method**.
+
+## Predict
+
+```rust
+fn finish(self) -> u32 {
+    self.count
+}
+```
+
+<Ask
+  ask="This method has self without &. What can you do with c after c.finish()?"
+  options={[
+    { text: 'Read it, but not change it', why: 'That is the case while a &self loan is active. Here nothing was lent.' },
+    { text: 'Everything, as before', why: 'That would need &self. Without &, the method takes ownership.' },
+    { text: 'Nothing, c has moved', right: true, why: 'self is a normal parameter. A Counter goes in, so c gives it away.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Methods and self" />
+
+## The rule
+
+<Rule>
+`&self` reads, `&mut self` changes, and `self` takes the value. They are the same three choices as for every other parameter.
+</Rule>
+
+## What the dot does
+
+The method call is a short form of a normal call:
+
+| You write | Rust calls |
+| --- | --- |
+| `c.get()` | `Counter::get(&c)` |
+| `c.add()` | `Counter::add(&mut c)` |
+| `c.finish()` | `Counter::finish(c)` |
+
+Rust looks at the signature and adds `&` or `&mut` for you. This works only for the value before the dot. All other arguments need their own `&`.
+
+`self` is short too. `&self` means `self: &Self`, and **`Self`**, with a capital letter, is the type of the `impl` block. Here it is `Counter`.
+
+## Functions without self
+
+A function in an `impl` block does not need `self`. Then it has no value to work on, and you call it with the name of the type and `::`.
+
+```rust
+impl Counter {
+    fn new() -> Self {
+        Self { count: 0 }
+    }
+}
+
+let c = Counter::new();
+```
+
+You know this form from `String::from` and `Vec::new`. All functions in an `impl` block are **associated functions**, and methods are the ones with `self`. `new` is not a keyword. It is the usual name for the function that makes a value.
+
+## Break it
+
+Write `&self` where the method changes something:
+
+```rust
+impl Counter {
+    fn add(&self) {
+        self.count += 1;
+    }
+}
+```
+
+```text
+error[E0594]: cannot assign to `self.count`, which is behind a `&` reference
+ --> main.rs:5:9
+  |
+5 |         self.count += 1;
+  |         ^^^^^^^^^^^^^^^ `self` is a `&` reference, so it cannot be written to
+  |
+help: consider changing this to be a mutable reference
+  |
+4 |     fn add(&mut self) {
+  |             +++
+```
+
+And this is what you see when you use `c` after a method that takes `self`:
+
+```text
+error[E0382]: borrow of moved value: `c`
+  --> main.rs:12:20
+   |
+10 |     let c = Counter { count: 2 };
+   |         - move occurs because `c` has type `Counter`, which does not implement the `Copy` trait
+11 |     println!("{}", c.finish());
+   |                      -------- `c` moved due to this method call
+12 |     println!("{}", c.count);
+   |                    ^^^^^^^ value borrowed here after move
+   |
+note: `Counter::finish` takes ownership of the receiver `self`, which moves `c`
+  --> main.rs:4:15
+   |
+ 4 |     fn finish(self) -> u32 {
+   |               ^^^^
+```
+
+The word *receiver* means the value before the dot.
+
+## Change it
+
+In the program of the player, remove `mut` from `let mut c`. The error is `E0596`, at `c.add()`. The call looks harmless, but it needs `&mut c`, and that needs a variable that may change.
+
+## Check
+
+<Ask
+  final
+  ask="A struct Account holds a balance. Which signature fits a method that only shows the balance?"
+  options={[
+    { text: 'fn balance(&self) -> u64', right: true, why: 'It reads, so a shared reference is enough. The account can be used afterwards, also by others at the same time.' },
+    { text: 'fn balance(self) -> u64', why: 'It would work once. Then the account is gone.' },
+    { text: 'fn balance(&mut self) -> u64', why: 'It compiles, but it asks for more than it needs. Nobody could call it on an account that is only lent for reading.' },
+  ]}
+/>
