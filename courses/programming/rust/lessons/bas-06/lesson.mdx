@@ -1,0 +1,146 @@
+---
+title: bool and char
+question: How are yes, no, a letter and a crab stored in memory?
+description: Rust bool takes one byte and char takes four. Unicode scalar values, quotes, and converting a char.
+map:
+  - idea: "`bool`"
+    points: ["`true` or `false`", "1 byte", "What `if` and `while` need"]
+  - idea: "`char`"
+    points: ["One Unicode scalar value", "Always 4 bytes", "Single quotes: `'A'`"]
+  - idea: Unicode
+    points: ["A number for every character", "`'A'` is 65, or U+0041"]
+  - idea: In a `String`
+    points: ["1 to 4 bytes for each `char`"]
+sources:
+  - { title: "The character type (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-02-data-types.html#the-character-type" }
+  - { title: "char (standard library)", url: "https://doc.rust-lang.org/std/primitive.char.html" }
+  - { title: "bool (standard library)", url: "https://doc.rust-lang.org/std/primitive.bool.html" }
+---
+import Chars from './Chars.svelte';
+
+## Problem
+
+Memory holds only numbers. But your program asks questions with the answer *yes* or *no*, and it works with letters. Not only A to Z: also `é`, `€` and `🦀`.
+
+Rust has one type for each: `bool` and `char`.
+
+## Predict
+
+<Ask
+  ask="How many bytes does the char 'A' take?"
+  options={[
+    { text: '1, because A is a simple letter', why: 'That is true in C. In Rust, all chars have the same size, so that each of them fits.' },
+    { text: '2', why: 'That is the size of a char in Java. It is too small for a crab.' },
+    { text: '4', right: true, why: 'A char has room for every character in Unicode, so it always takes 4 bytes.' },
+  ]}
+/>
+
+## Watch it run
+
+**Unicode** is a list that gives a number to every character of every script. A `char` holds one such number, called a **Unicode scalar value**.
+
+The bytes are in hexadecimal, and the lowest byte comes first, as on almost every computer today.
+
+<Chars client:visible />
+
+## The rule
+
+<Rule>
+A `bool` is 1 byte and is `true` or `false`. A `char` is 4 bytes and holds one Unicode scalar value.
+</Rule>
+
+## bool: the answer to a question
+
+Comparing gives a `bool`:
+
+```rust
+let age = 17;
+let adult = age >= 18;
+println!("{adult}"); // false
+```
+
+Some languages treat 0 as *no* and every other number as *yes*. Rust does not. `if` wants a real `bool`:
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:3:8
+  |
+3 |     if n {
+  |        ^ expected `bool`, found integer
+```
+
+Write the question you mean: `if n != 0`.
+
+## char: numbers with a face
+
+```rust
+println!("{}", 'A' as u32);          // 65
+println!("{}", 66_u8 as char);       // B
+println!("{:?}", '7'.to_digit(10));  // Some(7)
+println!("{}", 'é'.is_alphabetic()); // true
+```
+
+The character `'7'` is not the number 7. Its Unicode number is 55. `to_digit(10)` gives the digit, where 10 is the number base.
+
+A character on the screen is not always one `char`. An `é` can also be an `e` followed by a separate accent: two `char` values that are drawn as one. Section 6 comes back to this.
+
+## Break it
+
+Single quotes are for one `char`, and double quotes are for text:
+
+```rust
+fn main() {
+    let c: char = "A";
+    println!("{c}");
+}
+```
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:2:19
+  |
+2 |     let c: char = "A";
+  |            ----   ^^^ expected `char`, found `&str`
+  |            |
+  |            expected due to this
+  |
+help: if you meant to write a `char` literal, use single quotes
+```
+
+It also goes wrong the other way. `'ab'` is two characters:
+
+```text
+error: character literal may only contain one codepoint
+ --> main.rs:2:13
+  |
+2 |     let c = 'ab';
+  |             ^^^^
+  |
+help: if you meant to write a string literal, use double quotes
+```
+
+## Not every number is a character
+
+Every `u8` is a valid `char`, so `as char` works for it. A larger number may not be one, and Rust refuses:
+
+```text
+error[E0604]: only `u8` can be cast as `char`, not `u32`
+```
+
+`char::from_u32(0x1F980)` gives `Some('🦀')`, and `char::from_u32(0xD800)` gives `None`. That number is kept free on purpose.
+
+## Change it
+
+`(b'A' + 1) as char` is `B`. `b'A'` is the number of `A` as a `u8`. Write a loop that prints the first five letters of the alphabet: use `for i in 0..5`, and add `i` in place of 1.
+
+## Check
+
+<Ask
+  final
+  ask="An array holds 10 chars, and all of them are simple letters from a to z. How large is it?"
+  options={[
+    { text: '10 bytes', why: 'A String with the same letters takes 10 bytes for them. In an array of chars, each one takes 4.' },
+    { text: '40 bytes', right: true, why: '10 x 4. The size of a char does not depend on the letter.' },
+    { text: 'It depends on the letters', why: 'That is true for a String. Elements of an array all have the same size.' },
+  ]}
+/>

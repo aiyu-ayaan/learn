@@ -1,0 +1,171 @@
+---
+title: Types, inference and aliases
+question: You did not write a type. How does Rust know it?
+description: How Rust finds the type of a variable, when you must write it, the turbofish, and names for types.
+map:
+  - idea: Inference
+    points: ["Every value has one type", "The compiler collects clues", "It also reads later lines"]
+  - idea: No clue
+    points: ["Whole numbers: `i32`", "Numbers with a point: `f64`"]
+  - idea: Say it yourself
+    points: ["`let n: u64 = 5;`", "`parse::<u32>()`", "`_` leaves a part open"]
+  - idea: Alias
+    points: ["`type Metres = f64;`", "A second name, not a new type"]
+sources:
+  - { title: "Data types (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-02-data-types.html" }
+  - { title: "Inference (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/types/inference.html" }
+  - { title: "Type aliases (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/type-aliases.html" }
+---
+import Clues from './Clues.svelte';
+
+## Problem
+
+Rust must know the type of every value before the program runs. The type says how many bytes to reserve, and what you may do with them.
+
+But most lines you have written so far name no type:
+
+```rust
+let count = 3;
+let days = [31, 28, 31];
+```
+
+Python also lets you leave types out. It finds them while the program runs. Rust has a different way.
+
+## Predict
+
+```rust
+fn half(n: u8) -> u8 {
+    n / 2
+}
+
+fn main() {
+    let n = 10;
+    println!("{}", half(n));
+}
+```
+
+<Ask
+  ask="What is the type of n in main?"
+  options={[
+    { text: 'i32, because that is the default for whole numbers', why: 'The default counts only when there is no other clue. Here there is one, on the next line.' },
+    { text: 'u8, because half takes a u8', right: true, why: 'The compiler looks at how n is used, and not only at the line where it is made.' },
+    { text: 'It changes from i32 to u8 in the call', why: 'A variable has one type for its whole life. Rust never converts a number quietly.' },
+  ]}
+/>
+
+## Watch it run
+
+Finding the type from clues is called **type inference**. Choose a clue, and see what it decides.
+
+<Clues client:visible />
+
+## The rule
+
+<Rule>
+Every variable has exactly one type, fixed at compile time. You write it only when the clues are not enough.
+</Rule>
+
+## When you must write the type
+
+- Parameters and return values of functions, and every `const` and `static`.
+- When a function can make more than one type, and nothing else decides.
+
+`parse` is the usual example for the second one. There are two ways to say it:
+
+```rust
+let a: u32 = "42".parse().unwrap();
+let b = "42".parse::<u32>().unwrap();
+```
+
+The `::<u32>` is called a **turbofish**, because `::<>` looks a little like a fish.
+
+With `_` you leave one part open. In `let list: [_; 2] = [1u8, 2];`, you give the length and the compiler finds the type of the elements.
+
+## Break it
+
+Take away every clue:
+
+```rust
+fn main() {
+    let guess = "42".parse().unwrap();
+    println!("{guess}");
+}
+```
+
+```text
+error[E0284]: type annotations needed
+    --> main.rs:2:9
+     |
+   2 |     let guess = "42".parse().unwrap();
+     |         ^^^^^        ----- type must be known at this point
+help: consider giving `guess` an explicit type
+     |
+   2 |     let guess: /* Type */ = "42".parse().unwrap();
+     |              ++++++++++++
+```
+
+*Type annotation* means a type that you write yourself. The text could be a `u8`, an `i64` or an `f64`. Rust does not choose for you.
+
+Clues can also disagree. Then one of the lines is wrong, and the compiler shows you the second one it met:
+
+```rust
+fn half(n: u8) -> u8 {
+    n / 2
+}
+fn main() {
+    let n = 10;
+    let big: u32 = n;
+    println!("{}", half(n));
+}
+```
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:7:25
+  |
+7 |     println!("{}", half(n));
+  |                    ---- ^ expected `u8`, found `u32`
+  |                    |
+  |                    arguments to this function are incorrect
+```
+
+`big` made `n` a `u32`, so it no longer fits `half`. When a message about types surprises you, look at the lines above it, too.
+
+## A second name for a type
+
+`type` gives a type another name. This is a **type alias**:
+
+```rust
+type Metres = f64;
+type Seconds = f64;
+
+fn speed(distance: Metres, time: Seconds) -> f64 {
+    distance / time
+}
+
+fn main() {
+    let distance: Metres = 100.0;
+    let time: Seconds = 10.0;
+    println!("{}", speed(time, distance));
+}
+```
+
+It prints `0.1`. Did you see why? The arguments are swapped. Both names mean `f64`, so the compiler has no objection. An alias makes long types shorter, but it protects you from nothing. For that you make a new type, in section 4.
+
+## Change it
+
+In the first program of this lesson, write `let n = 10_i32;`. Now you have said something that does not agree with `half`. Read the error: which of the two lines does it point at?
+
+It points at `half(n)`, and expects `u8`.
+
+## Check
+
+<Ask
+  final
+  ask="let x = 2.5; stands alone, and x is only printed. What is its type?"
+  options={[
+    { text: 'f32', why: 'f32 exists, but you have to ask for it. The default is the more exact f64.' },
+    { text: 'It has none until it is used in a calculation', why: 'Every variable has a type. When no clue decides, the default does.' },
+    { text: 'f64', right: true, why: 'A number with a point and without any other clue is an f64.' },
+  ]}
+/>

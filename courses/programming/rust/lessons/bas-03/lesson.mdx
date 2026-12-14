@@ -1,0 +1,142 @@
+---
+title: const and static
+question: Where do you put a value that the whole program needs and that never changes?
+description: Rust const and static compared with let, where each value lives, and when to choose which one.
+map:
+  - idea: "`const`"
+    points: ["A name for a fixed value", "Put into the code at each use"]
+  - idea: "`static`"
+    points: ["One place for the whole program", "Has one address"]
+  - idea: Both
+    points: ["Type is required", "Known at compile time", "Names in `UPPER_CASE`"]
+  - idea: Which one
+    points: ["Start with `const`", "`static` when one place matters"]
+sources:
+  - { title: "Declaring constants (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-01-variables-and-mutability.html#declaring-constants" }
+  - { title: "Constant items (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/constant-items.html" }
+  - { title: "Static items (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/static-items.html" }
+---
+import Places from './Places.svelte';
+
+## Problem
+
+A cinema has 100 seats. The number is used in five functions. If you write `100` in all five, nobody knows later whether a `100` means seats, percent or centimetres. And if the number changes, you will miss one.
+
+A `let` variable does not help. It lives inside one function, and the others cannot see it.
+
+## Predict
+
+```rust
+fn main() {
+    let count = 3;
+    let seats = [0; count];
+    println!("{seats:?}");
+}
+```
+
+<Ask
+  ask="The length of an array must be known at compile time. Does this compile?"
+  options={[
+    { text: 'Yes, because count never changes', why: 'It does not change here, but let promises nothing about compile time. A let can also hold a number that a person types.' },
+    { text: 'Yes, but only with let mut', why: 'mut makes it less certain, not more.' },
+    { text: 'No, let is not enough for the compiler', right: true, why: 'Rust accepts only a constant here. With const COUNT: usize = 3; it works.' },
+  ]}
+/>
+
+## Watch it run
+
+A **constant** is a name for a value that is fixed at compile time. A **static** is a value with one fixed place in memory, for as long as the program runs. Both can stand outside every function, and then all functions can use them.
+
+<Places client:visible />
+
+The picture shows the idea. The compiler may also replace a `let` or a `static` with its value, when nobody can notice the difference.
+
+## The rule
+
+<Rule>
+`const` is a name for a value, and has no place of its own. `static` is one place, and it exists for the whole program.
+</Rule>
+
+## Writing them
+
+```rust
+const MAX_SEATS: usize = 100;
+const MINUTES_PER_DAY: u32 = 60 * 24;
+static GREETING: &str = "Welcome";
+
+fn main() {
+    let seats = [0; MAX_SEATS];
+    println!("{GREETING}: {} seats", seats.len());
+    println!("{MINUTES_PER_DAY} minutes");
+}
+```
+
+- The type is required. The compiler does not guess it here.
+- A calculation is fine, if all its parts are known. `60 * 24` is worked out once, by the compiler, and it is easier to understand than `1440`.
+- Names are written in capitals, with `_` between words.
+
+## Break it
+
+The program from the question gives this error:
+
+```text
+error[E0435]: attempt to use a non-constant value in a constant
+ --> main.rs:3:21
+  |
+3 |     let seats = [0; count];
+  |                     ^^^^^ non-constant value
+  |
+help: consider using `const` instead of `let`
+  |
+2 -     let count = 3;
+2 +     const count: usize = 3;
+```
+
+The same idea, from the other side: a constant cannot come from something that runs later.
+
+```text
+error[E0015]: cannot call non-const function `read` in constants
+ --> main.rs:1:28
+  |
+1 | const NAME_LENGTH: usize = read();
+  |                            ^^^^^^
+```
+
+Some functions can run at compile time. They are marked with `const fn`, and section 18 is about them.
+
+## Changing a static
+
+A `static` cannot be changed:
+
+```text
+error[E0594]: cannot assign to immutable static item `VISITS`
+ --> main.rs:3:5
+  |
+1 | static VISITS: i32 = 0;
+  | ------------------ this `static` cannot be written to
+2 | fn main() {
+3 |     VISITS = 1;
+  |     ^^^^^^^^^^ cannot assign
+```
+
+`static mut` exists, but every use of it needs `unsafe`: two parts of the program could change the same place at the same time. There are safe ways to share a value that changes. You will meet them in section 14.
+
+## Which one?
+
+Use `const`. Choose `static` when there must be exactly one place: a large table that should not be copied to every use, or a value whose address matters.
+
+## Change it
+
+Take the program with `MAX_SEATS`, and change the name to `max_seats` everywhere. It still runs, and the compiler gives a warning: ``constant `max_seats` should have an upper case name``. The capitals are a habit that all Rust programmers share. When you see them, you know that the value is fixed.
+
+## Check
+
+<Ask
+  final
+  ask="You need the number of days in a week, 7, in several functions. What fits best?"
+  options={[
+    { text: 'const DAYS_IN_WEEK: u32 = 7;', right: true, why: 'It is fixed, it is known at compile time, and its place in memory does not matter.' },
+    { text: 'let days_in_week = 7; in main', why: 'Other functions cannot see a variable of main. You would have to pass it to each of them.' },
+    { text: 'static mut DAYS_IN_WEEK: u32 = 7;', why: 'mut is for a value that changes, and a static mut can be used only in unsafe code.' },
+  ]}
+/>

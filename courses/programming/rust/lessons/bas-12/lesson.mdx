@@ -1,0 +1,146 @@
+---
+title: Statements and expressions
+question: Why can one semicolon change what a function returns?
+description: In Rust a block has a value. See what is a statement, what is an expression, and what a semicolon does.
+map:
+  - idea: Expression
+    points: ["Gives a value", "`5`, `x + 1`, a call, a block, `if`"]
+  - idea: Statement
+    points: ["Does something, gives no value", "`let x = 3;`"]
+  - idea: Semicolon
+    points: ["Throws the value away"]
+  - idea: Block
+    points: ["Its value is its last expression", "None there: the value is `()`"]
+sources:
+  - { title: "Statements and expressions (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-03-how-functions-work.html#statements-and-expressions" }
+  - { title: "Block expressions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/block-expr.html" }
+---
+import Parts from './Parts.svelte';
+
+## Problem
+
+These two functions differ in one character:
+
+```rust
+fn add_one(n: i32) -> i32 {
+    n + 1
+}
+```
+
+```rust
+fn add_one(n: i32) -> i32 {
+    n + 1;
+}
+```
+
+The first one works. The second does not compile. In most languages, forgetting a semicolon is the mistake. Here, the mistake is writing one.
+
+## Predict
+
+```rust
+let y = {
+    let x = 3;
+    x + 1
+};
+```
+
+<Ask
+  ask="What is y?"
+  options={[
+    { text: '4', right: true, why: 'A block has a value: the value of its last expression.' },
+    { text: '3', why: 'x is 3, but x is only used inside the block. The last line gives x + 1.' },
+    { text: 'An error. A block is not a value', why: 'In Rust a block can stand wherever a value can stand.' },
+  ]}
+/>
+
+## Watch it run
+
+An **expression** gives a value. A **statement** does something and gives no value. Most of Rust is expressions.
+
+<Parts client:visible />
+
+## The rule
+
+<Rule>
+The value of a block is its last expression, without a semicolon. With a semicolon, the value is thrown away and the block gives `()`.
+</Rule>
+
+## Break it
+
+```rust
+fn add_one(n: i32) -> i32 {
+    n + 1;
+}
+
+fn main() {
+    println!("{}", add_one(4));
+}
+```
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:1:23
+  |
+1 | fn add_one(n: i32) -> i32 {
+  |    -------            ^^^ expected `i32`, found `()`
+  |    |
+  |    implicitly returns `()` as its body has no tail or `return` expression
+2 |     n + 1;
+  |          - help: remove this semicolon to return this value
+```
+
+Read it in this order. The function promised an `i32`. It gives `()`, because its *body*, the block after the signature, has no last expression. The word *tail* means that last expression. The help shows the semicolon to remove.
+
+`let` is always a statement, so it cannot stand inside a calculation:
+
+```text
+error: expected expression, found `let` statement
+ --> main.rs:2:14
+  |
+2 |     let x = (let y = 6);
+  |              ^^^
+```
+
+## Where this is useful
+
+A block keeps helper variables out of the way. Outside, only the result is left:
+
+```rust
+let price = {
+    let net = 80;
+    let tax = net / 5;
+    net + tax
+};
+println!("{price}"); // 96
+```
+
+`if`, `loop` and `match` are expressions too. The next lessons use that.
+
+## Assigning gives no value
+
+In C, `a = b = 5` stores 5 in both. In Rust, an assignment gives `()`:
+
+```rust
+let mut a = 1;
+println!("{a}");
+let b = { a = 5 };
+println!("{a} {b:?}"); // 5 ()
+```
+
+So the famous mistake `if a = 5`, where you meant `==`, cannot get past the compiler.
+
+## Change it
+
+In the program with `price`, put a semicolon after `net + tax`. The error does not point at the semicolon. It points at the line that prints `price`, because `()` cannot be shown with `{}`. The cause is two lines higher.
+
+## Check
+
+<Ask
+  final
+  ask="The body of a function is { let a = 2; a * 3; }. What does the function return?"
+  options={[
+    { text: '6', why: 'The last line ends with a semicolon, so the 6 is thrown away.' },
+    { text: '2', why: 'let a = 2; is a statement. It gives no value, and it is not the last line.' },
+    { text: '()', right: true, why: 'There is no expression at the end, so the block gives the empty tuple. Without the last semicolon, it would be 6.' },
+  ]}
+/>

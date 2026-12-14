@@ -1,0 +1,141 @@
+---
+title: if and else
+question: How does a program choose between two ways, and bring back a value?
+description: Rust if, else if and else check conditions in order. Use if as an expression to store its value.
+map:
+  - idea: "`if`"
+    points: ["The condition is a `bool`", "No round brackets needed"]
+  - idea: "`else if`"
+    points: ["Checked from top to bottom", "The first true one wins"]
+  - idea: As a value
+    points: ["`let x = if a { 1 } else { 2 };`", "All blocks need the same type", "`else` is required"]
+sources:
+  - { title: "if expressions (The Rust book)", url: "https://doc.rust-lang.org/book/ch03-05-control-flow.html#if-expressions" }
+  - { title: "if expressions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/if-expr.html" }
+---
+import Branches from './Branches.svelte';
+
+## Problem
+
+A weather program gets a temperature and shows one word: *ice*, *cool*, *warm* or *hot*.
+
+```rust
+fn main() {
+    let t = 10;
+    let word = if t < 0 {
+        "ice"
+    } else if t < 20 {
+        "cool"
+    } else if t < 30 {
+        "warm"
+    } else {
+        "hot"
+    };
+    println!("{word}");
+}
+```
+
+For 10 degrees, two of the conditions are true: 10 is less than 20, and also less than 30.
+
+## Predict
+
+<Ask
+  ask="What does the program print?"
+  options={[
+    { text: 'cool, then warm', why: 'Only one block runs. After it, the program goes on behind the whole if.' },
+    { text: 'warm, because the last true condition wins', why: 'Rust stops at the first true condition and does not look at the others.' },
+    { text: 'cool', right: true, why: 't < 0 is false and t < 20 is true, so that block runs. t < 30 is never checked.' },
+  ]}
+/>
+
+## Watch it run
+
+<Branches client:visible />
+
+Try every temperature with *Warmest first*. Only two of the four words can appear. The compiler does not see this mistake, because the program is valid.
+
+## The rule
+
+<Rule>
+The conditions are checked from top to bottom, and only the first block with a true condition runs. `if` is an expression, so it has the value of that block.
+</Rule>
+
+## With or without a value
+
+You can use `if` only to do something. Then `else` is not needed:
+
+```rust
+let coins = 0;
+if coins == 0 {
+    println!("No coins left");
+}
+```
+
+With a value, the last line of each block has no semicolon, and one semicolon stands at the very end, after the last `}`. It belongs to `let`.
+
+Rust has no `condition ? a : b`. A short `if` does the same job:
+
+```rust
+let people = 1;
+let word = if people == 1 { "person" } else { "people" };
+```
+
+## Break it
+
+A variable has one type, so all blocks must give the same one:
+
+```rust
+fn main() {
+    let sunny = true;
+    let n = if sunny { 5 } else { "six" };
+    println!("{n}");
+}
+```
+
+```text
+error[E0308]: `if` and `else` have incompatible types
+ --> main.rs:3:35
+  |
+3 |     let n = if sunny { 5 } else { "six" };
+  |                        -          ^^^^^ expected integer, found `&str`
+  |                        |
+  |                        expected because of this
+```
+
+`sunny` is true here, but the compiler checks both blocks. Now leave out `else`:
+
+```text
+error[E0317]: `if` may be missing an `else` clause
+ --> main.rs:3:13
+  |
+3 |     let n = if sunny { 5 };
+  |             ^^^^^^^^^^^-^^
+  |             |          |
+  |             |          found here
+  |             expected integer, found `()`
+  |
+  = note: `if` expressions without `else` evaluate to `()`
+```
+
+If `sunny` were false, there would be no value for `n`. *Evaluate to* means: have the value.
+
+## Change it
+
+Add a fifth word, *freezing*, for temperatures below -10. Where must the new condition stand? Before `t < 0`. After it, the new block could never run.
+
+## Check
+
+```rust
+let points = 95;
+let grade = if points > 50 { "pass" } else if points > 90 { "excellent" } else { "fail" };
+```
+
+<Ask
+  final
+  ask="What is grade?"
+  options={[
+    { text: '"excellent"', why: 'points > 90 is true, but it is never checked. The first condition was true already.' },
+    { text: '"pass"', right: true, why: '95 > 50 is true, so the first block runs. The check for 90 has to stand first to have any effect.' },
+    { text: 'An error, because two conditions are true', why: 'That is allowed. The first one wins.' },
+  ]}
+/>
