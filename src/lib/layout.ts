@@ -81,15 +81,25 @@ export function layout(step: Step): Layout {
       if ('alloc' in field.to) {
         const target = out.heap.find((h) => h.id === (field.to as { alloc: string }).alloc);
         if (!target) throw new Error(`${card.id} points to a missing allocation`);
-        const end = { x: target.x, y: target.y + 0.5 };
-        out.arrows.push({ id, via, path: `M${start.x} ${start.y}C${start.x + 1.5} ${start.y} ${end.x - 1.8} ${end.y} ${end.x - 0.15} ${end.y}` });
+        const cell = target.cells[field.to.cell ?? 0];
+        const row = target.y + cell.y;
+        // A cell inside a row is reached from above or below, so the arrow does not cross the cells before it.
+        const side = start.y > row + 1 ? { edge: row + 1.1, bend: row + 2.5 } : { edge: row - 0.1, bend: row - 1.5 };
+        const middle = target.x + cell.x + cell.w / 2;
+        const path = cell.x ? `${middle} ${start.y} ${middle} ${side.bend} ${middle} ${side.edge}`
+          : `${start.x + 1.5} ${start.y} ${target.x - 1.8} ${row + 0.5} ${target.x - 0.15} ${row + 0.5}`;
+        out.arrows.push({ id, via, path: `M${start.x} ${start.y}C${path}` });
         if (via === 'owner') out.tabs.push({ id: target.id, x: card.x + WORD - 3, y: card.y - 1 });
       } else {
         const target = out.locals.find((l) => l.id === (field.to as { local: string }).local);
         if (!target) throw new Error(`${card.id} points to a missing local`);
         const end = { x: target.x + target.w, y: target.y + target.h - 0.5 };
         out.arrows.push({ id, via, path: `M${start.x} ${start.y}C${start.x + 2} ${start.y} ${end.x + 2} ${end.y} ${end.x + 0.15} ${end.y}` });
-        if (via !== 'owner') out.covers.push({ id: `${id}-cover`, via, by: card.local.name, x: target.x, y: target.y, w: target.w, h: target.h });
+        if (via === 'owner') return;
+        // Readers share one label. Of several writers, only the newest may be used.
+        const same = out.covers.find((c) => c.x === target.x && c.y === target.y);
+        if (same) same.by = via === 'mut' ? card.local.name : `${same.by}, ${card.local.name}`;
+        else out.covers.push({ id: `${id}-cover`, via, by: card.local.name, x: target.x, y: target.y, w: target.w, h: target.h });
       }
     });
   }

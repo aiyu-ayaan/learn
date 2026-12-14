@@ -40,3 +40,13 @@ test('every step points at a real line, and freed memory has no owner', () => {
       assert.equal(l.tabs.length, live);
     }
 });
+
+test('two readers share one label, and the newest writer replaces the older one', async () => {
+  const { ref, string } = await import('../../courses/programming/rust/memory.ts');
+  const by = (via: 'shared' | 'mut') => layout({
+    line: 1, note: '', heap: [{ id: 'A', state: 'live', cells: [{ bytes: 1, text: 'h' }] }],
+    frames: [{ name: 'main', locals: [string('s', 'A', 1), ref('a', '&String', 's', via), ref('b', '&String', 's', via)] }],
+  }).covers.map((c) => c.by);
+  assert.deepEqual(by('shared'), ['a, b']);
+  assert.deepEqual(by('mut'), ['b']);
+});

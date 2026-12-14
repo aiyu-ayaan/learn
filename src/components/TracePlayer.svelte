@@ -26,8 +26,9 @@
   let hot = $state('');
 
   const trace = $derived(traces[variant]);
-  const step = $derived(trace.steps[index]);
   const last = $derived(trace.steps.length - 1);
+  // Another trace can be shorter, and it is drawn once before the index is corrected.
+  const step = $derived(trace.steps[Math.min(index, last)]);
   const view = $derived(layout(step));
   // The tallest step sets the height, so the page never jumps.
   const rows = $derived(Math.max(...traces.flatMap((t) => t.steps.map((s) => layout(s).rows))));

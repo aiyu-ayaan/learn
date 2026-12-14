@@ -28,7 +28,7 @@
   fieldset { border: 0; padding: 0; margin: 0; max-width: 46rem; min-width: 0; }
   legend { padding: 0; font-weight: 650; font-size: 1.15rem; margin-bottom: 0.9rem; }
   div { display: grid; gap: 0.6rem; }
-  button { display: flex; align-items: center; gap: 0.9rem; text-align: left; min-height: 3.25rem; padding: 0.6rem 1rem; background: var(--panel); border: 1.5px solid transparent; border-radius: var(--radius-s); cursor: pointer; }
+  button { display: flex; align-items: center; gap: 0.9rem; text-align: left; white-space: pre-wrap; min-height: 3.25rem; padding: 0.6rem 1rem; background: var(--panel); border: 1.5px solid transparent; border-radius: var(--radius-s); cursor: pointer; }
   button:hover { border-color: var(--soft); }
   .mark { flex: none; width: 1.75rem; height: 1.75rem; display: grid; place-items: center; border: 1.5px solid var(--line); border-radius: 50%; font-size: 0.9rem; color: var(--soft); }
   button[aria-pressed='true'] { border-color: var(--ink); }

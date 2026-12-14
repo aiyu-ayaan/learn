@@ -1,7 +1,8 @@
 // What a program's memory looks like after each step.
 // Spike version of the format in development/docs/02-architecture.md.
 
-export type Target = { local: string } | { alloc: string };
+/** `cell` is the cell of the allocation that a slice starts at. Without it, the arrow goes to the first one. */
+export type Target = { local: string } | { alloc: string; cell?: number };
 
 export interface Field {
   name?: string;
@@ -52,7 +53,7 @@ export interface Trace {
 
 /** Plain-text form of one step, for the table and for screen readers. */
 export function describe(step: Step): { stack: string; heap: string } {
-  const target = (t: Target) => ('local' in t ? t.local : `heap ${t.alloc}`);
+  const target = (t: Target) => ('local' in t ? t.local : `heap ${t.alloc}${t.cell ? `, cell ${t.cell + 1}` : ''}`);
   const field = (f: Field) =>
     `${f.name ? `${f.name} ` : ''}${f.to ? `to ${target(f.to)}` : (f.text ?? 'unused')}`;
   const stack = step.frames.flatMap((f) =>
