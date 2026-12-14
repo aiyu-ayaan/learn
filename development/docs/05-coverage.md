@@ -1,6 +1,6 @@
 # Coverage check
 
-This file maps official Rust documentation to lesson IDs in [04-curriculum.md](04-curriculum.md), to find topics the curriculum misses.
+This file maps official Rust documentation to lesson IDs in [the Rust outline](../../courses/programming/rust/outline.md), to find topics the curriculum misses.
 
 **Checked section by section:** the Rust Book, the Reference, the Rustonomicon, the Async Book (guide and reference parts), the 2024 part of the Edition Guide, the Cargo Book and Rust by Example. That is 527 sections. 9 are left out on purpose, because they are navigation, history or background pages.
 

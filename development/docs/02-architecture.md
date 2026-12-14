@@ -1,6 +1,6 @@
 # Architecture
 
-Status: proposal. Nothing is built.
+Status: the site, the content module, traces, clips and local progress are built. The Rust build tools, code runner, search and accounts are not.
 
 ## Summary
 
@@ -37,31 +37,34 @@ A static site made by Astro. Rust tools run at build time: they test every snipp
 
 SQLite is enough for one server and small progress records. Move to PostgreSQL when a second API server is needed.
 
-## Planned repository layout
+## Repository layout
 
 ```text
 learn/
-├── development/            research, decisions, TODO (this folder)
-├── src/                    Astro app, with package.json at the root
-│   ├── components/         trace player, simulators, checks, editor
-│   ├── layouts/
-│   ├── lib/                progress store, code runner, trace types
-│   ├── pages/
-│   └── styles/
-├── public/clips/           rendered videos, posters, transcripts
-├── content/
-│   └── rust/               one folder per language
-│       ├── course.toml     unit order and lesson order
-│       └── own/03-move/
-│           ├── lesson.mdx
-│           ├── snippets/   real .rs files
-│           └── traces/     hand-written traces only
-├── clips/                  HyperFrames projects
-├── xtask/                  Rust build tools
-└── api/                    Phase 4
+├── courses/                all content, and nothing else
+│   └── programming/        a category, shown as a shelf on the home page
+│       └── rust/           a course. The folder name is the URL and the progress key
+│           ├── course.yaml   title, colour, outcomes, requirements, stages
+│           ├── outline.md    every section and lesson, written or planned
+│           ├── cover.ts      the `b = a` trace on the cover
+│           └── lessons/own-03/
+│               ├── lesson.mdx   the text, with the mind map in its front matter
+│               ├── traces.ts    memory traces
+│               └── *.svelte     simulators and drawings used only here
+├── src/
+│   ├── content.config.ts   the schema of a course and a lesson
+│   ├── components/         player, questions, mind map, outline, cover
+│   ├── lib/                courses, outline parser, trace layout, progress
+│   └── pages/[course]/     course page, mind map, lesson page
+├── clips/                  HyperFrames projects. Rendered files are in public/clips/
+├── tools/                  trace check, Aquascope recorder
+├── development/            research, decisions, TODO
+└── .claude/skills/create-course/   how an agent writes a course
 ```
 
-Language is a folder, not a plugin system. A second language adds `content/<name>/` and its own trace recorder. Build that abstraction only when the second language arrives.
+A new course is a new folder under `courses/`. Site code does not change. The only other file to touch is `tools/verify-traces.mjs`, which must know how to run the language.
+
+The build stops when a course or a lesson breaks the pattern: a missing step, a repeated or unknown lesson ID, a question without exactly one right answer, a clip without its file, or a stage list that misses a section.
 
 ## Build tools in Rust
 
@@ -126,16 +129,15 @@ Stored in `localStorage` under `learn.progress`.
 ```ts
 interface Progress {
   version: 1;
-  deviceId: string;                 // random, no personal data
   lessons: Record<LessonId, {       // "rust/own-03", never a URL
     startedAt: string;
     completedAt?: string;
-    checks: Record<CheckId, { passed: boolean; attempts: number; at: string }>;
   }>;
   last?: { lesson: LessonId; at: string };
 }
 ```
 
+- Built in `src/lib/progress.ts`. Attempts per question and a device ID are added when accounts need them.
 - Drafts of edited code go under separate keys, with a size limit, so a large draft cannot damage progress.
 - All reads validate the data. Unreadable data is moved to a backup key, not deleted.
 - `version` drives upgrades. Each upgrade is a pure, tested function.
@@ -187,6 +189,8 @@ Also: main content visible within 2.5 seconds on a mid-range phone, and 60 frame
 | 5 | Own trace format | Aquascope is fragile and tied to one compiler | Never, it is small |
 | 6 | HyperFrames for clips only | It plays timelines, it does not model program state | Its data interface is documented |
 | 7 | Progress keyed by permanent IDs | Lessons will move and be renamed | Never |
+| 8 | Many courses from the start, one folder each | The owner wants a platform, not a Rust site | Never |
+| 9 | pnpm | The owner's choice | Never |
 
 ## Risks
 

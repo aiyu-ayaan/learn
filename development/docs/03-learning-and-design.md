@@ -1,6 +1,6 @@
 # Learning design, animation and interface
 
-Status: built as real pages in phase 0. Approval of the visual direction is still open.
+Status: built. The design of phase 0 was replaced on 2026-12-14, after the owner rejected it.
 
 ## Lesson template
 
@@ -12,9 +12,9 @@ A lesson teaches one idea in 5 to 10 minutes. The order matters, because predict
 4. **Watch it run.** Drawing, trace or simulator.
 5. **Rule.** The idea in one or two sentences.
 6. **Break it.** A version that fails, with the real compiler error explained.
-7. **Change it.** A small edit with a Run button.
+7. **Change it.** A small edit to try. A Run button comes later.
 8. **Check.** Two or three questions or one exercise. Passing completes the lesson.
-9. **Links.** Book, Reference, next lesson.
+9. **Mind map and links.** The ideas in one picture, official sources, next lesson.
 
 Projects replace steps 3 to 6 with checkpoints.
 
@@ -53,7 +53,7 @@ A wrong answer explains why that belief is wrong. Missed checks return after lat
 
 Use the first kind that is enough. A clip costs the most to make and teaches the least alone, so it opens a topic or sums it up.
 
-**Clip rules.** 20 to 60 seconds, one idea, no voice at first, on-screen text, works without sound. Same shapes and colours as the traces. Each has a poster, a transcript and a source project in `clips/`. Never plays by itself. Follow the `/hyperframes` workflow: one paused timeline, no randomness, `npx hyperframes check` before rendering.
+**Clip rules.** 20 to 60 seconds, one idea, no voice at first, on-screen text, works without sound. Same shapes and colours as the traces of that course. Each has a poster, a transcript and a source project in `clips/`. Never plays by itself. Follow the `/hyperframes` workflow: one paused timeline, no randomness, `npx hyperframes check` before rendering.
 
 **First clips to make:** the stack and heap (`fnd-04`, `fnd-05`), move (`own-03`), `Vec` growth (`own-08`, `col-01`).
 
@@ -81,85 +81,53 @@ Use the first kind that is enough. A clip costs the most to make and teaches the
 - Each step has one sentence of explanation, announced to screen readers.
 - With reduced motion, steps change at once and changed items get an outline.
 
-## Visual idea: paper on a cutting mat
+## Visual idea: a shelf of covers
 
-Memory is a real surface, and values are pieces of paper on it. The mat's grid is the address grid. This gives each ownership rule a physical meaning, and the same objects appear in drawings, traces and clips.
+Each course has one strong colour. The site itself is neutral grey, so colour always says which course you are in. The cover of a course shows what `b = a` does to memory in that language. The picture comes from a real trace, so six languages give six different covers.
+
+Memory is a grid, and one square is one byte. Values are white paper on that grid, and they are the brightest thing on the page. The grid takes a dark tint of the course colour.
 
 | Concept | Drawn as | Motion |
 | --- | --- | --- |
-| Heap memory | Green cutting mat with a printed grid | None |
-| Value | White paper card, width follows its size in bytes | Placed on the mat |
-| Owner | Yellow tab stuck to the card | Tab lifts and sticks to the new owner |
-| Moved-from variable | Dashed empty outline | Fades to the outline |
-| Shared borrow `&T` | Blue tracing paper over the card. Several can stack | Slides on, slides off |
-| Mutable borrow `&mut T` | Single pink clip. Nothing else fits | Clips on, clips off |
-| Clone | A second card cut to match | Copy separates |
-| Drop | Card removed, cut marks remain | Lifts away |
-| Stack frame | Sheet on a pile | Added to or taken from the top |
-| Reallocation | Card redrawn larger in a new place | Old place keeps cut marks |
+| Value | White card, width follows its size in bytes | Placed on the grid |
+| Owner | Yellow tab on the card, yellow arrow | Moves to the new owner |
+| Moved or dropped variable | Dashed empty outline | Fades to the outline |
+| Shared reference | Blue dotted arrow and cover | Fades in |
+| Mutable reference | Pink solid arrow and cover | Fades in |
+| Copy | A second card | Slides out of the first |
+| Freed memory | Dashed outline, marked "freed" | Card lifts away |
+| Stack frame | Dark sheet | Added to or taken from the pile |
 
-Colour is never the only signal. Owner is a tab, shared is a dotted edge, and mutable is a clip, each with a text label.
+Colour is never the only signal. Each state also has a shape and a text label.
 
 ### Colours
 
-The site is dark. Values in memory stay white paper, so they are the brightest thing on the page.
+| Name | Value | Use |
+| --- | --- | --- |
+| Page | `#1d1e22` | Background |
+| Panel | `#282a30` | Answers, sidebar, player controls |
+| Raised | `#34363e` | Hover, current lesson, inline code |
+| Ink | `#f4f4f2` | Text, main button |
+| Soft | `#bcbec8` | Secondary text |
+| Good | `#6fd69a` | Completed, always with a tick |
+| Focus | `#8cbcff` | Keyboard focus |
 
-| Name | Value | Use | Contrast |
-| --- | --- | --- | --- |
-| Page | `#0F1B20` | Page background | |
-| Panel | `#17272E` | Sections, header, footer | |
-| Raised | `#223841` | Current line, answer buttons | |
-| Ink | `#E8EFED` | Text | 15.0 on Page, 13.2 on Panel |
-| Soft ink | `#A9BABB` | Secondary text | 7.6 on Panel |
-| Link | `#A9CBFF` | Links and focus | 9.3 on Panel |
-| Mat | `#1E4F49` | Heap memory only | 9.3 with white |
-| Sheet | `#10292B` | Stack frames | 7.6 with Soft ink |
-| Paper | `#F6F8F7` | Values | 14.9 with `#14242B` text |
-| Owner yellow | `#F5C431` | Ownership | 5.6 on Mat, 9.3 on Sheet |
-| Shared blue | `#2860B8`, on the mat `#A9CBFF` | `&T` | |
-| Mutable pink | `#C42A66`, on the mat `#FFB0CC` | `&mut T` | |
-
-The yellow tab has a dark outline where it meets white paper. These ratios were calculated. There is no light theme.
-
-Yellow and pink always mean ownership and borrowing. They are not used for decoration. Green and red are not the only marks for right and wrong answers.
-
-### Sections
-
-- **Lesson:** each step of the template is its own panel with a heading. A list of the steps stays in view on wide screens.
-- **Home and course map:** full-width bands that alternate between Page and Panel.
+Course colours are in each `course.yaml`: Rust `#c2410c`, Python `#1f5fa8`, JavaScript `#f2c522` with dark text, Go `#0b7285`, C++ `#5140a8`, Java `#a3263f`. A new colour needs a contrast of 4.5 with its text. Yellow, blue and pink mean ownership and borrowing inside a trace.
 
 ### Type
 
-Atkinson Hyperlegible Next for text and headings, and Atkinson Hyperlegible Mono for code. They were designed to keep similar characters apart, such as `0` and `O`, or `1`, `l` and `I`, which matters when reading code. Both use the open SIL licence and can be self-hosted.
+Mona Sans for text. Headings use its wide cut. Atkinson Hyperlegible Mono for code, because it keeps `0` and `O`, or `1`, `l` and `I`, apart. Ligatures are off, so beginners see the characters they must type.
 
-Body text 18 px, line height 1.6, at most 70 characters per line. Code 16 px. Turn code ligatures off, so beginners see the characters they must type.
+### Pages
 
-### Layout
+- **Home:** the shelf of covers, then the same four lines in every language, in one player.
+- **Course:** a band in the course colour, a card with the start button, outcomes, and the outline in sections that open and close.
+- **Lesson:** text on the left, course content on the right, progress at the top, next lesson at the end.
+- **Mind map:** the course in one picture, then one map for each section. Every lesson also ends with a small map.
 
-```text
-┌────────────────────────────────────────────────────────────┐
-│ Rust   Course map   Search                        Settings │
-├──────────────┬─────────────────────────────────────────────┤
-│ Ownership    │  Move                                       │
-│ ✓ String     │  Two variables, one piece of heap memory.   │
-│ ✓ One owner  │                                             │
-│ ▸ Move       │  Text column, 70 characters                 │
-│   Copy, Clone│                                             │
-│   Functions  │  ┌ Trace player, wider than the text ─────┐ │
-│              │  └────────────────────────────────────────┘ │
-└──────────────┴─────────────────────────────────────────────┘
-```
+### Avoid
 
-- **Home page:** opens with a working trace of a move, ready to step. No marketing section before it.
-- **Course map:** units in order with progress, and the next lesson marked.
-- **Lessons:** text aligned left. The mat appears only where memory is shown, so it stays special.
-
-### Review against common design habits
-
-- A first idea of rust orange on cream was dropped, because it is the obvious choice for Rust and a very common look.
-- The page is dark by the owner's choice. It uses deep blue-green, not black, and has no neon accent.
-- Rounded card grids are avoided. Here, a card always means a value in memory.
-- The risk is the paper style becoming decoration. Keep texture off and shadows minimal, and use the objects only for their meaning.
+Ratings, learner numbers and certificates that are not real. Grids of identical cards. Labels in capitals. Gradients and glow. Motion that nobody started.
 
 ## Accessibility
 

@@ -1,6 +1,6 @@
 # TODO
 
-Status on 2026-12-14: research finished, phase 0 waiting for approval. Documents: [docs/README.md](docs/README.md).
+Status on 2026-12-14: research finished, phase 0 done, the site rebuilt for many courses (issue #8). Documents: [docs/README.md](docs/README.md).
 
 ## Decisions needed from you
 
@@ -9,7 +9,7 @@ Phase 0 was built on the proposed answers. Phase 1 waits for your confirmation.
 - [ ] **Where Rust is used.** Proposed: Rust for build tools and the later API, Astro and Svelte for the interface. The alternative is an all-Rust interface with Leptos.
 - [ ] **Role of HyperFrames.** You asked for animation with HyperFrames. Proposed: use it for about 29 short clips, and Svelte for every animation the learner controls. Each live HyperFrames player is an iframe with about 283 KB of runtime, and it plays a timeline instead of tracking program state. The alternative is live HyperFrames players on trace lessons too.
 - [ ] **Running code.** Proposed: the official Rust Playground at launch, our own runner later.
-- [ ] **Visual direction.** Dark theme with paper on a cutting mat. Approve it from the pages in `src/pages/`.
+- [ ] **Visual direction.** Rebuilt: neutral dark pages, one colour per course, covers drawn from memory traces. Approve it from the running site.
 - [ ] **First release.** Proposed: units 0 to 4 (62 lessons), released one unit at a time.
 - [ ] **Name and domain.** Not chosen.
 - [x] **GitHub repository.** Private repository `aiyu-ayaan/learn`. Phases are tracked on the dev board.
@@ -41,13 +41,13 @@ Small throwaway experiments. Results: [docs/06-phase-0-results.md](docs/06-phase
 
 ## Phase 1: Five pilot lessons
 
-- [ ] Site skeleton, lesson layout, fonts and colours
+- [x] Site skeleton, lesson layout, fonts and colours
 - [ ] `cargo xtask content`: lesson check, snippet tests, real compiler errors
 - [ ] Trace format, recorder and player
 - [ ] Check components and the code editor with Run
-- [ ] Progress in `localStorage`, with upgrade, backup and export
+- [ ] Progress in `localStorage`: saving and backup are done. Upgrade and export are not
 - [ ] CI: snippets, site tests, accessibility, size budget
-- [ ] Lessons: `fnd-04`, `own-01`, `own-02`, `own-03`, `own-08`
+- [ ] Lessons: `fnd-04`, `own-01`, `own-02`, `own-03` are written. `own-08` is not
 - [ ] Test with five learners. Compare answers before and after
 - [ ] Record how long each lesson took, then plan the rest from that number
 
@@ -55,7 +55,7 @@ Small throwaway experiments. Results: [docs/06-phase-0-results.md](docs/06-phase
 
 ## Phase 2: First public release
 
-- [ ] Unit 0: Foundations (7)
+- [x] Unit 0: Foundations (7)
 - [ ] Unit 1: Getting started (7)
 - [ ] Unit 2: Language basics (19)
 - [ ] Unit 3: Ownership and borrowing (16)
@@ -93,6 +93,17 @@ Advanced:
 - [ ] Unit 19: Capstones (7)
 
 Phase 4 can start any time after phase 2.
+
+## Other courses
+
+Each has a full outline, a cover and one written lesson.
+
+- [ ] Python (112 lessons): `name-02` written
+- [ ] JavaScript (110): `val-03` written
+- [ ] Go (107): `mem-07` written
+- [ ] C++ (113): `cls-04` written
+- [ ] Java (121): `ref-02` written
+- [ ] Compare each outline with its official documentation, as was done for Rust in [docs/05-coverage.md](docs/05-coverage.md)
 
 ## Phase 4: Accounts
 
