@@ -1,0 +1,99 @@
+---
+title: Shallow and deep copies
+question: You made a copy. Why does the original still change?
+description: "Compare a shallow copy and copy.deepcopy in Python, and find out why [row] * 3 makes a broken table."
+map:
+  - idea: Shallow copy
+    points: ["`a[:]`, `a.copy()`, `list(a)`", "New outer object", "The inner ones are shared"]
+  - idea: Deep copy
+    points: ["`copy.deepcopy(a)`", "Copies everything inside"]
+  - idea: Same trap
+    points: ["`[[0] * 2] * 3`", "One row, three times"]
+sources:
+  - { title: "copy (Python Standard Library)", url: "https://docs.python.org/3/library/copy.html" }
+  - { title: "How do I create a multidimensional list? (Python FAQ)", url: "https://docs.python.org/3/faq/programming.html#how-do-i-create-a-multidimensional-list" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You store a game board as a list of rows. Before each move you make a copy with `board[:]`, so that the player can go back. Then the player moves, and the copy changes too.
+
+## Predict
+
+```python
+a = [[1], [2]]
+b = a[:]
+b[0].append(9)
+print(a)
+```
+
+<Ask
+  ask="What is printed?"
+  options={[
+    { text: '[[1, 9], [2]]', right: true, why: 'b is a new outer list, but its first item is the same inner list as in a.' },
+    { text: '[[1], [2]]', why: 'That needs a copy of the inner lists too. [:] copies only the outer list.' },
+    { text: '[[1], [2], 9]', why: 'append was called on b[0], the inner list, not on the outer one.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="How deep is the copy?" choose="Choose a copy" focus={1} />
+
+## The rule
+
+<Rule>
+A **shallow** copy makes a new outer object, and shares everything inside. A **deep** copy copies the inside too.
+</Rule>
+
+## Which one?
+
+If the list holds only numbers, texts or other things that cannot change, a shallow copy is enough. It is also faster.
+
+Use `copy.deepcopy` when there are lists or dicts inside, and you will change them. It also copes with an object that contains itself.
+
+## Break it
+
+A table of zeros, in two ways:
+
+```python
+row = [0] * 2
+grid = [row] * 2
+grid[0][0] = 5
+print(grid)
+```
+
+```text
+[[5, 0], [5, 0]]
+```
+
+You changed one field, and two changed. `* 2` repeats the reference to `row`. There is only one row.
+
+Make a new row for each line:
+
+```python
+grid = [[0] * 2 for _ in range(2)]
+grid[0][0] = 5
+print(grid)
+```
+
+```text
+[[5, 0], [0, 0]]
+```
+
+## Change it
+
+In the first program, replace `b[0].append(9)` with `b.append(9)`. Now `a` is still `[[1], [2]]`. The outer list was really copied, and you changed only that.
+
+## Check
+
+<Ask
+  final
+  ask="settings = {'size': 10, 'colors': ['red']}, and mine = settings.copy(). Which line also changes settings?"
+  options={[
+    { text: "mine['size'] = 20", code: true, why: 'This changes only the new outer dict.' },
+    { text: "mine['colors'] = ['blue']", code: true, why: 'This puts another list into the new dict. The old list is not touched.' },
+    { text: "mine['colors'].append('blue')", code: true, right: true, why: 'The list of colors is shared, and append changes it.' },
+  ]}
+/>

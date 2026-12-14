@@ -1,0 +1,85 @@
+---
+title: Cached small integers and strings
+question: Why is 256 the same object, and 257 not?
+description: "See why a is b is True for small Python integers and False for larger ones, and why == is always right."
+map:
+  - idea: Small integers
+    points: ["-5 to 256 exist once", "Made when Python starts"]
+  - idea: Texts
+    points: ["Some are shared", "You cannot rely on it"]
+  - idea: The lesson
+    points: ["`is` may look right by luck", "Compare values with `==`"]
+sources:
+  - { title: "Integer objects (Python/C API)", url: "https://docs.python.org/3/c-api/long.html#c.PyLong_FromLong" }
+  - { title: "sys.intern (Python Standard Library)", url: "https://docs.python.org/3/library/sys.html#sys.intern" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Someone wrote `if count is 100:`. All tests passed. A year later, `count` reaches 1000 in a similar line, and the condition is never true, although both numbers are 1000.
+
+## Predict
+
+<Ask
+  ask="a = 1000 and b = int('1000'). What does a is b give?"
+  options={[
+    { text: 'True, because both are 1000', why: 'That is what == tells you. is asks whether there is only one object.' },
+    { text: 'An error, because numbers have no identity', why: 'Numbers are objects like all others, and each object has an identity.' },
+    { text: 'False', right: true, why: 'int makes a new object for a number of this size. The two are equal, but not the same.' },
+  ]}
+/>
+
+## Watch it run
+
+We ran these with Python 3.14.
+
+<Cases client:visible cases={cases} label="Choose a value." result="Output" />
+
+## The rule
+
+<Rule>
+Python may use one object for equal numbers or texts, or it may not. Never depend on it. Compare values with `==`.
+</Rule>
+
+## Why Python does this
+
+Small numbers are needed all the time. So CPython makes the numbers from -5 to 256 once, when it starts, and hands out the same objects again and again. That is safe, because a number cannot change.
+
+With texts it is similar. Names in your program, and many short texts in your code, are stored once. This is called **interning**.
+
+Both are details of CPython. Another version may use another range.
+
+## Break it
+
+The classic mistake runs, but Python warns you:
+
+```python
+s = ''.join(['h', 'i'])
+print(s == 'hi', s is 'hi')
+```
+
+```text
+main.py:2: SyntaxWarning: "is" with 'str' literal. Did you mean "=="?
+  print(s == 'hi', s is 'hi')
+True False
+```
+
+The warning appears only when a value is written in the line. For `a is b` there is none, so learn to see it yourself.
+
+## Change it
+
+Write the two lines `a = 257` and `b = 257` in one file, and compare them with `is`. You will probably get `True`. The compiler sees both numbers at once and stores one. It is luck again.
+
+## Check
+
+<Ask
+  final
+  ask="x is y is True for two numbers in your test. What do you know?"
+  options={[
+    { text: 'is is fine for numbers', why: 'It worked for these two. With larger numbers, it may fail.' },
+    { text: 'Only that they are one object in this run', right: true, why: 'Another number, another version or another way to make it can change the answer.' },
+    { text: 'That both numbers are between -5 and 256', why: 'Larger numbers can share an object too, for example inside one file.' },
+  ]}
+/>

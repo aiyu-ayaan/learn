@@ -1,0 +1,119 @@
+---
+title: Reference counting and garbage
+question: When does an object disappear?
+description: "See how Python frees memory: it counts references, and a garbage collector finds objects in a circle."
+map:
+  - idea: Counting
+    points: ["Each object knows its references", "At 0 it is freed at once"]
+  - idea: Circles
+    points: ["Counts never reach 0", "The garbage collector finds them"]
+  - idea: "`del x`"
+    points: ["Removes the name", "Not the object"]
+sources:
+  - { title: "Objects, values and types (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#objects-values-and-types" }
+  - { title: "The del statement (Python Language Reference)", url: "https://docs.python.org/3/reference/simple_stmts.html#the-del-statement" }
+  - { title: "gc (Python Standard Library)", url: "https://docs.python.org/3/library/gc.html" }
+---
+import Reach from '../../../Reach.svelte';
+
+## Problem
+
+Your program makes thousands of lists. You never say that one can be thrown away. Still, the memory does not fill up. Who cleans up, and how does Python know that nobody needs a list any more?
+
+## Predict
+
+```python
+a = [1]
+b = a
+del a
+print(b)
+```
+
+<Ask
+  ask="What happens?"
+  options={[
+    { text: 'An error, because the list was deleted', why: 'del removes the name a. The list still has the name b.' },
+    { text: '[1] is printed', right: true, why: 'One reference is gone, and one is left. So the list stays.' },
+    { text: 'None is printed', why: 'b still refers to the list. Nothing sets it to None.' },
+  ]}
+/>
+
+## Watch it run
+
+First switch off both names. Then start again, let X and Y refer to each other, and switch the names off after that.
+
+<Reach client:visible mode="count" />
+
+## The rule
+
+<Rule>
+Python counts the references to each object. At zero, the object is freed. The garbage collector takes care of objects that refer to each other in a circle.
+</Rule>
+
+This is how the normal Python works, the one from python.org, which is called CPython. The language itself only says that objects may be freed when nothing can reach them.
+
+## What counts as a reference
+
+Every name, every place in a list or dict, and every parameter of a running function. When a function ends, its names go away, and the counts go down.
+
+`del x` does not delete an object. It removes the name `x`, and the count goes down by one.
+
+## When circles happen
+
+A parent has a list of children, and each child knows its parent. Both counts are at least 1 for ever. From time to time the garbage collector looks for such groups and frees them. You do not have to do anything.
+
+Because you cannot know the moment, do not rely on it for files or connections. Close them with `with`. That comes in a later section.
+
+## Break it
+
+```python
+a = [1]
+b = a
+del a
+print(a)
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    print(a)
+          ^
+NameError: name 'a' is not defined
+```
+
+The error is about the name, not about the list.
+
+## Change it
+
+Look at a circle yourself. A weak reference, made with `weakref.ref`, does not count:
+
+```python
+import gc, weakref
+class Box: pass
+x = Box(); y = Box()
+x.other = y; y.other = x
+w = weakref.ref(x)
+del x, y
+print(w() is not None)
+gc.collect()
+print(w())
+```
+
+```text
+True
+None
+```
+
+After `del`, the two still exist. After `gc.collect()`, they are gone.
+
+## Check
+
+<Ask
+  final
+  ask="A large list is stored in a dict and also has the name data. After del data, is its memory free?"
+  options={[
+    { text: 'No, the dict still refers to it', right: true, why: 'The count went from 2 to 1. Remove it from the dict too, and it is freed.' },
+    { text: 'Yes, del frees the object', why: 'del removes one name. The object stays while anything refers to it.' },
+    { text: 'Only after the garbage collector runs', why: 'The collector frees only what nothing can reach. The dict can still reach the list.' },
+  ]}
+/>

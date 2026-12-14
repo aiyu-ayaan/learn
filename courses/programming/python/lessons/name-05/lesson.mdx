@@ -1,0 +1,85 @@
+---
+title: is and ==
+question: Two lists have the same contents. Are they the same list?
+description: "Learn the difference between is and == in Python, when to use is None, and why NaN is not equal to itself."
+map:
+  - idea: "`==`"
+    points: ["Equal values?", "The objects decide"]
+  - idea: "`is`"
+    points: ["One and the same object?", "Cannot be changed by a class"]
+  - idea: Use `is` for
+    points: ["`None`", "Nothing else, in most programs"]
+sources:
+  - { title: "Comparisons (Python Language Reference)", url: "https://docs.python.org/3/reference/expressions.html#comparisons" }
+  - { title: "Programming recommendations (PEP 8)", url: "https://peps.python.org/pep-0008/#programming-recommendations" }
+---
+import Pairs from '../../../Pairs.svelte';
+
+## Problem
+
+You have two shopping lists, and both say `[1, 2]`. You could ask two questions about them. Do they say the same? Or are they one piece of paper, held by two people?
+
+Python has an operator for each question. If you take the wrong one, the program often works for a while.
+
+## Predict
+
+<Ask
+  ask="a = [1, 2] and b = [1, 2]. What do a == b and a is b give?"
+  options={[
+    { text: 'True and True', why: 'Each pair of brackets makes a new list. So there are two objects.' },
+    { text: 'True and False', right: true, why: 'The contents are equal, but the lists are two objects.' },
+    { text: 'False and False', why: '== compares the items of the lists, and they are equal.' },
+  ]}
+/>
+
+## Watch it run
+
+<Pairs client:visible pairs={[
+  { name: '[1, 2] and [1, 2]', same: false, rows: [['a == b', 'True'], ['a is b', 'False']], say: 'Equal contents in two lists. A change of one does not touch the other.' },
+  { name: 'b = a', same: true, rows: [['a == b', 'True'], ['a is b', 'True']], say: 'One list with two names. A change is visible through both.' },
+  { name: '1 and 1.0', same: false, rows: [['1 == 1.0', 'True'], ['type(1) == type(1.0)', 'False']], say: 'Equal numbers of different types. They cannot be one object.' },
+  { name: 'None', same: true, rows: [['x == None', 'True'], ['x is None', 'True']], say: 'There is only one None in the whole program. That is why is fits here.' },
+  { name: 'NaN', same: true, rows: [['n == n', 'False'], ['n is n', 'True']], say: 'NaN means "not a number", and is defined as not equal to anything, itself included.' },
+]} />
+
+## The rule
+
+<Rule>
+`==` asks whether two values are equal. `is` asks whether there is only one object.
+</Rule>
+
+## When to use is
+
+Use it for `None`: `if x is None`. There is only one `None`, and the question is really "is it this object?". A class may define its own answer for `==`, and then `x == None` could surprise you. Nobody can change `is`.
+
+For numbers, texts and lists, use `==`.
+
+## Break it
+
+```python
+print(1 is True)
+```
+
+```text
+main.py:1: SyntaxWarning: "is" with 'int' literal. Did you mean "=="?
+  print(1 is True)
+False
+```
+
+Python runs the line, but warns you. `is` with a number asks something that you almost never want to know.
+
+## Change it
+
+Write `1 == True` instead. It gives `True`, because `bool` is a special kind of `int`, with the values 0 and 1.
+
+## Check
+
+<Ask
+  final
+  ask="How do you test whether a function gave you nothing?"
+  options={[
+    { text: 'if result == 0:', code: true, why: 'None is not equal to 0. And 0 could be a real result.' },
+    { text: 'if not result:', code: true, why: 'This is also true for 0, an empty text and an empty list.' },
+    { text: 'if result is None:', code: true, right: true, why: 'It asks exactly for the one object None.' },
+  ]}
+/>

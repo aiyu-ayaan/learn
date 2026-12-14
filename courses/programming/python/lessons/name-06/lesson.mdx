@@ -1,0 +1,93 @@
+---
+title: Passing arguments
+question: Can a function change your variable?
+description: "See what happens when you pass a list to a Python function, and why some changes are visible and some are not."
+map:
+  - idea: The call
+    points: ["A parameter is a new name", "For the same object"]
+  - idea: Visible outside
+    points: ["Changing the object", "`items.append(3)`"]
+  - idea: Not visible
+    points: ["Tying the name again", "`items = [9]`", "Use `return`"]
+sources:
+  - { title: "Defining functions (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#defining-functions" }
+  - { title: "How do I write a function with output parameters? (Python FAQ)", url: "https://docs.python.org/3/faq/programming.html#how-do-i-write-a-function-with-output-parameters-call-by-reference" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You pass a list to a function, and afterwards your list is different. You pass it to another function, which also assigns to its parameter, and your list is the same as before. Does Python pass a copy or not?
+
+## Predict
+
+```python
+def replace(items):
+    items = [9]
+
+nums = [1, 2]
+replace(nums)
+print(nums)
+```
+
+<Ask
+  ask="What is printed?"
+  options={[
+    { text: '[9]', why: 'items = [9] ties only the name items. nums is another name, and nobody has moved it.' },
+    { text: '[1, 2]', right: true, why: 'The function moved its own name to a new list. Your list was never touched.' },
+    { text: '[1, 2, 9]', why: 'Nothing was added to a list. That would be append or extend.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Two functions" choose="What does the function do?" focus={2} />
+
+## The rule
+
+<Rule>
+A call ties the parameter to the object that you pass. The function can change this object, but it cannot move your name to another one.
+</Rule>
+
+You know this already: it is `b = a` from the second lesson, with the parameter as `b`.
+
+## Give a result back
+
+If a function has a new value for you, let it return one:
+
+```python
+def raised(price):
+    return price + 1
+
+price = raised(price)
+```
+
+Now you can see in the last line that `price` changes. That is better than a function that secretly changes what you passed.
+
+## Break it
+
+Here is a function that changes a list although its name says nothing about it:
+
+```python
+def largest(items):
+    items.sort()
+    return items[-1]
+```
+
+The result is right, and there is no error. But the list of the caller is in another order afterwards. Use `sorted(items)[-1]`, which makes a new list, or `max(items)`.
+
+## Change it
+
+In the second trace, change the line to `items[:] = [9]`. Now `print(nums)` gives `[9]`. With `[:]` on the left side, Python replaces the contents of the list, and does not move the name.
+
+## Check
+
+<Ask
+  final
+  ask="def f(n): n += 1. You call f(x) with x = 5. What is x?"
+  options={[
+    { text: '5', right: true, why: 'A number cannot change, so n += 1 ties n to a new number. x still refers to the 5.' },
+    { text: '6', why: 'For this, f must return n, and you must write x = f(x).' },
+    { text: 'None', why: 'None is what the call f(x) gives you. x is not assigned.' },
+  ]}
+/>

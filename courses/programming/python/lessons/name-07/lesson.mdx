@@ -1,0 +1,103 @@
+---
+title: The mutable default argument
+question: Why does an empty list remember the last call?
+description: "Understand why def f(x=[]) keeps its list between calls in Python, and fix it with None."
+map:
+  - idea: When
+    points: ["`def` runs once", "The default is made then"]
+  - idea: What goes wrong
+    points: ["All calls share one list"]
+  - idea: The repair
+    points: ["`basket=None`", "Make the list in the body"]
+  - idea: Safe defaults
+    points: ["Numbers, texts, `None`, tuples"]
+sources:
+  - { title: "Default argument values (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#default-argument-values" }
+  - { title: "Why are default values shared between objects? (Python FAQ)", url: "https://docs.python.org/3/faq/programming.html#why-are-default-values-shared-between-objects" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A function puts an item into a basket. If you pass no basket, it should start with an empty one:
+
+```python
+def add(item, basket=[]):
+    basket.append(item)
+    return basket
+```
+
+In your test it works. In the shop, the second customer finds the tea of the first one in the basket.
+
+## Predict
+
+<Ask
+  ask="You call add('tea') and then add('milk'). What does the second call return?"
+  options={[
+    { text: "['milk']", why: 'For this, the empty list would have to be made at each call. It is made only once.' },
+    { text: "An error, because basket was not passed", why: 'The parameter has a default, so you may leave it out.' },
+    { text: "['tea', 'milk']", right: true, why: 'Both calls use the one list that was made when def ran.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="One default for all calls" choose="Choose a default" focus={3} />
+
+## The rule
+
+<Rule>
+A default value is made once, when `def` runs. Never use an object that can change, such as a list or a dict.
+</Rule>
+
+## The repair
+
+```python
+def add(item, basket=None):
+    if basket is None:
+        basket = []
+    basket.append(item)
+    return basket
+```
+
+The body runs at every call, so each call gets a new list. Numbers, texts, tuples and `None` are safe as defaults, because nobody can change them.
+
+## Break it
+
+There is no error message for this mistake. But you can look at the kept values. After the two calls:
+
+```python
+print(add.__defaults__)
+```
+
+```text
+(['tea', 'milk'],)
+```
+
+This is the list that the next customer would get. Tools such as Ruff and Pylint warn you about such defaults.
+
+## The same trap in other clothes
+
+Any expression in the `def` line runs once:
+
+```python
+def log(text, time=datetime.now()):
+```
+
+Every message gets the time at which the program started. The repair is the same: `time=None`, and the call of `now()` in the body.
+
+## Change it
+
+Pass your own list to the first version: `add('tea', [])`. Now everything is right, because the default is not used.
+
+## Check
+
+<Ask
+  final
+  ask="Which default is safe?"
+  options={[
+    { text: 'def f(options={}):', code: true, why: 'A dict can change. All calls would share it.' },
+    { text: 'def f(size=(1, 2)):', code: true, right: true, why: 'All calls share this tuple, but a tuple of numbers can never change.' },
+    { text: 'def f(seen=set()):', code: true, why: 'set() makes one empty set when def runs. It can change, and all calls share it.' },
+  ]}
+/>
