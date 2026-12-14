@@ -12,6 +12,7 @@ import Rule from '../../components/lesson/Rule.astro';
 import { getCourses, tint, type Course, type Entry } from '../../lib/courses';
 import type { Lesson } from '../../lib/outline';
 import { checkSteps } from '../../lib/template';
+import { absolute } from '../../lib/seo';
 
 export const getStaticPaths = async () =>
   (await getCourses()).flatMap((course) =>
@@ -21,6 +22,12 @@ export const getStaticPaths = async () =>
     })));
 const { course, lesson, entry } = Astro.props as { course: Course; lesson: Lesson; entry: Entry };
 const { Content, headings } = await render(entry);
+// Search results show about 155 characters, so a short description also says what the page offers.
+const offer = { trace: 'with a memory trace you step through', simulator: 'with a simulator to try', drawing: 'with an interactive drawing', clip: 'with a short clip', project: 'that you build step by step', code: 'with real programs' } satisfies Record<Lesson['kind'], string>;
+const description = [
+  `${entry.data.description} A free ${course.data.title} lesson ${offer[lesson.kind]} and a question to check yourself.`,
+  `${entry.data.description} A free ${course.data.title} lesson ${offer[lesson.kind]}.`,
+].find((d) => d.length <= 165) ?? entry.data.description;
 const steps = headings.filter((h) => h.depth === 2);
 checkSteps(entry.id, steps.map((h) => h.text), lesson);
 
@@ -35,7 +42,13 @@ const near = [
   { label: after === course.lessons[at + 1] ? 'Next lesson' : 'Next ready lesson', icon: 'next', lesson: after },
 ] as const;
 ---
-<Page title={`${entry.data.title}, ${course.data.title}`} description={entry.data.description} tint={tint(course)} lesson={entry.id}>
+<Page title={`${entry.data.title} - ${course.data.title} course`} description={description} tint={tint(course)} lesson={entry.id}
+  trail={[{ name: course.data.title, path: `/${course.slug}` }, { name: entry.data.title, path: `/${entry.id}` }]}
+  schema={{
+    '@type': 'LearningResource', name: entry.data.title, description: entry.data.description, learningResourceType: 'Lesson', isAccessibleForFree: true, inLanguage: 'en',
+    teaches: entry.data.map.map((m) => m.idea.replaceAll('`', '')), position: at + 1,
+    isPartOf: { '@type': 'Course', name: `${course.data.title} course`, url: absolute(`/${course.slug}`) },
+  }}>
   <div slot="bar" class="bar">
     <a href={`/${course.slug}`}>{course.data.title}</a>
     <div class="progress" data-course-progress={course.slug}>
@@ -72,19 +85,13 @@ const near = [
         </nav>
       </article>
     </div>
-    <aside id="course-content" aria-label="Course content">
+    <!-- Kept when the next lesson opens, with its scroll position and open sections. See lib/navigation.ts. -->
+    <aside id="course-content" aria-label="Course content" transition:persist={`content-${course.slug}`}>
       <h2>Course content</h2>
       <Outline {course} current={lesson.id} compact />
     </aside>
   </div>
 </Page>
-
-<script>
-  // Show the current lesson in the long list, without moving the page.
-  const aside = document.getElementById('course-content')!;
-  const here = aside.querySelector<HTMLElement>('[aria-current]');
-  if (here) aside.scrollTop = here.getBoundingClientRect().top - aside.getBoundingClientRect().top - aside.clientHeight / 3;
-</script>
 
 <style>
   .bar { display: flex; align-items: center; gap: 1.5rem; min-width: 0; flex: 1; padding-left: 1.5rem; border-left: 1px solid var(--line); }

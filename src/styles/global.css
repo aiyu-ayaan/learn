@@ -63,3 +63,53 @@ progress::-moz-progress-bar { background: var(--good); }
 .board button:hover { border-color: var(--soft); background: var(--raised); }
 .board button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--page); }
 .board .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+
+/* Changing pages. The bar and the course list stay still, and only the content moves. */
+body > header { view-transition-name: site-bar; }
+#course-content { view-transition-name: course-content; }
+::view-transition-group(site-bar) { z-index: 2; }
+::view-transition-group(site-bar), ::view-transition-group(course-content),
+::view-transition-old(site-bar), ::view-transition-old(course-content),
+::view-transition-new(site-bar), ::view-transition-new(course-content) { animation: none; }
+::view-transition-old(site-bar), ::view-transition-old(course-content) { display: none; }
+::view-transition-old(root) { animation: page-out 0.11s ease-in both; }
+::view-transition-new(root) { animation: page-in 0.28s 0.07s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+[data-astro-transition='back'] { --from: -22px; }
+@keyframes page-out { to { opacity: 0; } }
+@keyframes page-in { from { opacity: 0; translate: var(--from, 22px) 0; } }
+
+/* Loading: a bar, and the shape of a page in place of the old one. */
+.loading { display: none; }
+[data-loading] .loading { display: block; }
+.track { position: fixed; inset: 0 0 auto; z-index: 30; height: 3px; background: var(--good); transform-origin: left; animation: load 12s cubic-bezier(0.05, 0.7, 0.2, 1) both; }
+@keyframes load { from { transform: scaleX(0.05); } to { transform: scaleX(0.94); } }
+.skeleton { position: fixed; inset: var(--bar) 0 0; z-index: 5; background: var(--page); padding: 3.5rem clamp(1rem, 4vw, 3.6rem); display: grid; gap: 1rem; align-content: start; overflow: hidden; }
+.skeleton i { display: block; height: 1.1rem; max-width: 46rem; border-radius: 4px; background: linear-gradient(90deg, var(--panel) 35%, var(--raised) 50%, var(--panel) 65%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
+.skeleton .small { width: 12rem; } .skeleton .title { height: 3.4rem; width: min(32rem, 85%); margin-bottom: 1rem; } .skeleton .short { width: 60%; } .skeleton .block { height: 16rem; margin-block: 1rem; border-radius: var(--radius); }
+/* The course list stays visible beside a lesson. */
+@media (min-width: 70.01rem) { [data-lesson-page] .skeleton { right: 23rem; } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* Motion that answers the reader. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { interpolate-size: allow-keywords; }
+  details::details-content { block-size: 0; overflow: clip; transition: block-size 0.24s cubic-bezier(0.2, 0.8, 0.3, 1), content-visibility 0.24s allow-discrete; }
+  details[open]::details-content { block-size: auto; }
+  progress::-webkit-progress-value { transition: inline-size 0.5s cubic-bezier(0.2, 0.8, 0.3, 1); }
+  .now-done { animation: pop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1); }
+  @keyframes pop { from { scale: 0.6; } }
+  /* A mind map grows from its middle. */
+  .map.drawn > svg.right { animation: grow-right 0.45s ease-out both; }
+  .map.drawn > svg.left { animation: grow-left 0.45s ease-out both; }
+  .map.drawn > ul > li { animation: arrive 0.3s calc(0.2s + min(var(--i), 12) * 0.03s) ease-out both; }
+  @keyframes grow-right { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+  @keyframes grow-left { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+  @keyframes arrive { from { opacity: 0; } }
+  [data-tree].drawn path { stroke-dasharray: 1; animation: draw 0.7s calc(var(--i) * 0.03s) ease-out both; }
+  [data-tree].drawn .tree > ul > li { animation: arrive 0.35s calc(0.3s + var(--i) * 0.03s) ease-out both; }
+  @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .skeleton i, .track { animation: none; } .track { transform: scaleX(0.5); }
+}

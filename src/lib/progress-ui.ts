@@ -36,18 +36,33 @@ function show() {
   }
 }
 
-const page = document.body.dataset.lessonPage;
-if (page) save((store) => start(store, page));
+/** The body changes with each page, so this is read every time. */
+const lesson = () => document.body.dataset.lessonPage;
+/** Draws attention to the tick of a lesson that was completed now, not to older ones. */
+const celebrate = (id: string) => document.querySelectorAll(`[data-done="${id}"], [data-complete="${id}"]`).forEach((e) => e.classList.add('now-done'));
+
+function open() {
+  const id = lesson();
+  if (id) save((store) => start(store, id));
+  show();
+}
 document.addEventListener('click', (event) => {
   const button = (event.target as Element).closest<HTMLElement>('[data-complete]');
   if (!button) return;
   const id = button.dataset.complete!;
-  save((store) => (button.getAttribute('aria-pressed') === 'true' ? reopen : complete)(store, id));
+  const finished = button.getAttribute('aria-pressed') === 'true';
+  save((store) => (finished ? reopen : complete)(store, id));
   show();
+  if (!finished) celebrate(id);
 });
 /** Sent by the last question of a lesson when it is answered correctly. */
 document.addEventListener('lesson-passed', () => {
-  if (page) save((store) => complete(store, page));
+  const id = lesson();
+  if (!id) return;
+  save((store) => complete(store, id));
   show();
+  celebrate(id);
 });
-show();
+// Before the new page is painted, so the numbers never jump.
+document.addEventListener('astro:after-swap', open);
+open();

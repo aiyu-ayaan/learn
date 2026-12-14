@@ -3,12 +3,14 @@ import Page from '../layouts/Page.astro';
 import Cover from '../components/Cover.astro';
 import TracePlayer from '../components/TracePlayer.svelte';
 import { getCourses, plural } from '../lib/courses';
+import { absolute } from '../lib/seo';
 
 const courses = await getCourses();
 const categories = [...new Set(courses.map((c) => c.category))].map((name) => ({
   name: name[0].toUpperCase() + name.slice(1).replaceAll('-', ' '),
   courses: courses.filter((c) => c.category === name),
 }));
+const names = new Intl.ListFormat('en-GB').format(courses.map((c) => c.data.title));
 const traces = courses.map((c) => ({ ...c.cover, label: c.data.title, tint: c.data.colour }));
 const steps = [
   { name: 'Predict', text: 'Read a few lines of code and say what will happen.' },
@@ -17,7 +19,11 @@ const steps = [
   { name: 'Check', text: 'Answer one question. A right answer completes the lesson.' },
 ];
 ---
-<Page title="Learn" description="Free programming courses that show what your code does in memory, one step at a time.">
+<Page title="Learn programming by watching memory" description={`Free interactive courses for ${names}. Step through real programs and see what every line does in memory.`}
+  schema={[
+    { '@type': 'WebSite', name: 'Learn', url: absolute('/'), inLanguage: 'en' },
+    { '@type': 'ItemList', name: 'Programming courses', itemListElement: courses.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: `${c.data.title} course`, url: absolute(`/${c.slug}`) })) },
+  ]}>
   <div class="wrap">
     <div class="intro">
       <h1>Learn a language by watching its memory</h1>
@@ -31,7 +37,7 @@ const steps = [
           <ul class="shelf">
             {category.courses.map((course) => (
               <li>
-                <div class="cover"><Cover {course} /></div>
+                <div class="cover" transition:name={`cover-${course.slug}`}><Cover {course} /></div>
                 <h3><a href={`/${course.slug}`}>{course.data.title}</a></h3>
                 <p>{course.data.tagline}</p>
                 <p class="facts">{plural(course.sections.length, 'section')}, {plural(course.lessons.length, 'lesson')}<br />{course.ready.size} ready to read</p>

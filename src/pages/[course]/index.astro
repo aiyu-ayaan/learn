@@ -4,6 +4,7 @@ import Cover from '../../components/Cover.astro';
 import Outline from '../../components/Outline.astro';
 import Icon from '../../components/Icon.svelte';
 import { getCourses, plural, tint, type Course } from '../../lib/courses';
+import { absolute } from '../../lib/seo';
 export const getStaticPaths = async () => (await getCourses()).map((course) => ({ params: { course: course.slug }, props: { course } }));
 const { course } = Astro.props as { course: Course };
 const { data, sections, lessons, ready, slug } = course;
@@ -16,7 +17,13 @@ const includes = [
   { icon: 'project', text: plural(count('project'), 'project') },
 ] as const;
 ---
-<Page title={data.title} description={data.tagline} tint={tint(course)}>
+<Page title={`Learn ${data.title}: free interactive course`} tint={tint(course)} trail={[{ name: data.title, path: `/${slug}` }]}
+  description={`${data.tagline} A free ${data.title} course in ${plural(sections.length, 'section')}, with memory drawings you step through.`}
+  schema={{
+    '@type': 'Course', name: `${data.title} course`, description: data.description, isAccessibleForFree: true, inLanguage: 'en', teaches: data.outcomes,
+    provider: { '@type': 'Organization', name: 'Learn', url: absolute('/') },
+    hasPart: lessons.filter((l) => ready.has(l.id)).map((l) => ({ '@type': 'LearningResource', name: ready.get(l.id)!.data.title, url: absolute(`/${slug}/${l.id}`) })),
+  }}>
   <div class="band">
     <div class="wrap">
       <p class="crumb"><a href="/#courses">Courses</a></p>
@@ -28,7 +35,7 @@ const includes = [
 
   <div class="wrap columns">
     <aside aria-label="About this course">
-      <div class="thumb"><Cover {course} untitled /></div>
+      <div class="thumb" transition:name={`cover-${slug}`}><Cover {course} untitled /></div>
       <p class="caption">What <code>b = a</code> does to memory in {data.title}.</p>
       {first && <a class="button" href={`/${slug}/${first.id}`} data-continue={slug}>{first === lessons[0] ? 'Start the course' : 'Read the first ready lesson'}</a>}
       <a class="button quiet" href={`/${slug}/map`}><Icon name="map" />Mind map</a>
@@ -79,17 +86,24 @@ const includes = [
 </Page>
 
 <script>
-  const sections = [...document.querySelectorAll<HTMLDetailsElement>('#content details')];
-  const button = document.querySelector<HTMLButtonElement>('[data-expand]')!;
-  button.addEventListener('click', () => {
+  document.addEventListener('click', (event) => {
+    const button = (event.target as Element).closest('[data-expand]');
+    if (!button) return;
+    const sections = [...document.querySelectorAll<HTMLDetailsElement>('#content details')];
     const open = sections.some((s) => !s.open);
     for (const s of sections) s.open = open;
     button.textContent = open ? 'Collapse all sections' : 'Expand all sections';
   });
   // A link to a section also opens it.
-  const reveal = () => { const target = document.getElementById(location.hash.slice(1)); if (target instanceof HTMLDetailsElement) target.open = true; };
+  const open = (hash: string) => { const target = document.getElementById(hash.slice(1)); if (target instanceof HTMLDetailsElement) target.open = true; };
+  const reveal = () => open(location.hash);
+  // The router scrolls to a place on the same page without a hashchange event.
+  document.addEventListener('click', (event) => {
+    const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
+    if (link) open(link.hash);
+  }, { capture: true });
   addEventListener('hashchange', reveal);
-  reveal();
+  document.addEventListener('astro:page-load', reveal);
 </script>
 
 <style>

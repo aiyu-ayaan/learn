@@ -19,8 +19,8 @@ const curve = (side: string, i: number, n: number) => {
     <>
       <svg class={side} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{list.map((_, i) => <path d={curve(side, i, list.length)} />)}</svg>
       <ul class={side}>
-        {list.map((b) => (
-          <li id={b.id}>
+        {list.map((b, i) => (
+          <li id={b.id} style={`--i:${i}`}>
             {b.href ? <a class="idea" href={b.href}><Code text={b.idea} /></a> : <span class="idea"><Code text={b.idea} /></span>}
             {b.points.length > 0 && <ul>{b.points.map((p) => <li><Code text={p} /></li>)}</ul>}
           </li>

@@ -1,0 +1,80 @@
+---
+/** Every section and lesson of a course in one tree. It is large, so the reader can zoom and move it. */
+import Code from './Code.astro';
+import Icon from './Icon.svelte';
+import { placeTree, ROW } from '../lib/tree';
+import type { Course } from '../lib/courses';
+interface Props { course: Course }
+const { course } = Astro.props;
+const { height, branches } = placeTree(course.sections.map((s) => s.lessons.length));
+const SECTION = 250, LESSON = 350, LINK = 70, CENTRE = 180;
+const width = CENTRE + 2 * (LINK + SECTION + LINK + LESSON);
+const middle = width / 2;
+const curve = (x1: number, y1: number, x2: number, y2: number) => `M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`;
+const sections = course.sections.map((section, i) => {
+  const { side, y, rows } = branches[i];
+  const sign = side === 'right' ? 1 : -1;
+  const near = middle + sign * (CENTRE / 2 + LINK);
+  const far = near + sign * SECTION;
+  return {
+    section, side, y, rows, i,
+    left: Math.min(near, far),
+    lessons: side === 'right' ? far + LINK : 0,
+    paths: [curve(middle + sign * (CENTRE / 2), height / 2, near, y), ...rows.map((row) => curve(far, y, far + sign * (LINK - 8), row))],
+  };
+});
+---
+<div class="tools" role="group" aria-label="Size of the tree">
+  <button type="button" data-zoom="out" aria-label="Smaller">−</button>
+  <output data-zoom-level aria-live="polite">100%</output>
+  <button type="button" data-zoom="in" aria-label="Larger">+</button>
+  <button type="button" data-zoom="fit">Show all</button>
+  <button type="button" data-zoom="reset">Read</button>
+</div>
+<!-- The keyboard can scroll this area, so it takes focus. -->
+<div class="view" data-tree tabindex="0" role="region" aria-label={`All lessons of ${course.data.title}. Scroll to move.`}>
+  <div class="tree" style={`width:${width}px;height:${height}px`}>
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+      {sections.map(({ paths, i }) => <g style={`--i:${i}`}>{paths.map((d) => <path d={d} pathLength="1" />)}</g>)}
+    </svg>
+    <p class="centre" style={`left:${middle - CENTRE / 2}px;top:${height / 2}px;width:${CENTRE}px`}>{course.data.title}</p>
+    <ul>
+      {sections.map(({ section, side, y, rows, left, lessons, i }) => (
+        <li class={side} style={`--i:${i}`}>
+          <a class="section" href={`#map-${section.number}`} style={`left:${left}px;top:${y}px;width:${SECTION}px`}>{section.number}. {section.title}</a>
+          <ul>
+            {section.lessons.map((lesson, n) => (
+              <li class="lesson" style={`left:${lessons}px;top:${rows[n]}px;width:${LESSON}px;height:${ROW}px`}>
+                {course.ready.has(lesson.id)
+                  ? <a href={`/${course.slug}/${lesson.id}`}><Code text={lesson.title} /></a>
+                  : <span><Code text={lesson.title} /><span class="sr"> (not written yet)</span></span>}
+                <span class="done" data-done={`${course.slug}/${lesson.id}`} hidden><Icon name="check" size={16} /><span class="sr">Completed</span></span>
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  </div>
+</div>
+
+<style>
+  .tools { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+  button { min-width: 2.75rem; min-height: 2.75rem; padding: 0 1rem; border: 1.5px solid var(--line); border-radius: var(--radius-s); background: none; font-weight: 600; cursor: pointer; }
+  button:hover { background: var(--raised); border-color: var(--soft); }
+  output { min-width: 3.6rem; text-align: center; font-variant-numeric: tabular-nums; }
+  .view { overflow: auto; height: min(80dvh, 62rem); border-block: 1px solid var(--line); background: var(--code-bg); cursor: grab; }
+  .view:global([data-dragging]) { cursor: grabbing; user-select: none; }
+  .tree { position: relative; margin: 2rem auto; }
+  svg { position: absolute; inset: 0; }
+  path { fill: none; stroke: var(--off); stroke-width: 2; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .centre, .section, .lesson { position: absolute; translate: 0 -50%; }
+  .centre { background: var(--course); color: var(--on-course); border-radius: var(--radius); padding: 1rem; font-size: 1.5rem; font-weight: 800; font-stretch: 115%; text-align: center; line-height: 1.1; }
+  .section { background: var(--raised); border-radius: var(--radius-s); padding: 0.55rem 0.9rem; font-weight: 680; line-height: 1.25; text-decoration: none; text-align: center; }
+  .section:hover { text-decoration: underline; }
+  .lesson { display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; color: var(--soft); }
+  .lesson a { color: var(--ink); font-weight: 600; text-decoration-color: var(--off); }
+  .left .lesson { flex-direction: row-reverse; }
+  .done { color: var(--good); display: inline-flex; }
+</style>

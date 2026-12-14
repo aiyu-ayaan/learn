@@ -2,10 +2,25 @@
 import '@fontsource-variable/mona-sans/wdth.css';
 import '@fontsource-variable/atkinson-hyperlegible-mono';
 import '../styles/global.css';
+import { ClientRouter } from 'astro:transitions';
+import { absolute, breadcrumbs, shareImage } from '../lib/seo';
 
-interface Props { title: string; description: string; tint?: string; /** Set on a lesson page: "<course>/<lesson ID>". */ lesson?: string }
-const { title, description, tint, lesson } = Astro.props;
-const here = Astro.url.pathname;
+interface Props {
+  title: string; description: string; tint?: string;
+  /** Set on a lesson page: "<course>/<lesson ID>". */
+  lesson?: string;
+  /** Pages between the home page and this one, this one last. */
+  trail?: { name: string; path: string }[];
+  /** What the page is, in schema.org terms. */
+  schema?: object | object[];
+  /** Keep the page out of search engines. */
+  hidden?: boolean;
+}
+const { title, description, tint, lesson, trail = [], schema = [], hidden } = Astro.props;
+const image = shareImage(trail[0]?.path.slice(1) ?? 'home');
+const graph = [schema].flat().concat(trail.length ? breadcrumbs(trail) : []);
+// The build writes rust.html, but the address of the page is /rust.
+const here = Astro.url.pathname.replace(/(index)?\.html$/, '');
 ---
 <!doctype html>
 <html lang="en">
@@ -14,7 +29,18 @@ const here = Astro.url.pathname;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>{title === 'Learn' ? title : `${title} | Learn`}</title>
+    <title>{`${title} | Learn`}</title>
+    {hidden && <meta name="robots" content="noindex" />}
+    {!hidden && absolute(here) && <link rel="canonical" href={absolute(here)} />}
+    <meta property="og:site_name" content="Learn" />
+    <meta property="og:type" content={lesson ? 'article' : 'website'} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {absolute(here) && <meta property="og:url" content={absolute(here)} />}
+    {image && <><meta property="og:image" content={image} /><meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" /></>}
+    <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
+    {graph.length > 0 && <script is:inline type="application/ld+json" set:html={JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replaceAll('<', '\\u003c')} />}
+    <ClientRouter fallback="swap" />
   </head>
   <body style={tint} data-lesson-page={lesson}>
     <a class="skip" href="#main">Skip to content</a>
@@ -30,13 +56,21 @@ const here = Astro.url.pathname;
       </nav>
     </header>
     <main id="main"><slot /></main>
+    <!-- Shown only when the next page takes long to arrive. See lib/navigation.ts. -->
+    <div class="loading" aria-hidden="true">
+      <div class="track"></div>
+      <div class="skeleton"><i class="small"></i><i class="title"></i><i></i><i class="short"></i><i class="block"></i><i></i><i class="short"></i></div>
+    </div>
     {!lesson && (
       <footer><div class="wrap">
         <p>Free courses. Your progress stays in this browser.</p>
         <p data-storage-error role="status" hidden>This browser blocks storage, so progress will not be saved.</p>
       </div></footer>
     )}
-    <script>import '../lib/progress-ui';</script>
+    <script>
+      import '../lib/progress-ui';
+      import '../lib/navigation';
+    </script>
   </body>
 </html>
 

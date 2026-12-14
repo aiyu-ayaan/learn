@@ -1,15 +1,24 @@
 ---
 import Page from '../../layouts/Page.astro';
 import MindMap from '../../components/MindMap.astro';
+import CourseTree from '../../components/CourseTree.astro';
 import { getCourses, plural, tint, type Course } from '../../lib/courses';
 export const getStaticPaths = async () => (await getCourses()).map((course) => ({ params: { course: course.slug }, props: { course } }));
 const { course } = Astro.props as { course: Course };
 ---
-<Page title={`${course.data.title} mind map`} description={`Every section and lesson of the ${course.data.title} course in one picture.`} tint={tint(course)}>
+<Page title={`${course.data.title} mind map: every lesson in one picture`} tint={tint(course)} trail={[{ name: course.data.title, path: `/${course.slug}` }, { name: 'Mind map', path: `/${course.slug}/map` }]}
+  description={`The whole ${course.data.title} course as a mind map. See how ${plural(course.sections.length, 'section')} and ${plural(course.lessons.length, 'lesson')} connect, from ${course.sections[0].title.toLowerCase()} to ${course.sections.at(-1)!.title.toLowerCase()}.`}>
   <div class="wrap">
     <p class="crumb"><a href={`/${course.slug}`}>{course.data.title} course</a></p>
     <h1>{course.data.title} mind map</h1>
-    <p class="lead">The whole course in one picture. Choose a section to see what is inside it.</p>
+    <p class="lead">See the sections one by one, or the whole course as one tree.</p>
+    <div class="views" role="group" aria-label="View">
+      <button type="button" data-view="sections" aria-pressed="true">By section</button>
+      <button type="button" data-view="all" aria-pressed="false">View all {course.lessons.length} lessons</button>
+    </div>
+  </div>
+  <div id="view-all" hidden><CourseTree {course} /></div>
+  <div id="view-sections" class="wrap">
     <MindMap centre={course.data.title} branches={course.sections.map((s) => ({ idea: s.title, points: [plural(s.lessons.length, 'lesson')], href: `#map-${s.number}` }))} />
     {course.sections.map((s) => (
       <section id={`map-${s.number}`}>
@@ -19,9 +28,15 @@ const { course } = Astro.props as { course: Course };
     ))}
   </div>
 </Page>
+
+<script>import '../../lib/tree-ui';</script>
 <style>
   .crumb { padding-top: 2rem; margin-bottom: 1rem; }
-  .lead { font-size: 1.2rem; margin: 1rem 0 3rem; }
+  .lead { font-size: 1.2rem; margin: 1rem 0 1.5rem; }
+  .views { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 2.5rem; }
+  .views button { min-height: 2.75rem; padding: 0 1.2rem; border: 1.5px solid var(--line); border-radius: var(--radius-s); background: none; font-weight: 600; cursor: pointer; }
+  .views button:hover { background: var(--raised); border-color: var(--soft); }
+  .views button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--page); }
   section { border-top: 1px solid var(--line); margin-top: 4rem; padding-top: 2.5rem; scroll-margin-top: var(--bar); }
   h2 { margin-bottom: 2rem; }
 </style>
