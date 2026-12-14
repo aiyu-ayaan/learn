@@ -1,0 +1,113 @@
+---
+title: "Project: unit converter"
+question: Can the compiler stop you from mixing up miles and kilometres?
+description: "Build a unit converter in C++ with two small types, overloaded functions, and checked input from the keyboard."
+map:
+  - idea: A type for each unit
+    points: ["`struct Km`, `struct Miles`", "Wrong unit: does not compile"]
+  - idea: Overloads
+    points: ["One name, `convert`", "The type chooses"]
+  - idea: Input
+    points: ["Test `std::cin` before you use the value"]
+sources:
+  - { title: "Functions: overloading (cppreference)", url: "https://en.cppreference.com/w/cpp/language/overload_resolution" }
+  - { title: "std::basic_istream operator>> (cppreference)", url: "https://en.cppreference.com/w/cpp/io/basic_istream/operator_gtgt" }
+---
+
+## Problem
+
+Write a program that reads a distance and a unit, and prints the other unit:
+
+```text
+10 km
+10 km = 6.21371 mi
+```
+
+```text
+5 mi
+5 mi = 8.04672 km
+```
+
+Wrong input gets a short message: `ten km` prints `usage: <number> <km|mi>`, and `5 kg` prints `unknown unit: kg`. One mile is 1.609344 kilometres.
+
+If both units are a `double`, nothing stops you from passing miles to a function that wants kilometres. So we let the compiler check it.
+
+## Step 1: a type for each unit
+
+```cpp
+struct Km { double value; };
+struct Miles { double value; };
+```
+
+A `struct` puts values together under a new type. Here it holds only one number, and takes no more memory than the `double`. But a `Km` is not a `Miles`. If a function `drive` wants a `Km`, then `drive(Miles{5})` is an error:
+
+```text
+main.cpp:5:20: error: could not convert ‘Miles{5.0e+0}’ from ‘Miles’ to ‘Km’
+```
+
+## Step 2: two functions with one name
+
+```cpp
+Miles convert(Km k) { return {k.value / 1.609344}; }
+Km convert(Miles m) { return {m.value * 1.609344}; }
+```
+
+The type of the argument chooses the function. You cannot convert in the wrong direction.
+
+## Step 3: teach std::cout your types
+
+`<<` is a function too, with the name `operator<<`. So you can overload it:
+
+```cpp
+std::ostream& operator<<(std::ostream& out, Km k) { return out << k.value << " km"; }
+std::ostream& operator<<(std::ostream& out, Miles m) { return out << m.value << " mi"; }
+```
+
+It gives `out` back, so that you can write one `<<` after the other.
+
+## Step 4: read and check
+
+```cpp
+#include <iostream>
+#include <string>
+
+int main() {
+    double value{};
+    std::string unit;
+    if (!(std::cin >> value >> unit)) {
+        std::cout << "usage: <number> <km|mi>\n";
+        return 1;
+    }
+    if (unit == "km") std::cout << Km{value} << " = " << convert(Km{value}) << '\n';
+    else if (unit == "mi") std::cout << Miles{value} << " = " << convert(Miles{value}) << '\n';
+    else {
+        std::cout << "unknown unit: " << unit << '\n';
+        return 1;
+    }
+}
+```
+
+Reading can fail. Then `std::cin` counts as false, and the `if` notices. Always test this before you use what you read. `return 1` from `main` tells the system that something went wrong.
+
+A `switch` is not possible here, because it works only with whole numbers and enums, not with texts.
+
+## Step 5: try it
+
+Compile with warnings: `g++ -std=c++23 -Wall -Wextra main.cpp -o convert`. Then test the four inputs from the beginning.
+
+## Go further
+
+- Add `Celsius` and `Fahrenheit` with two more overloads.
+- Print exactly two digits with `std::fixed` and `std::setprecision(2)`.
+
+## Check
+
+<Ask
+  final
+  ask="Why do we use struct Km in place of a plain double?"
+  options={[
+    { text: 'The compiler finds mixed-up units', right: true, why: 'A wrong unit becomes an error before the program runs, and it costs no extra memory.' },
+    { text: 'It is more exact', why: 'There is the same double inside. The digits are the same.' },
+    { text: 'std::cout can print only structs', why: 'It prints double values by itself. For our structs, we had to teach it.' },
+  ]}
+/>

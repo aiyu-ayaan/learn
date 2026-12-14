@@ -1,0 +1,113 @@
+---
+title: if, switch and loops
+question: One sign in a loop decides whether your list changes. Which?
+description: "Use if, switch, for and range for in C++, and choose between copies and references in a loop."
+map:
+  - idea: "`if`"
+    points: ["`if (int n = f(); n > 3)`", "`=` in a condition is a trap"]
+  - idea: "`switch`"
+    points: ["Runs on without `break`", "`[[fallthrough]]` if you mean it"]
+  - idea: "Range `for`"
+    points: ["`int n`: a copy", "`int& n`: the item itself"]
+sources:
+  - { title: "Range-based for loop (cppreference)", url: "https://en.cppreference.com/w/cpp/language/range-for" }
+  - { title: "switch statement (cppreference)", url: "https://en.cppreference.com/w/cpp/language/switch" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to clear all numbers of a list. The loop looks right, the program compiles without a warning, and the list is still full.
+
+## Predict
+
+```cpp
+int v[2]{1, 2};
+for (int n : v) {
+    n = 0;
+}
+std::cout << v[0] << v[1];
+```
+
+<Ask
+  ask="What is printed?"
+  options={[
+    { text: '12', right: true, why: 'n is a copy of each item. The array is never written.' },
+    { text: '00', why: 'For this, n must be a reference: int& n.' },
+    { text: '02', why: 'The loop runs for both items. But it changes neither of them.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Copy or reference" choose="Choose the type of n" focus={2} />
+
+## The rule
+
+<Rule>
+In a range `for`, `int n` is a copy of the item, and `int& n` is the item itself.
+</Rule>
+
+Use this loop whenever you want all items. Use the old form when you need the number of the place: `for (int i = 0; i < 10; ++i)`. There are also `while` and `do ... while`, which tests at the end and so runs at least once.
+
+## A variable only for the if
+
+```cpp
+if (int n = count(); n > 3) {
+    std::cout << "many\n";
+}
+```
+
+`n` exists in the `if` and its `else`, and nowhere else. The same works with `switch`.
+
+## switch runs on
+
+```cpp
+switch (n) {
+case 1:
+    std::cout << "one ";
+case 2:
+    std::cout << "two\n";
+}
+```
+
+With `n` as 1, this prints `one two`. After a case, C++ runs the next one, unless you write `break`. With `-Wextra` you are warned:
+
+```text
+main.cpp:6:22: warning: this statement may fall through [-Wimplicit-fallthrough=]
+```
+
+If you mean it, write `[[fallthrough]];` at the end of the case. Then the warning goes away, and the reader knows.
+
+## Break it
+
+```cpp
+int n = 1;
+if (n = 2) std::cout << "two\n";
+```
+
+This prints `two`. One `=` assigns, and the value of the whole is 2. Every number that is not 0 counts as true. With `-Wall`:
+
+```text
+main.cpp:4:11: warning: suggest parentheses around assignment used as truth value [-Wparentheses]
+    4 |     if (n = 2) std::cout << "two\n";
+      |         ~~^~~
+```
+
+Write `n == 2`. If you make `n` a `const`, this mistake cannot even compile.
+
+## Change it
+
+In the second program, write `const int& n`. The line `n = 0;` is refused now. A `const` reference is for reading without a copy.
+
+## Check
+
+<Ask
+  final
+  ask="names is a vector of long texts. You want to make each text shorter. How does the loop begin?"
+  options={[
+    { text: 'for (std::string name : names)', code: true, why: 'You would shorten copies, and the vector would stay the same.' },
+    { text: 'for (const std::string& name : names)', code: true, why: 'No copy, but const does not let you change the text.' },
+    { text: 'for (std::string& name : names)', code: true, right: true, why: 'name is the text in the vector, and you may change it.' },
+  ]}
+/>

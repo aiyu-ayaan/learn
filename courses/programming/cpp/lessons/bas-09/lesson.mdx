@@ -1,0 +1,114 @@
+---
+title: Scope and storage duration
+question: How can a function remember a number after it has ended?
+description: "Learn where a C++ name is visible and how long its variable lives: automatic, static, thread and dynamic storage."
+map:
+  - idea: Scope
+    points: ["Where you may use the name", "From its line to the closing brace"]
+  - idea: Automatic
+    points: ["Lives until its block ends", "The normal case"]
+  - idea: Static
+    points: ["Lives until the program ends", "`static` in a function, or outside all functions"]
+  - idea: Dynamic
+    points: ["Made with `new`", "Lives until `delete`"]
+sources:
+  - { title: "Storage class specifiers (cppreference)", url: "https://en.cppreference.com/w/cpp/language/storage_duration" }
+  - { title: "Scope (cppreference)", url: "https://en.cppreference.com/w/cpp/language/scope" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A function should count how often it was called. You put `int n = 0;` and `n++;` into it, and it answers 1 every time. Someone adds one word, and it answers 1, 2, 3.
+
+## Predict
+
+```cpp
+int count() {
+    static int n = 0;
+    n++;
+    return n;
+}
+```
+
+<Ask
+  ask="What does the second call return?"
+  options={[
+    { text: '2', right: true, why: 'n is made once and stays between the calls. The = 0 is used only the first time.' },
+    { text: '1, because the line n = 0 runs again', why: 'For a static variable, the first value is stored only once.' },
+    { text: 'It does not compile, static belongs to classes', why: 'static has several meanings. In a function, it gives a variable a long life.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="One life or many" choose="Choose line 2" focus={4} />
+
+## The rule
+
+<Rule>
+**Scope** says where you can use a name. **Storage duration** says how long the variable lives. They are two different things.
+</Rule>
+
+In the second trace, only `count` can use the name `n`. But the variable lives as long as the program.
+
+## Four lives
+
+| Storage duration | Begins | Ends |
+| --- | --- | --- |
+| automatic | at its line | at the end of the block |
+| static | at the latest when first needed | with the program |
+| thread (`thread_local`) | with the thread, or at first use | with the thread |
+| dynamic | at `new` | at `delete` |
+
+Most variables are automatic, and that is good. Nobody can forget to clean them up. Later you will learn how classes use this to clean up dynamic memory.
+
+## A name can hide another one
+
+```cpp
+int x = 1;
+{
+    int x = 2;
+    std::cout << x;
+}
+std::cout << x;
+```
+
+This prints `21`. The inner `x` is another variable, which hides the outer one until the closing brace. The option `-Wshadow` warns you.
+
+## Break it
+
+Give back a reference to a variable whose life is over:
+
+```cpp
+int& broken() {
+    int n = 5;
+    return n;
+}
+```
+
+With `-std=c++23`, the compiler refuses it:
+
+```text
+main.cpp:3:12: error: cannot bind non-const lvalue reference of type ‘int&’ to an rvalue of type ‘int’
+    3 |     return n;
+      |            ^
+```
+
+With older versions of the language, you get only a warning, and then a program with undefined behaviour. Return the number itself: `int`.
+
+## Change it
+
+Move `int n = 0;` outside, above the function. The output is `12` too. Now `n` is a **global** variable, and every function can change it. Avoid that: the larger the scope, the more code you must read to know the value.
+
+## Check
+
+<Ask
+  final
+  ask="A block begins, int a = 1; is in it, and the block ends. When is the memory of a free again?"
+  options={[
+    { text: 'When you call delete', why: 'delete is only for what you made with new.' },
+    { text: 'When the program ends', why: 'That would be static storage duration. a has no such word.' },
+    { text: 'When the block ends', right: true, why: 'a is an automatic variable. Its life ends at the closing brace.' },
+  ]}
+/>

@@ -1,0 +1,107 @@
+---
+title: const and constexpr
+question: Constant since when?
+description: "Tell const and constexpr apart in C++: one promises not to change, the other is known while compiling."
+map:
+  - idea: "`const`"
+    points: ["Cannot change after this line", "May be known only at run time"]
+  - idea: "`constexpr`"
+    points: ["Known while compiling", "For array lengths, tables, checks"]
+  - idea: "`const T&`"
+    points: ["Read only through this name"]
+  - idea: Habit
+    points: ["`const` unless it must change"]
+sources:
+  - { title: "constexpr (cppreference)", url: "https://en.cppreference.com/w/cpp/language/constexpr" }
+  - { title: "C++ Core Guidelines: constants and immutability", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#s-const" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You read a size from the keyboard and store it in a `const int`. Then you use it as the length of a `std::array`, and the compiler refuses: not a constant expression. But it says `const` right there!
+
+## Predict
+
+<Ask
+  ask="What does const promise about an int?"
+  options={[
+    { text: 'The compiler knows its value', why: 'It may know it, but const does not promise that. The value can come from the keyboard.' },
+    { text: 'It is stored in memory that cannot be written', why: 'That may happen, but the language does not say so.' },
+    { text: 'It does not change after it got its value', right: true, why: 'That is all. When the value is known is another question.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} result="Result" />
+
+## The rule
+
+<Rule>
+`const` means: I will not change this. `constexpr` means: the compiler can calculate this.
+</Rule>
+
+Every `constexpr` variable is also `const`. The other direction is not true.
+
+## Make it a habit
+
+Write `const` for every variable that does not have to change. The reader then needs to look at one line only to know its value. The Core Guidelines advise the same: by default, make objects immutable.
+
+Use `constexpr` for real constants, such as the number of seconds in a day, and in place of `#define`.
+
+## Check while compiling
+
+`static_assert` stops the compiler if a condition is false:
+
+```cpp
+static_assert(sizeof(int) == 4);
+```
+
+If someone compiles your program on a system with another size, they get an error in place of wrong results.
+
+## Break it
+
+```cpp
+const int max = 5;
+max = 6;
+```
+
+```text
+main.cpp:3:9: error: assignment of read-only variable ‘max’
+    3 |     max = 6;
+      |     ~~~~^~~
+```
+
+And with a value that is not known yet:
+
+```cpp
+int n;
+std::cin >> n;
+constexpr int size = n;
+```
+
+```text
+main.cpp:5:26: error: the value of ‘n’ is not usable in a constant expression
+    5 |     constexpr int size = n;
+      |                          ^
+```
+
+With `const int size = n;` the line is fine. For a length that is known only when the program runs, use a `std::vector`.
+
+## Change it
+
+In the third example, write `static_assert(square(4) == 15);`. The program no longer compiles. You have written a test that runs before the program exists.
+
+## Check
+
+<Ask
+  final
+  ask="A function gets a long text and only reads it. How do you write the parameter?"
+  options={[
+    { text: 'std::string text', code: true, why: 'This copies the text at each call.' },
+    { text: 'const std::string& text', code: true, right: true, why: 'No copy, and the function promises not to change the text.' },
+    { text: 'constexpr std::string text', code: true, why: 'A parameter cannot be constexpr. Its value is known only when the function is called.' },
+  ]}
+/>

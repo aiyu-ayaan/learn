@@ -1,0 +1,96 @@
+---
+title: Floating point
+question: Why does C++ print 0.3 and still say that it is not 0.3?
+description: "See what a C++ double really stores, why cout hides it, and how to compare and round decimals safely."
+map:
+  - idea: What is stored
+    points: ["Halves, quarters, eighths ...", "`0.1` is only close"]
+  - idea: What is shown
+    points: ["`std::cout` prints 6 digits", "`std::setprecision(17)` shows more"]
+  - idea: Comparing
+    points: ["`std::abs(a - b) < 1e-9`"]
+  - idea: Types
+    points: ["`double`: the normal choice", "`float`: about 7 digits"]
+sources:
+  - { title: "Floating-point types (cppreference)", url: "https://en.cppreference.com/w/cpp/language/types" }
+  - { title: "std::setprecision (cppreference)", url: "https://en.cppreference.com/w/cpp/io/manip/setprecision" }
+---
+import Floats from '../../../Floats.svelte';
+
+## Problem
+
+```cpp
+double a = 0.1, b = 0.2;
+std::cout << a + b << ' ' << (a + b == 0.3) << '\n';
+```
+
+```text
+0.3 0
+```
+
+The sum is 0.3, and it is not equal to 0.3. One of the two outputs must hide something.
+
+## Predict
+
+<Ask
+  ask="Which part of the output hides something?"
+  options={[
+    { text: 'The 0: the comparison is wrong', why: 'The comparison looks at all stored bits, and it is right.' },
+    { text: 'The 0.3: it is shorter than the stored number', right: true, why: 'std::cout shows six digits unless you ask for more. The stored sum is 0.30000000000000004.' },
+    { text: 'Neither, the compiler has a mistake', why: 'All languages that use this kind of number get the same sum.' },
+  ]}
+/>
+
+## Watch it run
+
+<Floats client:visible wide="double" narrow="float" />
+
+## The rule
+
+<Rule>
+A `double` stores the nearest number that it can. Do not compare results with `==`. Ask whether they are close.
+</Rule>
+
+```cpp
+std::abs(a + b - 0.3) < 1e-9
+```
+
+Use `std::abs` from `<cmath>`. The right limit depends on your numbers: for very large ones, 1e-9 is too strict.
+
+## Show what is stored
+
+```cpp
+std::cout << std::setprecision(17) << a + b;
+```
+
+This prints `0.30000000000000004`. The header is `<iomanip>`. Do this when a result looks right and a test still fails.
+
+## Whole numbers from decimals
+
+`static_cast<int>(3.99)` gives 3: the fraction is cut off. `std::round(2.5)` gives 3. If the value does not fit into the `int` at all, the conversion is undefined behaviour, so check large values first.
+
+## Break it
+
+```cpp
+for (double x = 0; x != 1; x += 0.1) {
+    std::cout << x << '\n';
+}
+```
+
+This loop never ends. After ten steps, `x` is a little less than 1, and after eleven it is more. It is never equal. There is no error and no warning. Count with an `int`, and calculate `x = i / 10.0` in the body.
+
+## Change it
+
+Divide: `1.0 / 0.0` gives `inf`, for infinity. With whole numbers, dividing by zero is undefined behaviour. With `double` on normal computers, it is a defined value.
+
+## Check
+
+<Ask
+  final
+  ask="You store prices. Which type avoids small errors in the sum?"
+  options={[
+    { text: 'float', why: 'It has only about seven digits, so the errors are even larger.' },
+    { text: 'double', why: 'The errors are small, but they are there, and sums of money must be exact.' },
+    { text: 'long long, counting cents', right: true, why: 'Whole numbers are exact, as long as they fit.' },
+  ]}
+/>

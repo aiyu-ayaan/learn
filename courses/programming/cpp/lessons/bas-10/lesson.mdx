@@ -1,0 +1,105 @@
+---
+title: Namespaces
+question: "What does std:: mean, and why not get rid of it?"
+description: "Group names in C++ namespaces, use them with :: and using, and see why using namespace std causes trouble."
+map:
+  - idea: A namespace
+    points: ["A family name for functions and types", "`shop::price()`"]
+  - idea: Shorter
+    points: ["`using shop::price;`", "`namespace s = shop;`"]
+  - idea: Avoid
+    points: ["`using namespace std;`", "Never in a header file"]
+  - idea: Private to a file
+    points: ["`namespace { ... }`"]
+sources:
+  - { title: "Namespaces (cppreference)", url: "https://en.cppreference.com/w/cpp/language/namespace" }
+  - { title: "C++ Core Guidelines: SF.7, no using namespace in a header file", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rs-using-directive" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You write a variable called `count`. The standard library has a function called `count` too. In a large program with ten libraries, such meetings happen every day. How do two things share one name?
+
+## Predict
+
+<Ask
+  ask="What is std in std::cout?"
+  options={[
+    { text: 'A class, and cout is a part of it', why: 'The sign :: is used for classes too. But std is not a type, and you cannot make an object of it.' },
+    { text: 'A header file', why: 'The header is <iostream>. It contains many names, and they belong to std.' },
+    { text: 'A group of names that belong together', right: true, why: 'std is the namespace of the standard library.' },
+  ]}
+/>
+
+## Watch it run
+
+Somewhere above, this is written: `namespace shop { int price() { return 5; } }`. All four programs print `5`.
+
+<Cases client:visible cases={cases} result="It looks" />
+
+## The rule
+
+<Rule>
+A namespace is a family name for functions and types. Write it with `::`, or bring in single names with `using`.
+</Rule>
+
+You can open the same namespace in many files. They all add to one family. A namespace can stand in another one: `shop::orders::find`.
+
+## Names for one file only
+
+```cpp
+namespace {
+    int helper() { return 1; }
+}
+```
+
+A namespace without a name makes its contents private to this `.cpp` file. Another file may have its own `helper`, and they do not collide.
+
+## Break it
+
+Many books begin with `using namespace std;`. Then this happens:
+
+```cpp
+#include <algorithm>
+#include <iostream>
+using namespace std;
+int count = 0;
+
+int main() {
+    count++;
+}
+```
+
+```text
+main.cpp:7:5: error: reference to ‘count’ is ambiguous
+    7 |     count++;
+      |     ^~~~~
+```
+
+"Ambiguous" means: two things fit. One is your variable, the other is `std::count`. Without the `using` line, there is no problem.
+
+In a header file it is worse, because everyone who includes the file gets the line too.
+
+When you forget the family name, the compiler often helps:
+
+```text
+main.cpp:2:21: error: ‘price’ was not declared in this scope; did you mean ‘shop::price’?
+```
+
+## Change it
+
+Keep the `using` line of the broken program, and write `::count++` in place of `count++`. It compiles. Two colons without a name in front mean: the one outside all namespaces.
+
+## Check
+
+<Ask
+  final
+  ask="You write std::filesystem::path twenty times in one file. What is the best help?"
+  options={[
+    { text: 'namespace fs = std::filesystem;', code: true, right: true, why: 'Now you write fs::path. It is short, and the reader still sees the family.' },
+    { text: 'using namespace std;', code: true, why: 'This opens hundreds of names, and you would still have to write filesystem::path.' },
+    { text: '#define path std::filesystem::path', code: true, why: 'This replaces the word path everywhere, also where it means something else.' },
+  ]}
+/>

@@ -1,0 +1,103 @@
+---
+title: auto and type deduction
+question: Which type does auto choose, and what does it drop?
+description: "Use auto in C++ and know what it drops: const, references and arrays. Choose between auto, auto& and const auto&."
+map:
+  - idea: "`auto x = ...`"
+    points: ["A copy", "`const` and `&` are dropped"]
+  - idea: "`auto& x = ...`"
+    points: ["No copy", "`const` stays"]
+  - idea: "`const auto& x = ...`"
+    points: ["No copy, read only"]
+  - idea: In a loop
+    points: ["`for (const auto& item : items)`"]
+sources:
+  - { title: "Placeholder type specifiers (cppreference)", url: "https://en.cppreference.com/w/cpp/language/auto" }
+  - { title: "C++ Core Guidelines: ES.11, use auto to avoid redundant repetition", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#res-auto" }
+---
+import Deduce from './Deduce.svelte';
+
+## Problem
+
+You want to set all numbers in a vector to 0:
+
+```cpp
+std::vector<int> v{1, 2, 3};
+for (auto n : v) n = 0;
+std::cout << v[0] << '\n';
+```
+
+It prints `1`. The compiler has chosen a type for `n`, and it was not the one you needed.
+
+## Predict
+
+<Ask
+  ask="const int c = 5; auto x = c; May you write x = 6 now?"
+  options={[
+    { text: 'No, x is const like c', why: 'x is a new variable with a copy. The const protects c, and c is not touched.' },
+    { text: 'Yes', right: true, why: 'auto drops the const. x is a normal int.' },
+    { text: 'No, the type of x is not known', why: 'It is known when the program is compiled, and never changes: int.' },
+  ]}
+/>
+
+## Watch it run
+
+<Deduce client:visible />
+
+## The rule
+
+<Rule>
+`auto` makes a copy, and drops `const` and `&`. If you do not want a copy, write `auto&` or `const auto&`.
+</Rule>
+
+`auto` is not a type that can hold anything. The compiler reads the type from the first value, and from then on it is fixed.
+
+## In loops
+
+| Code | You get |
+| --- | --- |
+| `for (auto n : v)` | a copy of each item |
+| `for (auto& n : v)` | the item itself, to change it |
+| `for (const auto& n : v)` | the item itself, only to read it |
+
+For the problem above, write `auto&`. For reading long texts, take `const auto&`: no text is copied.
+
+## When to use it
+
+Use `auto` when the type is already in the line, or when it is long and nobody needs to read it:
+
+```cpp
+auto it = scores.find("Ana");
+```
+
+Write the type when it tells the reader something, as in `double price = load();`.
+
+## Break it
+
+```cpp
+auto n;
+```
+
+```text
+main.cpp:2:5: error: declaration of ‘auto n’ has no initializer
+    2 |     auto n;
+      |     ^~~~
+```
+
+Without a first value, there is nothing to read the type from. That is also an advantage: an `auto` variable can never be without a value.
+
+## Change it
+
+Write `auto s = "hi";` and then `s + "!"`. It does not do what you hope, because `s` is a pointer and not a `std::string`. Write `std::string s = "hi";`.
+
+## Check
+
+<Ask
+  final
+  ask="people is a vector of large objects, and you only want to print their names. Which loop?"
+  options={[
+    { text: 'for (const auto& p : people)', code: true, right: true, why: 'Nothing is copied, and the compiler makes sure that you change nothing.' },
+    { text: 'for (auto p : people)', code: true, why: 'It works, but copies each large object before you read one name.' },
+    { text: 'for (auto& p : people)', code: true, why: 'Nothing is copied, but a mistake in the body could change the objects.' },
+  ]}
+/>

@@ -1,0 +1,106 @@
+---
+title: Functions
+question: Three functions with one name. Which one runs?
+description: "Write C++ functions, see what happens at a call, and learn how overloading picks one of several functions."
+map:
+  - idea: A call
+    points: ["Makes a frame", "Copies arguments into parameters"]
+  - idea: "`int& n`"
+    points: ["No copy: the variable of the caller"]
+  - idea: Overloading
+    points: ["One name, other parameters", "The best match runs", "No best match: an error"]
+  - idea: Declare first
+    points: ["The compiler reads from top to bottom"]
+sources:
+  - { title: "Functions (cppreference)", url: "https://en.cppreference.com/w/cpp/language/functions" }
+  - { title: "C++ Core Guidelines: functions", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#s-functions" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You write a function that doubles a number. It compiles, it runs, and your number is still 5. A colleague adds one character to your function, and now it works.
+
+## Predict
+
+```cpp
+void twice(int n) {
+    n *= 2;
+}
+```
+
+<Ask
+  ask="int a = 5; twice(a); What is a?"
+  options={[
+    { text: '10', why: 'This needs int& n. Here, n is a copy.' },
+    { text: '0, because the function returns nothing', why: 'void means that the call has no value. a keeps its own.' },
+    { text: '5', right: true, why: 'The function doubles its own copy and then throws it away.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Into a function" choose="Choose the parameter" focus={1} />
+
+## The rule
+
+<Rule>
+A call copies each argument into its parameter. With `&`, the parameter is another name for the variable of the caller.
+</Rule>
+
+A function that gives its result back is easier to read than one that changes its arguments: `int twice(int n) { return n * 2; }`, and then `a = twice(a);`.
+
+## One name, several functions
+
+```cpp
+int area(int side) { return side * side; }
+int area(int w, int h) { return w * h; }
+double area(double side) { return side * side; }
+```
+
+This is called **overloading**. The compiler looks at the number and the types of the arguments: `area(3)` is 9, `area(3, 4)` is 12, and `area(1.5)` is 2.25. The type of the result does not count.
+
+## The order in the file
+
+The compiler reads from top to bottom, so a function must be known before you call it. Write it above, or write only its first line with a semicolon: `int area(int side);`. This is a **declaration**. Header files are full of them.
+
+## Break it
+
+```cpp
+int area(int side);
+int area(float side);
+
+area(1.5);
+```
+
+```text
+main.cpp:3:18: error: call of overloaded ‘area(double)’ is ambiguous
+    3 | int main() { area(1.5); }
+      |              ~~~~^~~~~
+```
+
+`1.5` is a `double`. Both functions need a conversion, and neither is better. "Ambiguous" means: there are two equal choices. Write `1.5f` for a `float`.
+
+A function that forgets its `return` only gives a warning, and that is dangerous:
+
+```text
+main.cpp:3:1: warning: control reaches end of non-void function [-Wreturn-type]
+```
+
+When such a call reaches the end, the behaviour is undefined. Treat this warning as an error.
+
+## Change it
+
+Give a parameter a default: `int area(int w, int h = 1)`. But remove `area(int side)` first. Otherwise `area(3)` would fit both, and you get "ambiguous" again.
+
+## Check
+
+<Ask
+  final
+  ask="print(int) and print(double) exist. Which one does print('a') call?"
+  options={[
+    { text: 'print(int)', right: true, why: 'A char turns into an int more directly than into a double. It prints a number, which is a common surprise.' },
+    { text: 'print(double)', why: 'The compiler prefers the way from char to int.' },
+    { text: 'Neither, it does not compile', why: 'A char is a whole number type, so there is a best match.' },
+  ]}
+/>

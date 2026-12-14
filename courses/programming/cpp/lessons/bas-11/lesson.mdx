@@ -1,0 +1,123 @@
+---
+title: Enums
+question: How do you give a variable only three possible values?
+description: "Use enum class in C++ for a fixed set of values, choose the type below it, and combine flags in one byte."
+map:
+  - idea: "`enum class`"
+    points: ["A fixed set of names", "`Color::red`", "No silent conversion"]
+  - idea: With `switch`
+    points: ["The compiler warns about a missing case"]
+  - idea: Below it
+    points: ["A whole number, usually `int`", "`enum class Perm : unsigned char`"]
+  - idea: Flags
+    points: ["1, 2, 4, 8", "Combined with `|`"]
+sources:
+  - { title: "Enumeration declaration (cppreference)", url: "https://en.cppreference.com/w/cpp/language/enum" }
+  - { title: "C++ Core Guidelines: Enum.3, prefer class enums", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#renum-class" }
+---
+import Flags from './Flags.svelte';
+
+## Problem
+
+A function paints a button: `paint(2)`. What is 2? Red? Large? You have to open the function to find out. And nothing stops a colleague from calling `paint(99)`.
+
+## Predict
+
+```cpp
+enum class Color { red, green, blue };
+```
+
+<Ask
+  ask="What does int n = Color::green; do?"
+  options={[
+    { text: 'n becomes 1', why: 'green does have the number 1. But with enum class, C++ does not convert it silently.' },
+    { text: 'n becomes "green"', why: 'The names exist only in your code. A running program knows only the numbers.' },
+    { text: 'It does not compile', right: true, why: 'A Color is not an int. You must ask for the number with static_cast.' },
+  ]}
+/>
+
+## Watch it run
+
+Below the names there are numbers. With the numbers 1, 2 and 4, each name has its own bit. Switch them on and off.
+
+<Flags client:visible />
+
+## The rule
+
+<Rule>
+An `enum class` is a type with a fixed set of named values. It never turns into a number by itself.
+</Rule>
+
+Now the call reads `paint(Color::blue)`, and `paint(99)` does not compile.
+
+## Together with switch
+
+```cpp
+const char* name(Color c) {
+    switch (c) {
+    case Color::red: return "red";
+    case Color::green: return "green";
+    case Color::blue: return "blue";
+    }
+    return "?";
+}
+```
+
+Leave out `default`. If someone adds a colour later, `-Wall` shows every `switch` that does not know it:
+
+```text
+main.cpp:3:12: warning: enumeration value ‘green’ not handled in switch [-Wswitch]
+```
+
+## Flags
+
+To store several yes-or-no answers in one value, give each a bit, and say how to combine them:
+
+```cpp
+enum class Perm : unsigned char { read = 1, write = 2, run = 4 };
+
+constexpr Perm operator|(Perm a, Perm b) {
+    return static_cast<Perm>(std::to_underlying(a) | std::to_underlying(b));
+}
+```
+
+`: unsigned char` chooses the type below, so a `Perm` takes one byte. A `Color` takes four, because `int` is the default. `std::to_underlying` from `<utility>` gives you the number. It is new in C++23.
+
+## Break it
+
+```cpp
+Color c = 1;
+```
+
+```text
+main.cpp:2:24: error: cannot convert ‘int’ to ‘Color’ in initialization
+```
+
+The old form, without `class`, is less strict. Its names are not protected:
+
+```cpp
+enum Color { red, green };
+enum Light { red, yellow };
+```
+
+```text
+main.cpp:2:14: error: ‘red’ conflicts with a previous declaration
+```
+
+It also turns into an `int` without asking, so you can compare a colour with a size. Write `enum class`.
+
+## Change it
+
+Put `using enum Color;` at the top of `name`. Now you may write `case red:`. This works since C++20.
+
+## Check
+
+<Ask
+  final
+  ask="Why are the flags 1, 2, 4 and not 1, 2, 3?"
+  options={[
+    { text: 'Powers of two are faster', why: 'The speed is the same. It is about which bits are set.' },
+    { text: '3 has the same bits as 1 and 2 together', right: true, why: 'You could not tell "flag 3" from "flags 1 and 2". Each flag needs a bit of its own.' },
+    { text: 'An enum does not allow 3', why: 'It allows any number that fits its type.' },
+  ]}
+/>
