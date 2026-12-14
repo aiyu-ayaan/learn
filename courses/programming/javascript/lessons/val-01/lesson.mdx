@@ -1,0 +1,115 @@
+---
+title: Variables
+question: let, const or var?
+description: "Declare JavaScript variables with const and let, see what a block is, and learn why var causes surprises."
+map:
+  - idea: "`const`"
+    points: ["Your first choice", "Cannot be assigned again"]
+  - idea: "`let`"
+    points: ["For values that change"]
+  - idea: Block
+    points: ["`let` and `const` end at `}`"]
+  - idea: "`var`"
+    points: ["Ignores blocks", "Only in old code"]
+sources:
+  - { title: "let (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/let" }
+  - { title: "const (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/const" }
+  - { title: "var (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/var" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You search for help with JavaScript and find three ways to make a variable:
+
+```js
+var price = 5;
+let count = 1;
+const name = 'tea';
+```
+
+All three seem to work. Which one do you write?
+
+## Predict
+
+<Ask
+  ask="let x = 1; then a block { let x = 2; } and then console.log(x). What is printed?"
+  options={[
+    { text: '2', why: 'That is what var would give. A let inside a block makes a new variable, which ends with the block.' },
+    { text: 'An error, because x exists twice', why: 'Twice in the same block is an error. Here the second x is in a block of its own.' },
+    { text: '1', right: true, why: 'The inner x is another variable. The outer one still holds 1.' },
+  ]}
+/>
+
+## Watch it run
+
+The only difference between the two programs is one word.
+
+<Trace traces={traces} name="A block with let and var" choose="Choose a word" focus={1} />
+
+## The rule
+
+<Rule>
+Write `const`. Change it to `let` when the variable must get a new value. Do not write `var`.
+</Rule>
+
+A **block** is the code between `{` and `}`, for example after `if` or `for`. Variables made with `let` and `const` exist from their line to the end of the block.
+
+## Why const first
+
+With `const`, a reader knows that this name means the same thing until the end of the block. If you see `let`, look out for the line that changes it.
+
+A `const` needs its value at once. A `let` can wait, and is `undefined` until then:
+
+```js
+let total;
+console.log(total);
+```
+
+This prints `undefined`.
+
+## Break it
+
+```js
+const price = 5;
+price = 6;
+```
+
+```text
+main.mjs:2
+price = 6;
+      ^
+
+TypeError: Assignment to constant variable.
+```
+
+Read it like this: the file and the line, the place with a `^`, then the reason. Use `let` if the price may change, or a second name if the new value is something else.
+
+The other common one is to use a variable after its block:
+
+```js
+if (true) { let inner = 1; }
+console.log(inner);
+```
+
+```text
+ReferenceError: inner is not defined
+```
+
+Make the variable before the `if`, and assign it inside.
+
+## Change it
+
+Remove the word `let` inside the block of the first program, so that the line is `x = 2;`. Now it prints `2` twice, because the line assigns the outer variable. It makes no new one.
+
+## Check
+
+<Ask
+  final
+  ask="You count how often a button was pressed. How do you declare the counter?"
+  options={[
+    { text: 'const count = 0;', code: true, why: 'count = count + 1 would then fail with: Assignment to constant variable.' },
+    { text: 'let count = 0;', code: true, right: true, why: 'The variable gets a new value at every press.' },
+    { text: 'var count = 0;', code: true, why: 'It would run, but var ignores blocks, so mistakes with names stay hidden.' },
+  ]}
+/>

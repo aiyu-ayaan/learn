@@ -1,0 +1,99 @@
+---
+title: Primitives and objects
+question: When does a JavaScript variable share its value with another one?
+description: Learn the seven JavaScript primitives, how they differ from objects, and what is copied when you assign.
+map:
+  - idea: Primitives
+    points: ["`number`, `string`, `boolean`", "`undefined`, `null`, `bigint`, `symbol`", "Copied, and never changed"]
+  - idea: Objects
+    points: ["`{}`, arrays, functions, dates", "The variable holds a reference"]
+  - idea: "`b = a`"
+    points: ["Copies what the variable holds", "A value, or a reference"]
+sources:
+  - { title: "JavaScript data types and data structures (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Data_structures" }
+  - { title: "Primitive (MDN)", url: "https://developer.mozilla.org/en-US/docs/Glossary/Primitive" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You copy a number, change the copy, and the first one stays the same. You do this with an object, and both change. The line `let b = a;` is the same in both programs.
+
+## Predict
+
+```js
+let a = { n: 5 };
+let b = a;
+b.n = 6;
+console.log(a.n, b.n);
+```
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: '5 6', why: 'That would need two objects. Only one pair of braces makes an object here.' },
+    { text: '6 6', right: true, why: 'a and b hold references to one object.' },
+    { text: '5 5', why: 'The change through b does reach the object. Nothing protects it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Copy a number, copy a reference" choose="What is in a?" focus={1} />
+
+## The rule
+
+<Rule>
+`b = a` copies what the variable holds. For a primitive, that is the value. For an object, it is a reference to it.
+</Rule>
+
+## The seven primitives
+
+A **primitive** is a value that is not an object. There are seven kinds: `number`, `string`, `boolean`, `undefined`, `null`, `bigint` and `symbol`.
+
+Everything else is an object: `{}`, arrays, functions, dates, maps.
+
+A primitive can never be changed. You can only put another one into the variable. So this does nothing useful:
+
+```js
+let s = 'hi';
+s.toUpperCase();
+console.log(s);
+```
+
+It prints `hi`. The method gives you a new text, and nobody keeps it. Write `s = s.toUpperCase();`.
+
+## Break it
+
+Try to change one letter of a text:
+
+```js
+let s = 'hi';
+s[0] = 'H';
+```
+
+```text
+main.mjs:2
+s[0] = 'H';
+     ^
+
+TypeError: Cannot assign to read only property '0' of string 'hi'
+```
+
+You see this error in a module. In an old script without strict mode, the line does nothing and says nothing, which is worse.
+
+## Change it
+
+In the object program, replace `b.n = 6;` with `b = { n: 6 };`. Now it prints `5 6`. This line does not change the object. It makes a second one and puts a reference to it into `b`.
+
+## Check
+
+<Ask
+  final
+  ask="let a = 'tea'; let b = a; b = b + 's'; What is a?"
+  options={[
+    { text: "'tea'", right: true, why: 'b + s makes a new text for b. The text in a cannot change.' },
+    { text: "'teas'", why: 'Even if an engine stores a long text only once, no program can change it. So a and b never affect each other here.' },
+    { text: 'undefined', why: 'Copying a value does not take it away from a.' },
+  ]}
+/>

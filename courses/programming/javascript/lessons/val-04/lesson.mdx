@@ -1,0 +1,106 @@
+---
+title: const does not freeze
+question: You wrote const. Why can the array still change?
+description: "See what const protects in JavaScript, why a const array can still grow, and what Object.freeze does."
+map:
+  - idea: "`const`"
+    points: ["Fixes the variable", "Not the object behind it"]
+  - idea: "`Object.freeze`"
+    points: ["Fixes the object", "Only one level deep"]
+  - idea: When it fails
+    points: ["In a module: a `TypeError`", "In an old script: silence"]
+sources:
+  - { title: "const (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/const" }
+  - { title: "Object.freeze (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/freeze" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You store the default settings in a `const`, so that nobody can change them. A week later they are different, and there was no error.
+
+```js
+const defaults = { size: 10 };
+const mine = defaults;
+mine.size = 99;
+```
+
+## Predict
+
+<Ask
+  ask="const a = [1, 2]; a.push(3); What happens?"
+  options={[
+    { text: 'An error: a is constant', why: 'The error comes for a = something. push does not assign a.' },
+    { text: 'Nothing, push is ignored', why: 'push works as usual. Nothing protects the array.' },
+    { text: 'The array becomes [1, 2, 3]', right: true, why: 'const protects the variable. The array is behind it, and can change.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="What is locked" choose="Choose a lock" focus={1} />
+
+## The rule
+
+<Rule>
+`const` fixes which object the variable leads to. It does not fix what is in the object.
+</Rule>
+
+So `const` is right for arrays and objects that you change. The name still means the same array.
+
+## Lock the object
+
+`Object.freeze` takes an object and locks it. After that, no property can be added, removed or replaced. It gives back the same object, so you can write it directly in the assignment.
+
+It locks one level only:
+
+```js
+const settings = Object.freeze({ n: 1, inner: { m: 1 } });
+settings.inner.m = 2;
+console.log(settings);
+```
+
+```text
+{ n: 1, inner: { m: 2 } }
+```
+
+`settings` holds a reference to the inner object. The reference is locked, and the inner object is not.
+
+## Break it
+
+```js
+const a = Object.freeze([1, 2]);
+a[0] = 9;
+```
+
+```text
+main.mjs:2
+a[0] = 9;
+     ^
+
+TypeError: Cannot assign to read only property '0' of object '[object Array]'
+```
+
+You get this error in a module, and in strict mode. In an old script, the assignment is ignored without a word.
+
+## Change it
+
+Repair the settings from the beginning. A copy is often better than a lock:
+
+```js
+const mine = { ...defaults, size: 99 };
+```
+
+The three dots copy the properties into a new object. `defaults` keeps its 10.
+
+## Check
+
+<Ask
+  final
+  ask="const user = { name: 'Ana' }; Which line gives an error?"
+  options={[
+    { text: "user.name = 'Bo';", code: true, why: 'This changes the object. const does not protect it.' },
+    { text: "user = { name: 'Bo' };", code: true, right: true, why: 'This would put another reference into user, and const does not allow that.' },
+    { text: 'user.age = 30;', code: true, why: 'A new property is a change of the object, and it works.' },
+  ]}
+/>
