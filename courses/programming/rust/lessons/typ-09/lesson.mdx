@@ -1,0 +1,127 @@
+---
+title: Where patterns appear
+question: Why may a pattern fail in if let, but not in let?
+description: Every place where Rust accepts a pattern, and the difference between refutable and irrefutable patterns.
+map:
+  - idea: Pattern
+    points: ["Describes the shape of a value", "Gives names to its parts"]
+  - idea: Irrefutable
+    points: ["Always fits: `x`, `(a, b)`", "`let`, parameters, `for`"]
+  - idea: Refutable
+    points: ["Can fail: `Some(n)`, `5`", "`match`, `if let`, `while let`, `let else`"]
+  - idea: "`E0005`"
+    points: ["A pattern that can fail in a plain `let`", "Add `else`"]
+sources:
+  - { title: "All the places patterns can be used (The Rust book)", url: "https://doc.rust-lang.org/book/ch19-01-all-the-places-for-patterns.html" }
+  - { title: "Refutability (The Rust book)", url: "https://doc.rust-lang.org/book/ch19-02-refutability.html" }
+---
+import Places from './Places.svelte';
+
+## Problem
+
+You have used patterns since section 2, often without noticing:
+
+```rust
+let (a, b) = (1, 2);
+```
+
+The left side is not a name. It is a **pattern**: a description of the shape of a value, with names for its parts. The same thing stands in `match` and in `if let`. So why does this line not compile?
+
+```rust
+let Some(n) = seat;
+```
+
+## Predict
+
+`seat` is an `Option<i32>`, and its value is `Some(5)`.
+
+<Ask
+  ask="Why does let Some(n) = seat; not compile?"
+  options={[
+    { text: 'seat could be None, and then n would have no value', right: true, why: 'The compiler looks at the type, not at the value. A None is possible, and a plain let has no plan for it.' },
+    { text: 'Patterns are only allowed in match', why: 'let (a, b) = (1, 2); is a pattern too, and it works.' },
+    { text: 'n needs a type', why: 'Rust finds the type of n by itself: it is an i32.' },
+  ]}
+/>
+
+## Watch it run
+
+The pattern is underlined. Choose a place.
+
+<Places client:visible />
+
+## The rule
+
+<Rule>
+A pattern that can fail is allowed only where the code says what happens then.
+</Rule>
+
+## Two words from the error messages
+
+- An **irrefutable** pattern fits every value of its type. `x`, `_` and `(a, b)` are examples. `Point { x, y }` is one too, because a `Point` has only one shape.
+- A **refutable** pattern can fail. `Some(n)` fails for `None`, and `5` fails for every other number.
+
+*To refute* means to prove wrong. A value can prove the pattern `Some(n)` wrong.
+
+It depends on the type. `Some(n)` is refutable, because `Option` has two variants. A pattern for an enum with only one variant is irrefutable.
+
+## Break it
+
+```rust
+let seat: Option<i32> = Some(5);
+let Some(n) = seat;
+```
+
+```text
+error[E0005]: refutable pattern in local binding
+ --> main.rs:3:9
+  |
+3 |     let Some(n) = seat;
+  |         ^^^^^^^ pattern `None` not covered
+  |
+  = note: `let` bindings require an "irrefutable pattern", like a `struct` or an `enum` with only one variant
+  = note: the matched value is of type `Option<i32>`
+help: you might want to use `let...else` to handle the variant that isn't matched
+  |
+3 |     let Some(n) = seat else { todo!() };
+  |                        ++++++++++++++++
+```
+
+The line "pattern `None` not covered" tells you which value has no plan. `todo!()` is a placeholder that panics. Put your own code there.
+
+The opposite is not an error, but a warning. Here the pattern always fits, so the `if` has no use:
+
+```text
+warning: irrefutable `if let` pattern
+ --> main.rs:3:8
+  |
+3 |     if let n = x {
+  |        ^^^^^^^^^
+  |
+  = note: this pattern will always match, so the `if let` is useless
+  = help: consider replacing the `if let` with a `let`
+```
+
+## Change it
+
+Write a loop over a list of options:
+
+```rust
+for Some(n) in [Some(1), None] {
+    println!("{n}");
+}
+```
+
+The compiler reports `E0005` again, this time with "refutable pattern in `for` loop binding". Use `for item in ...`, and put an `if let Some(n) = item` inside.
+
+## Check
+
+<Ask
+  final
+  ask="struct Point has the fields x and y. Is let Point { x, y } = p; allowed?"
+  options={[
+    { text: 'No, a struct can only be taken apart in match', why: 'let takes every irrefutable pattern, and this is one.' },
+    { text: 'Only if you add else', why: 'else is for patterns that can fail. This one cannot, and the compiler would warn you.' },
+    { text: 'Yes, every Point has this shape', right: true, why: 'There is no other variant, so the pattern always fits. You get two variables, x and y.' },
+  ]}
+/>

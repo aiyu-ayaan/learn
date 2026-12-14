@@ -1,0 +1,140 @@
+---
+title: Tuple structs, unit structs and the newtype
+question: How can a type stop you from mixing up two numbers?
+description: Use Rust tuple structs, unit structs and the newtype pattern to give a plain number a meaning at no cost.
+map:
+  - idea: Tuple struct
+    points: ["`struct Rgb(u8, u8, u8);`", "Fields have numbers: `c.0`"]
+  - idea: Newtype
+    points: ["A tuple struct with one field", "A new type for the compiler", "The same bytes in memory"]
+  - idea: Unit struct
+    points: ["`struct Marker;`", "0 bytes"]
+  - idea: Alias
+    points: ["`type Meters = f64;`", "Only a second name, no protection"]
+sources:
+  - { title: "Tuple structs and unit-like structs (The Rust book)", url: "https://doc.rust-lang.org/book/ch05-01-defining-structs.html" }
+  - { title: "New type idiom (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/generics/new_types.html" }
+---
+import Swap from './Swap.svelte';
+
+## Problem
+
+This function calculates a speed:
+
+```rust
+fn speed(way: f64, time: f64) -> f64 {
+    way / time
+}
+```
+
+Both parameters are an `f64`. If you swap them in a call, the program compiles and gives a wrong number. In section 2 you saw that an alias with `type` does not help either.
+
+## Predict
+
+```rust
+struct Meters(f64);
+struct Seconds(f64);
+
+fn speed(way: Meters, time: Seconds) -> f64 {
+    way.0 / time.0
+}
+```
+
+<Ask
+  ask="A Meters holds one f64. How many bytes does a Meters need?"
+  options={[
+    { text: '16, because Rust also stores the name of the type', why: 'Names of types exist only while compiling. Nothing in memory says "this is a Meters".' },
+    { text: '8, the same as an f64', right: true, why: 'A struct is its fields, and nothing else. The compiler knows the difference. The memory does not need to.' },
+    { text: '24, like a String', why: 'A String has three fields of 8 bytes. A Meters has one.' },
+  ]}
+/>
+
+## Watch it run
+
+In all three versions, the call has its arguments in the wrong order.
+
+<Swap client:visible />
+
+## The rule
+
+<Rule>
+A struct with one field gives a value a new type without a new cost. The compiler then refuses to mix it up with others.
+</Rule>
+
+## Three shapes of struct
+
+| Shape | Definition | Make one | Read it |
+| --- | --- | --- | --- |
+| Named fields | `struct Point { x: i32, y: i32 }` | `Point { x: 1, y: 2 }` | `p.x` |
+| **Tuple struct** | `struct Rgb(u8, u8, u8);` | `Rgb(255, 0, 0)` | `c.0` |
+| **Unit struct** | `struct Marker;` | `Marker` | nothing to read |
+
+Use a tuple struct when the names of the fields would add nothing. A tuple struct with one field is called a **newtype**.
+
+A unit struct has no fields and needs 0 bytes. It looks useless now. It becomes useful when a type only has to carry methods, which section 8 shows.
+
+You can take the value out of a tuple struct with `.0` or with `let`:
+
+```rust
+let way = Meters(100.0);
+let Meters(number) = way;
+println!("{number}"); // 100
+```
+
+## Break it
+
+Swap the arguments:
+
+```rust
+let way = Meters(100.0);
+let time = Seconds(10.0);
+println!("{}", speed(time, way));
+```
+
+```text
+error[E0308]: arguments to this function are incorrect
+  --> main.rs:11:20
+   |
+11 |     println!("{}", speed(time, way));
+   |                    ^^^^^ ----  --- expected `Seconds`, found `Meters`
+   |                          |
+   |                          expected `Meters`, found `Seconds`
+   |
+help: swap these arguments
+   |
+11 -     println!("{}", speed(time, way));
+11 +     println!("{}", speed(way, time));
+   |
+```
+
+The compiler found the mistake, and also how to repair it.
+
+A new type starts empty. It does not take over what the number inside can do:
+
+```text
+error[E0369]: cannot add `Meters` to `Meters`
+  --> main.rs:4:31
+   |
+ 4 |     let total = Meters(100.0) + Meters(50.0);
+   |                 ------------- ^ ------------ Meters
+   |                 |
+   |                 Meters
+```
+
+Write `Meters(a.0 + b.0)`, or a method `plus`. Section 8 shows how to allow `+` for your type. That you must decide this is an advantage: adding two lengths makes sense, but adding two phone numbers does not.
+
+## Change it
+
+Write a struct `Celsius(f64)`, a struct `Fahrenheit(f64)`, and change `to_fahrenheit` from section 2 so that it takes the first and returns the second. Now convert the same value twice by mistake. The compiler reports `E0308`, because the result is no longer a `Celsius`.
+
+## Check
+
+<Ask
+  final
+  ask="A function takes two numbers: the ID of a user and the ID of an order. How do you make sure that nobody swaps them?"
+  options={[
+    { text: 'type UserId = u64; and type OrderId = u64;', why: 'Both names mean u64. The compiler accepts each one in place of the other.' },
+    { text: 'struct UserId(u64); and struct OrderId(u64);', right: true, why: 'These are two different types. A swapped call does not compile, and each value still needs only 8 bytes.' },
+    { text: 'Good names for the parameters', why: 'They help the reader. But arguments are matched by position, so the compiler does not notice a swap.' },
+  ]}
+/>

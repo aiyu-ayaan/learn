@@ -1,0 +1,144 @@
+---
+title: Enums that carry data
+question: How do you describe a value that is one of several things?
+description: Define Rust enums whose variants hold different data, make values of them, and turn simple ones into numbers.
+map:
+  - idea: Enum
+    points: ["One of several variants", "Never two at the same time"]
+  - idea: Data
+    points: ["None: `Quit`", "Without names: `Write(String)`", "With names: `Move { x: i32, y: i32 }`"]
+  - idea: Make one
+    points: ["`Message::Quit`", "`Message::Write` works as a function"]
+  - idea: Read one
+    points: ["No `m.x`", "First ask which variant it is: `match`"]
+  - idea: Only names
+    points: ["`Level::High as i32` gives a number"]
+sources:
+  - { title: "Defining an enum (The Rust book)", url: "https://doc.rust-lang.org/book/ch06-01-defining-an-enum.html" }
+  - { title: "Enumerations (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/enumerations.html" }
+---
+import Variants from './Variants.svelte';
+
+## Problem
+
+A drawing program receives messages: quit, move to a point, write a text. With a struct, you need a field for every case:
+
+```rust
+struct Message {
+    kind: u8,
+    x: i32,
+    y: i32,
+    text: String,
+}
+```
+
+What is `x` in a message that writes a text? There is no good answer. The struct allows values that make no sense, such as a quit message with a text.
+
+A struct says "this *and* this *and* this". Here you need "this *or* this *or* this".
+
+## Predict
+
+```rust
+enum Message {
+    Quit,
+    Move { x: i32, y: i32 },
+    Write(String),
+}
+```
+
+<Ask
+  ask="A variable m has the type Message. What can it hold?"
+  options={[
+    { text: 'A Quit, a Move and a Write at the same time', why: 'That would be a struct with three fields.' },
+    { text: 'Only whole numbers: 0, 1 or 2', why: 'In some languages an enum is only a list of numbers. In Rust, each case can carry its own data.' },
+    { text: 'One of the three, with the data of that one', right: true, why: 'If it is a Move, there is an x and a y. If it is a Write, there is a text and no x.' },
+  ]}
+/>
+
+## Watch it run
+
+An **enum** is a type with a fixed list of cases. Each case is a **variant**.
+
+<Variants client:visible />
+
+## The rule
+
+<Rule>
+A value of an enum is exactly one of its variants, and carries only the data of that variant.
+</Rule>
+
+## Make values
+
+The name of the enum comes first, then `::`. All variants have the same type, so one function can take them all:
+
+```rust
+fn send(m: Message) { /* ... */ }
+
+send(Message::Quit);
+send(Message::Move { x: 3, y: 4 });
+send(Message::Write(String::from("hi")));
+```
+
+A variant with round brackets is also a function. `Message::Write` takes a `String` and returns a `Message`.
+
+An enum can have methods in an `impl` block, like a struct.
+
+## Enums without data
+
+When no variant carries data, each one has a number. It starts at 0, or where you say:
+
+```rust
+enum Level { Low = 1, Middle = 5, High }
+
+println!("{}", Level::Low as i32);  // 1
+println!("{}", Level::High as i32); // 6
+```
+
+The other direction does not work with `as`. The number 7 is no `Level`, so someone has to decide what happens then.
+
+## Break it
+
+`m` is a `Move`. Read its `x`:
+
+```rust
+let m = Message::Move { x: 3, y: 4 };
+println!("{}", m.x);
+```
+
+```text
+error[E0609]: no field `x` on type `Message`
+ --> main.rs:9:22
+  |
+9 |     println!("{}", m.x);
+  |                      ^ unknown field
+```
+
+You see that it is a `Move`. But the type of `m` is `Message`, and a `Message` could also be a `Quit`. You have to ask first, and `match` is the way to ask. It comes in three lessons.
+
+The other common mistake is to leave out the name of the enum:
+
+```text
+error[E0425]: cannot find value `Red` in this scope
+ --> main.rs:4:15
+  |
+4 |     let now = Red;
+  |               ^^^ not found in this scope
+```
+
+Write `Light::Red`.
+
+## Change it
+
+Give `Message` another variant: `Circle { x: i32, y: i32, radius: u32 }`. Every `Message` you already made stays correct. Then write `Message::Circle { x: 1, y: 2 }`, without the radius. The error is `E0063`, the same as for a struct with a missing field.
+
+## Check
+
+<Ask
+  final
+  ask="A payment is either in cash, or by card with a card number. Which type fits best?"
+  options={[
+    { text: 'enum Payment { Cash, Card(String) }', right: true, why: 'A card number exists only for a card. A cash payment with a card number cannot be written down.' },
+    { text: 'struct Payment { cash: bool, card: String }', why: 'What is card when cash is true? This type allows values that make no sense.' },
+    { text: 'enum Payment { Cash(String), Card(String) }', why: 'Now cash needs a text too, and there is nothing useful to put in.' },
+  ]}
+/>

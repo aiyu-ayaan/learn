@@ -1,0 +1,150 @@
+---
+title: Short forms of match
+question: What if only one case is interesting?
+description: "When to use if let, while let, let else, let chains and matches! in Rust in place of a full match."
+map:
+  - idea: "`if let`"
+    points: ["One case matters", "`else` for all others"]
+  - idea: "`while let`"
+    points: ["Repeat until it no longer fits"]
+  - idea: "`let else`"
+    points: ["Get the value or leave", "The `else` block must leave"]
+  - idea: Conditions
+    points: ["`if let Some(n) = x && n > 10`", "`matches!(x, Some(_))` gives a `bool`"]
+  - idea: The price
+    points: ["No check that all cases are handled"]
+sources:
+  - { title: "Concise control flow with if let and let else (The Rust book)", url: "https://doc.rust-lang.org/book/ch06-03-if-let.html" }
+  - { title: "Let chains (Edition guide)", url: "https://doc.rust-lang.org/edition-guide/rust-2024/let-chains.html" }
+---
+import Short from './Short.svelte';
+
+## Problem
+
+You want to print a name if there is one. Otherwise, nothing should happen:
+
+```rust
+match seat {
+    Some(name) => println!("{name}"),
+    None => {}
+}
+```
+
+The last arm is there only because `match` wants every case. In code with many such places, the important part is hard to see.
+
+## Predict
+
+```rust
+let mut stack = vec![1, 2, 3];
+while let Some(top) = stack.pop() {
+    print!("{top} ");
+}
+```
+
+`pop` takes the last item out of the list. It returns `None` when the list is empty.
+
+<Ask
+  ask="What does it print?"
+  options={[
+    { text: '3', why: 'That would be if let, which runs once. while let asks again after each turn.' },
+    { text: '1 2 3', why: 'pop takes from the end of the list, so the last item comes first.' },
+    { text: '3 2 1', right: true, why: 'Each turn takes one item from the end. Then pop gives None, the pattern does not fit, and the loop ends.' },
+  ]}
+/>
+
+## Watch it run
+
+Each short form does the same as a longer piece of code.
+
+<Short client:visible />
+
+## The rule
+
+<Rule>
+`if let` handles one case. `let else` takes the value or leaves. Use `match` when all cases matter.
+</Rule>
+
+## Read it the right way round
+
+In `if let Some(name) = seat`, the pattern is on the left and the value is on the right, as in every `let`. Read it as: "if `seat` fits `Some(name)`".
+
+`let else` is good for checks at the start of a function. The special cases leave early, and the rest of the function is not inside a block:
+
+```rust
+fn double(text: &str) -> i32 {
+    let Ok(n) = text.parse::<i32>() else {
+        return 0;
+    };
+    n * 2
+}
+```
+
+`parse` gives an `Ok` with the number, or an `Err`. Section 7 is about this type.
+
+## A pattern after if in match
+
+A guard of a `match` arm can contain a pattern too. The arm is taken only if both patterns fit:
+
+```rust
+let answer = match text {
+    Some(t) if let Ok(n) = t.parse::<i32>() => n,
+    Some(_) => -1,
+    None => 0,
+};
+```
+
+This is called an **`if let` guard**. It is a new form, so you will not see it in older code.
+
+## Break it
+
+The `else` block of `let else` has to leave. Here it only prints:
+
+```rust
+fn double(text: &str) -> i32 {
+    let Ok(n) = text.parse::<i32>() else {
+        println!("not a number");
+    };
+    n * 2
+}
+```
+
+```text
+error[E0308]: `else` clause of `let...else` does not diverge
+ --> main.rs:2:42
+  |
+2 |       let Ok(n) = text.parse::<i32>() else {
+  |  __________________________________________^
+3 | |         println!("not a number");
+4 | |     };
+  | |_____^ expected `!`, found `()`
+  |
+  = help: try adding a diverging expression, such as `return` or `panic!(..)`
+```
+
+*Diverge* means: not go on to the next line. After the block, `n` must have a value, and here it would have none. `return`, `break`, `continue` and `panic!` all leave.
+
+In a project with the 2021 edition, a let chain gives this:
+
+```text
+error: let chains are only allowed in Rust 2024 or later
+ --> main.rs:3:8
+  |
+3 |     if let Some(t) = text && t.len() > 1 { println!("{t}"); }
+  |        ^^^^^^^^^^^^^^^^^^
+```
+
+## Change it
+
+Take the program from Predict and replace `while let` with `if let`. It prints only `3`, and two items stay in the list.
+
+## Check
+
+<Ask
+  final
+  ask="An enum has five variants, and your code must react to each one. Later, someone adds a sixth. Which form makes the compiler remind you?"
+  options={[
+    { text: 'match, with one arm for each variant', right: true, why: 'The sixth variant is not covered, so the program does not compile until you decide what to do.' },
+    { text: 'Five times if let', why: 'if let ignores everything that does not fit. The sixth variant would be skipped without a word.' },
+    { text: 'matches!', why: 'It gives false for every case you did not list, also for new ones.' },
+  ]}
+/>

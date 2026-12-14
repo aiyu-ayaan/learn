@@ -1,0 +1,142 @@
+---
+title: Binding modes
+question: Does a pattern take the value, or only look at it?
+description: Why match on &value gives references, and what ref, & and match ergonomics mean in Rust patterns.
+map:
+  - idea: "`match seat`"
+    points: ["The parts move out", "Or are copied, if they are `Copy`"]
+  - idea: "`match &seat`"
+    points: ["The names become `&T`", "`seat` stays whole"]
+  - idea: "`match &mut seat`"
+    points: ["The names become `&mut T`"]
+  - idea: "`&n` in a pattern"
+    points: ["Takes a reference away", "For `Copy` types"]
+  - idea: "`ref`"
+    points: ["Borrows one part", "Older code uses it a lot"]
+sources:
+  - { title: "Binding modes (The Rust Reference)", url: "https://doc.rust-lang.org/reference/patterns.html#binding-modes" }
+  - { title: "Match ergonomics reservations (Edition guide)", url: "https://doc.rust-lang.org/edition-guide/rust-2024/match-ergonomics.html" }
+---
+import Modes from './Modes.svelte';
+
+## Problem
+
+You only want to print a name, and afterwards the whole value is gone:
+
+```rust
+let seat = Some(String::from("Ana"));
+match seat {
+    Some(name) => println!("hello {name}"),
+    None => println!("free"),
+}
+println!("{seat:?}"); // error
+```
+
+`println!` does not take the name. So who did?
+
+## Predict
+
+<Ask
+  ask="You change the first line of the match to match &seat. What is name inside the arm?"
+  options={[
+    { text: 'A String', why: 'A String has one owner, and that is still seat. A reference cannot give it away.' },
+    { text: 'A &String', right: true, why: 'You gave match a reference, so the parts are references too. Nothing moves.' },
+    { text: 'It does not compile, the pattern must be &Some(name)', why: 'You can leave out the &. Rust sees the reference and looks through it.' },
+  ]}
+/>
+
+## Watch it run
+
+The pattern stays the same. Only the value behind the `=` changes.
+
+<Modes client:visible />
+
+## The rule
+
+<Rule>
+Match on a value, and its parts move or are copied. Match on a reference, and the names become references.
+</Rule>
+
+The way in which a name gets its part is the **binding mode**: by move, by `&`, or by `&mut`. That Rust chooses it for you is called **match ergonomics**.
+
+## & on the left side
+
+In a pattern, `&` does the opposite of what it does in an expression. It takes a reference away:
+
+```rust
+for n in [1, 2].iter() { }   // n is a &i32
+for &n in [1, 2].iter() { }  // n is an i32
+```
+
+`&n` says: here comes a reference, and I want the value behind it. That copies the value, so it works only for types that are `Copy`.
+
+## ref
+
+`ref` borrows one part, also when you match on the value itself:
+
+```rust
+if let Some(ref name) = seat {
+    println!("{name}");
+}
+println!("{seat:?}"); // fine
+```
+
+It means the same as matching on `&seat`. You will see it in older code, because match ergonomics did not exist at first. There is also `ref mut`. In new code you need them only when one part should be borrowed and another one should move.
+
+## Break it
+
+The program from the beginning gives this:
+
+```text
+error[E0382]: borrow of partially moved value: `seat`
+ --> main.rs:7:16
+  |
+4 |         Some(name) => println!("hello {name}"),
+  |              ---- value partially moved here
+...
+7 |     println!("{seat:?}");
+  |                ^^^^ value borrowed here after partial move
+  |
+  = note: partial move occurs because value has type `String`, which does not implement the `Copy` trait
+help: borrow this binding in the pattern to avoid moving the value
+  |
+4 |         Some(ref name) => println!("hello {name}"),
+  |              +++
+```
+
+The help suggests `ref`. `match &seat` repairs it too, and is easier to read.
+
+Do not use both at once. In the 2024 edition, this is an error:
+
+```text
+error: cannot explicitly borrow within an implicitly-borrowing pattern
+ --> main.rs:3:17
+  |
+3 |     if let Some(ref name) = &seat {
+  |                 ^^^ explicit `ref` binding modifier not allowed when implicitly borrowing
+```
+
+`&seat` already makes `name` a reference, so `ref` would add nothing.
+
+## Change it
+
+Write `if let &Some(name) = &seat`. The error is `E0507`: cannot move out of a shared reference. The `&` in the pattern takes the reference away, so `name` would be the `String` itself. For an `Option<i32>`, the same line works, because an `i32` is copied.
+
+## Check
+
+```rust
+let mut seat = Some(String::from("Ana"));
+if let Some(name) = &mut seat {
+    name.push('!');
+}
+```
+
+<Ask
+  final
+  ask="What is in seat afterwards?"
+  options={[
+    { text: 'Some("Ana!")', right: true, why: 'name is a &mut String that points into seat. The change happens there.' },
+    { text: 'Some("Ana"), because name is a copy', why: 'A String is never copied by a pattern. name points at the original.' },
+    { text: 'None, because the name moved out', why: 'Nothing moves out of a reference.' },
+  ]}
+/>
