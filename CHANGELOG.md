@@ -1,3 +1,25 @@
+## v0.0.1-alpha.2 (2026-12-15)
+
+- docs: document project completion dashboard
+- feat: add project completion dashboard
+- fix: prepare course completion tracker release
+- feat: add course completion tracker
+- feat(ai): add the AI shelf with seven coming-soon course outlines
+- docs: record Rust sections 15 to 17 merged from the Gemini swarm and their checks
+- wip(rust): add Unsafe lessons uns-07 to uns-12
+- wip(rust): add Macros lessons mac-01 to mac-05
+- feat(rust): add lessons uns-13 to uns-17 (FFI, asm/SIMD, Vec and Arc/Mutex projects)
+- feat(rust): add section 17 part A lessons uns-01 to uns-06
+- feat(rust): add Async lessons asy-01 to asy-08
+- feat(rust): add Async lessons asy-09 to asy-16
+- fix(rust): tighten mac-06 proc-macro2 URL, wording, and TokenStream strings
+- feat(rust): add procedural macro lessons mac-06 to mac-09
+- feat(rust): add Threads con-01 to con-14
+- feat(rust): add Files, processes and networks io-01 to io-10
+- docs: fix a sentence in the section 12 status entry
+- feat(rust): add Testing and diagnosis tst-01 to tst-08
+- docs: rewrite README with screenshots and add GPL-3.0 license
+
 ## v0.0.1-alpha.1 (2026-12-15)
 
 - !alpha: Rust sections 9 to 11, lesson linter, release flow
