@@ -1,0 +1,91 @@
+---
+title: Objects, bytes and addresses
+question: A struct holds a char, an int and a char. How many bytes does it take?
+description: "See in C++ how sizeof, alignment and padding give a struct more bytes than its members add up to."
+map:
+  - idea: Object
+    points: ["A typed region of memory", "Has a size, an alignment and a lifetime"]
+  - idea: Alignment
+    points: ["An address is a multiple of `alignof(T)`", "`int`: 4, `double`: 8 here"]
+  - idea: Padding
+    points: ["Unused bytes between members", "A reordered struct can be smaller"]
+  - idea: Lifetime
+    points: ["Starts when the object is initialised", "`int n;` holds nothing you set"]
+sources:
+  - { title: "Object (cppreference)", url: "https://en.cppreference.com/w/cpp/language/object" }
+  - { title: "Alignment (cppreference)", url: "https://en.cppreference.com/w/cpp/language/object#Alignment" }
+  - { title: "sizeof operator (cppreference)", url: "https://en.cppreference.com/w/cpp/language/sizeof" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A struct keeps a letter, a number and another letter. The members add up to 1 + 4 + 1 bytes. Then you print its size and see something else.
+
+```cpp
+struct A { char a; int b; char c; };
+```
+
+## Predict
+
+<Ask
+  ask="What does sizeof(A) give, in g++ 13 on 64-bit Linux?"
+  options={[
+    { text: '6', why: 'That is the sum of the members. A struct may be larger, because of alignment.' },
+    { text: '12', right: true, why: 'The int must start at a multiple of 4, and the whole struct is padded to a multiple of 4.' },
+    { text: '8', why: 'That is the size of the same members in another order. The order in the code is the order in memory.' },
+  ]}
+/>
+
+## Watch it run
+
+An **object** is a region of memory that holds a value of one type. Every object has a **size** (`sizeof`), an **alignment** (`alignof`) and an address. The rule for the address: it is a multiple of the alignment. The sizes and alignments below are what g++ 13 gave on this computer, 64-bit Linux. Other systems may differ.
+
+<Cases cases={cases} label="Choose a case" result="Printed by the program" />
+
+## The rule
+
+<Rule>
+The address of an object is a multiple of its alignment. To keep this true for every member, the compiler leaves unused bytes, called **padding**, and so a struct can be larger than its members added up.
+</Rule>
+
+## When an object lives
+
+An object does not exist for the whole program. Its **lifetime** starts when its storage is ready and its initialisation is done. It ends when it is destroyed or when its storage is released. `int n;` gives `n` a place in memory, but no value that you chose. The last case above read it, and every run gave a different answer.
+
+Write `int n{};` when you want zero, or give the value you mean. Later in this section you will see what happens when you use an object after its end.
+
+## Break it
+
+You can ask the compiler to check a size. A wrong guess fails at compile time:
+
+```cpp
+struct A { char a; int b; char c; };
+static_assert(sizeof(A) == 6, "A should take 6 bytes");
+```
+
+```text
+main.cpp:2:25: error: static assertion failed: A should take 6 bytes
+    2 | static_assert(sizeof(A) == 6, "A should take 6 bytes");
+      |               ~~~~~~~~~~^~~~
+main.cpp:2:25: note: the comparison reduces to ‘(12 == 6)’
+```
+
+The note at the end is the useful line: it shows the real value, 12.
+
+## Change it
+
+Put the members in the order `int b; char a; char c;` and change the number in the `static_assert` to 8. It compiles. Now try `char a; double d; char c;`: what do you expect?
+
+## Check
+
+<Ask
+  final
+  ask="struct { char a; double d; char c; } is measured with g++ 13 on 64-bit Linux, where alignof(double) is 8. What is its size?"
+  options={[
+    { text: '10', why: 'That is the sum of the members, with no padding at all.' },
+    { text: '16', why: 'That is the size if d comes first and the two chars follow it. Here a comes first.' },
+    { text: '24', right: true, why: 'd starts at byte 8, so 7 bytes of padding follow a. c sits at byte 16, and 7 more bytes pad the end. A real run printed 24, and 16 for the order d, a, c.' },
+  ]}
+/>

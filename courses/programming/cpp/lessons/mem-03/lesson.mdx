@@ -1,0 +1,114 @@
+---
+title: Pointers
+question: A pointer holds an address. What can you do with one, and what can't you?
+description: "Use C++ pointers: take an address with &, follow it with *, repoint it, and test it against nullptr."
+map:
+  - idea: Pointer
+    points: ["Holds the address of an object", "`&a` makes it, `*p` follows it"]
+  - idea: Can change
+    points: ["`p = &b` points elsewhere", "A reference cannot do this"]
+  - idea: nullptr
+    points: ["Points to nothing", "Test it, never follow it"]
+sources:
+  - { title: "Pointer declaration (cppreference)", url: "https://en.cppreference.com/w/cpp/language/pointer" }
+  - { title: "nullptr (cppreference)", url: "https://en.cppreference.com/w/cpp/language/nullptr" }
+  - { title: "C++ Core Guidelines: F.60, T* or T&", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rf-ptr-ref" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A reference is bound once. Sometimes you need a name that can later point to something else, or to nothing. For that C++ has the **pointer**: a variable whose value is the address of another object.
+
+```cpp
+int a = 1;
+int b = 9;
+int* p = &a;
+*p = 5;
+p = &b;
+*p = 7;
+std::cout << a << b;
+```
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '57', right: true, why: 'The first *p = 5 writes to a. Then p points to b, and *p = 7 writes to b.' },
+    { text: '77', why: 'p = &b does not change a. After it, only b can be reached through p.' },
+    { text: '19', why: 'Both writes go through p, to the objects it pointed to at that time. They are not lost.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through it. Then choose the second version, with `nullptr`.
+
+<Trace traces={traces} name="A pointer" choose="Change the program" focus={0} />
+
+## The rule
+
+<Rule>
+`&a` is the address of `a`, and `*p` is the object at the address in `p`. A pointer is itself an object: it can be copied and changed, and it can be `nullptr`, which points to nothing.
+</Rule>
+
+## What you may do
+
+- Read the pointer: compare it, copy it, print it.
+- Follow it with `*p`, but only when it points to a live object.
+- Assign it: `p = &b;` changes where it points. The old object is not touched.
+
+`p == nullptr` is the test for "points to nothing". An `int*` does not have an `int`, and the type does not say whether the pointer is empty. When "no object" is not a valid case, a reference says that better: a reference is never empty.
+
+## Break it
+
+An address is not a value of the object. A pointer and its target have different types:
+
+```cpp
+int a = 1;
+int* p = a;
+```
+
+```text
+main.cpp:3:14: error: invalid conversion from ‘int’ to ‘int*’ [-fpermissive]
+    3 |     int* p = a;
+      |              ^
+      |              |
+      |              int
+```
+
+Write `&a`. Now the other mistake, which compiles: following a null pointer.
+
+```cpp
+int* p = nullptr;
+std::cout << *p;
+```
+
+This is undefined behaviour. A real run on this computer printed `Segmentation fault`, with exit code 139. With `-fsanitize=address,undefined`:
+
+```text
+main.cpp:4:19: runtime error: load of null pointer of type 'int'
+AddressSanitizer:DEADLYSIGNAL
+==24923==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000000 (pc 0x61c2cc5ae39c bp 0x7ffeba4cfb00 sp 0x7ffeba4cfaf0 T0)
+==24923==The signal is caused by a READ memory access.
+==24923==Hint: address points to the zero page.
+```
+
+Results can differ: the standard does not promise a crash. On this computer, with these flags, it happened. The first line is the one to read: it names the line, and says that a null pointer was loaded.
+
+## Change it
+
+In the first program, change line 5 to `p = nullptr;` and keep line 6. Before you run it, say what you expect. (It is the same mistake as above.)
+
+## Check
+
+<Ask
+  final
+  ask="int* p = &a; int* q = p; *q = 3; What changed?"
+  options={[
+    { text: 'Only q', why: '*q is not q. It is the object that q points to.' },
+    { text: 'p, q and a all hold 3', why: 'p and q are addresses and still are. Writing 3 into an address would not compile.' },
+    { text: 'a, which is now 3', right: true, why: 'q is a copy of the address in p, so *q is a. p and q still point to a.' },
+  ]}
+/>

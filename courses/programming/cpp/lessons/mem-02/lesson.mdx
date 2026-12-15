@@ -1,0 +1,105 @@
+---
+title: References
+question: After int& r = a, you write r = b. Does r now refer to b?
+description: "Learn what a C++ reference is: another name for an object, bound once, never empty, never moved."
+map:
+  - idea: Reference
+    points: ["`int& r = a;` is another name for `a`", "No new int"]
+  - idea: Bound once
+    points: ["`r = b` copies the value of `b` into `a`", "A reference never refers to another object"]
+  - idea: Must be bound
+    points: ["`int& r;` does not compile", "A plain `int&` needs a named object"]
+sources:
+  - { title: "Reference declaration (cppreference)", url: "https://en.cppreference.com/w/cpp/language/reference" }
+  - { title: "C++ Core Guidelines: F.16, parameters passed in", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rf-in" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You give an object a second name, and later you assign something to that name. Which object changes?
+
+```cpp
+int a = 1;
+int b = 9;
+int& r = a;
+r = 5;
+r = b;
+b = 0;
+std::cout << a << b << r;
+```
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '109', why: 'That would need r to be a copy of a. The first change r = 5 would then not reach a.' },
+    { text: '900', why: 'That would need r = b to make r refer to b. A reference cannot be moved to another object.' },
+    { text: '909', right: true, why: 'r is a, so r = b copies the 9 into a. Later b becomes 0, and a stays 9.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="A reference" choose="Only one version" focus={0} />
+
+## The rule
+
+<Rule>
+A reference is another name for an object. It is bound when it is made, it stays bound to that object, and every use of the name is a use of the object.
+</Rule>
+
+## Binding
+
+`int& r = a;` makes `r` a name for `a`. After that line there is no way to ask "which object is r?": the name `r` and the name `a` stand for the same `int`. So `r = b` is an assignment to `a`.
+
+This also means that a reference cannot be empty. It must be bound in the line where it is made. The compiler may implement a reference with an address, but the language gives you no way to see or change it. A **pointer** is the tool for that, and it comes in the next lesson.
+
+`const int& r = a;` is a name through which you may read but not write. The object itself may still change by another name.
+
+## Break it
+
+A reference without an object:
+
+```cpp
+int a = 1;
+int& r;
+r = a;
+```
+
+```text
+main.cpp:3:10: error: ‘r’ declared as reference but not initialized
+    3 |     int& r;
+      |          ^
+```
+
+Another mistake: bind a plain `int&` to a temporary value.
+
+```cpp
+int& r = 5;
+```
+
+```text
+main.cpp:2:14: error: cannot bind non-const lvalue reference of type ‘int&’ to an rvalue of type ‘int’
+    2 |     int& r = 5;
+      |              ^
+```
+
+`5` is not an object with a name that lives on. A plain `int&` would let you write to it, and the write would go nowhere. The compiler refuses. `const int& r = 5;` is allowed.
+
+## Change it
+
+In the first program, replace `int& r = a;` with `int r = a;`. Before you run it, say what is printed. A real run printed `109`: `r` is now a separate `int`, so `r = 5` no longer reaches `a`.
+
+## Check
+
+<Ask
+  final
+  ask="Which line makes r refer to b, so that r and a are no longer names of the same object?"
+  options={[
+    { text: 'r = b;', code: true, why: 'This copies the value of b into the object r names. Here that is a.' },
+    { text: 'int& r = b;', code: true, why: 'In the same scope this declares r a second time, which is an error. And it would not rebind the old r.' },
+    { text: 'No line does', right: true, why: 'A reference is bound once. To refer to another object, you need a new reference, or a pointer, which can be changed.' },
+  ]}
+/>

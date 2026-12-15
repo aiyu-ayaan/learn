@@ -1,0 +1,119 @@
+---
+title: Arrays and decay
+question: In main, sizeof(v) is 12. Inside a function that gets v, it is 8. Where did the length go?
+description: "See why a C array loses its length when it is passed to a C++ function, and how std::array keeps it."
+map:
+  - idea: C array
+    points: ["`int v[3]`: three ints in a row", "`sizeof(v)` is 12 only where `v` is the array"]
+  - idea: Decay
+    points: ["Passing `v` gives a pointer to `v[0]`", "The length is not part of the pointer"]
+  - idea: "`std::array<int, 3>`"
+    points: ["Length is in the type", "Copies and passes like a normal object"]
+sources:
+  - { title: "Array declaration (cppreference)", url: "https://en.cppreference.com/w/cpp/language/array" }
+  - { title: "std::array (cppreference)", url: "https://en.cppreference.com/w/cpp/container/array" }
+  - { title: "C++ Core Guidelines: SL.con.3, avoid bounds errors", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#slcon3-avoid-bounds-errors" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You write a function that gets an array and prints its size. It prints the wrong number, and the compiler gives a warning.
+
+```cpp
+void show(int a[]) {
+    std::cout << sizeof(a);
+}
+```
+
+## Predict
+
+```cpp
+int v[3]{1, 2, 3};
+std::cout << sizeof(v) << ' ';
+show(v);
+```
+
+<Ask
+  ask="What does this print on a 64-bit computer with g++?"
+  options={[
+    { text: '12 12', why: 'That would be so if show got the array. It does not: int a[] means int* a.' },
+    { text: '3 3', why: 'sizeof counts bytes, not items. Three ints are 12 bytes.' },
+    { text: '12 8', right: true, why: 'In main, v is an array of 12 bytes. In show, a is a pointer, and a pointer takes 8 bytes.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the C array. Then choose `std::array`.
+
+<Trace traces={traces} name="A C array or std::array" choose="Change the type" focus={2} />
+
+## The rule
+
+<Rule>
+When you pass a C array to a function, it **decays**: the function gets a pointer to the first item, and the length stays behind. `std::array` keeps its length in its type, and it is passed like any other object.
+</Rule>
+
+## Why the warning exists
+
+`void show(int a[])` looks like it takes an array. The compiler reads it as `int* a`. The warning says so:
+
+```text
+main.cpp:3:25: warning: ‘sizeof’ on array function parameter ‘a’ will return size of ‘int*’ [-Wsizeof-array-argument]
+    3 |     std::cout << sizeof(a);
+      |                        ~^~
+main.cpp:2:15: note: declared here
+    2 | void show(int a[]) {
+      |           ~~~~^~~
+```
+
+The printed result was `12 8`. This is the reason that old code passes the length as a second parameter. The next lesson shows a better tool for that: `std::span`.
+
+## std::array
+
+`std::array<int, 3>` is a struct with a C array inside. It has the same layout, so `sizeof` gives 12. Its length is a part of its type, and it can be copied with `=`:
+
+```cpp
+std::array<int, 3> v{1, 2, 3};
+std::array<int, 3> w = v;
+w[0] = 9;
+std::cout << v[0] << w[0];
+```
+
+A real run printed `19`: `w` is a separate copy. A C array cannot be copied with `=`. Pass a `std::array` by `const&`, as in the lesson on parameters, to avoid copying it.
+
+## Break it
+
+The length is in the type, so the compiler can check it:
+
+```cpp
+void show(const std::array<int, 4>& a) { std::cout << a.size(); }
+int main() {
+    std::array<int, 3> v{1, 2, 3};
+    show(v);
+}
+```
+
+```text
+main.cpp:6:10: error: invalid initialization of reference of type ‘const std::array<int, 4>&’ from expression of type ‘std::array<int, 3>’
+main.cpp:3:37: note: in passing argument 1 of ‘void show(const std::array<int, 4>&)’
+```
+
+With a C array, the same mistake would compile, and show would read a fourth item that is not there.
+
+## Change it
+
+In the C array program, change the parameter to `int (&a)[3]`: a reference to an array of exactly three ints. The array does not decay now, and `sizeof(a)` is 12 again. A function that wants any length needs a template, or a `std::span`.
+
+## Check
+
+<Ask
+  final
+  ask="void f(int a[10]) is called with an array of 3 ints. What does the compiler do?"
+  options={[
+    { text: 'It refuses: the sizes differ', why: 'The 10 is ignored. The parameter is int*, and any int array fits.' },
+    { text: 'It accepts it, and the 10 means nothing', right: true, why: 'The parameter is an int*. The function cannot tell how long the array is.' },
+    { text: 'It copies 10 ints, and pads with zero', why: 'Nothing is copied. A pointer to the first item is passed.' },
+  ]}
+/>

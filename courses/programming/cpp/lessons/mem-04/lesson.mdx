@@ -1,0 +1,115 @@
+---
+title: Passing by value and by reference
+question: A function adds 1 to its parameter. Does the caller's variable change?
+description: "In C++, a parameter is a copy when passed by value and the caller's object when it is a reference."
+map:
+  - idea: By value
+    points: ["`void f(int n)`", "A new object, a copy of the argument"]
+  - idea: By reference
+    points: ["`void f(int& n)`", "The caller's object, to change it"]
+  - idea: "`const T&`"
+    points: ["Read without a copy", "Cannot be changed"]
+sources:
+  - { title: "Reference declaration (cppreference)", url: "https://en.cppreference.com/w/cpp/language/reference" }
+  - { title: "C++ Core Guidelines: F.16, parameters passed in", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rf-in" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You write a function that adds 1 to a number. After the call, the number in `main` has not changed.
+
+```cpp
+void bump(int n) {
+    n = n + 1;
+}
+```
+
+## Predict
+
+```cpp
+int x = 1;
+bump(x);
+std::cout << x;
+```
+
+<Ask
+  ask="What does the program print?"
+  options={[
+    { text: '2', why: 'That is the result when n is int&. Here n is a new int.' },
+    { text: 'It does not compile', why: 'The call is fine. bump takes an int, and x is an int.' },
+    { text: '1', right: true, why: 'The parameter n is a copy of x. bump changes the copy, and the copy ends with the call.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through it. Then choose `int&`.
+
+<Trace traces={traces} name="By value or by reference" choose="Change the parameter" focus={1} />
+
+## The rule
+
+<Rule>
+A parameter is a new variable. By value it starts as a copy of the argument. With `&` it is another name for the argument itself.
+</Rule>
+
+## Which one to choose
+
+| You want | Write | Cost |
+| --- | --- | --- |
+| A small number to read | `int n` | A copy of a few bytes |
+| A large object to read | `const std::string& s` | No copy |
+| To change the caller's object | `std::string& s` | No copy, and the caller sees the change |
+| To work on your own copy | `std::string s` | A copy, which you may change |
+
+A copy of an `int` is 4 bytes, no more than the 8 bytes of an address. A copy of a long text is not that small. The next program measures it: it passes a string of 1000 letters to two functions and checks whether the function saw the same letters in memory, or a copy of them.
+
+```cpp
+std::string big(1000, 'x');
+auto byValue = [](std::string s) { return s.data(); };
+auto byRef = [](const std::string& s) { return s.data(); };
+std::cout << (byValue(big) == big.data()) << (byRef(big) == big.data());
+```
+
+A real run printed `01`: the by-value function worked on other letters, with another address, and the `const&` function on the original. The core guidelines give this advice as the rule F.16: cheap types by value, others by reference to const.
+
+Output parameters, with `&`, are possible, but a function that returns its result is easier to read: `std::string parse(...)`.
+
+## Break it
+
+A plain `int&` needs a named object to bind to:
+
+```cpp
+void bump(int& n) { n = n + 1; }
+int main() {
+    bump(5);
+}
+```
+
+```text
+main.cpp:3:10: error: cannot bind non-const lvalue reference of type ‘int&’ to an rvalue of type ‘int’
+    3 |     bump(5);
+      |          ^
+main.cpp:1:16: note:   initializing argument 1 of ‘void bump(int&)’
+    1 | void bump(int& n) { n = n + 1; }
+      |           ~~~~~^~~
+```
+
+`5` has no place that the function could change. The compiler stops you, and the note says which parameter. A `const` reference would not help here either, if the function must change the value: it would fail inside the function, at `n = n + 1`.
+
+## Change it
+
+Change the parameter in `bump` to `const int& n`. The call `bump(x)` compiles, and the line `n = n + 1;` does not. A real run says `error: assignment of read-only reference ‘n’`.
+
+## Check
+
+<Ask
+  final
+  ask="void count(std::vector<int> v) is called with a vector of a million numbers. You only read v. What is the best change?"
+  options={[
+    { text: 'void count(std::vector<int>& v)', code: true, why: 'This avoids the copy, but it also says that count may change v, and it refuses a temporary vector.' },
+    { text: 'void count(std::vector<int>* v)', code: true, why: 'A pointer avoids the copy too, but then every call needs &, and v may be null.' },
+    { text: 'void count(const std::vector<int>& v)', code: true, right: true, why: 'No copy, and the compiler stops any change to v.' },
+  ]}
+/>

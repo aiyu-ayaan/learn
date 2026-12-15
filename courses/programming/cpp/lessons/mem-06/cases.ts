@@ -1,0 +1,8 @@
+import type { Case } from '../../../Cases.svelte';
+
+export const cases: Case[] = [
+  { name: 'p + 2', code: 'int v[4]{10, 20, 30, 40};\nint* p = v;\nstd::cout << *(p + 2) << \' \' << p[3];', mark: ['*(p + 2)', 'p[3]'], title: 'Add to a pointer: move whole items', result: '30 40', say: 'p + 2 is two ints further on, not two bytes. p[3] is the same as *(p + 3).' },
+  { name: 'Distance', code: 'std::cout << (&v[3] - p) << \' \';\nstd::cout << (reinterpret_cast<char*>(p + 1)\n            - reinterpret_cast<char*>(p));', mark: ['&v[3] - p'], title: 'Subtract two pointers: a count of items', result: '3 4', say: 'The difference of two int pointers is 3 items. Measured in bytes, one step of p is 4. This is what the + 2 above relied on.' },
+  { name: 'One past the end', code: 'int v[4]{10, 20, 30, 40};\nint* p = v;\nstd::cout << p[4];', mark: ['p[4]'], title: 'Nothing checks the bound', result: '-1350063536\n(ASan: stack-buffer-overflow,\nREAD of size 4)', say: 'The program printed a number that is in none of the four places. Normal builds do not stop you. Address Sanitizer does. It prints more lines, including the name of the array: v, with 16 bytes.' },
+  { name: 'std::span', code: 'int sum(std::span<const int> s);\n\nint v[4]{10, 20, 30, 40};\nstd::vector<int> w{1, 2, 3};\nstd::span<const int> all{v};\nsum(v), sum(w), all.size(),\nsum(all.subspan(1, 2)), sum(all.first(1))', mark: ['std::span<const int>'], title: 'A pointer and a length together', result: '100 6 4 50 10', say: 'One function takes an array and a vector. A span holds a pointer and a length, and copies no item. subspan and first make a smaller view of the same items.' },
+];

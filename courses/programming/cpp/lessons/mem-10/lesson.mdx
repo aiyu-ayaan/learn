@@ -1,0 +1,136 @@
+---
+title: std::string and std::string_view
+question: Which of the two owns the letters, and what happens to the other when they go away?
+description: "Tell C++ std::string and std::string_view apart: one owns its letters, one only views them and can dangle."
+map:
+  - idea: "`std::string`"
+    points: ["Owns its letters", "Copying copies them", "Short strings live inside the object"]
+  - idea: "`std::string_view`"
+    points: ["A pointer and a length", "Owns nothing, copies nothing"]
+  - idea: Danger
+    points: ["A view of a temporary dangles", "The string must outlive its views"]
+  - idea: Habit
+    points: ["Parameters: `std::string_view`", "Members and results: `std::string`"]
+sources:
+  - { title: "std::basic_string_view (cppreference)", url: "https://en.cppreference.com/w/cpp/string/basic_string_view" }
+  - { title: "std::basic_string (cppreference)", url: "https://en.cppreference.com/w/cpp/string/basic_string" }
+  - { title: "C++ Core Guidelines: SL.str.2, string_view", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#slstr2-use-stdstring_view-or-gslspanchar-to-refer-to-character-sequences" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A function only reads a text. If it takes a `const std::string&`, a call with a string literal first makes a `std::string`. If it takes a `std::string`, every call copies the letters. C++17 added a type for "a text that I only look at".
+
+```cpp
+std::string s = "hello from the heap";
+std::string_view v = s;
+s[0] = 'H';
+std::cout << v[0];
+```
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: 'h', why: 'That would be right if v had its own copy of the letters, as a std::string has.' },
+    { text: 'It does not compile', why: 'A string converts to a string_view without a cast. The other direction needs one.' },
+    { text: 'H', right: true, why: 'v holds only the address of the letters and a length. It sees the change in s.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the view. Then choose the version that copies.
+
+<Trace traces={traces} name="A view or a copy" choose="Change line 2" focus={3} />
+
+## The rule
+
+<Rule>
+A `std::string` owns its letters and copies them. A `std::string_view` is a pointer and a length: it copies and owns nothing, and the letters must outlive it.
+</Rule>
+
+## Small strings
+
+A string with 19 letters needs a block on the heap, as in the picture. But many strings are short, and a heap block for each would be slow. So `std::string` in libstdc++, the library of g++, keeps short ones inside the object. This program asks `data()` where the letters are:
+
+```cpp
+std::string small = "hi";
+std::string large = "hello from the heap";
+auto inside = [](const std::string& s) {
+    auto at = reinterpret_cast<const char*>(s.data());
+    auto self = reinterpret_cast<const char*>(&s);
+    return at >= self && at < self + sizeof(s);
+};
+```
+
+It prints `sizeof`, `capacity()`, and whether `data()` lies inside the string object:
+
+```text
+sizeof string: 32, sizeof string_view: 16
+capacity: 15 19
+letters inside the object: 1 0
+```
+
+So on this computer a `std::string` takes 32 bytes, a short string with up to 15 letters has no heap block, and the 19 letters do. This is a choice of the library. Another library chooses another size. The picture above draws only the heap case, and says so in its note.
+
+A `std::string_view` has two parts and 16 bytes. It does not care where the letters are, in an object, on the heap, or in a string literal.
+
+## Where each one fits
+
+```cpp
+void show(std::string_view v) { std::cout << v << '\n'; }
+
+std::string s = "hello from the heap";
+show(s);                                  // no copy
+show("literal");                          // no std::string made
+show(std::string_view{s}.substr(0, 5));   // a view of 5 letters of s
+```
+
+Use `std::string_view` for a parameter that you only read. Use `std::string` for a member, or for a result that must live on: it owns what it holds.
+
+## Break it
+
+A view of a temporary string. The string is made on the right of `=`, and ends at the semicolon:
+
+```cpp
+std::string_view v = std::string("hello from the heap");
+std::cout << v << '\n';
+```
+
+This compiles without a warning. A plain run printed some bytes that were not the text. With `-fsanitize=address,undefined`:
+
+```text
+==36919==ERROR: AddressSanitizer: heap-use-after-free on address 0x503000000040 at pc 0x79392bc7f05f bp 0x7fff62b1f440 sp 0x7fff62b1ebe8
+READ of size 19 at 0x503000000040 thread T0
+```
+
+The 19 is the length of the view. The view still points to the block of the temporary, which has been freed. The same happens with `std::string_view v = name();` for a function that returns a `std::string` by value.
+
+The other direction is also a rule. A view does not turn into a string by itself, because that would copy:
+
+```text
+main.cpp:5:21: error: conversion from ‘std::string_view’ {aka ‘std::basic_string_view<char>’} to non-scalar type ‘std::string’ {aka ‘std::__cxx11::basic_string<char>’} requested
+    5 |     std::string s = v;
+      |                     ^
+```
+
+Write `std::string s{v};` and the copy is visible.
+
+## Change it
+
+Fix the program of the Break it section. Write `std::string s = "hello from the heap"; std::string_view v = s;`. The string lives as long as the view, and the program prints the text.
+
+## Check
+
+<Ask
+  final
+  ask="std::string_view first(const std::string& s) { return std::string_view{s}.substr(0, 5); } is called as first(make_text()), and make_text returns a std::string by value. The result is stored in a variable. What is it?"
+  options={[
+    { text: 'A view of the 5 letters, which is fine to keep', why: 'The string that make_text returned was a temporary. It ends at the end of the statement, and the view points into it.' },
+    { text: 'A dangling view', right: true, why: 'The view points into a temporary string that is gone after the statement. Return a std::string, or keep the string alive in a variable.' },
+    { text: 'A std::string with 5 letters', why: 'The return type is std::string_view, so nothing is copied.' },
+  ]}
+/>

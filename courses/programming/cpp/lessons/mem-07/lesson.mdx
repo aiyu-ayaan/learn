@@ -1,0 +1,117 @@
+---
+title: The heap
+question: Who gives memory back after new, and why do experienced C++ programmers rarely write delete?
+description: "Allocate with new and free with delete in C++, see leaks and double frees, and why smart pointers replace both."
+map:
+  - idea: "`new`"
+    points: ["Makes an object on the heap", "Returns its address"]
+  - idea: "`delete`"
+    points: ["Gives the memory back", "Exactly once, for each `new`"]
+  - idea: Mistakes
+    points: ["No `delete`: a leak", "Two `delete`: a double free", "`new[]` needs `delete[]`"]
+  - idea: Habit
+    points: ["`std::make_unique`", "Ends with its scope"]
+sources:
+  - { title: "new expression (cppreference)", url: "https://en.cppreference.com/w/cpp/language/new" }
+  - { title: "delete expression (cppreference)", url: "https://en.cppreference.com/w/cpp/language/delete" }
+  - { title: "C++ Core Guidelines: R.11, avoid new and delete", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rr-newdelete" }
+  - { title: "AddressSanitizer (Google sanitizers wiki)", url: "https://github.com/google/sanitizers/wiki/AddressSanitizer" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A local variable ends with its block. Sometimes an object must live longer, or its size is known only at run time. Then you ask the **heap**, a pool of memory that you manage yourself.
+
+```cpp
+int* p = new int{5};
+*p = 6;
+std::cout << *p;
+delete p;
+```
+
+## Predict
+
+<Ask
+  ask="The program above ends after delete p. What does p hold on the last line?"
+  options={[
+    { text: 'nullptr, because delete resets it', why: 'delete frees the object. It does not change p, which is only a copy of the address.' },
+    { text: 'The address it had, which is now not valid', right: true, why: 'p still holds the number. The memory behind it was given back, so p must not be followed.' },
+    { text: 'The value 6', why: 'p is a pointer. It holds an address, and the 6 was in the object.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through `new` and `delete`. Then choose the other versions.
+
+<Trace traces={traces} name="new, delete and make_unique" choose="Change the program" focus={0} />
+
+## The rule
+
+<Rule>
+Every `new` needs exactly one `delete`, and nothing may use the object after that. A smart pointer such as `std::unique_ptr` does the `delete` for you when its scope ends.
+</Rule>
+
+## Why you rarely write them
+
+The second version leaves the heap object without an owner. The pointer was overwritten, so no code can free it: a **leak**. In a long-running program, leaks add up. The third version is the usual way to write it: `std::make_unique<int>(5)` makes the object, and the destructor of `p` deletes it at the closing brace, also when an exception leaves the function early. This is the idea behind the core guideline R.11, to avoid calling `new` and `delete` explicitly. The ownership section of this course goes on from here.
+
+## Break it
+
+Delete twice:
+
+```cpp
+int* p = new int{5};
+delete p;
+delete p;
+```
+
+The first plain run printed (the second `delete` is the fault):
+
+```text
+free(): double free detected in tcache 2
+```
+
+With `-fsanitize=address,undefined`:
+
+```text
+==29276==ERROR: AddressSanitizer: attempting double-free on 0x502000000010 in thread T0:
+...
+0x502000000010 is located 0 bytes inside of 4-byte region [0x502000000010,0x502000000014)
+freed by thread T0 here:
+...
+previously allocated by thread T0 here:
+...
+SUMMARY: AddressSanitizer: double-free
+```
+
+This is undefined behaviour, so another system or another build may print something else, or nothing. The sanitizer report has three parts: the second delete, the first delete ("freed by"), and the `new` ("previously allocated"). Read all three.
+
+The leak of the second version is found by the same tools. This run used the program `int* p = new int{5}; p = nullptr;`:
+
+```text
+==29348==ERROR: LeakSanitizer: detected memory leaks
+
+Direct leak of 4 byte(s) in 1 object(s) allocated from:
+...
+SUMMARY: AddressSanitizer: 4 byte(s) leaked in 1 allocation(s).
+```
+
+A third mistake is to use `delete` for memory from `new int[3]`. With `-Wall`, g++ says `warning: ‘void operator delete(void*, long unsigned int)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]`, and the sanitizer says `alloc-dealloc-mismatch (operator new [] vs operator delete)`. Arrays from `new[]` are freed with `delete[]`. A `std::vector` or `std::make_unique<int[]>` avoids the question.
+
+## Change it
+
+In the first program, replace the first two lines with `auto p = std::make_unique<int>(5);`, add `#include <memory>`, and remove the `delete`. It prints 6, and nothing leaks.
+
+## Check
+
+<Ask
+  final
+  ask="A function does int* p = new int{5}; and then throws an exception before its delete p. What happens to the int?"
+  options={[
+    { text: 'The destructor of p frees it', why: 'A raw pointer has no destructor that deletes. Only a smart pointer does.' },
+    { text: 'The program ends at the throw, so the system takes it back', why: 'The program only ends if nobody catches the exception. A program that catches it goes on, with the int still allocated.' },
+    { text: 'It leaks, if nothing else frees it', right: true, why: 'The exception skips the delete. With a unique_ptr, the unwinding of the stack deletes the int.' },
+  ]}
+/>

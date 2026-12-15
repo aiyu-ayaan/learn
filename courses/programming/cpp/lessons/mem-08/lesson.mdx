@@ -1,0 +1,122 @@
+---
+title: Dangling
+question: A pointer still holds an address. Does an object still live there?
+description: "Find dangling pointers and references in C++: use after delete, after a scope ends, and after a vector grows."
+map:
+  - idea: Dangling
+    points: ["Points to an object that has ended", "The pointer itself looks normal"]
+  - idea: Causes
+    points: ["`delete`", "The end of a block or a function", "A `vector` that reallocates"]
+  - idea: Defence
+    points: ["Own with one owner", "Do not return addresses of locals", "Sanitizers"]
+sources:
+  - { title: "Lifetime (cppreference)", url: "https://en.cppreference.com/w/cpp/language/lifetime" }
+  - { title: "Undefined behavior (cppreference)", url: "https://en.cppreference.com/w/cpp/language/ub" }
+  - { title: "Instrumentation options, -fsanitize (GCC)", url: "https://gcc.gnu.org/onlinedocs/gcc/Instrumentation-Options.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You copy a pointer, delete the object through one copy, and the other copy stays in your program, as good as new.
+
+```cpp
+int* p = new int{5};
+int* q = p;
+delete p;
+std::cout << (q != nullptr);
+```
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '0, because the object is gone', why: 'q is a copy of the address. delete does not know about q and does not change it.' },
+    { text: '1', right: true, why: 'q still holds an address that is not null. Looking at the pointer is allowed. Following it is not.' },
+    { text: 'Nothing: the program stops at delete', why: 'delete p is fine. The mistake would be to use *q or *p afterwards.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="A dangling pointer" choose="Change the program" focus={3} />
+
+## The rule
+
+<Rule>
+A pointer or reference **dangles** when the object it refers to has ended. Nothing in the pointer shows it. Using it is undefined behaviour, and the program may still seem to work.
+</Rule>
+
+## What a real run says
+
+Nothing in the first program is wrong, because it only compares `q` with `nullptr`. Add a read:
+
+```cpp
+int* p = new int{5};
+delete p;
+std::cout << *p << '\n';
+```
+
+A plain run printed `-1639494673`. Another run may print another number, or `5`, or crash. With `-fsanitize=address,undefined`:
+
+```text
+==30040==ERROR: AddressSanitizer: heap-use-after-free on address 0x502000000010 at pc 0x60a0dc1eb499 bp 0x7ffdbd3202e0 sp 0x7ffdbd3202d0
+READ of size 4 at 0x502000000010 thread T0
+    #0 0x60a0dc1eb498 in main main.cpp:5
+...
+freed by thread T0 here:
+    #1 0x60a0dc1eb35d in main main.cpp:4
+previously allocated by thread T0 here:
+    #1 0x60a0dc1eb2df in main main.cpp:3
+```
+
+The report says where the read happened (line 5), where the object was freed (line 4) and where it was made (line 3).
+
+## Three ways to dangle
+
+**After `delete`.** The case above. Giving the pointer the value `nullptr` after `delete` helps against a second `delete`, but not against the other copies.
+
+**After the end of a block or function.** A local variable ends with its scope. This function returns the address of one:
+
+```cpp
+int* first() {
+    int x = 5;
+    return &x;
+}
+```
+
+g++ warns: `main.cpp:4:12: warning: address of local variable ‘x’ returned [-Wreturn-local-addr]`. A program that dereferences the result printed `Segmentation fault` here, also with `-O2`. g++ may treat the returned address as `nullptr`, because the program is undefined anyway. Another compiler, or another version, may give another result.
+
+**After a container moves its items.** A `std::vector` that needs more room allocates a new block and frees the old one:
+
+```cpp
+std::vector<int> v{1, 2, 3};
+int& first = v[0];
+v.push_back(4);
+std::cout << first << '\n';
+```
+
+This printed `-661194033` here, and the sanitizer reported `heap-use-after-free`, with `v.push_back` as the line that freed the block. The vector lesson returns to this.
+
+## Break it
+
+The compiler may not catch a dangling pointer, so you need the tools. Compile a program under test with `-g -fsanitize=address,undefined`, and run the case that failed. Always read the first error and the three stacks, "READ", "freed by" and "previously allocated". The first line names the kind of fault: `heap-use-after-free`, `stack-buffer-overflow`, `attempting double-free`.
+
+Plain `int&` has the same trap: `int& r = *p;` followed by `delete p;` leaves `r` dangling. A reference is not safer than a pointer here.
+
+## Change it
+
+In the first program, add `p = nullptr; q = nullptr;` after `delete p;`. Now both are null, and the last line prints 0. This works only if you know every copy. That is why an owner (`std::unique_ptr`) is better: it is the only one that may free the object, and it ends with its scope.
+
+## Check
+
+<Ask
+  final
+  ask="Which of these has a dangling reference or pointer after the closing brace?"
+  options={[
+    { text: 'int* p; { int x = 5; p = &x; }', code: true, right: true, why: 'x ends at the brace, and p holds its address. This is the case.' },
+    { text: 'int x = 5; { int* p = &x; }', code: true, why: 'x outlives p. When p ends, nothing refers to x any more.' },
+    { text: 'int x = 5; int& r = x; { int y = r; }', code: true, why: 'y is a copy. It ends, and r still refers to x, which is alive.' },
+  ]}
+/>

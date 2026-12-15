@@ -1,0 +1,104 @@
+---
+title: Undefined behaviour
+question: When a program breaks a rule of C++, what is it allowed to do?
+description: "See what undefined behaviour means in C++: signed overflow, bad reads and unset values, and the sanitizers."
+map:
+  - idea: Undefined behaviour
+    points: ["The standard sets no limit", "Output, crash, or something else"]
+  - idea: The compiler assumes
+    points: ["It optimises as if UB never happens", "`n + 1 > n` becomes `true`"]
+  - idea: Not a crash
+    points: ["It may seem to work", "A new compiler or flag can change it"]
+  - idea: Tools
+    points: ["`-Wall -Wextra`", "`-fsanitize=address,undefined`"]
+sources:
+  - { title: "Undefined behavior (cppreference)", url: "https://en.cppreference.com/w/cpp/language/ub" }
+  - { title: "Instrumentation options, -fsanitize (GCC)", url: "https://gcc.gnu.org/onlinedocs/gcc/Instrumentation-Options.html" }
+  - { title: "Code generation options, -fwrapv (GCC)", url: "https://gcc.gnu.org/onlinedocs/gcc/Code-Gen-Options.html" }
+  - { title: "AddressSanitizer (Google sanitizers wiki)", url: "https://github.com/google/sanitizers/wiki/AddressSanitizer" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You test a function with the largest `int`. At one setting it gives one answer, at another it gives a different one, and neither is wrong.
+
+```cpp
+bool bigger(int n) { return n + 1 > n; }
+```
+
+## Predict
+
+<Ask
+  ask="bigger(INT_MAX) is called. If int wraps around at its largest value, what would the answer be? And what did g++ 13 print?"
+  options={[
+    { text: 'Wrapped: false. g++ printed false (0)', why: 'This is what you get with -fwrapv. Without it, g++ printed 1, at -O0 and at -O2.' },
+    { text: 'Wrapped: false. g++ printed true (1)', right: true, why: 'If it wrapped, n + 1 would be the smallest int, so the answer would be false. But signed overflow is undefined, so the compiler may assume that n + 1 is bigger than n.' },
+    { text: 'Both are true', why: 'A wrapped n + 1 is -2147483648, which is smaller than n, so the wrapped answer is false.' },
+  ]}
+/>
+
+## Watch it run
+
+Every result below is from a real run with g++ 13.3 on this computer. Where the result depends on a flag, the flag is named: `-O0` and `-O2` set the optimisation level, `-fwrapv` gives signed overflow a meaning, and `-fsanitize=undefined` checks while the program runs. Other computers and compilers may give other results, and that is the point.
+
+<Cases cases={cases} label="Choose a case" result="What the runs gave" />
+
+## The rule
+
+<Rule>
+When a program does something that the standard calls **undefined behaviour**, the standard says nothing about the result of the whole run. The compiler is allowed to assume that it never happens, and to build the program on that assumption.
+</Rule>
+
+## What this means
+
+It does not mean "a crash". A crash is one possible result, and often the kindest. More often the program prints a believable number, as above. The error then shows up far from its cause, in another build, on another machine, or after an update of the compiler.
+
+The compiler does not look for your mistake. It takes the rules as true. `n + 1 > n` is true for every `int` that does not overflow, and overflow is not allowed to happen, so the compiler is free to answer `true`. It does the same with null checks after a dereference and with loops that read too far: it may remove code that you wrote for the case that "cannot happen".
+
+The list of undefined behaviours is long. In this section you have met: reading an object that was never set, following a null pointer, reading past the end of an array, using memory after `delete` or after a scope, and freeing twice. This lesson adds signed overflow and a shift that is too large.
+
+## Find it
+
+You cannot read UB off a program that seems to work. Use tools:
+
+- `-Wall -Wextra` finds some of it at compile time. In the case "One too far", the warning came only with `-O2`.
+- `-fsanitize=address,undefined` adds checks to the program. A report names the line. It adds work to the program, so use it in tests and while debugging.
+- Testing with a tool is better than reasoning about the rules from memory. A sanitizer finds only what a run reaches.
+
+## Break it
+
+The case "No value" above is the practical lesson: the same program printed four numbers in four runs.
+
+```cpp
+int n;
+std::cout << n;
+```
+
+```text
+main.cpp:4:23: warning: ‘n’ is used uninitialized [-Wuninitialized]
+    4 |     std::cout << n << '\n';
+      |                       ^~~~
+main.cpp:3:9: note: ‘n’ was declared here
+    3 |     int n;
+      |         ^
+```
+
+The compiler said it. A warning in a program that runs and prints a number is easy to ignore, and that is the usual way that UB reaches users. Treat each warning as an error in your own projects: `-Werror` does it.
+
+## Change it
+
+Compile the program `bigger` with `-fwrapv`, and run it: it prints `0`. The flag gave signed overflow a meaning. Code that depends on it is not portable C++, but now the compiler has the same idea of the code as you.
+
+## Check
+
+<Ask
+  final
+  ask="A test passes with -O0, fails with -O2, and a sanitizer is silent. What is the most likely cause?"
+  options={[
+    { text: 'The optimiser has a bug', why: 'It can. But a result that depends on the optimisation level is the usual sign of undefined behaviour in the program.' },
+    { text: 'The test is wrong, and the code is right', why: 'A test that changes with a flag is not the first suspect. The program may have no defined result.' },
+    { text: 'Undefined behaviour that this run of the sanitizer did not reach', right: true, why: 'A sanitizer checks only the code paths and the inputs that ran. Check the compiler warnings, and test with more inputs.' },
+  ]}
+/>

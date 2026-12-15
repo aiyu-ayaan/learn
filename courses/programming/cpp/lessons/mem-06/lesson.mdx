@@ -1,0 +1,111 @@
+---
+title: Pointer arithmetic and std::span
+question: What does p + 1 mean for a pointer, and who checks that it stays in the array?
+description: "Learn pointer arithmetic in C++, why it has no bounds check, and how std::span adds a length."
+map:
+  - idea: Pointer arithmetic
+    points: ["`p + n` moves `n` items, not `n` bytes", "`p[i]` is `*(p + i)`"]
+  - idea: No bounds check
+    points: ["Past the end: undefined behaviour", "Address Sanitizer finds it"]
+  - idea: "`std::span<T>`"
+    points: ["A pointer and a length", "Views items, copies none"]
+sources:
+  - { title: "std::span (cppreference)", url: "https://en.cppreference.com/w/cpp/container/span" }
+  - { title: "Array subscript operator (cppreference)", url: "https://en.cppreference.com/w/cpp/language/operators#Array_subscript_operator" }
+  - { title: "C++ Core Guidelines: SL.con.3, avoid bounds errors", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#slcon3-avoid-bounds-errors" }
+  - { title: "Instrumentation options, -fsanitize (GCC)", url: "https://gcc.gnu.org/onlinedocs/gcc/Instrumentation-Options.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A pointer to the first item of an array can reach every other item. The same freedom lets it reach memory that is not the array.
+
+## Predict
+
+```cpp
+int v[4]{10, 20, 30, 40};
+int* p = v;
+std::cout << *(p + 2);
+```
+
+<Ask
+  ask="What does this print?"
+  options={[
+    { text: '30', right: true, why: 'p + 2 moves two ints, not two bytes. The item at index 2 is 30.' },
+    { text: '20', why: 'You counted p + 2 as the second item. Counting starts at 0: p + 0 is 10, p + 1 is 20.' },
+    { text: 'Some other number', why: 'If p + 2 moved two bytes, you would get half of an int. It moves two items of 4 bytes.' },
+  ]}
+/>
+
+## Watch it run
+
+These results come from real runs with g++ 13 on 64-bit Linux, compiled with `-std=c++23 -Wall -Wextra`. The third case has no compiler warning, and its number can differ on every run.
+
+<Cases cases={cases} label="Choose a case" result="Result" />
+
+## The rule
+
+<Rule>
+`p + n` moves a pointer by `n` items, and nothing checks that it stays inside the array. A `std::span` carries the length with the pointer, so the function knows where the items end.
+</Rule>
+
+## Where the end is
+
+An array of 4 items has pointers to places 0 to 3, and one more place that you may compute but not follow: the place just after the last item. Many loops use it as the end. Following any pointer outside these places is **undefined behaviour**, and `p[4]` does that.
+
+Old code solves it with a second parameter: `void f(int* p, std::size_t n)`. The two can disagree, and then `f` reads beyond the array. A `std::span<T>` joins them: it is a pointer and a length, 16 bytes here (`sizeof` gave 16). It does not own the items, and it does not copy them. The items must live at least as long as the span.
+
+```cpp
+int sum(std::span<const int> s) {
+    int total = 0;
+    for (int n : s) total += n;
+    return total;
+}
+```
+
+This function takes a C array, a `std::vector` or a `std::array`, and the loop cannot run past the length. A span of `const int` also promises not to change the items. `std::span` needs C++20.
+
+## Break it
+
+The overflow with Address Sanitizer, `-fsanitize=address,undefined`:
+
+```cpp
+int v[4]{10, 20, 30, 40};
+int* p = v;
+std::cout << p[4];
+```
+
+```text
+==28037==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x748432900030 at pc 0x626c8b3345e0 bp 0x7ffed7273570 sp 0x7ffed7273560
+READ of size 4 at 0x748432900030 thread T0
+    #0 0x626c8b3345df in main main.cpp:5
+...
+  This frame has 1 object(s):
+    [32, 48) 'v' (line 3) <== Memory access at offset 48 overflows this variable
+```
+
+Read it from the top: the kind of fault, the size of the read (4 bytes, one `int`), and the line. The last lines name the variable, `v`, which lives at offsets 32 to 48 of the frame. The read is at offset 48: the first byte after it. A span does not make this impossible, but it makes the length visible, so you can check it.
+
+A span of a fixed length also refuses a wrong conversion at compile time:
+
+```text
+main.cpp:6:27: error: conversion from ‘span<[...],18446744073709551615>’ to non-scalar type ‘span<[...],2>’ requested
+```
+
+## Change it
+
+Change `p[4]` to `p[3]`. It prints 40. Then write `std::span<int> s{v}; std::cout << s.size();` and check that it prints 4.
+
+## Check
+
+<Ask
+  final
+  ask="You write void f(int* p, int n) and call f(v, 5) with an array of 4 ints. What stops the 5?"
+  options={[
+    { text: 'The compiler, because v has 4 items', why: 'f gets a pointer. It has lost the length, so the compiler has nothing to compare.' },
+    { text: 'The program, with an exception', why: 'Raw pointers have no checks, and nothing throws. The read is undefined behaviour.' },
+    { text: 'Nothing', right: true, why: 'The pointer and the 5 are separate values. Pass a std::span<int> instead, and the length cannot disagree with the items.' },
+  ]}
+/>

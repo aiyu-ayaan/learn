@@ -1,0 +1,120 @@
+---
+title: "Project: text statistics"
+question: Can a program count words in a text without copying a single word?
+description: "Build a C++ text statistics tool with string_view: split, count and find the longest word without copies."
+map:
+  - idea: Views
+    points: ["A word is a `std::string_view` into the text", "No word is copied"]
+  - idea: Owner
+    points: ["One `std::string` owns the text", "It must outlive every view"]
+  - idea: Checks
+    points: ["Test that views lie inside the text", "Compare in a case-blind way, no lowercase copy"]
+sources:
+  - { title: "std::basic_string_view (cppreference)", url: "https://en.cppreference.com/w/cpp/string/basic_string_view" }
+  - { title: "std::map (cppreference)", url: "https://en.cppreference.com/w/cpp/container/map" }
+  - { title: "C++ Core Guidelines: SL.str.2, string_view", url: "https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#slstr2-use-stdstring_view-or-gslspanchar-to-refer-to-character-sequences" }
+---
+
+## Problem
+
+Write a program that reports the numbers of a text: how many words, how many different words (ignoring case), which word is longest, and how often each word appears.
+
+For the text `The cat saw the dog. The dog saw the cat, and the cat ran away.` the result must be:
+
+```text
+words: 15
+distinct: 7
+longest: away
+and 1
+away 1
+cat 3
+dog 2
+ran 1
+saw 2
+The 5
+all views inside text: 1
+```
+
+The program must make one `std::string`, the text. No word may be a copy. Every word is a `std::string_view` into that text.
+
+## Step 1: split into views
+
+Make a function that takes a view of the text and returns the words, a letter at a time:
+
+```cpp
+bool letter(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }
+
+std::vector<std::string_view> words(std::string_view text) {
+    std::vector<std::string_view> out;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && !letter(text[i])) ++i;
+        std::size_t start = i;
+        while (i < text.size() && letter(text[i])) ++i;
+        if (i > start) out.push_back(text.substr(start, i - start));
+    }
+    return out;
+}
+```
+
+`substr` on a view returns a view: two numbers, and no letters. The vector holds pointers into the text, and takes memory only for them. Checkpoint: the function has no `std::string` in it.
+
+## Step 2: count and compare without copying
+
+The usual trick is to make every word lowercase before it is counted. That would copy every word. Instead, give the map a comparison that ignores case:
+
+```cpp
+struct CaseLess {
+    bool operator()(std::string_view a, std::string_view b) const {
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) {
+            return std::tolower(static_cast<unsigned char>(x)) < std::tolower(static_cast<unsigned char>(y));
+        });
+    }
+};
+```
+
+`std::map<std::string_view, int, CaseLess>` treats `The` and `the` as one key. It keeps the first spelling, which is why the result shows `The 5`. Checkpoint: change a word of the text, and the counts must change with it.
+
+## Step 3: the main function
+
+```cpp
+int main() {
+    const std::string text = "The cat saw the dog. The dog saw the cat, and the cat ran away.";
+    const auto list = words(text);
+
+    std::map<std::string_view, int, CaseLess> count;
+    std::string_view longest;
+    bool inside = true;
+    for (std::string_view w : list) {
+        ++count[w];
+        if (w.size() > longest.size()) longest = w;
+        inside = inside && w.data() >= text.data() && w.data() + w.size() <= text.data() + text.size();
+    }
+
+    std::cout << "words: " << list.size() << '\n';
+    std::cout << "distinct: " << count.size() << '\n';
+    std::cout << "longest: " << longest << '\n';
+    for (const auto& [w, n] : count) std::cout << w << ' ' << n << '\n';
+    std::cout << "all views inside text: " << inside << '\n';
+}
+```
+
+The first `longest` is the first of the longest words, because the test is `>`. Add the `#include` lines for `<algorithm>`, `<cctype>`, `<cstddef>`, `<iostream>`, `<map>`, `<string>`, `<string_view>` and `<vector>`. With `g++ -std=c++23 -Wall -Wextra` the program prints exactly the result above, with no warning.
+
+## Step 4: prove that nothing was copied
+
+The `inside` variable is the proof. A copied word would have its own letters, and its address would not lie between `text.data()` and the end of the text. The program prints `1`: all 15 views lie inside the text.
+
+The price is the rule of this lesson: `text` must outlive `list` and `count`. Here both stand in the same function, below `text`, so they end first. If `words` were called with a temporary string, every view would dangle.
+
+## Check
+
+<Ask
+  final
+  ask="You return the vector of views from a function that built its own std::string text as a local variable. What do the views hold when the caller uses them?"
+  options={[
+    { text: 'The words, because a view copies them', why: 'A view copies nothing. It holds a pointer into the text.' },
+    { text: 'Pointers into a string that has ended', right: true, why: 'The local string is destroyed when the function returns. Return the owner as well, for example in a struct with the string and the views, or return std::vector<std::string>.' },
+    { text: 'Empty views, because the string is empty', why: 'The string is not emptied. It is destroyed, and the views keep their old pointers.' },
+  ]}
+/>
