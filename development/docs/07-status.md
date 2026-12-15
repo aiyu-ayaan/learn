@@ -107,4 +107,7 @@ Browser check tip: the Chrome window ignores resizing here, so lessons are loade
 - Section 10 `fun-01` to `fun-10` (issue #25): every program ran with rustc 1.100.1. `fun-10` shows measured machine code (`rustc -C opt-level=3 --emit asm`), not a general claim. test, lint, trace check and build (286 pages) pass; all ten passed the browser check at 390 and 1440.
 - Hosting moved from Cloudflare to GitHub Pages. `.github/workflows/deploy.yml` builds on every push to `master` and publishes `dist` at https://learn.aiyu.co.in. The domain was taken from `aiyu-ayaan/tty-desktop`, which now uses https://desktop.aiyu.co.in.
 
-Next: section 11 `ptr-01` to `ptr-11` (issue #26), then section 12 `tst-01` to `tst-08` (issue #27).
+- Section 11 `ptr-01` to `ptr-11` (issue #26): checked the same way, all 22 page checks pass.
+- Releases: the site is published only by a release, as in Domus. See [RELEASE.md](RELEASE.md). The first is `0.0.1-alpha.1`.
+
+Next: section 12 `tst-01` to `tst-08` (issue #27).
