@@ -1,0 +1,82 @@
+## v0.0.1-alpha.1 (2026-12-15)
+
+- !alpha: Rust sections 9 to 11, lesson linter, release flow
+- ci: add a Domus-style release flow and version the site
+- feat(rust): add Smart pointers ptr-01 to ptr-11
+- feat(rust): add Closures and iterators fun-01 to fun-10
+- ci: deploy the site to GitHub Pages at learn.aiyu.co.in
+- feat(rust): add Lifetimes lif-08 and lif-09, check section 9
+- feat(tools): add lesson linter and generation guardrails
+- wip(rust): add Lifetimes lif-01 to lif-07, not yet checked
+- feat(rust): add Generics and traits gen-01 to gen-19
+- feat(rust): add Error handling err-01 to err-08
+- feat(map): draw View all as a left-to-right tree with boxed nodes
+- fix: correct real output in five lessons and record the browser check
+- docs: record the 81 new lessons and what is left
+- feat(java): add Classes cls-01 to cls-10
+- feat(java): add Objects and references ref-01 to ref-11
+- feat(cpp): add Values, references and pointers mem-01 to mem-11
+- feat(go): add Values, pointers and slices mem-01 to mem-13
+- feat(javascript): add Control flow flow-01 to flow-06
+- feat(javascript): add Types and conversion type-01 to type-09
+- feat(python): add Collections coll-01 to coll-09
+- feat(python): add Control flow flow-01 to flow-07
+- feat(python): add Numbers, text and truth data-01 to data-07
+- docs: record the status of every course and how to go on
+- feat(java): finish Language basics with bas-04 to bas-11
+- feat(cpp): finish Language basics with bas-04 to bas-12
+- feat(go): finish Language basics with bas-04 to bas-11
+- feat(javascript): finish Values and references with val-05 to val-08
+- feat(python): finish Names and objects with name-05 to name-10
+- docs: update the lesson count of each course
+- feat(java): add the first three lessons of section 1
+- feat(cpp): add the first three lessons of section 1
+- feat(go): add the first three lessons of section 1
+- feat(javascript): add the first three lessons of section 1
+- feat(python): add the first three lessons of section 1
+- refactor: share drawings and trace helpers between courses
+- fix: give the lesson counter room on phones
+- feat(rust): finish Collections and text with col-05 to col-11
+- feat(rust): add lessons col-01 to col-04 on Vec and text
+- fix: let long inline code wrap on phones
+- feat(rust): finish Modules, crates and Cargo with mod-11, mod-12 and mod-15
+- feat(rust): add simulator lessons mod-03, mod-04, mod-07 and mod-08
+- feat(rust): add ten drawing lessons on modules and Cargo
+- fix: keep the lesson counter clear of the Courses link on phones
+- feat(rust): finish Structs, enums and patterns with typ-12 and the project typ-13
+- feat(rust): add simulator lessons typ-05, typ-07 and typ-10
+- feat(rust): add drawing lessons typ-02, typ-04, typ-08, typ-09 and typ-11
+- feat(rust): add trace lessons typ-01, typ-03 and typ-06
+- fix(rust): correct three explanations in the Language basics lessons
+- docs: mark Rust unit 2 as written
+- feat(rust): finish Language basics with bas-18 and the project bas-19
+- feat(rust): add simulator lessons bas-04, bas-05, bas-07 and bas-11
+- feat(rust): add drawing lessons bas-03, bas-06, bas-10, bas-12 and bas-14
+- feat(rust): add loop lessons bas-15, bas-16 and bas-17
+- feat(rust): add trace lessons bas-01, bas-02, bas-08, bas-09 and bas-13
+- feat: put the section of a lesson in its page title
+- docs: describe navigation, SITE_URL and the finished Rust sections
+- feat: change pages without a reload, describe every page for search engines, and show a whole course as one tree
+- feat(rust): finish the ownership section with own-04 to own-16
+- feat(rust): add the seven Getting started lessons
+- fix: keep the player alive when a shorter trace is chosen, and draw slices
+- docs: describe the multi-course platform and its design
+- docs: add the create-course skill for agents
+- feat(courses): add a first lesson for Python, JavaScript, Go, C++ and Java
+- feat(rust): add lessons own-01 and own-02
+- feat(rust): add the seven Foundations lessons
+- feat(clips): add stack-and-heap and two-names, and recolour own-03-move
+- feat: verify every trace, skip planned lessons, and fix phone and keyboard access
+- feat(courses): add full outlines for Python, JavaScript, Go, C++ and Java
+- feat: rebuild the site as a multi-course platform
+- chore: add the design skills used by agents in this repository
+- build: switch from npm to pnpm
+- refactor: move the site from site/ to the repository root
+- docs: correct what the recordings show for own-02 and own-03
+- docs: record phase 0 results and the dark design
+- test(tools): record 15 lesson snippets with Aquascope
+- feat(site): switch to a dark theme and split pages into clear sections
+- feat(clips): add a 30-second Move clip and show it in the lesson
+- feat(site): add home, course map and Move lesson with a stepping memory player
+- docs: add research, architecture, curriculum and TODO for the learning site
+
