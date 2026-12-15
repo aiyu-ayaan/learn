@@ -1,0 +1,119 @@
+---
+title: Passing values and pointers
+question: A function changes its parameter. Does the caller see it?
+description: Go passes every argument by copy. See what the caller sees when a function gets a value or a pointer.
+map:
+  - idea: Every call copies
+    points: ["The argument goes into a new variable", "Numbers, structs, arrays and pointers alike"]
+  - idea: A value parameter
+    points: ["Changes stay in the function"]
+  - idea: A pointer parameter
+    points: ["`*n = ...` writes to the caller's variable", "`n = ...` only changes the copy of the address"]
+  - idea: Methods
+    points: ["A value receiver gets a copy", "A pointer receiver can change the struct"]
+sources:
+  - { title: "Calls (Go specification)", url: "https://go.dev/ref/spec#Calls" }
+  - { title: "Method declarations (Go specification)", url: "https://go.dev/ref/spec#Method_declarations" }
+  - { title: "Should I define methods on values or pointers? (Go FAQ)", url: "https://go.dev/doc/faq#methods_on_values_or_pointers" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You write a function that doubles a number. You call it, and the number is still the same:
+
+```go
+func double(n int) {
+	n = n * 2
+}
+
+func main() {
+	x := 4
+	double(x)
+	fmt.Println(x)
+}
+```
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '4', right: true, why: 'The call copies the 4 into the parameter n. The function doubles the copy, and the copy is gone when the function ends.' },
+    { text: '8', why: 'This would need n and x to be one variable. A call makes a new variable for each parameter.' },
+    { text: '0', why: 'Nothing sets x to 0. The function never touches x at all.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the first program. Then choose the pointer version, and the last one.
+
+<Trace traces={traces} name="What the caller sees" choose="Choose a program" focus={3} />
+
+## The rule
+
+<Rule>
+Go passes every argument by copy. To let a function change a variable of the caller, pass its address, and write through it with `*`.
+</Rule>
+
+A pointer is copied too. The function gets its own copy of the address, and both addresses lead to the same variable. Writing `*n = ...` changes that variable. Writing `n = ...` only changes the function's copy of the address, as the last program showed.
+
+## Methods follow the same rule
+
+The receiver of a method is a parameter. With a value receiver, the method gets a copy of the struct:
+
+```go
+func (p Point) MoveVal(dx int)  { p.X += dx }
+func (p *Point) MovePtr(dx int) { p.X += dx }
+
+p := Point{1, 2}
+p.MoveVal(5)
+fmt.Println(p)
+p.MovePtr(5)
+fmt.Println(p)
+```
+
+```text
+{1 2}
+{6 2}
+```
+
+`MoveVal` changed a copy. `MovePtr` got the address of `p`, and `p.X` is short for `(*p).X`.
+
+## Break it
+
+Pass the number where the function wants an address:
+
+```go
+func double(n *int) {
+	*n = *n * 2
+}
+
+func main() {
+	x := 4
+	double(x)
+}
+```
+
+```text
+./brk.go:9:9: cannot use x (variable of type int) as *int value in argument to double
+```
+
+The compiler says what it has (`int`) and what it wants (`*int`). Write `double(&x)`.
+
+## Change it
+
+In the pointer version, change the body to `n = nil` and print `x`. The function changes only its copy of the address, so `x` is still 4. Compare the last program above.
+
+## Check
+
+<Ask
+  final
+  ask="Which signature lets a function add 1 to the caller's int?"
+  options={[
+    { text: 'func inc(n int)', code: true, why: 'n is a copy of the number. Adding 1 changes only the copy.' },
+    { text: 'func inc(n *int)', code: true, right: true, why: 'n is the address of a variable of the caller. *n++ writes into it.' },
+    { text: 'func inc(n int) int', code: true, why: 'The function returns a new number. The variable of the caller stays as it was, until the caller writes x = inc(x).' },
+  ]}
+/>

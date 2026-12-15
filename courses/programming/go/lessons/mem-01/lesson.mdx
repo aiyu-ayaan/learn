@@ -1,0 +1,108 @@
+---
+title: Assignment copies
+question: After q := p, do p and q share one value?
+description: In Go, assigning a struct or an array copies every byte, so changing the copy leaves the original alone.
+map:
+  - idea: "`q := p`"
+    points: ["Copies all the bytes", "Two separate variables"]
+  - idea: Structs and arrays
+    points: ["Hold their items inside", "Size is the sum of the parts"]
+  - idea: A copy is shallow
+    points: ["Copies a slice's three parts", "Not the items it points to"]
+  - idea: Comparing
+    points: ["`==` works if every part can be compared", "A slice cannot be compared"]
+sources:
+  - { title: "Assignment statements (Go specification)", url: "https://go.dev/ref/spec#Assignment_statements" }
+  - { title: "Struct types (Go specification)", url: "https://go.dev/ref/spec#Struct_types" }
+  - { title: "Comparison operators (Go specification)", url: "https://go.dev/ref/spec#Comparison_operators" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A point has two numbers. You want a second point that is a little to the right of the first one. You copy the first and change the copy:
+
+```go
+type Point struct{ X, Y int }
+
+p := Point{1, 2}
+q := p
+q.X = 9
+fmt.Println(p, q)
+```
+
+Did the first point move too?
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '{9 2} {9 2}', why: 'That is what a Python or Java object does. A Go struct is not behind an address. The variable holds the two numbers itself.' },
+    { text: '{1 2} {9 2}', right: true, why: 'q := p copies both numbers into a new variable. After that, p and q have nothing to do with each other.' },
+    { text: '{1 2} {1 2}', why: 'The assignment q.X = 9 does change q. It only does not change p.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the struct. Then choose the array, and then the struct with a slice inside.
+
+<Trace traces={traces} name="Structs and arrays" choose="Choose a program" focus={3} />
+
+## The rule
+
+<Rule>
+Assignment copies the **value**: all the bytes of a struct or an array. The copy is a separate variable.
+</Rule>
+
+This is true for every assignment: `q := p`, `q = p`, passing an argument and returning a result.
+
+## A copy is shallow
+
+The third program holds a slice. A slice is three numbers: an address, a length and a capacity. The copy gets the same three numbers. So `b` and `a` point at the same items.
+
+The copy goes one level deep: it copies what is inside the variable, and nothing that the variable points to. The same is true for a pointer, a map and a channel inside a struct.
+
+To get the items of a slice copied as well, you copy them yourself. The lesson about `copy` shows how.
+
+## Break it
+
+Two structs can be compared with `==`, if every part can be compared. A slice cannot be compared with `==` at all:
+
+```go
+type Bag struct {
+	Name  string
+	Items []int
+}
+
+func main() {
+	a := Bag{"x", []int{1, 2}}
+	b := a
+	fmt.Println(a == b)
+}
+```
+
+```text
+./brk.go:13:14: invalid operation: a == b (struct containing []int cannot be compared)
+```
+
+The compiler names the part that is the problem: `[]int`. Compare the fields one by one, or write a function.
+
+## Change it
+
+Make `p` a slice, `a := []int{1, 2, 3}`, in the array program. It prints `[9 2 3] [9 2 3]`. The array program printed `[1 2 3] [9 2 3]`. One character pair, `[3]` against `[]`, changes what assignment means.
+
+Or take the address instead of a copy in the struct program: `q := &p`. It prints `{9 2} {9 2}`, because `q` now holds the address of `p`. The next lesson is about this.
+
+## Check
+
+<Ask
+  final
+  ask="s is a struct with a field n of type int. t := s, then t.n++. What is s.n?"
+  options={[
+    { text: 'One more than before', why: 'That happens when s and t share one value. A struct does not.' },
+    { text: 'Zero, because t := s empties s', why: 'Go copies and never empties. That is a rule of Rust, for moves.' },
+    { text: 'As before, because t has its own n', right: true, why: 'The copy has its own bytes, so the change stays in t.' },
+  ]}
+/>

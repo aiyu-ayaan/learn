@@ -1,0 +1,101 @@
+---
+title: Nil and empty slices
+question: Is a slice with no items the same as nil?
+description: Compare a nil slice with an empty one in Go. What len, range, append and JSON do on each, and what to test.
+map:
+  - idea: Nil slice
+    points: ["`var s []int`, the zero value", "`len` 0, `cap` 0", "`append`, `range` and `len` work"]
+  - idea: Empty slice
+    points: ["`[]int{}` or `make([]int, 0)`", "Not `nil`"]
+  - idea: Where they differ
+    points: ["`s == nil`", "`%#v`", "JSON: `null` or `[]`"]
+  - idea: Test for no items
+    points: ["`len(s) == 0`", "Not `s == nil`"]
+sources:
+  - { title: "Slice types (Go specification)", url: "https://go.dev/ref/spec#Slice_types" }
+  - { title: "Go slices: usage and internals", url: "https://go.dev/blog/slices-intro" }
+  - { title: "Declaring empty slices (Go Code Review Comments)", url: "https://go.dev/wiki/CodeReviewComments#declaring-empty-slices" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You write a function that collects results. It may find none. In many languages you must create the list first, or the first add fails. In Go you do not need to:
+
+```go
+var s []int
+s = append(s, 1)
+fmt.Println(s)
+```
+
+## Predict
+
+<Ask
+  ask="What happens when this program runs?"
+  options={[
+    { text: 'It panics, because s was never made', why: 'That would be true of a nil pointer that you follow. A nil slice is a valid slice with length 0, and append accepts it.' },
+    { text: 'It does not compile, because s has no value', why: 'Every variable has a value. The zero value of a slice is nil.' },
+    { text: 'It prints [1]', right: true, why: 'append gives a nil slice a new array, like any slice with no spare capacity.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose how the slice is made. The code below it is the same each time, and only the first line changes.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A **nil slice** is the zero value, and it acts like an empty slice. `len`, `cap`, `range`, `append` and slicing all work. It differs from `[]int{}` only in `s == nil`, `%#v`, and in encodings such as JSON.
+</Rule>
+
+So test for no items with `len(s) == 0`, which is true for both. Comparing with `nil` asks another question.
+
+```go
+var a []int
+b := []int{}
+fmt.Println(a == nil, b == nil, slices.Equal(a, b), len(a) == 0 && len(b) == 0)
+```
+
+```text
+true false true true
+```
+
+`slices.Equal` also treats the two as equal. The Go Code Review Comments prefer `var s []int` for an empty slice, and avoid a difference between nil and empty in an interface. JSON is a case where the difference matters.
+
+## Break it
+
+Neither kind has an item to read. An index needs a length:
+
+```go
+var s []int
+fmt.Println(s[0])
+```
+
+```text
+panic: runtime error: index out of range [0] with length 0
+
+goroutine 1 [running]:
+main.main()
+```
+
+Reading `s[:0]` is allowed, and gives a nil slice again.
+
+## Change it
+
+In the cases above, the JSON output is `null` for nil and `[]` for the others. A web client that expects a list gets `null`. If that matters for your program, return `[]int{}` in the cases where you mean "a list with nothing in it".
+
+## Check
+
+<Ask
+  final
+  ask="A function returns a slice. You want to know whether it found nothing. Which test works for both nil and empty?"
+  options={[
+    { text: 'len(s) == 0', code: true, right: true, why: 'The length is 0 for both.' },
+    { text: 's == nil', code: true, why: 'This is false for []int{}, which also has nothing in it.' },
+    { text: 'cap(s) == 0', code: true, why: 'make([]int, 0, 10) has no items and a capacity of 10.' },
+  ]}
+/>

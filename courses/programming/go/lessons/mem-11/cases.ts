@@ -1,0 +1,68 @@
+import type { Case } from '../../../Cases.svelte';
+
+export const cases: Case[] = [
+  {
+    name: "Local pointer",
+    code: "package main\n\nfunc total() int {\n\tx := 5\n\tp := &x\n\t*p = *p + 1\n\treturn x\n}\n\nfunc main() {\n\tprintln(total())\n}",
+    mark: ["x := 5\n\tp := &x"],
+    title: "&x stays inside",
+    result: "(the compiler reports nothing)",
+    say: "The function takes the address of x, but p never leaves the function. x does not escape, so it can stay on the stack.",
+  },
+  {
+    name: "Return &x",
+    code: "package main\n\nfunc newInt() *int {\n\tx := 5\n\treturn &x\n}\n\nfunc main() {\n\tprintln(*newInt())\n}",
+    mark: ["return &x"],
+    title: "Returning an address",
+    result: "./main.go:4:2: moved to heap: x",
+    say: "The caller will use x after the function is over. A stack frame is gone by then, so x is moved to the heap.",
+  },
+  {
+    name: "fmt.Println(x)",
+    code: "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tx := 5\n\tfmt.Println(x)\n}",
+    mark: ["fmt.Println(x)"],
+    title: "A value goes into an interface",
+    result: "./main.go:7:13: ... argument does not escape\n./main.go:7:14: x escapes to heap",
+    say: "Println takes values of any type. The compiler says that x escapes to heap when it is passed to it.",
+  },
+  {
+    name: "make, 10",
+    code: "package main\n\nfunc sum() int {\n\ts := make([]int, 10)\n\ts[0] = 1\n\treturn s[0]\n}\n\nfunc main() {\n\tprintln(sum())\n}",
+    mark: ["make([]int, 10)"],
+    title: "A small, fixed size",
+    result: "./main.go:4:11: make([]int, 10) does not escape",
+    say: "The size is known when compiling, and the slice does not leave. The compiler says it does not escape, so it can live on the stack.",
+  },
+  {
+    name: "make, n",
+    code: "package main\n\nfunc sum(n int) int {\n\ts := make([]int, n)\n\ts[0] = 1\n\treturn s[0]\n}\n\nfunc main() {\n\tprintln(sum(10))\n}",
+    mark: ["make([]int, n)"],
+    title: "A size known only when running",
+    result: "./main.go:4:11: make([]int, n) escapes to heap",
+    say: "The compiler does not know how large the array will be, so it says escapes to heap, even though n is 10 in this run.",
+  },
+  {
+    name: "make, 10 million",
+    code: "package main\n\nfunc main() {\n\ta := make([]int, 10000000)\n\ta[0] = 1\n\tprintln(a[0])\n}",
+    mark: ["make([]int, 10000000)"],
+    title: "A very large size",
+    result: "./main.go:4:11: make([]int, 10000000) escapes to heap",
+    say: "The size is a constant, but 10 million ints are 80 MB. The Go FAQ says that a very large local variable may be stored on the heap.",
+  },
+  {
+    name: "Closure",
+    code: "package main\n\nfunc counter() func() int {\n\tn := 0\n\treturn func() int {\n\t\tn++\n\t\treturn n\n\t}\n}\n\nfunc main() {\n\tnext := counter()\n\tnext()\n\tprintln(next())\n}",
+    mark: ["n := 0"],
+    title: "A variable captured by a function that is returned",
+    result: "./main.go:4:2: moved to heap: n\n./main.go:5:9: func literal escapes to heap",
+    say: "The returned function uses n after counter is over, so n lives on the heap.",
+  },
+  {
+    name: "Global",
+    code: "package main\n\nvar keep *int\n\nfunc save() {\n\tx := 5\n\tkeep = &x\n}\n\nfunc main() {\n\tsave()\n\tprintln(*keep)\n}",
+    mark: ["keep = &x"],
+    title: "Stored in a package variable",
+    result: "./main.go:6:2: moved to heap: x",
+    say: "A package variable lives as long as the program, so what it points to must too.",
+  },
+];

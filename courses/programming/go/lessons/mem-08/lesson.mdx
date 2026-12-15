@@ -1,0 +1,119 @@
+---
+title: copy and full slice expressions
+question: How do you stop two slices from sharing an array?
+description: Cut the link between Go slices with copy, slices.Clone, or a full slice expression that limits the capacity.
+map:
+  - idea: "`copy(dst, src)`"
+    points: ["Copies `min(len(dst), len(src))` items", "Gives back how many", "`dst` needs length, not only capacity"]
+  - idea: "`slices.Clone(s)`"
+    points: ["A new array with the same items"]
+  - idea: "`s[low:high:max]`"
+    points: ["Capacity is `max-low`", "The next `append` must make a new array"]
+  - idea: Why cut the link
+    points: ["`append` on a part can write over the rest"]
+sources:
+  - { title: "Appending and copying slices (Go specification)", url: "https://go.dev/ref/spec#Appending_and_copying_slices" }
+  - { title: "Slice expressions (Go specification)", url: "https://go.dev/ref/spec#Slice_expressions" }
+  - { title: "slices.Clone (Go standard library)", url: "https://pkg.go.dev/slices#Clone" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A function gets a list and returns its first two items. The caller appends one more item to that part. The original list changes:
+
+```go
+a := []int{1, 2, 3, 4}
+b := a[:2]
+b = append(b, 9)
+fmt.Println(a, b)
+```
+
+You need a way to say: this part is yours, and the rest is not.
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '[1 2 9 4] [1 2 9]', right: true, why: 'b has capacity 4, so there is room. append writes 9 into the array that a also uses, over the 3.' },
+    { text: '[1 2 3 4] [1 2 9]', why: 'That is what you wish for. It happens only when b has its own array, and here it has not.' },
+    { text: '[1 2 9] [1 2 9]', why: 'The length of a stays 4. Only the third item changes.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the first program. Then choose the other two, which cut the link in two ways.
+
+<Trace traces={traces} name="Two ways to cut the link" choose="Choose a program" focus={3} />
+
+## The rule
+
+<Rule>
+`copy` and `slices.Clone` give you a new array. A **full slice expression**, `a[low:high:max]`, keeps the array but takes away the spare capacity, so the next `append` has to make a new one.
+</Rule>
+
+- `copy(dst, src)` copies as many items as fit in the **length** of `dst`, and returns that number. It never makes `dst` longer.
+- `slices.Clone(s)` makes a new slice with the same items. Its capacity may be larger than its length.
+- `a[:2:2]` has length 2 and capacity 2, so any `append` to it makes a new array.
+
+`copy` also works when the two slices overlap. To shift items one place up:
+
+```go
+x := []int{1, 2, 3, 4, 5}
+copy(x[1:], x)
+fmt.Println(x)
+```
+
+```text
+[1 1 2 3 4]
+```
+
+## Break it
+
+A common mistake: copy into a slice that has no length.
+
+```go
+var dst []int
+fmt.Println(copy(dst, a), dst == nil)
+```
+
+```text
+0 true
+```
+
+There is no error. `dst` has length 0, so nothing fits, and `copy` returns 0. Make the slice with the length of the source: `dst := make([]int, len(a))`.
+
+The three numbers of a full slice expression must not run backwards:
+
+```go
+a := []int{1, 2, 3, 4}
+_ = a[:3:2]
+```
+
+```text
+./brk.go:5:11: invalid slice indices: 2 < 3
+```
+
+The limit may not exceed the capacity of `a`. When that is only known at run time, it is a panic:
+
+```text
+panic: runtime error: slice bounds out of range [::9] with capacity 4
+```
+
+## Change it
+
+In the `copy` program, change `make([]int, 2)` to `make([]int, 0)`. It prints `0 [1 2 3 4] []`: with no length, nothing is copied.
+
+## Check
+
+<Ask
+  final
+  ask="After b := a[:2:2] and b = append(b, 9), what happened to a?"
+  options={[
+    { text: 'a[2] is 9, because b and a share an array', why: 'They shared it, but b has capacity 2, so there was no room. append made a new array.' },
+    { text: 'The program panics, because b is full', why: 'A full slice is not an error. append makes a bigger array when it must.' },
+    { text: 'Nothing, because append copied b into a new array', right: true, why: 'The capacity was cut to 2, so the append had to move. a keeps its array and its items.' },
+  ]}
+/>

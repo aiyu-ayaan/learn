@@ -1,0 +1,128 @@
+---
+title: append and growth
+question: When does append make a new array, and when does it use the old one?
+description: See when Go's append writes into spare capacity and when it moves the items to a bigger array.
+map:
+  - idea: "`append(s, x)`"
+    points: ["Room left (`len < cap`): writes in place", "No room: new bigger array, items copied"]
+  - idea: Always keep the result
+    points: ["`s = append(s, x)`", "The result may point to a new array"]
+  - idea: Growth
+    points: ["`[]int` from `nil`: cap 1, 2, 4, 8, 16, 32", "Exact numbers depend on the type and the Go version"]
+  - idea: Spare capacity
+    points: ["Slices of one array can write into it", "`make([]T, 0, n)` avoids the moves"]
+sources:
+  - { title: "Appending and copying slices (Go specification)", url: "https://go.dev/ref/spec#Appending_and_copying_slices" }
+  - { title: "Arrays, slices (and strings): The mechanics of append", url: "https://go.dev/blog/slices" }
+  - { title: "Go 1.18 release notes: Runtime", url: "https://go.dev/doc/go1.18#runtime" }
+---
+import Growth from './Growth.svelte';
+
+## Problem
+
+You collect results in a loop, and you do not know how many there will be. A slice has a fixed array behind it, so something must happen when the array is full:
+
+```go
+var s []int
+s = append(s, 1)
+s = append(s, 2)
+s = append(s, 3)
+fmt.Println(s, len(s), cap(s))
+```
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '[1 2 3] 3 3', why: 'That would need append to grow by exactly one item each time. It does not. It makes room for more, so that the next appends have room.' },
+    { text: '[1 2 3] 3 4', right: true, why: 'The array holds 1 item after the first append, 2 after the second, and 4 after the third. 4 is the capacity.' },
+    { text: '[1 2 3] 3 8', why: 'The capacity doubled from 2 to 4, not to 8. Doubling from 4 comes at the fifth item.' },
+  ]}
+/>
+
+## Watch it run
+
+Press the append button, again and again. Watch `len`, `cap` and the number of the array.
+
+<Growth client:visible />
+
+## The rule
+
+<Rule>
+`append` writes into the array of the slice when `len < cap`. When the array is full, it makes a bigger one, copies the items, and gives back a slice that points to the new array.
+</Rule>
+
+Because the result may point somewhere else, you must keep it: `s = append(s, x)`.
+
+These are the capacities that Go 1.22.2 gave in a run on this computer, appending one item at a time:
+
+| Start | Capacities |
+| --- | --- |
+| `var s []int` | 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 848 |
+| `var s []byte` | 8, 16, 32, 64, 128 |
+| `make([]int, 0, 4)` | 4, 8, 16, 32 |
+
+The size of the item and the version of Go change the numbers, so a program must never rely on them. Read `cap(s)` when you want to know.
+
+## Spare capacity is shared
+
+When there is room, `append` writes into an array that other slices may use too:
+
+```go
+a := make([]int, 3, 4)
+b := append(a, 7)
+c := append(a, 8)
+fmt.Println(b, c)
+```
+
+```text
+[0 0 0 8] [0 0 0 8]
+```
+
+Both `b` and `c` write to item 3 of the same array. The second write wins, and `b` shows it. When the array is full, `append` makes a copy, and the slices part:
+
+```go
+a := make([]int, 3, 3)
+b := append(a, 7)
+b[0] = 99
+fmt.Println(a, b)
+```
+
+```text
+[0 0 0] [99 0 0 7]
+```
+
+You cannot tell from the call which of the two happens. The next lesson looks at this.
+
+## Break it
+
+Forget to keep the result:
+
+```go
+s := []int{1, 2}
+append(s, 3)
+fmt.Println(s)
+```
+
+```text
+./brk.go:7:2: append(s, 3) (value of type []int) is not used
+```
+
+The compiler refuses it. `append` does not change `s`. It gives back a slice, and the line throws it away.
+
+## Change it
+
+Replace `var s []int` with `s := make([]int, 0, 100)` and append the numbers 0 to 99 in a loop. The program prints `100 100`: the capacity never changed, so the array never moved.
+
+## Check
+
+<Ask
+  final
+  ask="s has length 4 and capacity 4. You run t := append(s, 9). Does t share an array with s?"
+  options={[
+    { text: 'Yes, append never copies', why: 'append copies when there is no room. Only when len < cap does it write in place.' },
+    { text: 'No, because the array was full, so t has a new array', right: true, why: 'There was no spare capacity, so append made a bigger array and copied the 4 items.' },
+    { text: 'Yes, but only until t gets longer', why: 'There is no later moment. The new array exists from the first append.' },
+  ]}
+/>

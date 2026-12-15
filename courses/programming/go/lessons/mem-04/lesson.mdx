@@ -1,0 +1,138 @@
+---
+title: Arrays
+question: Is [3]int the same type as [4]int?
+description: A Go array has a fixed length that is part of its type, and it is copied whole when you assign or pass it.
+map:
+  - idea: "`[3]int`"
+    points: ["Exactly 3 ints, inside the variable", "Zero values to start"]
+  - idea: Length is in the type
+    points: ["`[3]int` and `[4]int` are different types", "`len(a)` is known when compiling"]
+  - idea: Arrays are values
+    points: ["Assign or pass: all items are copied", "`&a` passes one address"]
+  - idea: "`a[:]`"
+    points: ["A slice of the array", "Shares its items"]
+sources:
+  - { title: "Array types (Go specification)", url: "https://go.dev/ref/spec#Array_types" }
+  - { title: "Index expressions (Go specification)", url: "https://go.dev/ref/spec#Index_expressions" }
+  - { title: "Arrays (A Tour of Go)", url: "https://go.dev/tour/moretypes/6" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A function should set the first of three numbers to zero:
+
+```go
+func zero(a [3]int) {
+	a[0] = 0
+}
+
+func main() {
+	nums := [3]int{1, 2, 3}
+	zero(nums)
+	fmt.Println(nums)
+}
+```
+
+An **array** is a row of items of one type, with a fixed length. In memory it is just the items, one after the other, inside the variable.
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '[0 2 3]', why: 'That is what a Python list or a Go slice would show. An array is copied when it is passed.' },
+    { text: '[0 0 0]', why: 'Only the first item is set to 0, and only in the copy.' },
+    { text: '[1 2 3]', right: true, why: 'The function gets a copy of all three numbers, so nums does not change.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the first program. Then choose the other two.
+
+<Trace traces={traces} name="Arrays are values" choose="Choose a program" focus={3} />
+
+## The rule
+
+<Rule>
+The length of an array is part of its type, and an array is a value. Assigning or passing it copies every item.
+</Rule>
+
+So `[3]int` and `[4]int` are two types, and a variable of one cannot hold the other. The length must be a constant, so `len(a)` costs nothing at run time.
+
+Let the compiler count the items with `...`:
+
+```go
+a := [...]string{"x", "y", "z"}
+fmt.Printf("%T %d\n", a, len(a))
+var zero [4]bool
+fmt.Println(zero)
+```
+
+```text
+[3]string 3
+[false false false false]
+```
+
+An array starts with the zero value in each item. A large array is expensive to pass. Pass `&nums` as in the second program, or use a slice, which is the next lesson.
+
+## Break it
+
+The length is a part of the type, so these two do not fit:
+
+```go
+a := [3]int{1, 2, 3}
+var b [4]int = a
+```
+
+```text
+./brk1.go:5:17: cannot use a (variable of type [3]int) as [4]int value in variable declaration
+```
+
+An index that is a constant is checked when the program is compiled:
+
+```go
+a := [3]int{1, 2, 3}
+fmt.Println(a[5])
+```
+
+```text
+./brk2.go:7:16: invalid argument: index 5 out of bounds [0:3]
+```
+
+When the index is a variable, the check happens when the program runs, and fails with a panic:
+
+```go
+i := 3
+fmt.Println(a[i])
+```
+
+```text
+panic: runtime error: index out of range [3] with length 3
+
+goroutine 1 [running]:
+main.main()
+	c.go:11 +0x152
+exit status 2
+```
+
+Go never reads the bytes behind the end of an array.
+
+## Change it
+
+Make `zero` take `&nums` and `a *[3]int`, as in the second program. Now it prints `[0 2 3]`. Inside the function, `a[0]` is short for `(*a)[0]`.
+
+Or take a slice of the array, `s := nums[:]`, and write `s[0] = 9`. The array changes too, because the slice points into it.
+
+## Check
+
+<Ask
+  final
+  ask="a := [3]int{1, 2, 3} and b := a. Which of these changes only b?"
+  options={[
+    { text: 'b[0] = 9', code: true, right: true, why: 'b is a copy with its own three numbers.' },
+    { text: 'b = append(b, 4)', code: true, why: 'append needs a slice. The compiler says: first argument to append must be a slice. An array can never grow, because its length is part of the type.' },
+    { text: 'b = [4]int{}', code: true, why: 'A [4]int cannot be stored in a variable of type [3]int.' },
+  ]}
+/>

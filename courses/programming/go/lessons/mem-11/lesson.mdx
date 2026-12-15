@@ -1,0 +1,126 @@
+---
+title: Stack, heap and escape analysis
+question: You return the address of a local variable. Why does Go allow it?
+description: Ask the Go compiler where a variable lives with -gcflags=-m, and see which code escapes to the heap.
+map:
+  - idea: Stack and heap
+    points: ["Stack: ends with the function call", "Heap: freed by the garbage collector"]
+  - idea: Go chooses
+    points: ["You never write which one", "The program means the same either way"]
+  - idea: Escape analysis
+    points: ["Used after the function ends: heap", "Otherwise the compiler may use the stack"]
+  - idea: "`-gcflags='-m -l'`"
+    points: ["Prints `moved to heap` and `escapes to heap`", "`-l` turns inlining off"]
+  - idea: Cost
+    points: ["A heap value costs an allocation", "Measure with `testing.AllocsPerRun`"]
+sources:
+  - { title: "How do I know whether a variable is allocated on the heap or the stack? (Go FAQ)", url: "https://go.dev/doc/faq#stack_or_heap" }
+  - { title: "Escape analysis (A Guide to the Go Garbage Collector)", url: "https://go.dev/doc/gc-guide#Escape_analysis" }
+  - { title: "Command line (cmd/compile)", url: "https://pkg.go.dev/cmd/compile#hdr-Command_Line" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In C, this is a famous bug: the function returns the address of a variable that dies when the function ends. In Go, it is ordinary code:
+
+```go
+func newInt() *int {
+	x := 5
+	return &x
+}
+
+func main() {
+	println(*newInt())
+}
+```
+
+So where does `x` live?
+
+## Predict
+
+<Ask
+  ask="What does this program do?"
+  options={[
+    { text: 'It prints 5', right: true, why: 'Go sees that x is used after newInt returns, and keeps it alive on the heap.' },
+    { text: 'It prints an unknown number, because x is gone', why: 'This is the C result. In Go, a variable lives as long as something refers to it.' },
+    { text: 'It does not compile, because it returns the address of a local variable', why: 'Go has no such rule. The compiler solves the problem instead.' },
+  ]}
+/>
+
+## Watch it run
+
+Each button is a program. Under it is what `go build -gcflags='-m -l'` printed for it.
+
+<Cases client:visible cases={cases} result="Compiler output" />
+
+## The rule
+
+<Rule>
+The **stack** holds what a function needs while it runs, and goes away with the call. The **heap** holds what must live longer, and the garbage collector frees it. The compiler decides where each variable goes, and moves it to the heap when it cannot show that nothing uses it after the function ends. This is called **escape analysis**.
+</Rule>
+
+Where a variable lives does not change what your program means. It changes the cost: the Go FAQ says that the compiler puts a local variable in the stack frame when it can, and on the heap when it cannot be sure.
+
+The flags in the command:
+
+- `-gcflags='-m -l'` passes flags to the compiler. `-m` prints its decisions. `-l` turns inlining off. With inlining on, the compiler pastes small functions into their callers, and the output is also about the pasted code.
+- `moved to heap: x` names a variable that was moved.
+- `... escapes to heap` names a value that was made on the heap. `does not escape` names a value that stayed.
+
+The line `./main.go:4:2` is file, line and column.
+
+## Break it
+
+Nothing fails here. The price is paid in time. Two functions differ only in how the size is given. A run with `testing.AllocsPerRun`, 1000 times each:
+
+```go
+//go:noinline
+func fixed() int {
+	s := make([]int, 10)
+	s[0] = 1
+	return s[0]
+}
+
+//go:noinline
+func sized(n int) int {
+	s := make([]int, n)
+	s[0] = 1
+	return s[0]
+}
+```
+
+```text
+0
+1
+```
+
+`fixed` allocates nothing from the heap, and `sized(10)` allocates once per call. The comment `//go:noinline` keeps the compiler from pasting the function into the caller, where it could see that n is 10.
+
+The same program, compiled with inlining on, prints more lines:
+
+```text
+./main.go:3:6: can inline newInt
+./main.go:8:6: can inline main
+./main.go:9:17: inlining call to newInt
+./main.go:4:2: moved to heap: x
+```
+
+Look for `moved to heap` and `escapes to heap`. The rest is about inlining.
+
+## Change it
+
+In the first program, replace `return &x` with `return x` and make the function return an `int`. Build with `-gcflags='-m -l'`. The compiler no longer reports anything for `x`: a copy of the number is returned, and nothing refers to the variable.
+
+## Check
+
+<Ask
+  final
+  ask="The compiler prints moved to heap: x. What does it mean?"
+  options={[
+    { text: 'There is a bug in the program', why: 'It is a normal result. Many correct programs move variables to the heap.' },
+    { text: 'The variable x is used after its function ends, so it is allocated on the heap', right: true, why: 'The compiler could not show that nothing refers to x after the return, so x lives on the heap, and the garbage collector frees it.' },
+    { text: 'The compiler is slow and could not use the stack', why: 'The compiler found a need: something outside the function refers to x.' },
+  ]}
+/>

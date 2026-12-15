@@ -1,0 +1,170 @@
+---
+title: "Project: ring buffer"
+question: Can you keep the newest items in a fixed slice, with no moving?
+description: "Build a ring buffer in Go from one slice and two numbers, and test its Push, Pop and wrap-around."
+map:
+  - idea: One slice, two numbers
+    points: ["`data`: made once with `make`", "`start`: index of the oldest item", "`n`: how many items are stored"]
+  - idea: Wrap-around
+    points: ["`(start + n) % len(data)`", "The index goes back to 0 after the end"]
+  - idea: When full
+    points: ["`Push` overwrites the oldest item", "`start` moves on"]
+  - idea: Tests
+    points: ["Order of `Pop`", "Empty buffer", "More pushes than room"]
+sources:
+  - { title: "Arithmetic operators: the remainder % (Go specification)", url: "https://go.dev/ref/spec#Arithmetic_operators" }
+  - { title: "Add a test (Go tutorial)", url: "https://go.dev/doc/tutorial/add-a-test" }
+  - { title: "Package testing (Go standard library)", url: "https://pkg.go.dev/testing" }
+---
+import Ring from './Ring.svelte';
+
+## Problem
+
+A program reads a value from a sensor every second. It needs the last 5 values, and nothing older. When a sixth value comes, the oldest goes away.
+
+One way is a slice that you cut at the front and append to on every value. A **ring buffer** uses another way: one slice of fixed size, made once. It stores where the oldest item is, and how many items there are. The end of the slice is joined to its start, like a clock.
+
+Make a folder, run `go mod init ring` in it, and write `ring.go` and `ring_test.go`.
+
+## Step 1: the type
+
+```go
+package ring
+
+// Buffer keeps the newest items. When it is full, Push drops the oldest.
+type Buffer struct {
+	data  []int
+	start int // index of the oldest item
+	n     int // how many items are stored
+}
+
+func New(size int) *Buffer {
+	return &Buffer{data: make([]int, size)}
+}
+
+func (b *Buffer) Len() int { return b.n }
+```
+
+`make` creates the one array of `size` items. The slice `data` never changes after this, so no `append` is needed. `New` returns a pointer, so that every method works on the same `Buffer`. The previous lessons showed what a copy of a struct would do.
+
+## Step 2: Push
+
+The next free cell is `start + n`, but it may be past the end. The remainder `%` brings it back to the start:
+
+```go
+func (b *Buffer) Push(v int) {
+	end := (b.start + b.n) % len(b.data)
+	b.data[end] = v
+	if b.n < len(b.data) {
+		b.n++
+	} else {
+		b.start = (b.start + 1) % len(b.data)
+	}
+}
+```
+
+When the buffer is full, `end` is `start`, the cell of the oldest item. `Push` writes over it, and moves `start` on by one. So the oldest item is the one that goes away.
+
+## Step 3: Pop
+
+```go
+func (b *Buffer) Pop() (int, bool) {
+	if b.n == 0 {
+		return 0, false
+	}
+	v := b.data[b.start]
+	b.start = (b.start + 1) % len(b.data)
+	b.n--
+	return v, true
+}
+```
+
+The second result tells the caller if there was an item. This is the same form as the `ok` of the unit converter. `Pop` does not clear the cell. The old number stays in the array, but `n` no longer counts it.
+
+## Step 4: watch it
+
+Push until the buffer is full, and then push again. Pop a few items, and push again.
+
+<Ring client:visible />
+
+Try to predict the cell of the next write before you press the button. The line under the cells shows the formula.
+
+## Step 5: test it
+
+```go
+package ring
+
+import "testing"
+
+func TestPopOrder(t *testing.T) {
+	b := New(3)
+	b.Push(1)
+	b.Push(2)
+	for _, want := range []int{1, 2} {
+		if got, ok := b.Pop(); !ok || got != want {
+			t.Errorf("Pop() = %d, %v, want %d, true", got, ok, want)
+		}
+	}
+	if _, ok := b.Pop(); ok {
+		t.Error("Pop on an empty buffer must report false")
+	}
+}
+
+func TestFullDropsOldest(t *testing.T) {
+	b := New(3)
+	for i := 1; i <= 5; i++ {
+		b.Push(i)
+	}
+	if b.Len() != 3 {
+		t.Fatalf("Len() = %d, want 3", b.Len())
+	}
+	for _, want := range []int{3, 4, 5} {
+		if got, _ := b.Pop(); got != want {
+			t.Errorf("Pop() = %d, want %d", got, want)
+		}
+	}
+}
+```
+
+Run `go test -v`:
+
+```text
+=== RUN   TestPopOrder
+--- PASS: TestPopOrder (0.00s)
+=== RUN   TestFullDropsOldest
+--- PASS: TestFullDropsOldest (0.00s)
+PASS
+ok  	ring	0.001s
+```
+
+Now break `Push` on purpose. Remove `% len(b.data)` from the first line, so that it reads `end := b.start + b.n`. The first test still passes, because it never goes past the end. The second fails:
+
+```text
+--- FAIL: TestFullDropsOldest (0.00s)
+panic: runtime error: index out of range [3] with length 3 [recovered]
+ring.(*Buffer).Push(...)
+	ring.go:18
+ring.TestFullDropsOldest(0xc0000ac680)
+	ring_test.go:22 +0x274
+FAIL	ring	0.003s
+```
+
+The trace names the line in `Push` that indexes the slice, and the line of the test that made the fifth push. Put the `%` back.
+
+## Go further
+
+- Add `Peek()`, which gives the oldest item without removing it.
+- Make `Pop` set the cell to 0, and think about what changes if `Buffer` held pointers instead of numbers. What would the garbage collector see?
+- Make `Buffer` generic: `Buffer[T any]`.
+
+## Check
+
+<Ask
+  final
+  ask="A Buffer of size 4 has start 3 and n 2. Which cell does the next Push write to?"
+  options={[
+    { text: 'Cell 5', why: 'The array has cells 0 to 3. Cell 5 does not exist.' },
+    { text: 'Cell 1', right: true, why: '(3 + 2) % 4 = 1. The index goes past the end, and the remainder brings it back.' },
+    { text: 'Cell 3, over the oldest item', why: 'That happens when the buffer is full, with n equal to 4. Here n is 2.' },
+  ]}
+/>

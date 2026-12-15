@@ -1,0 +1,121 @@
+---
+title: Garbage collection
+question: Go has no free. How does a value that nobody uses get freed?
+description: How Go's garbage collector finds unused memory by reachability, and what GOGC changes about memory and work.
+map:
+  - idea: Reachable
+    points: ["A variable leads to the value, directly or by pointers", "The collector keeps reachable values"]
+  - idea: Unreachable
+    points: ["No variable leads there", "Freed, also in a circle"]
+  - idea: A leak in Go
+    points: ["A global that still refers to what you no longer need"]
+  - idea: "`GOGC`"
+    points: ["Default 100", "Higher: fewer collections, more memory", "`off`: no collections"]
+  - idea: Look at it
+    points: ["`GODEBUG=gctrace=1`", "`runtime.ReadMemStats`"]
+sources:
+  - { title: "Tracing garbage collection (A Guide to the Go Garbage Collector)", url: "https://go.dev/doc/gc-guide#Tracing_Garbage_Collection" }
+  - { title: "GOGC (A Guide to the Go Garbage Collector)", url: "https://go.dev/doc/gc-guide#GOGC" }
+  - { title: "Environment variables: gctrace (runtime)", url: "https://pkg.go.dev/runtime#hdr-Environment_Variables" }
+---
+import Reach from '../../../Reach.svelte';
+
+## Problem
+
+You make values on the heap: slices, maps, structs behind pointers. Go has no `free`. Nothing in your code says when a value is no longer needed. Something else must decide.
+
+## Predict
+
+Two values, X and Y, refer to each other. One variable `a` refers to X, and one variable `b` refers to Y. Then you set both variables to `nil`.
+
+<Ask
+  ask="What happens to X and Y?"
+  options={[
+    { text: 'They stay in memory, because each is still referred to by the other', why: 'This is true when memory is freed by counting references. Go does not count. It asks whether a variable can lead to the value.' },
+    { text: 'The garbage collector frees both, because no variable leads to either', right: true, why: 'The collector starts from the variables and follows pointers. What it cannot reach is garbage, also when it refers to other garbage.' },
+    { text: 'They are freed at once, when the second variable is set to nil', why: 'Go does not free at that moment. The values wait until the next collection.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch references off, and let X and Y refer to each other. Then run the collector.
+
+<Reach mode="reach" client:visible />
+
+## The rule
+
+<Rule>
+The garbage collector keeps every value that a variable can **reach** by following pointers, and frees the rest. Freeing happens in a collection, and not at the moment the last pointer goes away.
+</Rule>
+
+You do not call it. The runtime starts a collection when the heap has grown by a set share since the last one. This share is `GOGC`, 100 by default. The Go guide gives the target as the live heap plus (the live heap plus the roots) times `GOGC` / 100. With `GOGC=100`, a program with 20 MiB of live data collects after about 20 MiB of new allocation.
+
+## What GOGC changes
+
+A program keeps 20 MiB alive and allocates 1000 buffers of 1 MiB that it throws away at once. Same program, different `GOGC`, in Go 1.22.2:
+
+```go
+live := make([]byte, 20<<20) // stays reachable until the end
+for i := 0; i < 1000; i++ {
+	sink = make([]byte, 1<<20) // 1 MiB of garbage in each round
+}
+```
+
+| `GOGC` | Collections | Memory from the system | Time stopped for the collector |
+| --- | --- | --- | --- |
+| 25 | 167 | 34 MiB | about 1.8 ms |
+| 100 | 46 | 50 MiB | about 0.8 ms |
+| 400 | 9 to 11 | 243 to 294 MiB | about 0.4 to 0.5 ms |
+| off | 0 | 1027 MiB | 0 |
+
+Fewer collections need more memory. The first three rows show a trade, and the last shows what the collector saves: with `GOGC=off`, nothing is ever freed here, and the program asks the system for 1 GiB. The numbers are from several runs on this computer. The count for `GOGC=100` was 46 in every run, and for `off` it was 0. For 25 it was 167 in seven of eight runs. The memory and the time vary from run to run.
+
+To watch the collector yourself, run with `GODEBUG=gctrace=1`. It prints one line to the error output for each collection. These are two lines from the middle of a run of the program above:
+
+```text
+gc 10 @0.017s 2%: 0.015+0.082+0.002 ms clock, 0.12+0.041/0.092/0.014+0.020 ms cpu, 44->44->22 MB, 44 MB goal, 0 MB stacks, 0 MB globals, 8 P
+gc 11 @0.018s 2%: 0.023+0.23+0.004 ms clock, 0.18+0.17/0/0+0.032 ms cpu, 44->44->22 MB, 44 MB goal, 0 MB stacks, 0 MB globals, 8 P
+```
+
+In `0.015+0.082+0.002 ms clock`, the three numbers are the phases: a stop-the-world sweep termination, the concurrent mark and scan, and a stop-the-world mark termination. The program is stopped only in the first and the last. In `44->44->22 MB`, the heap was 44 MB when the collection started and 44 at its end, and 22 were live. The goal was 44 MB, twice the live heap, as `GOGC=100` says.
+
+## Break it
+
+The collector cannot free what you still refer to. A cache that only grows is a leak in Go too:
+
+```go
+var cache [][]byte
+
+for i := 1; i <= 3; i++ {
+	cache = append(cache, make([]byte, 10<<20))
+	fmt.Printf("len(cache) = %d: %.1f MiB\n", len(cache), heapMiB())
+}
+cache = nil
+fmt.Printf("cache = nil: %.1f MiB\n", heapMiB())
+```
+
+```text
+len(cache) = 1: 10.1 MiB
+len(cache) = 2: 20.1 MiB
+len(cache) = 3: 30.1 MiB
+cache = nil: 0.1 MiB
+```
+
+Here `heapMiB` runs `runtime.GC()` and reads `HeapAlloc`. Each buffer stays while `cache` leads to it. After `cache = nil`, all of them are garbage. A global variable is a root as long as the program runs.
+
+## Change it
+
+Run the `GOGC` program with `GOGC=400` in front, and then with `GOGC=25`. The number of collections goes down in the first run and up in the second, as in the table. The exact numbers will differ on your computer.
+
+## Check
+
+<Ask
+  final
+  ask="Which is the best description of a garbage collector that is not freeing a large value?"
+  options={[
+    { text: 'The value is still reachable from a variable, or the collection has not run yet', right: true, why: 'These are the two reasons. Something leads to it, or the collector has not looked since the last pointer went away.' },
+    { text: 'The collector is broken, because the value has no name', why: 'A value needs no name. It is kept when a variable, or a pointer inside a reachable value, leads to it.' },
+    { text: 'Go only frees memory when the program ends', why: 'Go frees during the run, and the measurements above show the heap going down.' },
+  ]}
+/>

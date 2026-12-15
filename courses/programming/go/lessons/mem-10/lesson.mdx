@@ -1,0 +1,98 @@
+---
+title: Keeping a large array alive
+question: A slice of 10 bytes holds 10 MiB. How?
+description: Why a small Go slice cut from a large buffer keeps the whole buffer in memory, and how to copy what you need.
+map:
+  - idea: A slice keeps its array alive
+    points: ["The array stays while any slice points into it", "Also the part you do not use"]
+  - idea: "`cap` does not help"
+    points: ["`big[:10:10]` limits `append`", "It does not free the array"]
+  - idea: Copy what you keep
+    points: ["`slices.Clone(small)`", "Then drop the big buffer"]
+  - idea: Measure
+    points: ["`runtime.ReadMemStats`", "`HeapAlloc` after `runtime.GC()`"]
+sources:
+  - { title: "Go slices: usage and internals (A possible gotcha)", url: "https://go.dev/blog/slices-intro#a-possible-gotcha" }
+  - { title: "slices.Clone (Go standard library)", url: "https://pkg.go.dev/slices#Clone" }
+  - { title: "ReadMemStats (Go standard library)", url: "https://pkg.go.dev/runtime#ReadMemStats" }
+---
+import Buffer from './Buffer.svelte';
+
+## Problem
+
+A program reads a 10 MiB file into a buffer. It needs only the first 10 bytes, the header, and keeps them in a long-lived place such as a cache. The function returns a slice of the buffer:
+
+```go
+func head() []byte {
+	big := make([]byte, 10<<20)
+	return big[:10]
+}
+```
+
+When `head` returns, the variable `big` is gone. Is the buffer?
+
+## Predict
+
+<Ask
+  ask="head has returned, and the program only holds small := head(). How much memory does the buffer take after the garbage collector has run?"
+  options={[
+    { text: 'About 0 MiB, because big is out of scope', why: 'The variable is gone, but the array is freed only when nothing points into it. small does.' },
+    { text: 'About 10 MiB, because small points into the array', right: true, why: 'The garbage collector cannot free part of an array. As long as one slice points into it, all 10 MiB stay.' },
+    { text: 'Only 10 bytes, because small has length 10', why: 'The length says what the slice shows. The array behind it is as large as it was.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose how `small` is made. Then switch `small = nil` on and off. The sizes are from real runs, described below.
+
+<Buffer client:visible />
+
+## The rule
+
+<Rule>
+A slice keeps its whole array alive, also the part that it does not show. To keep only a few items, copy them into a new slice, and let go of the big one.
+</Rule>
+
+This is the measurement behind the picture. After `head` returns, the program runs the collector and reads the heap size:
+
+```go
+small := head()
+runtime.GC()
+var m runtime.MemStats
+runtime.ReadMemStats(&m)
+fmt.Printf("len %d, cap %d, heap %.1f MiB\n", len(small), cap(small), float64(m.HeapAlloc)/(1<<20))
+runtime.KeepAlive(small)
+```
+
+With three versions of the last line of `head`, in Go 1.22.2:
+
+| `head` returns | Output |
+| --- | --- |
+| `big[:10]` | `len 10, cap 10485760, heap 10.1 MiB` |
+| `big[:10:10]` | `len 10, cap 10, heap 10.1 MiB` |
+| `slices.Clone(big[:10])` | `len 10, cap 16, heap 0.1 MiB` |
+
+`runtime.KeepAlive` stops the compiler from deciding early that `small` is no longer used. The cap of the clone is 16, not 10: the new array was made a little larger.
+
+## Break it
+
+The full slice expression looks like a cure. It limits the capacity to 10, so `append` could never write into the rest of the buffer. But it does not free anything: the second row shows 10.1 MiB. The slice still points into the big array.
+
+Setting `small = nil` before the check does free the buffer. In a real run with `big[:10]`, the heap went down to 0.1 MiB. But nil means you have no header any more, so that is not a fix. Copy it.
+
+## Change it
+
+Replace `big[:10]` with `append([]byte(nil), big[:10]...)`. This is what `slices.Clone` does in effect. The program prints `len 10, cap 16, heap 0.1 MiB`: the 10 bytes, and no more.
+
+## Check
+
+<Ask
+  final
+  ask="You parse a large text and keep one word of it as a slice of the []byte. What keeps the memory small?"
+  options={[
+    { text: 'Set the capacity of the word with word[:n:n]', why: 'This only stops append from writing into the text. The array stays.' },
+    { text: 'Set the variable of the text to nil', why: 'The word still points into the array. It stays.' },
+    { text: 'Copy the word into a new slice, and keep that', right: true, why: 'The new slice has its own small array. Nothing points into the large one, so it can be freed.' },
+  ]}
+/>
