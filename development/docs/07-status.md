@@ -114,7 +114,7 @@ Browser check tip: the Chrome window ignores resizing here, so lessons are loade
 
 ## 2026-12-16: Rust section 12
 
-- Section 12 `tst-01` to `tst-08` (issue #27). An Opus planner made the plan; writer agents wrote the lessons and by writer agents that ran every program with rustc and cargo 1.100.1. Crates run: proptest 1.12.0, insta 1.49.0, criterion 0.8.2, tracing 0.1.45, tracing-subscriber 0.3.24, dhat 0.3.3, pprof 0.15.0, cargo-fuzz 0.13.2. Miri, AddressSanitizer and fuzzing ran on nightly 1.102.0 and are marked nightly only. `cargo flamegraph` cannot run on this computer (`perf_event_paranoid` is 4), so `tst-07` uses pprof and dhat and shows the refusal.
+- Section 12 `tst-01` to `tst-08` (issue #27). An Opus planner made the plan; writer agents wrote the lessons and ran every program with rustc and cargo 1.100.1. Crates run: proptest 1.12.0, insta 1.49.0, criterion 0.8.2, tracing 0.1.45, tracing-subscriber 0.3.24, dhat 0.3.3, pprof 0.15.0, cargo-fuzz 0.13.2. Miri, AddressSanitizer and fuzzing ran on nightly 1.102.0 and are marked nightly only. `cargo flamegraph` cannot run on this computer (`perf_event_paranoid` is 4), so `tst-07` uses pprof and dhat and shows the refusal.
 - `tst-08` uses one `unsafe` block before section 17 teaches it, and says so.
 - New drawings: `tst-03/Where`, `tst-07/Flame`. Not yet looked at by eye.
 - Checked: `pnpm test` 19 pass, `pnpm lint:lessons rust` 0 errors (the "every right answer is option 2" warning on `tst-08` was fixed), `pnpm verify:traces rust`, `pnpm build` (305 pages). In Chrome at 390 and 1440 pixels (iframe method above), all eight pages: every island hydrated, every button pressed, no sideways scroll, no script error.
