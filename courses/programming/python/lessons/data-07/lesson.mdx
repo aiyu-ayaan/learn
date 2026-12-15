@@ -1,0 +1,97 @@
+---
+title: Comparison and chaining
+question: Does 1 < x < 10 mean what it looks like?
+description: "Chain comparisons like 1 < x < 10 in Python, order texts and lists, and see why mixed types raise TypeError."
+map:
+  - idea: Chaining
+    points: ["`a < b < c` is `a < b and b < c`", "The middle is worked out once"]
+  - idea: Order of texts
+    points: ["By code point, letter by letter", "`'Z' < 'a'`, `'10' < '9'`"]
+  - idea: Order of lists
+    points: ["The first difference decides", "Shorter is smaller if all else matches"]
+  - idea: Mixed types
+    points: ["Numbers mix with numbers", "Number and text: `TypeError`"]
+sources:
+  - { title: "Comparisons (Python Language Reference)", url: "https://docs.python.org/3/reference/expressions.html#comparisons" }
+  - { title: "Comparisons (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#comparisons" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You check that an age is in range:
+
+```python
+age = 15
+print(0 <= age <= 17)
+```
+
+```text
+True
+```
+
+In many languages this line means something odd: `0 <= age` gives a true or false, and that result is compared with 17. In Python, a chain of comparisons means what mathematics means.
+
+## Predict
+
+<Ask
+  ask="What does print(3 > 2 > 1) show?"
+  options={[
+    { text: 'False, because 3 > 2 is True, and True > 1 is False', why: 'That is how some languages read it. Python reads the chain as 3 > 2 and 2 > 1.' },
+    { text: 'An error, because you cannot compare three numbers', why: 'Chains are part of the language. There is no limit to their length.' },
+    { text: 'True', right: true, why: 'Both parts, 3 > 2 and 2 > 1, are true.' },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14.
+
+<Cases client:visible cases={cases} label="Choose a comparison." result="Output" />
+
+## The rule
+
+<Rule>
+`a < b < c` means `a < b and b < c`, and `b` is worked out once. Texts and lists are ordered by their first difference. Values of types that have no order between them raise a `TypeError`.
+</Rule>
+
+## What order means
+
+Texts compare code point by code point, so `'Z'` (code point 90) is smaller than `'a'` (97). That is not the order of a dictionary. And `'10' < '9'` is true, because `'1'` is smaller than `'9'`. Lists and tuples do the same, item by item, and a shorter one that matches so far is smaller. To sort in another way, give `sorted` a `key`.
+
+A chain does not compare its ends. `3 > 2 < 5` is `3 > 2 and 2 < 5`, and never asks whether 3 is smaller than 5.
+
+## Break it
+
+A number and a text have no order between them. Sorting needs one.
+
+```python
+print(sorted([3, 'a', 1]))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 1, in <module>
+    print(sorted([3, 'a', 1]))
+          ~~~~~~^^^^^^^^^^^^^
+TypeError: '<' not supported between instances of 'str' and 'int'
+```
+
+The message names the operator and the two types. Convert the items to one type first, for example `sorted([3, 'a', 1], key=str)`.
+
+## Change it
+
+Run `print(sorted([3, 'a', 1], key=str))`. It sorts by the text of each item: `'1'`, `'3'`, `'a'`.
+
+## Check
+
+<Ask
+  final
+  ask="x = 5. Which line is False?"
+  options={[
+    { text: '1 < x < 10', code: true, why: '1 < 5 and 5 < 10 are both true.' },
+    { text: '1 < x > 3', code: true, why: '1 < 5 and 5 > 3 are both true. The ends are not compared.' },
+    { text: '1 < x < 3', code: true, right: true, why: '1 < 5 is true, but 5 < 3 is false, so the whole chain is false.' },
+  ]}
+/>

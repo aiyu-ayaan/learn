@@ -1,0 +1,96 @@
+---
+title: Truth and None
+question: "Why can `if items:` replace a test for an empty list?"
+description: "Learn which Python values are false, what and and or return, and how short circuit evaluation skips work."
+map:
+  - idea: Falsy values
+    points: ["`0`, `0.0`, `''`, `[]`, `{}`", "`None` and `False`"]
+  - idea: Everything else
+    points: ["Is truthy", "Also `'False'` and `[0]`"]
+  - idea: and, or
+    points: ["Give an operand, not a `bool`", "`or`: first truthy", "`and`: first falsy"]
+  - idea: Short circuit
+    points: ["The right side runs only if needed"]
+sources:
+  - { title: "Truth value testing (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#truth-value-testing" }
+  - { title: "Boolean operations (Python Language Reference)", url: "https://docs.python.org/3/reference/expressions.html#boolean-operations" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A user may have no nickname. You want to show the nickname, or `'guest'` when there is none:
+
+```python
+nickname = ''
+print(nickname or 'guest')
+```
+
+```text
+guest
+```
+
+This works because Python can ask any value a yes or no question: is it **truthy** or **falsy**? And `or` does not always give `True` or `False`. It gives one of its two sides.
+
+## Predict
+
+<Ask
+  ask="What does print(0 or 5) show?"
+  options={[
+    { text: 'True', why: 'or does not turn its operands into a bool. It gives one of them.' },
+    { text: '0', why: '0 is falsy, so or does not stop there. It goes on to the right side.' },
+    { text: '5', right: true, why: 'or gives the first operand that is truthy. 0 is falsy, so the answer is the right side.' },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14.
+
+<Cases client:visible cases={cases} label="Choose a piece of code." result="Output" />
+
+## The rule
+
+<Rule>
+Zero, anything empty, `None` and `False` are falsy. `a or b` gives `a` if it is truthy, else `b`. `a and b` gives `a` if it is falsy, else `b`. The right side runs only when needed.
+</Rule>
+
+## None is the value for "nothing"
+
+`None` is one object, of its own type, `NoneType`. A function that has no `return` gives it back. It is falsy, but it is not the same as `0` or `''`: a score of 0 is an answer, and a missing score is not. So when "missing" is what you mean, write `if score is None`. Write `if not score` only when zero and missing should be treated the same.
+
+## Break it
+
+The question "is it truthy?" works on any value. Using the value is another matter.
+
+```python
+name = None
+print(name.upper())
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    print(name.upper())
+          ^^^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'upper'
+```
+
+`None` is not a string, so it has no `upper`. Guard it: `name and name.upper()`. This gives `None` when there is no name, and the capital letters otherwise.
+
+## Change it
+
+In the case "Zero is a value", change `count = 0` to `count = 3`. Both lines print 3. Then set `count = None`, and both print 10. Only the value 0 tells the two lines apart.
+
+## Check
+
+<Ask
+  final
+  ask="items = []. What does print(items and items[0]) show?"
+  options={[
+    { text: '[]', right: true, why: 'The left side is falsy, so and gives it back, and does not look at the right side.' },
+    { text: 'None', why: 'and gives an operand, and the operands are [] and items[0]. None is not one of them.' },
+    { text: 'An IndexError', why: 'items[0] would raise one. But it never runs, because items is falsy and and stops there.' },
+  ]}
+/>

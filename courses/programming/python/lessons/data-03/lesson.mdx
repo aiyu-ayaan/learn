@@ -1,0 +1,93 @@
+---
+title: Strings are sequences
+question: How do you take the middle of a text, and why can you not change one letter?
+description: "Index and slice Python strings, use negative indexes and steps, and see why a string cannot change in place."
+map:
+  - idea: Index
+    points: ["Starts at 0", "Negative counts from the end", "Out of range is an `IndexError`"]
+  - idea: Slice
+    points: ["`s[start:stop:step]`", "Stop is not included", "Out of range is cut, not an error"]
+  - idea: Immutable
+    points: ["No `s[0] = 'P'`", "Build a new string instead"]
+sources:
+  - { title: "Text (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/introduction.html#text" }
+  - { title: "Text sequence type: str (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#text-sequence-type-str" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A file name is `report_2026.txt`. You want the year, and the extension. You also want to fix a typo in a name, and change the first letter to a capital.
+
+A **string** is a **sequence**: letters in a fixed order, each with a number. Numbers let you pick letters. They do not let you replace one.
+
+## Predict
+
+<Ask
+  ask="s = 'python'. What does s[1:4] give?"
+  options={[
+    { text: "'pyth'", why: 'That would be s[0:4], or s[:4]. The first number is where the slice starts.' },
+    { text: "'ytho'", why: 'That is four letters, from 1 to 4 with 4 included. The stop number is not included.' },
+    { text: "'yth'", right: true, why: 'The slice starts at index 1, and stops before index 4: the letters at 1, 2 and 3.' },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14.
+
+<Cases client:visible cases={cases} label="Choose a piece of code." result="Output" />
+
+## The rule
+
+<Rule>
+`s[i]` picks one letter, and `s[a:b:c]` cuts a new string from `a` up to, but not including, `b`. A string cannot be changed: every cut or edit makes a new string.
+</Rule>
+
+## Index numbers sit between letters
+
+Think of the numbers as lines between letters, not as the letters themselves:
+
+```text
+ p y t h o n
+0 1 2 3 4 5 6
+```
+
+`s[1:4]` takes what stands between line 1 and line 4. Two nice results follow. The length of a slice is `stop - start`, and `s[:k] + s[k:]` is always the whole string.
+
+## Break it
+
+A letter cannot be replaced.
+
+```python
+s = 'python'
+s[0] = 'P'
+print(s)
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    s[0] = 'P'
+    ~^^^
+TypeError: 'str' object does not support item assignment
+```
+
+The fix is to make a new string and give it a name: `s = 'P' + s[1:]`.
+
+## Change it
+
+Try `s[-3:]`, then `s[:-3]`. The first is the last three letters, the second is everything before them. Together they are the whole string again.
+
+## Check
+
+<Ask
+  final
+  ask="name = 'ada lovelace'. Which line gives 'Ada lovelace'?"
+  options={[
+    { text: "name[0] = 'A'", code: true, why: 'A string does not accept an assignment to one place. This is a TypeError.' },
+    { text: "name[0].upper() + name[1:]", code: true, right: true, why: 'It cuts the first letter, makes it a capital, and joins it to the rest. The result is a new string.' },
+    { text: "name[1:].upper()", code: true, why: 'This drops the first letter and makes everything else capital: it gives DA LOVELACE.' },
+  ]}
+/>

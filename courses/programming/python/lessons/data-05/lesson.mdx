@@ -1,0 +1,90 @@
+---
+title: String methods
+question: How do you cut a line of text into parts, and join them again?
+description: "Use Python split, join, strip, replace and find, and see why each one returns a new string."
+map:
+  - idea: Cut and join
+    points: ["`s.split(sep)` gives a list", "`sep.join(items)` gives a string"]
+  - idea: Clean
+    points: ["`strip` trims the ends", "`replace` changes matches"]
+  - idea: Search
+    points: ["`in` asks yes or no", "`find` gives an index, or -1", "`index` raises an error"]
+  - idea: Always new
+    points: ["A string method never changes `s`"]
+sources:
+  - { title: "String methods (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#string-methods" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A line from a file reads `ada,36,london\n`. You need the three parts, without the newline at the end. Later you need to write a list back as one line.
+
+Strings have **methods**: functions that you call with a dot, such as `line.strip()`. Five of them do most of the work.
+
+## Predict
+
+<Ask
+  ask="s = '  hi  '. After the line s.strip(), what is s?"
+  options={[
+    { text: "'hi'", why: 'strip gives back a trimmed string, but it does not touch s. Nobody kept the result.' },
+    { text: "'  hi  '", right: true, why: 'A string cannot change. strip made a new string, and the line threw it away because there was no name for it.' },
+    { text: 'An error, because the line does nothing', why: 'The line is allowed. Python does not complain about a value that is not used.' },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14.
+
+<Cases client:visible cases={cases} label="Choose a method." result="Output" />
+
+## The rule
+
+<Rule>
+String methods return a new value and leave the string alone. Keep the result: `s = s.strip()`.
+</Rule>
+
+## Picking the right search
+
+- Do you only need yes or no? Write `'nan' in s`.
+- Do you need the place? Use `s.find('nan')`, and test for -1.
+- Is a missing part a bug? Use `s.index('nan')`, which raises an error.
+
+A trap with `find`: -1 is a real index, the last letter. If you use `s[s.find('x')]` and `x` is missing, you get the last letter and no error.
+
+## Break it
+
+`join` wants texts, even when the numbers look like texts.
+
+```python
+parts = ['2026', 12, '15']
+print('-'.join(parts))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    print('-'.join(parts))
+          ~~~~~~~~^^^^^^^^^^
+TypeError: sequence item 1: expected str instance, int found
+```
+
+Item 1 is the `12`. Convert first: `'-'.join(str(p) for p in parts)`, or write `'12'`.
+
+## Change it
+
+Take the line `'a,b,,c'` and call `.split(',')` on it. The empty space between two commas gives an empty text in the list. Then call `.split()` on `'a  b'`, with no argument. This time no empty text appears.
+
+## Check
+
+<Ask
+  final
+  ask="line = ' ada, 36 '. Which line gives the list ['ada', '36']?"
+  options={[
+    { text: "line.split(',').strip()", code: true, why: 'split gives a list, and a list has no strip method. This is an AttributeError.' },
+    { text: "line.strip().split(',')", code: true, why: "This gives ['ada', ' 36']: the space after the comma stays in the second part." },
+    { text: "[p.strip() for p in line.split(',')]", code: true, right: true, why: 'It cuts at the comma, then trims every part.' },
+  ]}
+/>

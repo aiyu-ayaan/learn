@@ -1,0 +1,97 @@
+---
+title: Unicode and bytes
+question: How many letters is the text 'né'? And how many bytes?
+description: "Learn code points, UTF-8 and bytes in Python, and how encode and decode turn text into bytes and back."
+map:
+  - idea: Text
+    points: ["A `str` is a sequence of code points", "`len` counts code points"]
+  - idea: Bytes
+    points: ["A `bytes` is a sequence of numbers 0 to 255", "Files and networks hold bytes"]
+  - idea: Crossing over
+    points: ["`s.encode('utf-8')` gives bytes", "`b.decode('utf-8')` gives text", "Say which encoding"]
+  - idea: What a reader sees
+    points: ["One shown character can be several code points"]
+sources:
+  - { title: "Unicode HOWTO (Python documentation)", url: "https://docs.python.org/3/howto/unicode.html" }
+  - { title: "str.encode (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#str.encode" }
+  - { title: "open (built-in functions)", url: "https://docs.python.org/3/library/functions.html#open" }
+---
+import Units from '../../../Units.svelte';
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You save a name to a file, and send it over a network. A file and a network hold **bytes**, numbers from 0 to 255. Your program holds **text**. Something must turn one into the other, and the two sides must agree how.
+
+A Python `str` is a sequence of **code points**. A code point is the number that Unicode gives to one character, such as `U+00E9` for é. **UTF-8** is the most common way to write code points as bytes: an English letter takes one byte, and other characters take two, three or four.
+
+## Predict
+
+<Ask
+  ask="s = 'né'. What do len(s) and len(s.encode('utf-8')) give?"
+  options={[
+    { text: '2 and 2', why: 'len(s) is 2, but é does not fit in one byte in UTF-8.' },
+    { text: '3 and 3', why: 'len(s) counts code points, not bytes, so it is 2.' },
+    { text: '2 and 3', right: true, why: 'The text has two code points, n and é. In UTF-8, n takes one byte and é takes two.' },
+  ]}
+/>
+
+## Watch it run
+
+First, the text as Python counts it: code points. Choose a text, then a unit.
+
+<Units client:visible unit="point" length="len(s)" index="s[#]" />
+
+Now the same texts as the bytes that `s.encode()` makes. UTF-8 is the default for `encode`.
+
+<Units client:visible unit="byte" length="len(s.encode())" index="s.encode()[#]" />
+
+Then run the code yourself on these cases.
+
+<Cases client:visible cases={cases} label="Choose a piece of code." result="Output" />
+
+## The rule
+
+<Rule>
+A `str` holds code points and a `bytes` holds numbers. `encode` turns text into bytes and `decode` turns bytes into text, and both need the same encoding.
+</Rule>
+
+## Always say the encoding
+
+If you leave it out, `encode` and `decode` use UTF-8, but `open()` uses the encoding of the computer's locale. Python 3.14 does this, and it is not always UTF-8. So write `encoding='utf-8'` when you open a file. Wrong decoding rarely fails. The case "Wrong decoding" shows it: you get a text, and it is wrong.
+
+## Break it
+
+ASCII has only 128 characters, so it cannot hold é.
+
+```python
+name = 'né'
+print(name.encode('ascii'))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    print(name.encode('ascii'))
+          ~~~~~~~~~~~^^^^^^^^^^
+UnicodeEncodeError: 'ascii' codec can't encode character '\xe9' in position 1: ordinal not in range(128)
+```
+
+Read it from the right: the character é, which is `\xe9`, at position 1, has a number outside 0 to 127. Use `'utf-8'`.
+
+## Change it
+
+Run `print('né'.encode('utf-8').decode('utf-8'))`. You get `né` back. Then change the second encoding to `'latin-1'`. You get `nÃ©`, two wrong letters.
+
+## Check
+
+<Ask
+  final
+  ask="A file holds the bytes b'caf\xc3\xa9'. Which line gives the text 'café'?"
+  options={[
+    { text: "data.decode('utf-8')", code: true, right: true, why: 'The file was written in UTF-8, so UTF-8 reads it back. The two bytes c3 a9 become one é.' },
+    { text: "data.encode('utf-8')", code: true, why: 'bytes has no encode method. encode belongs to str.' },
+    { text: "str(data)", code: true, why: 'This gives the text of the bytes as Python writes them, with the b and the quotes. It does not decode anything.' },
+  ]}
+/>

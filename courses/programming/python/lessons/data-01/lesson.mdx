@@ -1,0 +1,107 @@
+---
+title: Integers
+question: What happens when a whole number gets too big for the computer?
+description: "See how Python integers grow without limit, how // and % round negative numbers, and how to read hex."
+map:
+  - idea: Size
+    points: ["`int` has no upper limit", "Digits are added as needed"]
+  - idea: Division
+    points: ["`/` always gives a `float`", "`//` rounds down", "`%` takes the sign of the divisor"]
+  - idea: The identity
+    points: ["`a == (a // b) * b + a % b`"]
+  - idea: Bases
+    points: ["`0b`, `0o`, `0x` write a number", "`int(text, base)` reads one"]
+sources:
+  - { title: "Numeric types (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#numeric-types-int-float-complex" }
+  - { title: "Binary arithmetic operations (Python Language Reference)", url: "https://docs.python.org/3/reference/expressions.html#binary-arithmetic-operations" }
+  - { title: "int (built-in functions)", url: "https://docs.python.org/3/library/functions.html#int" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You count how many ways 30 cards can be ordered. In many languages the answer is too large for the number type, and the program prints nonsense or stops. In Python you write the same line as for 3 cards:
+
+```python
+n = 1
+for k in range(1, 31):
+    n = n * k
+print(n)
+```
+
+```text
+265252859812191058636308480000000
+```
+
+Python never ran out of room. This lesson shows what it does instead, and then what `//` and `%` do with negative numbers, which surprises people who know another language.
+
+## Predict
+
+<Ask
+  ask="What does print(2 ** 100) show?"
+  options={[
+    { text: 'An OverflowError', why: 'Integer arithmetic in Python does not overflow. Only some float operations raise OverflowError.' },
+    { text: 'The whole number, with every digit', right: true, why: 'An int is stored as a list of digits in a large base. Python adds digits when the result needs them, so nothing is lost.' },
+    { text: '1.2676506002282294e+30', why: 'That is what a float would show. 2 ** 100 with two ints is an int, and it is exact.' },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14. Choose one and read the result.
+
+<Cases client:visible cases={cases} label="Choose a calculation." result="Output" />
+
+## The rule
+
+<Rule>
+An `int` can be as large as memory allows. `//` rounds down toward minus infinity, and `%` takes the sign of the divisor, so `a == (a // b) * b + a % b` always holds.
+</Rule>
+
+## Why `//` rounds down
+
+`-7 / 2` is -3.5. Rounding down gives -4, and then the rest must be 1, so that `(-4) * 2 + 1` is -7 again. Many other languages cut toward zero. They give -3 and a rest of -1. Python keeps the rest in the range of the divisor, so `x % 7` is always 0 to 6, also when `x` is negative. That is useful for clocks, weekdays and wrapping an index.
+
+Large numbers are not free. A very big `int` takes more memory and more time for each operation, but the result is correct.
+
+## Break it
+
+Python reads a whole number from text only when the text is a whole number.
+
+```python
+n = int('3.7')
+print(n)
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 1, in <module>
+    n = int('3.7')
+ValueError: invalid literal for int() with base 10: '3.7'
+```
+
+The text has a dot, so it is not an integer in base 10. Read it as a float first: `int(float('3.7'))` gives 3, because `int` cuts the digits after the dot.
+
+## Change it
+
+Check the identity yourself:
+
+```python
+a, b = -7, 2
+print((a // b) * b + a % b)
+```
+
+It prints -7. Change `b` to `-2`, and then `a` to `7`. The result is always `a`.
+
+## Check
+
+<Ask
+  final
+  ask="What does print(-17 // 5, -17 % 5) show?"
+  options={[
+    { text: '-4 3', right: true, why: '-17 / 5 is -3.4, which rounds down to -4. Then (-4) * 5 + 3 is -17.' },
+    { text: '-3 -2', why: 'That is cutting toward zero, as C does. Python rounds down: -3.4 becomes -4.' },
+    { text: '-3 2', why: 'Then (-3) * 5 + 2 would be -13, not -17. The two numbers must add back to -17.' },
+  ]}
+/>
