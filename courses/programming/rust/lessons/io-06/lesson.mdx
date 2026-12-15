@@ -1,0 +1,163 @@
+---
+title: "Child processes"
+question: "How does a Rust program run another program, send it text, and read what it wrote?"
+description: "Run external programs in Rust with Command: spawn, wait, stdin/stdout/stderr pipes, and ExitStatus."
+map:
+  - idea: "`Command`"
+    points: ["Program name, then `.arg(...)`", "Does not invoke a shell"]
+  - idea: "Three ways to run"
+    points: ["`status()`: wait, get `ExitStatus`", "`output()`: wait, capture stdout and stderr", "`spawn()`: get a `Child` handle now"]
+  - idea: "Pipes and EOF"
+    points: ["`Stdio::piped()`, `inherit()`, `null()`", "Drop `child.stdin` to send EOF"]
+  - idea: "Exit status"
+    points: ["Non-zero exit is still `Ok(status)`", "`Err` means the program failed to start"]
+sources:
+  - { title: "Module std::process", url: "https://doc.rust-lang.org/std/process/index.html" }
+  - { title: "Struct std::process::Command", url: "https://doc.rust-lang.org/std/process/struct.Command.html" }
+  - { title: "Struct std::process::Child", url: "https://doc.rust-lang.org/std/process/struct.Child.html" }
+  - { title: "Struct std::process::Stdio", url: "https://doc.rust-lang.org/std/process/struct.Stdio.html" }
+  - { title: "Struct std::process::ExitStatus", url: "https://doc.rust-lang.org/std/process/struct.ExitStatus.html" }
+---
+import Pipes from './Pipes.svelte';
+
+## Problem
+
+You want your Rust program to run another tool — such as `git`, `sort`, or `sh` — pass it input, and inspect what it printed and whether it succeeded. `std::process::Command` builds a **child process**: a separate OS process started by your program (the parent).
+
+```rust
+use std::process::Command;
+
+fn main() {
+    let result = Command::new("sh").args(["-c", "exit 7"]).status();
+    match result {
+        Ok(status) => println!(
+            "Ok: {status} (success={}, code={:?})",
+            status.success(),
+            status.code()
+        ),
+        Err(err) => println!("Err: {err}"),
+    }
+}
+```
+
+Here `sh` starts, runs `exit 7`, and exits with code 7.
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: 'Err: exit status: 7', why: 'Many learners expect a non-zero exit code to be an Err. In std::process, Err means the operating system could not start or wait on the process at all.' },
+    { text: 'Ok: exit status: 7 (success=false, code=Some(7))', right: true, why: 'sh started and finished normally, so status() returns Ok(ExitStatus). You inspect status.success() or status.code() to check whether the child reported failure.' },
+    { text: 'The program panics because exit code 7 is non-zero', why: 'status() returns an io::Result<ExitStatus>. Neither launching a process nor getting a non-zero exit code panics.' },
+  ]}
+/>
+
+## Watch it run
+
+<Pipes client:visible />
+
+## The rule
+
+<Rule>
+Build an external call with `Command::new(program)` and `.arg(...)`, connect its streams with `Stdio`, and wait for the child. An `Ok` result means the process ran; check `ExitStatus` to see whether it succeeded.
+</Rule>
+
+## Spawn, pipes and waiting
+
+`Command` gives you three methods that run the program:
+
+- `status()` inherits `stdin`, `stdout` and `stderr` from the parent, waits for the child to finish, and returns `io::Result<ExitStatus>`.
+- `output()` sets `stdin` to `Stdio::null()`, captures `stdout` and `stderr` into `Vec<u8>`, waits, and returns `io::Result<Output>`.
+- `spawn()` starts the child and returns `io::Result<Child>` right away, while the child is still running.
+
+When you need to send bytes into a child's `stdin` and read its `stdout`, connect both streams with a **pipe** (`Stdio::piped()`) and use `spawn()`:
+
+```rust
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+fn main() -> std::io::Result<()> {
+    let mut child = Command::new("sort")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+
+    {
+        let mut stdin = child.stdin.take().expect("stdin was piped");
+        stdin.write_all(b"pear\napple\nfig\n")?;
+    }
+
+    let output = child.wait_with_output()?;
+    println!("status: {}", output.status);
+    print!("{}", String::from_utf8_lossy(&output.stdout));
+    Ok(())
+}
+```
+
+```text
+status: exit status: 0
+apple
+fig
+pear
+```
+
+Two details matter here:
+
+1. Closing `stdin` sends EOF. `child.stdin.take()` moves the pipe handle out of `child`. The inner block drops `stdin` as soon as `write_all` finishes, closing the write end of the pipe. Without that drop, `sort` would wait forever for more lines, and `wait_with_output()` would hang.
+2. Always wait for a spawned child. `std::process::Child` has no `Drop` implementation, so dropping a `Child` handle does not kill the process or reap it. Call `wait()` (to get `ExitStatus`) or `wait_with_output()` (to also read piped `stdout` and `stderr`).
+
+An **exit status** (`ExitStatus`) reports how the child ended. `status.success()` is `true` for exit code 0, and `status.code()` returns `Option<i32>` — `Some(n)` when it exited with a code, or `None` on Unix if a signal terminated it.
+
+## Break it
+
+Pass the program and its argument together in one string, as if you were typing into a shell:
+
+```rust
+use std::process::Command;
+
+fn main() {
+    let out = Command::new("echo hello").output();
+    println!("{out:?}");
+}
+```
+
+```text
+Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+```
+
+Read it as: `Command::new` does not run a shell. It asks the operating system to execute a single file literally named `"echo hello"`. No such file exists, so the OS returns `NotFound` (`os error 2`). Pass the program name alone and each argument with `.arg(...)` or `.args([...])`:
+
+```rust
+let out = Command::new("echo").arg("hello").output();
+```
+
+```text
+Ok(Output { status: ExitStatus(unix_wait_status(0)), stdout: "hello\n", stderr: "" })
+```
+
+Passing arguments separately also avoids shell quoting bugs when an argument contains spaces or special characters.
+
+## Change it
+
+In the `sort` example above, add `.arg("-r")` right after `Command::new("sort")` to sort in reverse order, and run it again. The lines come back reversed:
+
+```text
+status: exit status: 0
+pear
+fig
+apple
+```
+
+## Check
+
+<Ask
+  final
+  ask="You spawn `wc -l` with piped stdin and stdout, write three lines to child.stdin, and immediately call child.wait() without taking or dropping child.stdin. What happens?"
+  options={[
+    { text: 'wait() returns Err(BrokenPipe) because stdin is still open', why: 'BrokenPipe happens when writing to a pipe whose reader closed. Here the child is still open and reading.' },
+    { text: 'wc prints 3 and exits normally', why: 'wc counts lines until it reaches EOF on stdin. While the parent still holds the write end open, EOF never arrives.' },
+    { text: 'The program hangs because wc keeps waiting for EOF on stdin', right: true, why: 'child still owns the open ChildStdin handle, so the pipe stays open. Take child.stdin, write to it, and drop it before waiting (or use wait_with_output, which drops stdin if untouched).' },
+    { text: 'Dropping child at the end of the function kills wc first', why: 'Child has no Drop implementation, and the function never reaches the closing brace while blocked in wait().' },
+  ]}
+/>

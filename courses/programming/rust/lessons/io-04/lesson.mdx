@@ -1,0 +1,148 @@
+---
+title: "Standard streams"
+question: "Why does every program get two output streams, and what happens when a shell redirects them?"
+description: "Use stdin, stdout and stderr in Rust, redirect descriptors 0, 1 and 2, and handle broken pipes cleanly."
+map:
+  - idea: Three standard streams
+    points: ["fd 0 `stdin`: input", "fd 1 `stdout`: program data (`println!`)", "fd 2 `stderr`: warnings and errors (`eprintln!`)"]
+  - idea: Shell redirection
+    points: ["`>` and `|` redirect fd 1 only", "`2>` redirects fd 2; `2>&1` merges them"]
+  - idea: Locking and pipes
+    points: ["`.lock()` avoids re-locking in loops", "`println!` panics on `BrokenPipe`; `writeln!` returns `Err`"]
+sources:
+  - { title: "std::io::stdin", url: "https://doc.rust-lang.org/std/io/fn.stdin.html" }
+  - { title: "std::io::stdout", url: "https://doc.rust-lang.org/std/io/fn.stdout.html" }
+  - { title: "std::io::stderr", url: "https://doc.rust-lang.org/std/io/fn.stderr.html" }
+  - { title: "std::println", url: "https://doc.rust-lang.org/std/macro.println.html" }
+---
+import Streams from './Streams.svelte';
+
+## Problem
+
+You write a small filter that reads lines from standard input, doubles each integer, and reports lines that are not numbers:
+
+```rust
+use std::io::{self, BufRead};
+
+fn main() -> io::Result<()> {
+    let stdin = io::stdin();
+    for (n, line) in stdin.lock().lines().enumerate() {
+        let line = line?;
+        match line.trim().parse::<i32>() {
+            Ok(num) => println!("{}", num * 2),
+            Err(_) => eprintln!("line {}: not a number: {line:?}", n + 1),
+        }
+    }
+    Ok(())
+}
+```
+
+The input file `in.txt` contains three lines: `10`, `hello`, and `25`. You run `./filter < in.txt > out.txt`.
+
+## Predict
+
+<Ask
+  ask="You run ./filter < in.txt > out.txt. Where does the message line 2: not a number: hello appear?"
+  options={[
+    { text: 'Inside out.txt, between 20 and 50', why: '> redirects standard output (descriptor 1) only. eprintln! writes to standard error (descriptor 2), which stays connected to the terminal.' },
+    { text: 'On the terminal, while out.txt receives only 20 and 50', right: true, why: 'println! writes to stdout (fd 1), which > sends to out.txt. eprintln! writes to stderr (fd 2), which still goes to the terminal.' },
+    { text: 'Nowhere: redirecting output discards stderr', why: 'Redirection rewires only the descriptor you name. Descriptor 2 is untouched unless you redirect it with 2>.' },
+  ]}
+/>
+
+## Watch it run
+
+<Streams client:visible />
+
+## The rule
+
+<Rule>
+Every process starts with three standard byte streams: **standard input** (`stdin`, descriptor `0`), **standard output** (`stdout`, descriptor `1`), and **standard error** (`stderr`, descriptor `2`). Write program data to `stdout` and diagnostics to `stderr` so shell **redirection** and pipes move data without mixing in error messages.
+</Rule>
+
+## Buffering and locking
+
+`stdout` and `stderr` behave differently in `std::io`:
+
+- Per `std::io::stdout`, `stdout` is line-buffered when connected to a terminal: it flushes automatically when it sees `\n`. When you print a prompt without a newline, call `io::stdout().flush()?` so the prompt appears before `read_line` waits for input:
+
+```rust
+use std::io::{self, Write};
+
+fn main() -> io::Result<()> {
+    print!("Name: ");
+    io::stdout().flush()?;
+    let mut name = String::new();
+    io::stdin().read_line(&mut name)?;
+    println!("Hello, {}!", name.trim());
+    Ok(())
+}
+```
+
+- Per `std::io::stderr`, `stderr` is unbuffered, so error messages show up right away even if the program crashes on the next line.
+- Each call to `io::stdin()`, `io::stdout()` or `io::stderr()` locks a shared handle internally. Calling `.lock()` once before a loop holds the lock for the whole loop, and `stdin.lock()` implements `BufRead`, giving you `.lines()`.
+
+## Break it
+
+Write a program that prints 100,000 lines with `println!`, and pipe it into `head -n 1`:
+
+```rust
+fn main() {
+    for i in 1..=100_000 {
+        println!("line {i}");
+    }
+}
+```
+
+```text
+$ ./flood | head -n 1
+line 1
+
+thread 'main' (352216) panicked at library/std/src/io/stdio.rs:1209:9:
+failed printing to stdout: Broken pipe (os error 32)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+Read it as: `head -n 1` read the first line and closed its side of the pipe. When `./flood` kept writing, the operating system returned `Broken pipe` (`os error 32`), and `println!` panics on any write failure — exiting with status `101`.
+
+## Change it
+
+Lock `stdout` and write with `writeln!`, stopping cleanly when `e.kind() == ErrorKind::BrokenPipe`:
+
+```rust
+use std::io::{self, ErrorKind, Write};
+
+fn main() -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    for i in 1..=100_000 {
+        if let Err(e) = writeln!(out, "line {i}") {
+            if e.kind() == ErrorKind::BrokenPipe {
+                return Ok(());
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+```
+
+Run `./flood_clean | head -n 1` again:
+
+```text
+$ ./flood_clean | head -n 1
+line 1
+```
+
+Both programs in the pipeline exit with status `0` and no panic message.
+
+## Check
+
+<Ask
+  final
+  ask="A CLI tool prints JSON data with println! and a progress notice with eprintln!. A user pipes it into a JSON reader: ./tool | jq. What does jq receive on its stdin?"
+  options={[
+    { text: 'Only the JSON from stdout; the progress notice stays on the terminal', right: true, why: 'A pipe connects fd 1 (stdout) of ./tool to fd 0 (stdin) of jq. fd 2 (stderr) stays wired to the terminal.' },
+    { text: 'Both the JSON and the progress notice mixed together', why: 'Only fd 1 enters the pipe by default. Mixing stderr into the pipe requires an explicit 2>&1 before |.' },
+    { text: 'Nothing, because stdout buffers until the pipe is redirected to a file', why: 'Pipes connect stdout directly to the next process; stdout flushes when its buffer fills or when the program exits.' },
+  ]}
+/>

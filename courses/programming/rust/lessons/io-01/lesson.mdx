@@ -1,0 +1,208 @@
+---
+title: "Arguments and environment"
+question: "How does a Rust program read command-line arguments and environment variables?"
+description: "Read command-line arguments with env::args, environment variables with env::var, and flags with clap."
+map:
+  - idea: Command-line arguments
+    points: ["`env::args()` starts with the program path", "Panics on invalid UTF-8; `args_os()` keeps raw bytes"]
+  - idea: Environment variables
+    points: ["`env::var` returns `Result<String, VarError>`", "`env::var_os` returns `Option<OsString>`"]
+  - idea: Parsing with clap
+    points: ["`#[derive(Parser)]` turns flags into fields", "Prints `--help` and exits with status 2 on bad input"]
+sources:
+  - { title: "std::env", url: "https://doc.rust-lang.org/std/env/index.html" }
+  - { title: "std::env::args", url: "https://doc.rust-lang.org/std/env/fn.args.html" }
+  - { title: "std::env::var", url: "https://doc.rust-lang.org/std/env/fn.var.html" }
+  - { title: "Newly unsafe functions (Rust 2024 Edition Guide)", url: "https://doc.rust-lang.org/edition-guide/rust-2024/newly-unsafe-functions.html" }
+  - { title: "clap derive tutorial", url: "https://docs.rs/clap/latest/clap/_derive/_tutorial/index.html" }
+---
+
+## Problem
+
+A small tool needs two inputs from the outside world: the file name typed after the command, and an optional `PORT` setting from the shell. You reach for `std::env`:
+
+```rust
+use std::env;
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    println!("len = {}", args.len());
+    println!("args[0] = {:?}", args[0]);
+    println!("args.get(1) = {:?}", args.get(1));
+
+    match env::var("PORT") {
+        Ok(val) => println!("PORT = {val}"),
+        Err(e) => println!("PORT error = {e:?}"),
+    }
+}
+```
+
+You compile it as `io01_args` and run `./io01_args report.txt` without setting `PORT`.
+
+## Predict
+
+<Ask
+  ask="You run ./io01_args report.txt. What does args.len() print, and what is args[0]?"
+  options={[
+    { text: 'len = 1, and args[0] is "report.txt"', why: 'The operating system passes the executable path before the arguments you typed. Your first argument sits at index 1, not index 0.' },
+    { text: 'len = 2, and args[0] is "./io01_args"', right: true, why: 'The first item in env::args() is traditionally the path of the executable itself, so report.txt is at index 1 and the total length is 2.' },
+    { text: 'len = 1, and args[0] is ""', why: 'The shell fills index 0 with the command name you invoked, and keeps every argument you passed after it.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+**Command-line arguments** arrive through `std::env::args()` with the executable path traditionally first, and **environment variables** arrive through `std::env::var()` as a `Result`. Both convert OS strings to UTF-8: use `args_os()` or `var_os()` when raw system strings may not be valid UTF-8, and reach for a parser crate like `clap` once flags and help text grow.
+</Rule>
+
+## Reading arguments and environment variables
+
+Here is the real output of `./io01_args report.txt`, first without `PORT` and then with `PORT=8080`:
+
+```text
+$ ./io01_args report.txt
+len = 2
+args[0] = "./io01_args"
+args.get(1) = Some("report.txt")
+PORT error = NotPresent
+
+$ PORT=8080 ./io01_args report.txt
+len = 2
+args[0] = "./io01_args"
+args.get(1) = Some("report.txt")
+PORT = 8080
+```
+
+Look closely at two details:
+
+- `env::args()` is an iterator of `String` values. Per the `std::env::args` documentation, its first element is traditionally the path of the executable, though a caller can set it to arbitrary text or omit it.
+- `env::var("PORT")` returns `Result<String, VarError>`. Missing variables return `Err(VarError::NotPresent)`. A variable that exists but holds non-UTF-8 bytes returns `Err(VarError::NotUnicode(OsString))`. When you want an `OsString` (from the lesson on other string types) without requiring UTF-8, call `env::var_os("PORT")`, which returns `Option<OsString>`.
+
+Reading environment variables is always safe, while mutating your own process environment is not. In Rust 2024, `env::set_var` and `env::remove_var` are `unsafe` because changing the environment while another thread reads it can cause undefined behaviour on Unix systems. Calling `env::set_var("APP_MODE", "dev");` without an `unsafe` block is refused at compile time:
+
+```text
+error[E0133]: call to unsafe function `set_var` is unsafe and requires unsafe block
+ --> main.rs:4:5
+  |
+4 |     env::set_var("APP_MODE", "dev");
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ call to unsafe function
+```
+
+## Parsing flags with clap
+
+Checking `args.get(1)` works for one positional argument, and turns brittle as soon as you add `--port`, `-v`, default values and `--help`. The `clap` crate (version `4.6.10`, with `features = ["derive"]` in `Cargo.toml`) parses arguments directly into a struct:
+
+```rust
+use clap::Parser;
+
+#[derive(Parser, Debug)]
+struct Cli {
+    /// File to read
+    file: String,
+
+    /// Port to listen on
+    #[arg(short, long, default_value_t = 8080)]
+    port: u16,
+
+    /// Print extra details
+    #[arg(short, long)]
+    verbose: bool,
+}
+
+fn main() {
+    let cli = Cli::parse();
+    println!("file={} port={} verbose={}", cli.file, cli.port, cli.verbose);
+}
+```
+
+Your doc comments become the help text, and field types drive parsing:
+
+```text
+$ ./io01_clap --help
+Usage: io01_clap [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  File to read
+
+Options:
+  -p, --port <PORT>  Port to listen on [default: 8080]
+  -v, --verbose      Print extra details
+  -h, --help         Print help
+
+$ ./io01_clap report.txt
+file=report.txt port=8080 verbose=false
+
+$ ./io01_clap report.txt --port 9000 -v
+file=report.txt port=9000 verbose=true
+```
+
+When a user passes a value that cannot be parsed as `u16`, `clap` prints an explanation to stderr and exits with status `2`:
+
+```text
+$ ./io01_clap report.txt --port abc
+error: invalid value 'abc' for '--port <PORT>': invalid digit found in string
+
+For more information, try '--help'.
+```
+
+## Break it
+
+Run a small loop over `env::args()` and pass a raw non-UTF-8 byte from the shell (`$'\xff'` in bash):
+
+```rust
+use std::env;
+
+fn main() {
+    for arg in env::args() {
+        println!("{arg}");
+    }
+}
+```
+
+```text
+$ ./io01_nonutf8 $'\xff'
+./io01_nonutf8
+
+thread 'main' (346219) panicked at library/std/src/env.rs:877:51:
+called `Result::unwrap()` on an `Err` value: "\xFF"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+Read it as: `env::args()` converts every argument to a UTF-8 `String` as you iterate, and panics the moment it hits bytes that are not valid UTF-8. It printed `./io01_nonutf8` first, then panicked on the next item (`"\xFF"`).
+
+## Change it
+
+Switch from `env::args()` to `env::args_os()`, and skip the executable path with `.skip(1)`:
+
+```rust
+use std::env;
+
+fn main() {
+    for arg in env::args_os().skip(1) {
+        println!("{:?}", arg);
+    }
+}
+```
+
+Run it with both a normal name and a non-UTF-8 byte:
+
+```text
+$ ./io01_args_os report.txt $'\xff'
+"report.txt"
+"\xFF"
+```
+
+No panic. Each argument arrives as an `OsString`, ready to hand straight to `PathBuf` or `File::open`.
+
+## Check
+
+<Ask
+  final
+  ask="Your tool takes a file path from the command line. On Linux, file names can hold non-UTF-8 bytes. Which call avoids panicking on those arguments?"
+  options={[
+    { text: 'env::args()', code: true, why: 'env::args() tries to turn every argument into a UTF-8 String and panics on invalid UTF-8 bytes.' },
+    { text: 'env::var("PATH")', code: true, why: 'env::var reads an environment variable, not the arguments typed after your command.' },
+    { text: 'env::args_os()', code: true, right: true, why: 'env::args_os() yields OsString values without requiring UTF-8, so it never panics on raw system file names.' },
+  ]}
+/>

@@ -1,0 +1,255 @@
+---
+title: "Project: a small grep"
+question: "How do you structure a small command-line tool so its logic is testable and its errors stay off stdout?"
+description: "Rust project: build a small grep tool with lib.rs, iterator search, IGNORE_CASE, stderr, and tests."
+map:
+  - idea: "Binary plus library"
+    points: ["Thin `src/main.rs` handles args, stderr and exit code", "`src/lib.rs` holds `Config`, `run` and `search`"]
+  - idea: "Iterators and env"
+    points: ["`Config::build` consumes an `Iterator<Item = String>`", "`env::var(\"IGNORE_CASE\").is_ok()`"]
+  - idea: "Streams and exit code"
+    points: ["Matches go to `stdout` (`println!`)", "Errors go to `stderr` (`eprintln!`)", "Return `ExitCode::FAILURE` on error"]
+sources:
+  - { title: "An I/O project: building a command line program (The Rust book)", url: "https://doc.rust-lang.org/book/ch12-00-an-io-project.html" }
+  - { title: "Function std::env::args", url: "https://doc.rust-lang.org/std/env/fn.args.html" }
+  - { title: "Function std::env::var", url: "https://doc.rust-lang.org/std/env/fn.var.html" }
+  - { title: "Macro std::eprintln", url: "https://doc.rust-lang.org/std/macro.eprintln.html" }
+  - { title: "Struct std::process::ExitCode", url: "https://doc.rust-lang.org/std/process/struct.ExitCode.html" }
+---
+
+## Problem
+
+Build `minigrep`: a small command-line tool that searches a text file for lines containing a query string. Save this poem in `poem.txt`:
+
+```text
+I'm nobody! Who are you?
+Are you nobody, too?
+Then there's a pair of us - don't tell!
+They'd banish us, you know.
+
+How dreary to be somebody!
+How public, like a frog
+To tell your name the livelong day
+To an admiring bog!
+```
+
+Running `cargo run -- frog poem.txt` should print:
+
+```text
+How public, like a frog
+```
+
+Setting `IGNORE_CASE=1` should match regardless of letter case:
+
+```text
+$ IGNORE_CASE=1 cargo run --quiet -- to poem.txt
+Are you nobody, too?
+How dreary to be somebody!
+To tell your name the livelong day
+To an admiring bog!
+```
+
+And if the arguments or file path are wrong, the error must go to `stderr` — never into a redirected `stdout` file — and the program must exit with a non-zero exit code.
+
+## Step 1: split `main.rs` and `lib.rs`
+
+Create a package with `cargo new minigrep`, and split its responsibilities across two files (following The Rust book's I/O project pattern):
+
+- `src/lib.rs` owns `Config`, `run`, `search`, and `search_case_insensitive`. Nothing in it exits the process, so unit tests can call every function directly.
+- `src/main.rs` stays thin: it passes `env::args()` to `Config::build`, calls `run`, prints any error to `stderr` with `eprintln!`, and returns an `ExitCode`.
+
+## Step 2: parse arguments from an iterator and read the environment
+
+Instead of collecting `env::args()` into a `Vec<String>` and cloning its elements, take any `impl Iterator<Item = String>` in `Config::build`. That moves each `String` straight into `Config` with zero clones, and lets tests pass a fake iterator without touching process arguments:
+
+```rust
+use std::env;
+use std::error::Error;
+use std::fs;
+
+pub struct Config {
+    pub query: String,
+    pub path: String,
+    pub ignore_case: bool,
+}
+
+impl Config {
+    pub fn build(mut args: impl Iterator<Item = String>) -> Result<Config, &'static str> {
+        args.next();
+
+        let query = args.next().ok_or("missing query string")?;
+        let path = args.next().ok_or("missing file path")?;
+        let ignore_case = env::var("IGNORE_CASE").is_ok();
+
+        Ok(Config {
+            query,
+            path,
+            ignore_case,
+        })
+    }
+}
+```
+
+The first `args.next()` skips the program name (`args[0]`). `env::var("IGNORE_CASE").is_ok()` checks only whether the variable is set at all, ignoring its value.
+
+## Step 3: search with iterators
+
+Write `search` and `search_case_insensitive` using iterator adapters (`lines` and `filter`) rather than manual `Vec::push` loops. The lifetime `'a` ties the returned slices to `contents`, not `query`:
+
+```rust
+pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
+    let contents = fs::read_to_string(&config.path)?;
+
+    let matches = if config.ignore_case {
+        search_case_insensitive(&config.query, &contents)
+    } else {
+        search(&config.query, &contents)
+    };
+
+    for line in matches {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+    contents
+        .lines()
+        .filter(|line| line.contains(query))
+        .collect()
+}
+
+pub fn search_case_insensitive<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
+    let query = query.to_lowercase();
+    contents
+        .lines()
+        .filter(|line| line.to_lowercase().contains(&query))
+        .collect()
+}
+```
+
+`run` returns `Result<(), Box<dyn Error>>` so `fs::read_to_string(&config.path)?` forwards any I/O error up to `main`.
+
+## Step 4: send errors to `stderr` and return `ExitCode`
+
+In `src/main.rs`, keep matches on `stdout` (`println!` inside `run`) and route every error to `stderr` with `eprintln!`, returning `ExitCode::FAILURE` instead of `ExitCode::SUCCESS`:
+
+```rust
+use std::env;
+use std::process::ExitCode;
+
+use minigrep::{Config, run};
+
+fn main() -> ExitCode {
+    let config = match Config::build(env::args()) {
+        Ok(cfg) => cfg,
+        Err(msg) => {
+            eprintln!("Problem parsing arguments: {msg}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    if let Err(e) = run(config) {
+        eprintln!("Application error: {e}");
+        return ExitCode::FAILURE;
+    }
+
+    ExitCode::SUCCESS
+}
+```
+
+Test redirection with missing arguments and a missing file:
+
+```text
+$ cargo run --quiet > out.txt 2> err.txt
+$ echo $?
+1
+$ wc -c < out.txt
+0
+$ cat err.txt
+Problem parsing arguments: missing query string
+```
+
+```text
+$ cargo run --quiet -- frog missing.txt > out2.txt 2> err2.txt
+$ echo $?
+1
+$ wc -c < out2.txt
+0
+$ cat err2.txt
+Application error: No such file or directory (os error 2)
+```
+
+In both failures, `out.txt` stays 0 bytes, the message lands in `stderr`, and the shell sees exit code `1`.
+
+## Step 5: test the logic in `src/lib.rs`
+
+Add unit tests at the bottom of `src/lib.rs`. Because `Config::build` takes any iterator, you can test missing-argument handling without spawning a child process:
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn case_sensitive() {
+        let contents = "\
+Rust:
+safe, fast, productive.
+Pick three.
+Duct tape.";
+        assert_eq!(vec!["safe, fast, productive."], search("duct", contents));
+    }
+
+    #[test]
+    fn case_insensitive() {
+        let contents = "\
+Rust:
+safe, fast, productive.
+Pick three.
+Trust me.";
+        assert_eq!(
+            vec!["Rust:", "Trust me."],
+            search_case_insensitive("rUsT", contents)
+        );
+    }
+
+    #[test]
+    fn build_needs_two_args() {
+        let err = Config::build(["minigrep".into(), "duct".into()].into_iter())
+            .err()
+            .unwrap();
+        assert_eq!(err, "missing file path");
+    }
+}
+```
+
+Run `cargo test`:
+
+```text
+running 3 tests
+test tests::build_needs_two_args ... ok
+test tests::case_insensitive ... ok
+test tests::case_sensitive ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+## Go further
+
+- Print 1-based line numbers before each matching line using `.enumerate()`.
+- Make `run` take a `&mut impl std::io::Write` instead of calling `println!`, so unit tests can pass a `Vec<u8>` and assert the exact formatted output.
+- Accept `-` (or an omitted file path) to read lines from `std::io::stdin().lock()` instead of a file on disk.
+
+## Check
+
+<Ask
+  final
+  ask="A user runs `minigrep frog missing.txt > matches.txt`. Why does main.rs print errors with eprintln! instead of println!?"
+  options={[
+    { text: 'Because println! cannot format Box<dyn Error> values', why: 'Both println! and eprintln! use the exact same Display formatting. Either can print an error.' },
+    { text: 'So the error appears on the terminal and matches.txt stays clean instead of containing an error message', right: true, why: 'Shell redirection `>` redirects only stdout. Writing errors to stderr keeps matches.txt empty on failure and shows the error to the user.' },
+    { text: 'Because eprintln! automatically sets the process exit code to 1', why: 'eprintln! only writes to stderr. Returning ExitCode::FAILURE from main is what sets the non-zero exit code.' },
+    { text: 'Because println! is buffered and drops its output when main returns ExitCode::FAILURE', why: 'Returning ExitCode::FAILURE still flushes stdout normally. The reason is separating program data (stdout) from diagnostics (stderr).' },
+  ]}
+/>

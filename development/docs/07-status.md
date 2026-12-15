@@ -6,13 +6,13 @@ Development was paused on 2026-12-15. This page says what exists, what was check
 
 | Course | Written | Planned | Complete | Level target (37.5%) |
 | --- | --- | --- | --- | --- |
-| Rust | 155 | 240 | sections 0 to 12 | reached |
+| Rust | 165 | 240 | sections 0 to 13 | reached |
 | Python | 33 | 112 | sections 1 to 4 | 42 |
 | JavaScript | 23 | 110 | sections 1 to 3 | 41 |
 | Go | 24 | 107 | sections 1 and 2 | 40 |
 | C++ | 24 | 113 | sections 1 and 2, and `cls-04` | 42 |
 | Java | 32 | 121 | sections 1 to 3 | 45 |
-| **All** | **226** | **803** | | |
+| **All** | **301** | **803** | | |
 
 The goal is to bring the other five courses to the same share as Rust. On 2026-12-15, 81 lessons were added toward it; 74 are still missing: Python 9, JavaScript 18, Go 16, C++ 18, Java 13. The lists are in issues #17 to #21. Sections 13 to 19 of Rust are another 85.
 
@@ -122,4 +122,14 @@ Browser check tip: the Chrome window ignores resizing here, so lessons are loade
 - Not checked: the Opus review of the lessons was stopped before it finished, so the other programs and every `why` were not re-run by a second reader. Source links of the eight lessons were opened by the writers only. Traces and answers were not stepped through by hand. No learner has tested them.
 - Clips: none of section 12 lists `C`.
 
-Next: section 13 `io-01` to `io-10` (issue #29). Nothing of it is written.
+## 2026-12-16: Rust section 13
+
+- Section 13 `io-01` to `io-10` (issue #29). All programs ran with rustc 1.100.1 and cargo 1.100.1 (edition 2024). Crates run: `clap` 4.6.10 (`derive`) in `io-01`, `serde` 1.0.230 (`derive`) and `serde_json` 1.0.157 in `io-09`. `io-10` builds and runs a small grep Cargo package (3/3 unit tests passing, stdout/stderr/exit-code redirection tested).
+- Second-reader verification: a dedicated verifier independently re-ran the programs, `Break it` errors, `Change it` edits, crate runs, and `io-10` minigrep project on rustc/cargo 1.100.1, and verified all 47 source URLs (45 unique) returned HTTP 200.
+- New drawings and simulators (all five visually inspected by eye in headless Chrome screenshots at 1440px and 390px): `io-02/FileAccess.svelte`, `io-03/BufferSim.svelte`, `io-04/Streams.svelte`, `io-06/Pipes.svelte`, `io-09/SerdeFlow.svelte` (plus `io-07/cases.ts` with shared `Cases.svelte`).
+- Checked: `pnpm test` (19 pass, 0 fail), `pnpm lint:lessons rust` (0 errors, 0 warnings on `io-01` to `io-10`, 52 pre-existing warnings elsewhere), `pnpm verify:traces rust` (all ok), `pnpm build` (`astro check` 0 errors / 0 warnings / 0 hints; 315 pages).
+- Browser check: headless Google Chrome at 390 and 1440 pixels across all 10 lessons (`io-01` to `io-10`): 20/20 page checks passed, every `astro-island` hydrated, every interactive button and `<Ask>` option clicked, `<Ask final>` marked each lesson complete in `localStorage`, zero sideways scroll, zero console/runtime errors.
+- Clips: none of section 13 lists `C` (`C` clips skipped).
+- Not checked: no learner has tested them yet.
+
+Next: section 14 `con-01` to `con-14` (issue #30).

@@ -1,0 +1,174 @@
+---
+title: "Time"
+question: "Why does Rust have two clock types, Instant and SystemTime, instead of one?"
+description: "Measure elapsed time and timestamps in Rust with Instant, SystemTime, UNIX_EPOCH, and Duration."
+map:
+  - idea: "`Duration`"
+    points: ["Non-negative span (`u64` secs + `u32` nanos)", "`-` panics on underflow; use `checked_sub` or `saturating_sub`"]
+  - idea: "`Instant`"
+    points: ["Monotonic clock: never goes backwards", "Opaque: measures elapsed time, no calendar date"]
+  - idea: "`SystemTime`"
+    points: ["Wall clock, compared to `UNIX_EPOCH`", "May jump backwards, so `duration_since` returns `Result`"]
+sources:
+  - { title: "Module std::time", url: "https://doc.rust-lang.org/std/time/index.html" }
+  - { title: "Struct std::time::Instant", url: "https://doc.rust-lang.org/std/time/struct.Instant.html" }
+  - { title: "Struct std::time::SystemTime", url: "https://doc.rust-lang.org/std/time/struct.SystemTime.html" }
+  - { title: "Struct std::time::Duration", url: "https://doc.rust-lang.org/std/time/struct.Duration.html" }
+---
+
+## Problem
+
+You need to time how long a function took, and also record when a log entry was written as seconds since 1 January 1970. Rust's `std::time` gives you two different clock types for those two jobs:
+
+```rust
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+fn main() {
+    let start = Instant::now();
+    thread::sleep(Duration::from_millis(25));
+    let elapsed = start.elapsed();
+    println!("elapsed: {elapsed:.2?}");
+
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH);
+    println!("stamp: {stamp:?}");
+}
+```
+
+Notice the difference in return types: `start.elapsed()` returns a `Duration` directly, whereas `SystemTime::now().duration_since(UNIX_EPOCH)` returns a `Result<Duration, SystemTimeError>`.
+
+## Predict
+
+<Ask
+  ask="Why does SystemTime::duration_since return a Result while Instant::elapsed returns a Duration directly?"
+  options={[
+    { text: 'Because the system wall clock is not monotonic and can jump backwards', right: true, why: 'NTP syncs or manual clock changes can move SystemTime earlier than a previous reading (or even before UNIX_EPOCH), so the difference can be negative and fails with SystemTimeError.' },
+    { text: 'Because reading the system clock can fail with an I/O error', why: 'SystemTime::now() does not return a Result. The Result comes from duration_since, which fails when the earlier timestamp is actually later than self.' },
+    { text: 'Because UNIX_EPOCH is too far in the past to fit in a Duration', why: 'Duration stores u64 seconds — hundreds of billions of years. Seconds since 1970 fit with room to spare.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Use `Instant` for measuring elapsed time and timeouts, `SystemTime` for wall-clock timestamps, and `Duration` for a non-negative span of time between two points.
+</Rule>
+
+## Three types in `std::time`
+
+- `Duration` represents a span of time — never negative. Internally it holds whole seconds (`u64`) and subsecond nanoseconds (`u32`). Build one with `Duration::from_secs`, `from_millis`, `from_micros`, or `from_nanos`, and inspect it with `as_secs`, `as_millis`, `subsec_millis`, or `as_secs_f64`:
+
+```rust
+use std::time::Duration;
+
+fn main() {
+    let a = Duration::from_millis(1500);
+    let b = Duration::from_secs(2);
+    println!("a: {a:?}, secs={}, subsec_millis={}", a.as_secs(), a.subsec_millis());
+    println!("a + b = {:?}", a + b);
+}
+```
+
+```text
+a: 1.5s, secs=1, subsec_millis=500
+a + b = 3.5s
+```
+
+- `Instant` reads a **monotonic clock**: a measurement guaranteed to be non-decreasing (barring platform bugs). It is opaque — you cannot turn an `Instant` into a date or send it to another machine — because its zero point is arbitrary. Use `Instant::now()` and `start.elapsed()` for benchmarks, retries, and timeouts:
+
+```rust
+use std::thread;
+use std::time::{Duration, Instant};
+
+fn main() {
+    let start = Instant::now();
+    thread::sleep(Duration::from_millis(25));
+    let elapsed = start.elapsed();
+    println!("elapsed >= 25ms: {}", elapsed >= Duration::from_millis(25));
+    println!("elapsed: {elapsed:.2?}");
+}
+```
+
+```text
+elapsed >= 25ms: true
+elapsed: 25.06ms
+```
+
+Because `Instant::duration_since` saturates to zero if you pass a later `Instant`, `earlier.duration_since(later)` returns `0ns`, while `earlier.checked_duration_since(later)` returns `None`:
+
+```text
+duration_since (reversed): 0ns
+checked_duration_since (reversed): None
+```
+
+- `SystemTime` reads the operating system's **wall clock** (external clock time). Compare it against `UNIX_EPOCH` (`1970-01-01 00:00:00 UTC`) to get a Unix timestamp:
+
+```rust
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn main() {
+    let now = SystemTime::now();
+    match now.duration_since(UNIX_EPOCH) {
+        Ok(d) => println!("seconds since 1970-01-01: {}", d.as_secs()),
+        Err(e) => println!("clock is before UNIX_EPOCH by {:?}", e.duration()),
+    }
+}
+```
+
+```text
+seconds since 1970-01-01: 1797364133
+```
+
+`std::time` stops at instants, timestamps, and spans; it does not know time zones, calendars, or leap-day formatting. For human dates and time zones, reach for a dedicated crate such as `jiff`, `time`, or `chrono`.
+
+## Break it
+
+Subtract a larger `Duration` from a smaller one with `-`:
+
+```rust
+use std::time::Duration;
+
+fn main() {
+    let a = Duration::from_secs(2);
+    let b = Duration::from_secs(5);
+    let diff = a - b;
+    println!("{diff:?}");
+}
+```
+
+```text
+thread 'main' (349814) panicked at library/core/src/time.rs:1365:31:
+overflow when subtracting durations
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+Read it as: `Duration` cannot represent a negative span, so `Duration::sub` always panics when `b > a` — in both debug and release builds (confirmed with `rustc -O`).
+
+## Change it
+
+Replace `a - b` with `checked_sub` and `saturating_sub` on `a = Duration::from_millis(1500)` and `b = Duration::from_secs(2)`:
+
+```rust
+println!("checked_sub = {:?}", a.checked_sub(b));
+println!("saturating_sub = {:?}", a.saturating_sub(b));
+```
+
+```text
+checked_sub = None
+saturating_sub = 0ns
+```
+
+`checked_sub` tells you explicitly when the result would have been negative (`None`), while `saturating_sub` clamps to `Duration::ZERO` (`0ns`).
+
+## Check
+
+<Ask
+  final
+  ask="You are writing a rate limiter that must reject requests that arrive less than 500 ms after the previous request. Which clock type should you store?"
+  options={[
+    { text: 'Duration, storing the current time since program start', why: 'Duration is a span of time, not a clock. You still need a clock type to take readings and produce a Duration.' },
+    { text: 'SystemTime, because you need to compare two timestamps', why: 'If the OS adjusts the wall clock backwards by 10 seconds via NTP, SystemTime::duration_since will fail or report the wrong interval.' },
+    { text: 'SystemTime converted to u64 seconds since UNIX_EPOCH', why: 'Converting to whole seconds loses subsecond precision for 500 ms AND still breaks whenever the wall clock jumps backwards.' },
+    { text: 'Instant, comparing last.elapsed() against Duration::from_millis(500)', right: true, why: 'Instant uses a monotonic clock that never jumps backwards on clock adjustments, making it the right choice for measuring elapsed intervals.' },
+  ]}
+/>

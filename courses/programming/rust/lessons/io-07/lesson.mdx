@@ -1,0 +1,133 @@
+---
+title: "Sockets"
+question: "How do two programs exchange bytes over a network, and when do you pick TCP or UDP?"
+description: "Rust network sockets: SocketAddr, TCP streams with TcpListener and TcpStream, and UDP datagrams."
+map:
+  - idea: "Addresses"
+    points: ["`SocketAddr`: IP plus port", "Loopback `127.0.0.1` or `::1`", "Port `0` asks the OS for a free port"]
+  - idea: "TCP"
+    points: ["`TcpListener` and `TcpStream`", "Ordered byte stream, implements `Read` and `Write`", "No message boundaries"]
+  - idea: "UDP"
+    points: ["`UdpSocket`: `send_to` and `recv_from`", "Connectionless datagrams keep boundaries", "A short buffer drops extra bytes"]
+sources:
+  - { title: "Module std::net", url: "https://doc.rust-lang.org/std/net/index.html" }
+  - { title: "Enum std::net::SocketAddr", url: "https://doc.rust-lang.org/std/net/enum.SocketAddr.html" }
+  - { title: "Struct std::net::TcpListener", url: "https://doc.rust-lang.org/std/net/struct.TcpListener.html" }
+  - { title: "Struct std::net::TcpStream", url: "https://doc.rust-lang.org/std/net/struct.TcpStream.html" }
+  - { title: "Struct std::net::UdpSocket", url: "https://doc.rust-lang.org/std/net/struct.UdpSocket.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Two programs — on the same machine or across the internet — need to send bytes to each other. The operating system gives each endpoint a **socket**, identified by a **socket address** (`SocketAddr`): an IP address plus a 16-bit port number.
+
+Here a server binds a **loopback** address (`127.0.0.1`, which stays on your own machine), a client connects to it over **TCP**, and the client makes two `write_all` calls:
+
+```rust
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+
+fn main() -> std::io::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let mut client = TcpStream::connect(listener.local_addr()?)?;
+    let (mut server, _) = listener.accept()?;
+
+    client.write_all(b"one")?;
+    client.write_all(b"two")?;
+    client.shutdown(Shutdown::Write)?;
+
+    let mut buf = [0u8; 32];
+    let n = server.read(&mut buf)?;
+    println!("read {n} bytes: {:?}", std::str::from_utf8(&buf[..n]).unwrap());
+    Ok(())
+}
+```
+
+## Predict
+
+<Ask
+  ask="What can server.read(&mut buf) return here?"
+  options={[
+    { text: 'Always exactly 3 bytes ("one"), because the client made two separate write_all calls', why: 'TCP does not remember where one write_all ended and the next began. The two writes go into one ordered stream of bytes.' },
+    { text: 'An error, because you must call read once per write_all', why: 'read has no one-to-one pairing with write_all. In a single read it may return anywhere from 1 byte up to the buffer size.' },
+    { text: 'All 6 bytes ("onetwo") in one read, because TCP is a byte stream with no message boundaries', right: true, why: 'In our run, server.read returned 6 bytes: "onetwo". TCP guarantees order and delivery, not chunk boundaries — it may merge two writes or split one large write.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a network case." result="Result" />
+
+## The rule
+
+<Rule>
+A socket connects two programs by IP address and port. Use TCP (`TcpListener`, `TcpStream`) for a reliable, ordered byte stream, and **UDP** (`UdpSocket`) for connectionless **datagrams** that keep message boundaries without delivery guarantees.
+</Rule>
+
+## TCP against UDP
+
+`std::net` provides blocking sockets built on the traits you already know:
+
+- Addresses: most methods take `ToSocketAddrs`, so you can pass a `SocketAddr`, a string like `"127.0.0.1:8080"`, or a tuple `("127.0.0.1", 8080)`. Port `0` asks the OS to pick any unused port, which `local_addr()` then reports. That is handy in tests so two runs never fight over the same port.
+- TCP starts with a connection: `TcpListener::bind` listens on an address, `TcpStream::connect` opens a connection, and `listener.accept()` returns `(TcpStream, SocketAddr)` for each client. `TcpStream` implements `Read` and `Write` (io-03), so you can wrap it in `BufReader` or `BufWriter`. Because a TCP connection is full-duplex, `client.shutdown(Shutdown::Write)` closes only the client's send half so the server sees EOF while the client can still read a reply.
+- UDP sends independent datagrams with `UdpSocket::bind`, `send_to`, and `recv_from`. There is no handshake and no `accept()`. Each datagram keeps its own boundary, so `"one"` and `"two"` arrive as two reads — and `recv_from` tells you who sent each one. On the flip side, UDP does not retry lost packets or guarantee order, and if your receive buffer is too small, excess bytes of that datagram are discarded.
+
+## Break it
+
+Bind a second `TcpListener` to an address that is already bound by an active listener:
+
+```rust
+use std::net::TcpListener;
+
+fn main() -> std::io::Result<()> {
+    let first = TcpListener::bind("127.0.0.1:0")?;
+    let addr = first.local_addr()?;
+    let second = TcpListener::bind(addr);
+    println!("{second:?}");
+    Ok(())
+}
+```
+
+```text
+Err(Os { code: 98, kind: AddrInUse, message: "Address already in use" })
+```
+
+Read it as: two TCP listeners cannot own the same IP and port at the same time. The OS refuses the second bind with `ErrorKind::AddrInUse` (`os error 98` on Linux). Either stop the earlier process holding that port, or bind to port `0` when any free port will do.
+
+## Change it
+
+Turn the TCP program into a two-way exchange. After the server reads the client's request with `read_to_string`, have the server write back a reply and close its write half, then let the client read the reply:
+
+```rust
+let mut req = String::new();
+server.read_to_string(&mut req)?;
+server.write_all(format!("got {req}").as_bytes())?;
+server.shutdown(Shutdown::Write)?;
+
+let mut reply = String::new();
+client.read_to_string(&mut reply)?;
+println!("client received: {reply:?}");
+```
+
+When the client sends `b"ping"`, the program prints:
+
+```text
+client received: "got ping"
+```
+
+Because both sides called `shutdown(Shutdown::Write)`, neither side waits forever in `read_to_string`.
+
+## Check
+
+<Ask
+  final
+  ask="You send two 10-byte messages over a socket and need every byte to arrive in order, even if the network drops a packet. Which type should you use, and how should the receiver find where message 1 ends?"
+  options={[
+    { text: 'TcpStream, with a delimiter or length prefix in the bytes you send', right: true, why: 'TCP handles retransmission and ordering, but it exposes a continuous byte stream. Adding a newline delimiter or a byte-length header lets the receiver split messages reliably.' },
+    { text: 'TcpStream, calling read once per message so each read returns 10 bytes', why: 'A single TCP read is not guaranteed to match a single write_all. It may return fewer bytes (split) or both messages at once (merged).' },
+    { text: 'UdpSocket, because UDP preserves message boundaries and retries lost packets', why: 'UDP preserves datagram boundaries, not delivery or order. If a packet is dropped on the network, UDP does not resend it.' },
+    { text: 'TcpListener, reading bytes straight off the listener without calling accept()', why: 'TcpListener only accepts incoming connections; the bytes travel over the TcpStream returned by accept().' },
+  ]}
+/>

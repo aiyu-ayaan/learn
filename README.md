@@ -34,7 +34,7 @@
 
 | Course | Lessons ready | Planned | Folder |
 | --- | --- | --- | --- |
-| Rust | 155 | 240 | [`courses/programming/rust`](courses/programming/rust) |
+| Rust | 165 | 240 | [`courses/programming/rust`](courses/programming/rust) |
 | Python | 33 | 112 | [`courses/programming/python`](courses/programming/python) |
 | JavaScript | 23 | 110 | [`courses/programming/javascript`](courses/programming/javascript) |
 | Go | 24 | 107 | [`courses/programming/go`](courses/programming/go) |

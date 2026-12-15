@@ -1,0 +1,179 @@
+---
+title: "Reading and writing files"
+question: "How do you open, stream and lock files without losing data or leaking handles?"
+description: "Read and write files in Rust with fs helpers, File, OpenOptions, BufReader lines and advisory file locks."
+map:
+  - idea: Whole-file helpers
+    points: ["`fs::read_to_string` and `fs::write`", "Good for small files"]
+  - idea: Open modes
+    points: ["`File::open` is read-only", "`File::create` truncates existing files", "`OpenOptions` sets `append` or `create_new`"]
+  - idea: Streaming lines
+    points: ["`BufReader::new(file).lines()`", "Reads one line at a time"]
+  - idea: Advisory locks
+    points: ["`lock_shared` lets readers share", "`lock` is exclusive; `try_lock` returns `WouldBlock`", "Dropping `File` closes it and releases locks"]
+sources:
+  - { title: "std::fs", url: "https://doc.rust-lang.org/std/fs/index.html" }
+  - { title: "std::fs::File", url: "https://doc.rust-lang.org/std/fs/struct.File.html" }
+  - { title: "std::fs::OpenOptions", url: "https://doc.rust-lang.org/std/fs/struct.OpenOptions.html" }
+  - { title: "std::io::BufReader", url: "https://doc.rust-lang.org/std/io/struct.BufReader.html" }
+---
+import FileAccess from './FileAccess.svelte';
+
+## Problem
+
+You want to save notes to a file, add another line later, and read large log files without loading gigabytes into memory at once. Start with a file `exists.txt` that already holds `"old\n"`, and open it with `File::create`:
+
+```rust
+use std::fs::{self, File};
+use std::io::{self, Write};
+
+fn main() -> io::Result<()> {
+    fs::write("exists.txt", "old\n")?;
+    {
+        let mut f = File::create("exists.txt")?;
+        f.write_all(b"new\n")?;
+    }
+    println!("{:?}", fs::read_to_string("exists.txt")?);
+    Ok(())
+}
+```
+
+## Predict
+
+<Ask
+  ask="exists.txt already contains old followed by a newline. What does the program print after File::create and write_all?"
+  options={[
+    { text: '"new\\n"', right: true, why: 'File::create opens the file for writing and truncates an existing file to zero bytes first, erasing "old\\n".' },
+    { text: '"old\\nnew\\n"', why: 'File::create does not append. To keep existing bytes and write at the end, use OpenOptions::new().append(true).' },
+    { text: 'Nothing: File::create returns Err(AlreadyExists)', why: 'Refusing an existing file requires OpenOptions::new().write(true).create_new(true). File::create overwrites quietly.' },
+  ]}
+/>
+
+## Watch it run
+
+<FileAccess client:visible />
+
+## The rule
+
+<Rule>
+Use `fs::read_to_string` and `fs::write` for small whole files, `File` with `OpenOptions` and `BufReader::lines` for controlled streaming, and `File::lock` or `File::lock_shared` when cooperating processes coordinate access. A `File` closes its OS handle automatically when dropped.
+</Rule>
+
+## Streaming lines and locking files
+
+For a small file, `fs::write` and `fs::read_to_string` do everything in one call. For a large file, wrap a `File` in a `BufReader` and loop over `.lines()`, which yields one `io::Result<String>` at a time without loading the whole file into memory.
+
+When two handles or processes need to coordinate on the same file, `std::fs::File` provides **file locks** (stabilised in Rust 1.89.0):
+
+- `lock_shared()` acquires a **shared lock**. Many handles can hold shared locks at once.
+- `lock()` acquires an **exclusive lock**. It blocks until no other shared or exclusive lock is held.
+- `try_lock_shared()` and `try_lock()` never block: if another handle holds a conflicting lock, they return `Err(TryLockError::WouldBlock)`.
+
+Here is a full program that writes, appends, reads line by line, and tests shared and exclusive locks:
+
+```rust
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Write};
+
+fn main() -> io::Result<()> {
+    fs::write("notes.txt", "first line\nsecond line\n")?;
+    let all = fs::read_to_string("notes.txt")?;
+    println!("bytes read: {}", all.len());
+
+    let mut f = OpenOptions::new().append(true).open("notes.txt")?;
+    writeln!(f, "third line")?;
+
+    let file = File::open("notes.txt")?;
+    let reader = BufReader::new(file);
+    for (n, line) in reader.lines().enumerate() {
+        println!("{}: {}", n + 1, line?);
+    }
+
+    let a = File::open("notes.txt")?;
+    let b = OpenOptions::new().read(true).write(true).open("notes.txt")?;
+    a.lock_shared()?;
+    println!("a holds shared lock");
+    let c = File::open("notes.txt")?;
+    println!("c try_lock_shared: {:?}", c.try_lock_shared());
+    println!("b try_lock (exclusive): {:?}", b.try_lock());
+    a.unlock()?;
+    c.unlock()?;
+    println!("after unlock, b try_lock: {:?}", b.try_lock());
+    b.unlock()?;
+
+    Ok(())
+}
+```
+
+```text
+bytes read: 23
+1: first line
+2: second line
+3: third line
+a holds shared lock
+c try_lock_shared: Ok(())
+b try_lock (exclusive): Err("WouldBlock")
+after unlock, b try_lock: Ok(())
+```
+
+Per the `std::fs::File` documentation, these locks may be **advisory** or mandatory depending on the platform. On Linux they are advisory: a lock interacts with `lock`, `try_lock`, `lock_shared`, `try_lock_shared` and `unlock`, so another process that calls `fs::read_to_string` without locking is not stopped. Dropping a `File` closes its handle and releases the lock.
+
+## Break it
+
+Open `notes.txt` with `File::open`, then try to write to it:
+
+```rust
+use std::fs::File;
+use std::io::Write;
+
+fn main() -> std::io::Result<()> {
+    let mut f = File::open("notes.txt")?;
+    f.write_all(b"nope\n")?;
+    Ok(())
+}
+```
+
+The compiler accepts it without a warning, and running it fails:
+
+```text
+Error: Os { code: 9, kind: Uncategorized, message: "Bad file descriptor" }
+```
+
+Read it as: `File` is one Rust type whether it was opened read-only or write-only, so `File` implements both `Read` and `Write`. The operating system checks permissions on the **file descriptor** at run time and refuses a write on a read-only handle (`EBADF`, code `9` on Linux).
+
+## Change it
+
+Replace `File::open("notes.txt")?` with `OpenOptions::new().append(true).open("notes.txt")?`:
+
+```rust
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+
+fn main() -> std::io::Result<()> {
+    fs::write("notes.txt", "first line\n")?;
+    let mut f = OpenOptions::new().append(true).open("notes.txt")?;
+    f.write_all(b"second line\n")?;
+    print!("{}", fs::read_to_string("notes.txt")?);
+    Ok(())
+}
+```
+
+Running it succeeds and keeps both lines:
+
+```text
+first line
+second line
+```
+
+## Check
+
+<Ask
+  final
+  ask="Handle a holds an exclusive lock on lock.txt after calling a.lock(). On Linux, what happens when handle b calls b.try_lock()?"
+  options={[
+    { text: 'It blocks until handle a calls unlock() or is dropped', why: 'b.lock() blocks until the lock is free. b.try_lock() checks once and returns immediately.' },
+    { text: 'It succeeds, because a and b are in the same process', why: 'Two separate open File handles compete for the lock even inside one program, so try_lock fails while a holds it.' },
+    { text: 'It returns Err(TryLockError::WouldBlock) right away', right: true, why: 'try_lock is non-blocking: because a holds an exclusive lock, b immediately receives Err(TryLockError::WouldBlock).' },
+    { text: 'It fails with Bad file descriptor', why: 'Bad file descriptor happens when you write to a read-only handle, not when a lock is busy.' },
+  ]}
+/>

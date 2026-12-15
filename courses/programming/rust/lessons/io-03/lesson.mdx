@@ -1,0 +1,198 @@
+---
+title: "Read, Write, BufRead and Seek"
+question: "Why does wrapping a File in BufWriter cut hundreds of thousands of calls down to dozens?"
+description: "Understand Rust Read, Write, BufRead and Seek traits, and why BufReader and BufWriter cut system calls."
+map:
+  - idea: The four I/O traits
+    points: ["`Read` pulls bytes; `Write` pushes bytes", "`BufRead` adds line reading; `Seek` moves the cursor"]
+  - idea: Why buffer
+    points: ["`File` is unbuffered: each small call hits the OS", "`BufReader` and `BufWriter` default to 8,192 bytes"]
+  - idea: Flushing and seeking
+    points: ["Call `flush()?` on `BufWriter`: `Drop` ignores errors", "Writing advances the cursor; `seek` rewinds it"]
+sources:
+  - { title: "std::io", url: "https://doc.rust-lang.org/std/io/index.html" }
+  - { title: "std::io::Read", url: "https://doc.rust-lang.org/std/io/trait.Read.html" }
+  - { title: "std::io::Write", url: "https://doc.rust-lang.org/std/io/trait.Write.html" }
+  - { title: "std::io::BufRead", url: "https://doc.rust-lang.org/std/io/trait.BufRead.html" }
+  - { title: "std::io::Seek", url: "https://doc.rust-lang.org/std/io/trait.Seek.html" }
+  - { title: "std::io::BufWriter", url: "https://doc.rust-lang.org/std/io/struct.BufWriter.html" }
+---
+import BufferSim from './BufferSim.svelte';
+
+## Problem
+
+A `File` does not keep a buffer in your program's memory. Wrap a `File` in a tiny `CountingWriter` that counts every call to `Write::write`, then write 50,000 short lines with `writeln!`:
+
+```rust
+use std::fs::File;
+use std::io::{self, Write};
+
+struct CountingWriter<W> {
+    inner: W,
+    calls: usize,
+    bytes: usize,
+}
+
+impl<W: Write> Write for CountingWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.calls += 1;
+        let n = self.inner.write(buf)?;
+        self.bytes += n;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+fn main() -> io::Result<()> {
+    let mut raw = CountingWriter {
+        inner: File::create("raw.txt")?,
+        calls: 0,
+        bytes: 0,
+    };
+    for i in 0..50_000 {
+        writeln!(raw, "row-{i:05}")?;
+    }
+    println!("{} write calls, {} bytes", raw.calls, raw.bytes);
+    Ok(())
+}
+```
+
+## Predict
+
+<Ask
+  ask="The loop runs 50,000 times with writeln! on an unbuffered File. Roughly how many calls reach CountingWriter::write?"
+  options={[
+    { text: 'About 62: File automatically batches writes into 8 KiB chunks', why: 'std::fs::File has no user-space buffer. You only get batching when you wrap it in BufWriter.' },
+    { text: 'Exactly 50,000: one write call per line', why: 'writeln! formats the string piece by piece — literal text, zero padding, digits and the newline — issuing several separate write calls on every line.' },
+    { text: 'More than 150,000: each writeln! splits a line into several small writes', right: true, why: 'In a real run on rustc 1.100.1, 50,000 writeln! calls triggered 161,110 write calls. Wrapping the same File in BufWriter dropped that to 62 calls.' },
+  ]}
+/>
+
+## Watch it run
+
+<BufferSim client:visible />
+
+## The rule
+
+<Rule>
+Rust models I/O with four traits: **`Read`** pulls bytes, **`Write`** pushes bytes, **`BufRead`** reads from an internal buffer (giving you `read_line` and `lines`), and **`Seek`** moves the cursor. Because `File` forwards every small call straight to the operating system as a **system call**, wrap it in `BufReader` or `BufWriter` whenever you read or write in small pieces.
+</Rule>
+
+## Real numbers, `Seek` and flushing
+
+With `rustc -O` (`rustc 1.100.1` on Linux), writing those 50,000 lines (500,000 bytes) measured:
+
+```text
+unbuffered: 161110 write calls, 500000 bytes, 70.87 ms
+BufWriter (8 KiB): 62 write calls, 500000 bytes, 1.82 ms
+```
+
+And reading the same 500,000-byte file to count lines measured:
+
+```text
+unbuffered 1-byte reads: 500001 read calls, 50000 lines
+BufReader (8 KiB) read_line: 63 read calls, 50000 lines
+```
+
+Both `BufWriter::new` and `BufReader::new` allocate an 8,192-byte buffer by default in `rustc 1.100.1`. Because every I/O function can work on the traits (`R: Read`, `W: Write`, `R: BufRead`) rather than on `File`, the same code also works on in-memory buffers like `std::io::Cursor<Vec<u8>>` for testing.
+
+A **cursor** tracks where the next read or write happens. Writing advances it to the end, so reading right after writing sees zero bytes until you call `seek`:
+
+```rust
+use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
+
+fn main() -> io::Result<()> {
+    let mut buf = Cursor::new(Vec::new());
+    buf.write_all(b"hello world")?;
+
+    let mut s = String::new();
+    buf.read_to_string(&mut s)?;
+    println!("without seek: {:?}", s);
+
+    buf.seek(SeekFrom::Start(0))?;
+    buf.read_to_string(&mut s)?;
+    println!("after seek(Start(0)): {:?}", s);
+
+    buf.seek(SeekFrom::End(-5))?;
+    let mut tail = String::new();
+    buf.read_to_string(&mut tail)?;
+    println!("from End(-5): {:?}", tail);
+    Ok(())
+}
+```
+
+```text
+without seek: ""
+after seek(Start(0)): "hello world"
+from End(-5): "world"
+```
+
+One critical rule for `BufWriter`: bytes sit in memory until the buffer fills or you call `flush()`. When a `BufWriter` is dropped, its `Drop` implementation tries to flush any remaining bytes, and **silently ignores any error** (per `std::io::BufWriter` docs). Call `writer.flush()?` yourself before dropping so a full disk or broken connection is reported instead of lost.
+
+## Break it
+
+Write to a `File` without importing `std::io::Write`:
+
+```rust
+use std::fs::File;
+
+fn main() -> std::io::Result<()> {
+    let mut f = File::create("out.txt")?;
+    f.write_all(b"hi\n")?;
+    Ok(())
+}
+```
+
+```text
+error[E0599]: no method named `write_all` found for struct `File` in the current scope
+   --> main.rs:5:7
+    |
+  5 |     f.write_all(b"hi\n")?;
+    |       ^^^^^^^^^
+    |
+    = help: items from traits can only be used if the trait is in scope
+help: trait `Write` which provides `write_all` is implemented but not in scope; perhaps you want to import it
+    |
+  1 + use std::io::Write;
+```
+
+Read it as: `write_all` is a method on the `Write` trait, not an inherent method on `File`. Even though `File` implements `Write`, the trait itself must be brought into scope with `use std::io::Write;` (or `use std::io::prelude::*;` when you use several I/O traits in one file).
+
+## Change it
+
+Add `use std::io::{self, BufWriter, Write};`, wrap the `File` in `BufWriter::new(f)`, and call `w.flush()?` before reading it back:
+
+```rust
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Write};
+
+fn main() -> io::Result<()> {
+    let f = File::create("out.txt")?;
+    let mut w = BufWriter::new(f);
+    w.write_all(b"hi\n")?;
+    w.flush()?;
+    println!("{:?}", fs::read_to_string("out.txt")?);
+    Ok(())
+}
+```
+
+It compiles and prints:
+
+```text
+"hi\n"
+```
+
+## Check
+
+<Ask
+  final
+  ask="You write bytes into a BufWriter wrapping a File and let it drop at the end of main without calling flush(). The disk runs out of space during the final write. What happens to the error?"
+  options={[
+    { text: 'Drop tries to flush and silently ignores the error', right: true, why: 'Drop cannot return a Result, so BufWriter ignores any flush failure on drop. Calling flush()? explicitly lets your code handle the error.' },
+    { text: 'Drop panics and prints the out-of-space error', why: 'BufWriter does not panic in Drop. The error is discarded unless you call flush() or into_inner().' },
+    { text: 'main returns Err automatically through ?', why: 'Only an explicit call with ? returns an Err from main. Dropping a value never propagates an io::Error.' },
+  ]}
+/>

@@ -1,0 +1,212 @@
+---
+title: "Paths and directories"
+question: "Which path operations stay in memory, and which ones ask the operating system?"
+description: "Work with Path, PathBuf, AsRef<Path>, file metadata, symlinks and directory traversal with fs::read_dir."
+map:
+  - idea: Path and PathBuf
+    points: ["Pure string logic: `parent`, `extension`, `join`", "Accept `impl AsRef<Path>` in function parameters", "`join` with an absolute path replaces the base"]
+  - idea: Metadata and symlinks
+    points: ["`fs::metadata` follows symlinks", "`fs::symlink_metadata` inspects the link itself", "`try_exists` reports errors; `exists` hides them"]
+  - idea: Directories
+    points: ["`create_dir_all` builds missing parents", "`read_dir` order is not guaranteed", "`remove_dir` requires an empty directory"]
+sources:
+  - { title: "std::path::Path", url: "https://doc.rust-lang.org/std/path/struct.Path.html" }
+  - { title: "std::path::PathBuf", url: "https://doc.rust-lang.org/std/path/struct.PathBuf.html" }
+  - { title: "std::fs::Metadata", url: "https://doc.rust-lang.org/std/fs/struct.Metadata.html" }
+  - { title: "std::fs::read_dir", url: "https://doc.rust-lang.org/std/fs/fn.read_dir.html" }
+---
+
+## Problem
+
+In the lesson on other string types you saw why paths use `Path` and `PathBuf` instead of `str` and `String`. Now you need to take paths apart, inspect files on disk, and walk directories. Look at this helper that accepts any path-like value through `impl AsRef<Path>` (from the lesson on conversion traits):
+
+```rust
+use std::path::{Path, PathBuf};
+
+fn describe(p: impl AsRef<Path>) {
+    let p = p.as_ref();
+    println!(
+        "{:?} -> parent={:?}, name={:?}, stem={:?}, ext={:?}",
+        p,
+        p.parent(),
+        p.file_name(),
+        p.file_stem(),
+        p.extension()
+    );
+}
+
+fn main() {
+    describe("logs/app.tar.gz");
+    describe("notes.txt");
+    describe("/");
+
+    let mut base = PathBuf::from("/var/log");
+    base.push("app.log");
+    println!("pushed: {:?}", base);
+    println!("with_extension: {:?}", base.with_extension("bak"));
+    println!("join absolute: {:?}", Path::new("/var/log").join("/etc/hosts"));
+}
+```
+
+## Predict
+
+<Ask
+  ask='What does Path::new("notes.txt").parent() return?'
+  options={[
+    { text: 'None, because there is no slash in "notes.txt"', why: 'Only an empty path "" or a root like "/" returns None. A single relative file name has a parent: the empty relative path "".' },
+    { text: 'Some(".") or the current working directory from disk', why: 'Path::parent is pure lexical inspection in memory: it never touches the disk and never invents ".".' },
+    { text: 'Some("") — a Some holding an empty Path', right: true, why: 'Removing the single component "notes.txt" leaves an empty Path, wrapped in Some("").' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`Path` and `PathBuf` pair up like `str` and `String`: methods such as `join`, `parent`, `file_stem` and `with_extension` only rewrite path text in memory, while `fs::metadata`, `fs::symlink_metadata`, `fs::read_dir` and `Path::try_exists` ask the operating system and return `io::Result`.
+</Rule>
+
+## Path parts in memory
+
+Here is the real output of the program above:
+
+```text
+"logs/app.tar.gz" -> parent=Some("logs"), name=Some("app.tar.gz"), stem=Some("app.tar"), ext=Some("gz")
+"notes.txt" -> parent=Some(""), name=Some("notes.txt"), stem=Some("notes"), ext=Some("txt")
+"/" -> parent=None, name=None, stem=None, ext=None
+pushed: "/var/log/app.log"
+with_extension: "/var/log/app.bak"
+join absolute: "/etc/hosts"
+```
+
+Notice three behaviours that surprise newcomers:
+
+- `extension()` returns only the final suffix (`"gz"`), and `file_stem()` keeps everything before it (`"app.tar"`).
+- `Path::new("notes.txt").parent()` is `Some("")`, not `None`. If you pass that empty path to `fs::create_dir_all`, check `!parent.as_os_str().is_empty()` first.
+- `join` (like `PathBuf::push`) replaces the entire base path when the argument is absolute: `Path::new("/var/log").join("/etc/hosts")` produces `"/etc/hosts"`. Never pass untrusted user input straight into `join` without checking it.
+
+## Inspecting metadata and directories
+
+**Metadata** holds a file's type, byte length and permissions from the operating system. There are two ways to fetch it:
+
+- `fs::metadata(path)` follows a **symbolic link** (symlink) and reports the target file.
+- `fs::symlink_metadata(path)` inspects the symlink entry itself without following it.
+
+This program creates a directory tree with a file `"hello world"` (11 bytes) and a symlink `link.txt` pointing to `"a.txt"` (5 bytes), compares both metadata calls, and lists the directory with `fs::read_dir`:
+
+```rust
+use std::fs;
+use std::io;
+use std::os::unix::fs::symlink;
+use std::path::Path;
+
+fn main() -> io::Result<()> {
+    fs::create_dir_all("demo/sub")?;
+    fs::write("demo/a.txt", "hello world")?;
+    fs::write("demo/sub/b.txt", "world!")?;
+    symlink("a.txt", "demo/link.txt")?;
+
+    let m_follow = fs::metadata("demo/link.txt")?;
+    let m_link = fs::symlink_metadata("demo/link.txt")?;
+    println!(
+        "metadata(link):         is_file={}, is_symlink={}, len={}",
+        m_follow.is_file(),
+        m_follow.is_symlink(),
+        m_follow.len()
+    );
+    println!(
+        "symlink_metadata(link): is_file={}, is_symlink={}, len={}",
+        m_link.is_file(),
+        m_link.is_symlink(),
+        m_link.len()
+    );
+
+    let mut names = Vec::new();
+    for entry in fs::read_dir("demo")? {
+        let entry = entry?;
+        let ft = entry.file_type()?;
+        let kind = if ft.is_dir() {
+            "dir"
+        } else if ft.is_symlink() {
+            "symlink"
+        } else {
+            "file"
+        };
+        names.push(format!("{} ({})", entry.file_name().to_string_lossy(), kind));
+    }
+    names.sort();
+    for item in names {
+        println!("  {item}");
+    }
+    println!("try_exists demo/a.txt: {:?}", Path::new("demo/a.txt").try_exists());
+    println!("try_exists demo/nope:  {:?}", Path::new("demo/nope").try_exists());
+    Ok(())
+}
+```
+
+```text
+metadata(link):         is_file=true, is_symlink=false, len=11
+symlink_metadata(link): is_file=false, is_symlink=true, len=5
+  a.txt (file)
+  link.txt (symlink)
+  sub (dir)
+try_exists demo/a.txt: Ok(true)
+try_exists demo/nope:  Ok(false)
+```
+
+Three practical details backed by the standard library docs:
+
+- `fs::create_dir("a/b")` fails with `NotFound` if `"a"` does not exist yet; `fs::create_dir_all("demo/sub")` creates every missing parent directory.
+- Per `std::fs::read_dir`, the order of entries can change between calls, so collect and sort when you need stable output. Each entry is an `io::Result<DirEntry>` because reading the directory itself can fail partway through.
+- Prefer `Path::try_exists()` over `Path::exists()`. `exists()` turns permission errors and broken symlinks into `false` without telling you, while `try_exists()` returns `io::Result<bool>`. And remember that checking before opening still leaves a race window (TOCTOU): when you are about to open a file, open it directly and handle `ErrorKind::NotFound`.
+
+## Break it
+
+Try to delete the non-empty `demo` directory with `fs::remove_dir`:
+
+```rust
+use std::fs;
+
+fn main() -> std::io::Result<()> {
+    fs::remove_dir("demo")?;
+    Ok(())
+}
+```
+
+```text
+Error: Os { code: 39, kind: DirectoryNotEmpty, message: "Directory not empty" }
+```
+
+Read it as: `fs::remove_dir` removes only an empty directory (`DirectoryNotEmpty`, `os error 39` on Linux). That safety catch prevents accidentally wiping a whole folder tree with one call.
+
+## Change it
+
+Replace `fs::remove_dir("demo")?` with `fs::remove_dir_all("demo")?` and verify with `try_exists`:
+
+```rust
+use std::fs;
+use std::path::Path;
+
+fn main() -> std::io::Result<()> {
+    fs::remove_dir_all("demo")?;
+    println!("exists after remove_dir_all: {:?}", Path::new("demo").try_exists()?);
+    Ok(())
+}
+```
+
+It deletes `demo`, its files, symlink and `sub` folder, and prints:
+
+```text
+exists after remove_dir_all: false
+```
+
+## Check
+
+<Ask
+  final
+  ask="demo/link.txt is a symbolic link pointing to demo/a.txt. You want to inspect the link itself (so is_symlink() is true) rather than the target file. Which call do you use?"
+  options={[
+    { text: 'fs::metadata("demo/link.txt")', code: true, why: 'fs::metadata follows symbolic links, so it returns metadata for demo/a.txt with is_file() == true and is_symlink() == false.' },
+    { text: 'fs::symlink_metadata("demo/link.txt")', code: true, right: true, why: 'fs::symlink_metadata does not follow the link, returning Metadata for the symlink itself with is_symlink() == true.' },
+    { text: 'Path::new("demo/link.txt").is_file()', code: true, why: 'Path::is_file() traverses symbolic links and returns true for a link pointing to a regular file, hiding that it is a symlink.' },
+  ]}
+/>

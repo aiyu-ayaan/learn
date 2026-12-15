@@ -1,0 +1,173 @@
+---
+title: "Serialisation"
+question: "How do you turn a Rust struct into JSON text and back again without writing a parser?"
+description: "Serialise and deserialise Rust structs and enums as JSON with serde, derive macros, and serde_json."
+map:
+  - idea: "`serde` separates data from format"
+    points: ["`Serialize` and `Deserialize` traits", "`serde` with `features = [\"derive\"]`", "`serde_json` handles the JSON format"]
+  - idea: "Attributes"
+    points: ["`rename_all`, `default`, `skip_serializing_if`", "Unknown fields ignored unless `deny_unknown_fields`"]
+  - idea: "Errors and `Value`"
+    points: ["Parse errors give line and column", "`serde_json::Value` holds untyped JSON"]
+sources:
+  - { title: "Overview (Serde)", url: "https://serde.rs/" }
+  - { title: "Using derive (Serde)", url: "https://serde.rs/derive.html" }
+  - { title: "Container attributes (Serde)", url: "https://serde.rs/container-attrs.html" }
+  - { title: "Field attributes (Serde)", url: "https://serde.rs/field-attrs.html" }
+  - { title: "Crate serde_json", url: "https://docs.rs/serde_json/latest/serde_json/" }
+---
+import SerdeFlow from './SerdeFlow.svelte';
+
+## Problem
+
+Your program holds a `Config` struct in memory, and you need to save it to a file or send it over a socket as JSON, then read it back later. Turning an in-memory value into bytes or text is **serialisation**; turning bytes or text back into a typed value is **deserialisation**.
+
+In Rust, the `serde` crate defines the `Serialize` and `Deserialize` traits, and a format crate like `serde_json` reads and writes a specific format. Add both to `Cargo.toml` (these runs used `serde 1.0.230` and `serde_json 1.0.157`):
+
+```toml
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+```
+
+Now derive both traits on `Config`:
+
+```rust
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Config {
+    host: String,
+    port: u16,
+}
+
+fn main() {
+    let extra = r#"{"host":"localhost","port":8080,"debug":true}"#;
+    let parsed: Result<Config, _> = serde_json::from_str(extra);
+    println!("{parsed:?}");
+}
+```
+
+The JSON string contains an extra key, `"debug": true`, that does not exist on `Config`.
+
+## Predict
+
+<Ask
+  ask="What does serde_json::from_str(extra) return?"
+  options={[
+    { text: 'Err, because "debug" is not a field on Config', why: 'Unknown fields are allowed by default so newer producers can add optional fields without breaking older readers. You opt into rejecting them with #[serde(deny_unknown_fields)].' },
+    { text: 'Ok(Config { host: "localhost", port: 8080 }), silently ignoring "debug"', right: true, why: 'By default, serde skips fields in the input that the struct does not declare, and populates the fields it does declare.' },
+    { text: 'A compile error, because Config has only two fields', why: 'The JSON string is parsed at run time. The compiler cannot inspect its keys while compiling.' },
+  ]}
+/>
+
+## Watch it run
+
+<SerdeFlow client:visible />
+
+## The rule
+
+<Rule>
+`serde` separates how your types describe their fields from how a format encodes them. Derive `Serialize` and `Deserialize` once, then use a format crate such as `serde_json` to convert to and from text or bytes.
+</Rule>
+
+## Writing, reading, and shaping JSON
+
+With `serde_json`, converting a value takes one function call:
+
+```rust
+let cfg = Config {
+    host: String::from("127.0.0.1"),
+    port: 8080,
+};
+let json = serde_json::to_string(&cfg)?;
+let pretty = serde_json::to_string_pretty(&cfg)?;
+let back: Config = serde_json::from_str(&json)?;
+assert_eq!(back, cfg);
+```
+
+`to_string` produces compact JSON (`{"host":"127.0.0.1","port":8080}`), while `to_string_pretty` indents it across lines for humans. For files or sockets, `serde_json::to_writer` and `serde_json::from_reader` work directly with any `Write` or `Read` stream (io-03).
+
+External APIs often use different naming conventions or omit optional keys. **Serde attributes** let you bridge the gap without renaming your Rust fields:
+
+```rust
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UserRecord {
+    user_name: String,
+    #[serde(default)]
+    retries: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+}
+```
+
+Parsing `{"userName":"ada"}` fills `retries` with `0` (via `Default::default()`) and `note` with `None`; serialising it back produces `{"userName":"ada","retries":0}` with `note` omitted.
+
+When the JSON shape is not fixed in advance, deserialise into `serde_json::Value` — an enum covering JSON objects, arrays, strings, numbers, booleans, and null:
+
+```rust
+let raw: serde_json::Value = serde_json::from_str(extra)?;
+println!("value debug: {}", raw["debug"]);
+```
+
+```text
+value debug: true
+```
+
+## Break it
+
+Pass a string `"8080"` where `Config` expects a `u16`, or leave out a required field:
+
+```rust
+let bad = r#"{"host":"localhost","port":"8080"}"#;
+if let Err(e) = serde_json::from_str::<Config>(bad) {
+    println!("bad display: {e}");
+}
+
+let missing = r#"{"host":"localhost"}"#;
+if let Err(e) = serde_json::from_str::<Config>(missing) {
+    println!("missing:     {e}");
+}
+```
+
+```text
+bad display: invalid type: string "8080", expected u16 at line 1 column 33
+missing:     missing field `port` at line 1 column 20
+```
+
+Read it as: `serde_json::Error` tells you both what failed (`invalid type` or `missing field`) and the exact `line` and `column` in the input. Remember also that `#[derive(Serialize, Deserialize)]` requires `features = ["derive"]` on `serde` in `Cargo.toml`; without it, the derive macros are not enabled.
+
+## Change it
+
+Add `#[serde(deny_unknown_fields)]` right above `struct Config`, and run the extra-field example from `Problem` again:
+
+```rust
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Config {
+    host: String,
+    port: u16,
+}
+```
+
+Now `"debug": true` is rejected instead of ignored:
+
+```text
+error: unknown field `debug`, expected `host` or `port` at line 1 column 39
+```
+
+Use `deny_unknown_fields` for strict configuration files where a typo like `"prot": 8080` should fail loudly rather than be skipped.
+
+## Check
+
+<Ask
+  final
+  ask="You have a Config struct with #[derive(Serialize, Deserialize)] and want to read TOML instead of JSON. What changes?"
+  options={[
+    { text: 'Keep the struct and its derives, and call a TOML crate that supports serde', right: true, why: 'Because serde decouples the data model (Serialize/Deserialize) from the wire format, switching from JSON to TOML, YAML, or CBOR swaps only the format crate.' },
+    { text: 'Replace #[derive(Serialize, Deserialize)] with TOML-specific derive macros', why: 'The derive macros come from serde itself, not from serde_json. Format crates reuse the same traits.' },
+    { text: 'Parse into serde_json::Value first, then convert that into TOML', why: 'serde_json::Value is only for untyped JSON. A serde-compatible TOML crate deserialises directly into your struct.' },
+    { text: 'Rewrite every field as String so the format crate can parse it', why: 'serde handles numbers, booleans, options, collections, and nested structs natively for every format.' },
+  ]}
+/>
