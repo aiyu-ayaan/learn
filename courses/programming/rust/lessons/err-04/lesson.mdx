@@ -1,0 +1,131 @@
+---
+title: Combinators
+question: Can you change the value inside a Result without a match?
+description: "Work with Rust Result and Option values using map, map_err, and_then, unwrap_or, ok, ok_or and collect."
+map:
+  - idea: "Change the `Ok`"
+    points: ["`map`", "`and_then` for a step that can fail"]
+  - idea: "Change the `Err`"
+    points: ["`map_err`"]
+  - idea: Leave the `Result`
+    points: ["`unwrap_or(default)`", "`unwrap_or_else(|e| ...)`"]
+  - idea: Switch between `Option` and `Result`
+    points: ["`ok()` drops the error", "`ok_or(e)` adds one"]
+  - idea: Many results
+    points: ["`collect` into `Result<Vec<_>, _>`", "Stops at the first `Err`"]
+sources:
+  - { title: "Result (std)", url: "https://doc.rust-lang.org/std/result/enum.Result.html" }
+  - { title: "Option (std)", url: "https://doc.rust-lang.org/std/option/enum.Option.html" }
+---
+import Chain from './Chain.svelte';
+
+## Problem
+
+You parse a number and want it doubled. If the text was wrong, the error should stay as it is. With `match`, you write both arms, and one of them only puts the error back:
+
+```rust
+let doubled = match r {
+    Ok(n) => Ok(n * 2),
+    Err(e) => Err(e),
+};
+```
+
+`Result` and `Option` have methods for these common shapes. They are called **combinators**.
+
+## Predict
+
+Most of them take a **closure**: a small function written in place. `|n| n * 2` takes `n` and gives `n * 2`. Section 10 explains them in depth.
+
+<Ask
+  ask={'r is the Err from "x".parse(). What does r.map(|n| n * 2) give?'}
+  options={[
+    { text: 'A panic, because there is no number to double', why: 'map never panics. It only calls the closure when there is a value.' },
+    { text: 'The same Err, unchanged', right: true, why: 'map changes only the value inside an Ok. An Err passes through, and the closure never runs.' },
+    { text: 'Ok(0)', why: 'map does not invent a value. Choosing a default is what unwrap_or is for.' },
+  ]}
+/>
+
+## Watch it run
+
+<Chain client:visible />
+
+`half` is a function that can fail too:
+
+```rust
+fn half(n: i32) -> Result<i32, String> {
+    if n % 2 == 0 { Ok(n / 2) } else { Err(format!("{n} is odd")) }
+}
+```
+
+`and_then` needs both errors to have the same type, so `map_err` first turns the `ParseIntError` into a `String`.
+
+## The rule
+
+<Rule>
+A combinator works on one variant and lets the other pass through. `map` changes the `Ok` value, `map_err` changes the error.
+</Rule>
+
+## Many results at once
+
+`collect` can gather a list of `Result`s into one `Result` with a `Vec` inside. If any of them is an `Err`, you get the first `Err`:
+
+```rust
+let all: Result<Vec<i32>, ParseIntError> = ["1", "2", "3"].iter().map(|t| t.parse::<i32>()).collect();
+let some: Result<Vec<i32>, ParseIntError> = ["1", "x", "3"].iter().map(|t| t.parse::<i32>()).collect();
+println!("{all:?}");
+println!("{some:?}");
+```
+
+```text
+Ok([1, 2, 3])
+Err(ParseIntError { kind: InvalidDigit })
+```
+
+## Break it
+
+`map` gives a `Result` again, not the number:
+
+```rust
+fn main() {
+    let r: Result<i32, std::num::ParseIntError> = "21".parse();
+    let doubled: i32 = r.map(|n| n * 2);
+    println!("{doubled}");
+}
+```
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:3:24
+  |
+3 |     let doubled: i32 = r.map(|n| n * 2);
+  |                  ---   ^^^^^^^^^^^^^^^^ expected `i32`, found `Result<i32, ParseIntError>`
+  |                  |
+  |                  expected due to this
+```
+
+The error may still be there, so you must still decide what happens with it. Add `.unwrap_or(0)`, or use `?`, or `match`.
+
+## Change it
+
+`unwrap_or(0)` builds its default even when the value is fine. When the default costs work, or you want to see the error, use `unwrap_or_else`. Its closure gets the error and only runs for an `Err`:
+
+```rust
+let n = r.unwrap_or_else(|e| {
+    println!("bad: {e}");
+    0
+});
+```
+
+For `"x"` this prints `bad: invalid digit found in string`, and `n` is 0. For `"42"`, it prints nothing.
+
+## Check
+
+<Ask
+  final
+  ask={'What does "x".parse::<i32>().ok().ok_or("no number") give?'}
+  options={[
+    { text: 'Err(ParseIntError { kind: InvalidDigit })', why: 'ok() dropped that error when it made a None. ok_or then adds a new one.' },
+    { text: 'None', why: 'That is the value after ok(). ok_or turns it back into a Result.' },
+    { text: 'Err("no number")', right: true, why: 'ok() gives None, and ok_or turns a None into Err with the value you gave.' },
+  ]}
+/>

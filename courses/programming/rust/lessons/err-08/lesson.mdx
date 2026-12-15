@@ -1,0 +1,199 @@
+---
+title: Errors in applications
+question: An error reaches main. What should the person who ran the program see?
+description: "Report errors in a Rust program: main returning Result, exit codes with ExitCode, and the thiserror and anyhow crates."
+map:
+  - idea: "`main` can return `Result`"
+    points: ["`?` works in `main`", "An `Err` prints `Error: ...` and exits with 1"]
+  - idea: Exit codes
+    points: ["0 means success", "`ExitCode::from(2)` for your own"]
+  - idea: "`thiserror`, for libraries"
+    points: ["Writes `Display`, `Error` and `From`", "Callers can still match"]
+  - idea: "`anyhow`, for applications"
+    points: ["One error type for everything", "`.context(...)` adds what you were doing"]
+sources:
+  - { title: "Termination: what main may return (std)", url: "https://doc.rust-lang.org/std/process/trait.Termination.html" }
+  - { title: "std::process::ExitCode (std)", url: "https://doc.rust-lang.org/std/process/struct.ExitCode.html" }
+  - { title: "thiserror (docs.rs)", url: "https://docs.rs/thiserror" }
+  - { title: "anyhow (docs.rs)", url: "https://docs.rs/anyhow" }
+---
+
+## Problem
+
+Errors travel up with `?`, from function to caller. Sooner or later one reaches `main`, and there is no caller left. Someone ran the program, from a terminal or from a script. They need two things: a message they can act on, and an **exit code**, a number that tells a script whether the program worked.
+
+## Predict
+
+```rust
+use std::fs;
+use std::error::Error;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let text = fs::read_to_string("port.txt")?;
+    let port: u16 = text.trim().parse()?;
+    println!("port {port}");
+    Ok(())
+}
+```
+
+<Ask
+  ask="port.txt does not exist. What happens?"
+  options={[
+    { text: 'It does not compile: main cannot return a Result', why: 'main may return a Result, as long as the error type can be printed with Debug.' },
+    { text: 'It panics at the ?', why: 'The ? returns the error from main, as from any other function. No panic happens.' },
+    { text: 'It prints the error and exits with code 1', right: true, why: 'When main returns an Err, Rust prints Error: and the Debug form of the error, and the exit code is 1.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`main` may return a `Result`. An `Err` is printed with `Debug` after `Error: `, and the exit code is 1.
+</Rule>
+
+## What the person sees
+
+Run the program above without the file:
+
+```text
+Error: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+```
+
+The exit code is 1. A script can check it with `$?` in a shell. The message is correct, but it is the `Debug` form, written for programmers, and it does not say which file or what the program was trying to do.
+
+For full control, return `ExitCode`:
+
+```rust
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
+        eprintln!("usage: greet NAME");
+        return ExitCode::from(2);
+    }
+    println!("hello {}", args[1]);
+    ExitCode::SUCCESS
+}
+```
+
+Without a name it prints `usage: greet NAME` and exits with 2. `eprintln!` writes to **stderr**, the second output of a program, so the message is not mixed into the normal output that a script might read.
+
+## Two crates that most projects use
+
+Writing `Display`, `Error` and the `From` conversions by hand, as in the last two lessons, works. It is also a lot of lines. Two crates do it for you. Each one has a clear place.
+
+**`thiserror`** is for **libraries**: code that other code calls. It writes the code of the last lesson from attributes. Callers still get an enum they can match on:
+
+```rust
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+enum ConfigError {
+    #[error("cannot read the config file")]
+    Read(#[from] std::io::Error),
+    #[error("the port is not a number")]
+    Port(#[from] std::num::ParseIntError),
+}
+```
+
+`#[error("...")]` becomes the `Display` message. `#[from]` writes the `From` and makes the field the `source`.
+
+**`anyhow`** is for **applications**: the program a person runs. `anyhow::Result<T>` takes any error, like `Box<dyn Error>`. `.context(...)` wraps an error in a message about what the program was doing:
+
+```rust
+use anyhow::{Context, Result};
+
+fn main() -> Result<()> {
+    let port = read_port("port.txt").context("starting the server")?;
+    println!("port {port}");
+    Ok(())
+}
+```
+
+Built with `thiserror` 2.0.21 and `anyhow` 1.0.105, without the file:
+
+```text
+Error: starting the server
+
+Caused by:
+    0: cannot read the config file
+    1: No such file or directory (os error 2)
+```
+
+And with `80x` in the file:
+
+```text
+Error: starting the server
+
+Caused by:
+    0: the port is not a number
+    1: invalid digit found in string
+```
+
+`anyhow` prints the whole chain of `source()` errors. Each line answers a deeper "why".
+
+## When to use which
+
+| You write | Use | Because |
+| --- | --- | --- |
+| A library | Your own enum, or `thiserror` | Callers need to match on the kinds |
+| An application | `anyhow`, or `Box<dyn Error>` | A person reads the error, no code matches on it |
+| A small tool, no crates | `main -> Result<(), Box<dyn Error>>` | Enough, with the `Debug` message |
+
+Add a crate with `cargo add thiserror` or `cargo add anyhow`. Section 5 showed how.
+
+## Break it
+
+A `String` seems like an easy error type for `main`. But `?` cannot turn an `io::Error` into one:
+
+```rust
+use std::fs;
+
+fn main() -> Result<(), String> {
+    let text = fs::read_to_string("port.txt")?;
+    println!("{text}");
+    Ok(())
+}
+```
+
+```text
+error[E0277]: `?` couldn't convert the error to `String`
+ --> main.rs:4:46
+  |
+3 | fn main() -> Result<(), String> {
+  |              ------------------ expected `String` because of this
+4 |     let text = fs::read_to_string("port.txt")?;
+  |                ------------------------------^ the trait `From<std::io::Error>` is not implemented for `String`
+```
+
+This is the same message as in the last lesson: `?` converts with `From`, and no `From<io::Error>` exists for `String`. `Box<dyn Error>` and `anyhow::Error` have a `From` for every error type, which is why they are the usual choice for `main`.
+
+## Change it
+
+Build the `greet` program from above, and run it twice in a shell. `echo $?` prints the exit code of the last program:
+
+```text
+$ ./greet Ada
+hello Ada
+$ echo $?
+0
+$ ./greet
+usage: greet NAME
+$ echo $?
+2
+```
+
+A script can now tell "worked" from "used wrongly" without reading any text.
+
+## Check
+
+<Ask
+  final
+  ask="You are writing a crate that parses config files for other programs. Which error type fits best?"
+  options={[
+    { text: 'anyhow::Error', why: 'anyhow hides the kinds of error behind one type. The programs that use your crate could not match on them.' },
+    { text: 'An enum, written by hand or with thiserror', right: true, why: 'Other code calls a library, and that code needs to tell a missing file from a bad value. An enum lets it match.' },
+    { text: 'String', why: 'A String can be printed, but code cannot match on it safely. The message would become part of your interface.' },
+  ]}
+/>

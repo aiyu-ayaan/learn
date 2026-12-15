@@ -1,0 +1,139 @@
+---
+title: The ? operator
+question: Every call can fail. Must every call get its own match?
+description: "How Rust's ? operator takes the value out of an Ok or returns the Err early, with a memory trace of both paths."
+map:
+  - idea: "`?` after a `Result`"
+    points: ["`Ok(v)`: gives `v`", "`Err(e)`: returns `Err(e)` at once"]
+  - idea: Early return
+    points: ["The rest of the function does not run", "The caller gets the error"]
+  - idea: Where it works
+    points: ["In a function that returns `Result`", "Or `Option`, with `None`"]
+  - idea: Conversion
+    points: ["`?` passes the error through `From`", "More in a later lesson"]
+sources:
+  - { title: "A shortcut for propagating errors: the ? operator (The Rust book)", url: "https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html#a-shortcut-for-propagating-errors-the--operator" }
+  - { title: "The question mark operator (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/operator-expr.html#the-question-mark-operator" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+`total` adds two numbers that arrive as text. Either text can be wrong, and then `total` should give the error to its caller. With `match`, that takes ten lines:
+
+```rust
+use std::num::ParseIntError;
+fn total(a: &str, b: &str) -> Result<i32, ParseIntError> {
+    let x: i32 = match a.parse() {
+        Ok(n) => n,
+        Err(e) => return Err(e),
+    };
+    let y: i32 = match b.parse() {
+        Ok(n) => n,
+        Err(e) => return Err(e),
+    };
+    Ok(x + y)
+}
+```
+
+The two `match` blocks are the same. Only the important line, `Ok(x + y)`, is different. A program does this hundreds of times.
+
+## Predict
+
+The same function with `?`:
+
+```rust
+fn total(a: &str, b: &str) -> Result<i32, ParseIntError> {
+    let x: i32 = a.parse()?;
+    let y: i32 = b.parse()?;
+    Ok(x + y)
+}
+```
+
+<Ask
+  ask={'total("2", "x") is called. Does the line Ok(x + y) run?'}
+  options={[
+    { text: 'Yes, with y set to 0', why: 'y never gets a value. Rust has no hidden default for a failed parse.' },
+    { text: 'No, the function returns at the second ?', right: true, why: 'b.parse() gives an Err, so the ? returns that Err from total. Nothing after it runs.' },
+    { text: 'No, the program panics at the second ?', why: 'The ? does not panic. It hands the error to the caller, who decides what to do.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="The ? operator" choose="Change the second text" focus={3} />
+
+## The rule
+
+<Rule>
+`?` after a `Result` gives the value inside an `Ok`. On an `Err`, it returns that error from the function at once.
+</Rule>
+
+## Also for Option
+
+`?` works on an `Option` in a function that returns an `Option`. `None` makes the function return `None`:
+
+```rust
+fn first_char_upper(text: &str) -> Option<char> {
+    let c = text.chars().next()?;
+    Some(c.to_ascii_uppercase())
+}
+fn main() {
+    println!("{:?} {:?}", first_char_upper("rust"), first_char_upper(""));
+}
+```
+
+```text
+Some('R') None
+```
+
+An empty text has no first character, so `next()` gives `None`, and the `?` returns it.
+
+There is one more step that the `match` version does not do: on the way out, `?` passes the error through `From::from`. Here that changes nothing, because the error type is already `ParseIntError`. A later lesson in this section uses it to turn one kind of error into another.
+
+## Break it
+
+`?` must be able to return the error. That is not possible from a function that returns a plain number:
+
+```rust
+fn half(text: &str) -> i32 {
+    let n: i32 = text.parse()?;
+    n / 2
+}
+```
+
+```text
+error[E0277]: the `?` operator can only be used in a function that returns `Result` or `Option` (or another type that implements `FromResidual`)
+ --> main.rs:2:30
+  |
+1 | fn half(text: &str) -> i32 {
+  | -------------------------- this function should return `Result` or `Option` to accept `?`
+2 |     let n: i32 = text.parse()?;
+  |                              ^ cannot use the `?` operator in a function that returns `i32`
+```
+
+The two marks show the two halves of the problem: the `?` on line 2, and the return type on line 1. Change the return type to `Result<i32, ParseIntError>` and the last line to `Ok(n / 2)`.
+
+## Change it
+
+Choose `total("2", "x")` under [Watch it run](#watch-it-run), and compare it with the first one. The frame of `total` ends one line earlier, and `y` is never made. Then think of a call `total("x", "3")`: it returns at the first `?`, and `b` is never parsed at all.
+
+## Check
+
+```rust
+fn read(a: &str) -> Result<i32, ParseIntError> {
+    let n: i32 = a.parse()?;
+    println!("read {n}");
+    Ok(n)
+}
+```
+
+<Ask
+  final
+  ask={'What does read("7a") print?'}
+  options={[
+    { text: 'read 0', why: 'There is no default value. The ? returns before n exists.' },
+    { text: 'read 7', why: 'parse does not keep the digits it could read. The whole text must be a number.' },
+    { text: 'Nothing. read returns the Err before line 3', right: true, why: 'a.parse() gives an Err, and the ? returns it from read at once. The caller gets the error.' },
+  ]}
+/>

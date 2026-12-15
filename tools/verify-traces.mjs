@@ -31,7 +31,16 @@ for (const path of globSync(['courses/*/*/cover.ts', 'courses/*/*/lessons/*/trac
       if (!language) throw new Error('no entry in tools/verify-traces.mjs');
       writeFileSync(join(dir, language.file), language.wrap(trace.source));
       let output = '';
-      for (const [command, ...args] of language.run) output = execFileSync(command, args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' });
+      for (const [command, ...args] of language.run) {
+        try {
+          output = execFileSync(command, args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' });
+          if (trace.panics && command !== language.run[0][0]) throw new Error('the trace ends in a panic, but the program exited normally');
+        } catch (error) {
+          // A Rust panic exits with 101. Its message names a thread id that changes, so only stdout is compared.
+          if (!trace.panics || error.status !== 101) throw error;
+          output = error.stdout;
+        }
+      }
       result = output.trim() === expected ? 'ok' : `FAILED: printed ${JSON.stringify(output.trim())}, the trace shows ${JSON.stringify(expected)}`;
     } catch (error) {
       result = `FAILED: ${error.stderr || error.message}`;

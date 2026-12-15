@@ -1,0 +1,157 @@
+---
+title: Your own error types
+question: Your function can fail in three ways. How does the caller tell them apart?
+description: "Define your own Rust error type: an enum of failures, a Display message, the Error trait and a Result alias."
+map:
+  - idea: An enum of failures
+    points: ["One variant for each way it can fail", "Variants can carry details"]
+  - idea: Two ways to print
+    points: ["`Debug` for programmers: derive it", "`Display` for people: write it"]
+  - idea: "`impl Error`"
+    points: ["Marks it as an error type", "Needs `Debug` and `Display` first"]
+  - idea: A `Result` alias
+    points: ["`type Result<T> = std::result::Result<T, AgeError>;`", "Shorter signatures"]
+sources:
+  - { title: "std::error::Error (std)", url: "https://doc.rust-lang.org/std/error/trait.Error.html" }
+  - { title: "std::fmt::Display (std)", url: "https://doc.rust-lang.org/std/fmt/trait.Display.html" }
+  - { title: "Type aliases (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-03-advanced-types.html#creating-type-synonyms-with-type-aliases" }
+---
+
+## Problem
+
+`parse_age` reads an age that a person typed. It can fail in three ways: the text is empty, it is not a number, or the number is too large to be an age. The caller wants to show a clear message, and maybe react differently to each one.
+
+A `String` with a message would work for showing, but the caller cannot match on it. `ParseIntError` cannot say "too old".
+
+## Predict
+
+<Ask
+  ask="Which type fits the error of parse_age best?"
+  options={[
+    { text: 'String, with a message for each case', why: 'A message can be printed, but code cannot match on it safely. A small change in the text breaks every caller.' },
+    { text: 'An enum with one variant for each way it can fail', right: true, why: 'The caller can match on the variants, and the compiler checks that each one is handled.' },
+    { text: 'u32, with 0 for empty, 1 for not a number and 2 for too old', why: 'Codes like that are easy to mix up, and the compiler cannot check them. An enum gives each case a name.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Make an enum with one variant for each way a function can fail. Derive `Debug`, write `Display`, and add `impl std::error::Error`.
+</Rule>
+
+## A full error type
+
+```rust
+use std::fmt;
+
+#[derive(Debug)]
+enum AgeError {
+    Empty,
+    NotANumber(String),
+    TooOld(u32),
+}
+
+impl fmt::Display for AgeError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            AgeError::Empty => write!(f, "no age given"),
+            AgeError::NotANumber(t) => write!(f, "{t:?} is not a number"),
+            AgeError::TooOld(n) => write!(f, "{n} is too old"),
+        }
+    }
+}
+
+impl std::error::Error for AgeError {}
+```
+
+Three parts, each with a job:
+
+- The **enum** holds the facts. `NotANumber` keeps the text, `TooOld` keeps the number.
+- **`Display`** is the message for a person. It is what `{e}` prints. Write it in lower case and without a full stop, so that it reads well inside a longer message.
+- **`impl Error`** marks the type as an error. It has no methods that you must write. Other code can now take any error and know it can be printed. The next lesson uses that.
+
+`Display` and `Error` are **traits**, like the ones you derived in section 4. Section 8 explains how to write your own.
+
+## A shorter Result
+
+Every function in a module returns the same error type, so name the pair once:
+
+```rust
+type Result<T> = std::result::Result<T, AgeError>;
+
+fn parse_age(text: &str) -> Result<u32> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(AgeError::Empty);
+    }
+    let n: u32 = text.parse().map_err(|_| AgeError::NotANumber(text.to_string()))?;
+    if n > 150 {
+        return Err(AgeError::TooOld(n));
+    }
+    Ok(n)
+}
+```
+
+The standard library does the same: `std::io::Result<T>` means `Result<T, std::io::Error>`. Call it with four texts and print each error both ways:
+
+```rust
+fn main() {
+    for t in ["42", " ", "4x", "200"] {
+        match parse_age(t) {
+            Ok(n) => println!("age {n}"),
+            Err(e) => println!("error: {e}   ({e:?})"),
+        }
+    }
+}
+```
+
+```text
+age 42
+error: no age given   (Empty)
+error: "4x" is not a number   (NotANumber("4x"))
+error: 200 is too old   (TooOld(200))
+```
+
+## Break it
+
+Leave out `impl fmt::Display`, and keep `impl Error`:
+
+```text
+error[E0277]: `AgeError` doesn't implement `std::fmt::Display`
+  --> main.rs:5:28
+   |
+ 5 | impl std::error::Error for AgeError {}
+   |                            ^^^^^^^^ unsatisfied trait bound
+   |
+note: required by a bound in `std::error::Error`
+  --> /home/aiyu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/error.rs:59:26
+   |
+59 | pub trait Error: Debug + Display {
+   |                          ^^^^^^^ required by this bound in `Error`
+```
+
+The note shows the definition in the standard library: `Error: Debug + Display`. A type can only be an `Error` if it can already be printed both ways. Without `#[derive(Debug)]`, you get the same error for `Debug`.
+
+## Change it
+
+Add a fourth variant, `Negative`, and run the program again. Before you get to run it, the compiler stops at the `match` in `fmt`. The `&` is there because `fmt` gets `&self`, a reference to the error:
+
+```text
+error[E0004]: non-exhaustive patterns: `&AgeError::Negative` not covered
+  --> main.rs:13:15
+```
+
+Every `match` on the error, in your code and in the code of every caller, now shows you where the new case must be handled. That is the reason to use an enum.
+
+## Check
+
+<Ask
+  final
+  ask={'e is AgeError::TooOld(200). What does println!("{e}") print?'}
+  options={[
+    { text: 'TooOld(200)', why: 'That is the Debug form, printed by {e:?}. It comes from #[derive(Debug)].' },
+    { text: '200 is too old', right: true, why: '{e} uses Display, and the fmt you wrote gives this message for TooOld.' },
+    { text: 'error: 200 is too old', why: 'The word error: came from the println! in main, not from the error type.' },
+  ]}
+/>

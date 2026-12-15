@@ -1,0 +1,165 @@
+---
+title: Wrapping and converting errors
+question: One function calls two others with different error types. What does it return?
+description: "Combine Rust error types: From conversions with ?, an enum that wraps each cause, source(), and Box<dyn Error>."
+map:
+  - idea: The problem
+    points: ["`?` needs one error type", "`io::Error` and `ParseIntError` differ"]
+  - idea: Wrap each cause
+    points: ["An enum variant holds it", "`impl From<io::Error>`", "`?` then converts by itself"]
+  - idea: Keep the cause
+    points: ["`source()` gives the inner error", "Your message, then the cause"]
+  - idea: Quick way
+    points: ["`Box<dyn Error>` takes any error", "Callers cannot match on it"]
+sources:
+  - { title: "Error::source (std)", url: "https://doc.rust-lang.org/std/error/trait.Error.html#method.source" }
+  - { title: "From (std)", url: "https://doc.rust-lang.org/std/convert/trait.From.html" }
+  - { title: "The ? operator can be used in functions that return Result (The Rust book)", url: "https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html#where-the--operator-can-be-used" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`read_port` reads a file and parses the port number in it:
+
+```rust
+fn read_port(path: &str) -> Result<u16, ???> {
+    let text = fs::read_to_string(path)?;
+    let port = text.trim().parse()?;
+    Ok(port)
+}
+```
+
+Reading fails with a `std::io::Error`. Parsing fails with a `ParseIntError`. A function has one return type, so `???` must hold either one.
+
+## Predict
+
+<Ask
+  ask="read_port returns Result<u16, ConfigError>, and the file is missing. What does the ? after read_to_string do?"
+  options={[
+    { text: 'It returns the io::Error as it is', why: 'The return type allows only a ConfigError. An io::Error does not fit.' },
+    { text: 'It turns the io::Error into a ConfigError, then returns it', right: true, why: '? passes every error through From::from. If ConfigError has a From<io::Error>, that conversion happens by itself.' },
+    { text: 'It panics, because the types do not match', why: 'A mismatch is found at compile time, not at run time. And with a From conversion, there is no mismatch.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose the file that read_port reads." result="Prints" />
+
+## The rule
+
+<Rule>
+`?` converts each error with `From::from`. Wrap each kind of cause in a variant, and write a `From` for it, and `?` does the rest.
+</Rule>
+
+## The error type
+
+```rust
+#[derive(Debug)]
+enum ConfigError {
+    Read(std::io::Error),
+    Port(ParseIntError),
+}
+
+impl From<std::io::Error> for ConfigError {
+    fn from(e: std::io::Error) -> Self { ConfigError::Read(e) }
+}
+impl From<ParseIntError> for ConfigError {
+    fn from(e: ParseIntError) -> Self { ConfigError::Port(e) }
+}
+```
+
+Each variant holds the original error. Nothing is lost. `Display` gives your own message, and `source` gives the cause:
+
+```rust
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            ConfigError::Read(_) => write!(f, "cannot read the config file"),
+            ConfigError::Port(_) => write!(f, "the port is not a number"),
+        }
+    }
+}
+
+impl Error for ConfigError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            ConfigError::Read(e) => Some(e),
+            ConfigError::Port(e) => Some(e),
+        }
+    }
+}
+```
+
+The caller prints both, which is what the drawing above shows:
+
+```rust
+Err(e) => {
+    println!("{path}: {e}");
+    if let Some(cause) = e.source() {
+        println!("  caused by: {cause}");
+    }
+}
+```
+
+A cause can have its own cause. Calling `source()` again and again walks the whole **chain** of errors, from your message down to the operating system.
+
+## The quick way: Box&lt;dyn Error&gt;
+
+When no caller needs to tell the errors apart, there is a shorter return type:
+
+```rust
+fn quick_port(path: &str) -> Result<u16, Box<dyn Error>> {
+    let text = fs::read_to_string(path)?;
+    let port = text.trim().parse()?;
+    Ok(port)
+}
+```
+
+`Box<dyn Error>` holds any error type on the heap. The standard library has a `From` for it from every error type, so each `?` works. It prints the inner message: `invalid digit found in string` for `bad.txt`. The cost: a caller can no longer `match` on the kind of error. Section 8 explains `dyn`.
+
+## Break it
+
+Remove `impl From<std::io::Error> for ConfigError`:
+
+```text
+error[E0277]: `?` couldn't convert the error to `ConfigError`
+  --> main.rs:35:40
+   |
+34 | fn read_port(path: &str) -> Result<u16, ConfigError> {
+   |                             ------------------------ expected `ConfigError` because of this
+35 |     let text = fs::read_to_string(path)?;
+   |                ------------------------^ the trait `From<std::io::Error>` is not implemented for `ConfigError`
+   |                |
+   |                this can't be annotated with `?` because it has type `Result<_, std::io::Error>`
+   |
+   = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait
+help: the trait `From<std::io::Error>` is not implemented for `ConfigError`
+      but trait `From<ParseIntError>` is implemented for it
+```
+
+The note says it in one line: `?` converts with `From`. The help names the exact `From` that is missing, and the one that exists.
+
+## Change it
+
+Instead of `From`, convert by hand at one place with `map_err`:
+
+```rust
+let text = fs::read_to_string(path).map_err(ConfigError::Read)?;
+```
+
+A variant that holds one value works as a function, so `ConfigError::Read` turns an `io::Error` into a `ConfigError`. This is useful when the same error type can mean two different things: reading the config file and reading a log file both give an `io::Error`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does ConfigError::Read keep the io::Error inside it?"
+  options={[
+    { text: 'The compiler demands that every variant hold a value', why: 'A variant can be empty, like AgeError::Empty in the last lesson.' },
+    { text: 'So that source() can give the original cause to the caller', right: true, why: 'Your message says what the program was doing. The inner error says why it failed, down to "No such file or directory".' },
+    { text: 'So that the error takes less memory', why: 'Keeping the inner error takes more memory, not less. It is worth it for the information.' },
+  ]}
+/>

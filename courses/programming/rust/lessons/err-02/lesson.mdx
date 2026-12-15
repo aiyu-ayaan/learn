@@ -1,0 +1,124 @@
+---
+title: Result
+question: Reading a number can fail. How does the function tell you?
+description: "Rust's Result type: Ok and Err, matching on both, and why the compiler makes you handle a failed parse or open."
+map:
+  - idea: Two variants
+    points: ["`Ok(value)` when it worked", "`Err(error)` when it did not"]
+  - idea: The type says it
+    points: ["`Result<i32, ParseIntError>`", "You cannot use it as an `i32`"]
+  - idea: Handle both
+    points: ["`match` with an arm for each", "The compiler checks that `Err` has an arm"]
+  - idea: The error is a value
+    points: ["It says what went wrong", "`{e}` prints a message for people"]
+sources:
+  - { title: "Recoverable errors with Result (The Rust book)", url: "https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html" }
+  - { title: "std::result (std)", url: "https://doc.rust-lang.org/std/result/index.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A person types their age. The program gets the text `"4x"`. Turning that into a number cannot work, and it is not a bug in your program: people make typing mistakes. A panic would end the program for a small mistake.
+
+The function that reads the number needs a way to say "this time it did not work", and you need a way to react.
+
+## Predict
+
+<Ask
+  ask={'What does "4x".parse::<i32>() give?'}
+  options={[
+    { text: '4, the digits it could read', why: 'parse never guesses. A text that is not a whole number is an error, even when it starts with a digit.' },
+    { text: '0, as a safe default', why: 'A 0 would look like a real age. Rust does not hide a failure inside a normal value.' },
+    { text: 'A value that is either a number or an error', right: true, why: 'parse gives a Result. Here it is the Err variant, with an error that says what went wrong.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose the text that parse gets." result="Prints" />
+
+## The rule
+
+<Rule>
+A function that can fail returns `Result<T, E>`. It is `Ok` with a value of type `T`, or `Err` with an error of type `E`.
+</Rule>
+
+## An enum like any other
+
+`Result` is an enum from the standard library, with two variants that carry data:
+
+```rust
+enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+```
+
+`T` and `E` stand for any type. Section 8 explains how that works. For `"42".parse::<i32>()`, `T` is `i32` and `E` is `ParseIntError`. Opening a file gives `Result<File, std::io::Error>`:
+
+```rust
+use std::fs::File;
+fn main() {
+    match File::open("notes.txt") {
+        Ok(file) => println!("opened {file:?}"),
+        Err(e) => println!("cannot open: {e}"),
+    }
+}
+```
+
+```text
+cannot open: No such file or directory (os error 2)
+```
+
+The error is a value too. Print it with `{e}` for a person, or with `{e:?}` to see what is inside, such as `ParseIntError { kind: InvalidDigit }`.
+
+## Break it
+
+You cannot use a `Result` as if it were the number:
+
+```rust
+fn main() {
+    let n: i32 = "42".parse();
+    println!("{n}");
+}
+```
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:2:18
+  |
+2 |     let n: i32 = "42".parse();
+  |            ---   ^^^^^^^^^^^^ expected `i32`, found `Result<_, _>`
+  |            |
+  |            expected due to this
+```
+
+The text is `"42"`, so this would work today. The compiler refuses anyway, because the type says the call can fail. And if you match, you must give the `Err` arm too:
+
+```text
+error[E0004]: non-exhaustive patterns: `Err(_)` not covered
+   --> main.rs:3:11
+    |
+  3 |     match r {
+    |           ^ pattern `Err(_)` not covered
+```
+
+This is the point of `Result`: a failure that you forgot to handle is a compile error, not a crash on someone else's computer.
+
+## Change it
+
+The compiler also suggested a shorter way: `"42".parse::<i32>().expect("not a number")`. `expect` gives the number inside an `Ok`, and panics with your message on an `Err`. `unwrap` does the same with a standard message. Both turn the error back into a panic, so use them only when an `Err` would be a bug.
+
+## Check
+
+<Ask
+  final
+  ask="A function returns Result<String, std::io::Error>. What does an Ok hold?"
+  options={[
+    { text: 'An io::Error that says it worked', why: 'The error type sits only in Err. Ok holds the value of the first type.' },
+    { text: 'A String', right: true, why: 'Result<T, E> has Ok(T) and Err(E). The first type is what you get when it works.' },
+    { text: 'Both, a String and an io::Error', why: 'A Result is one variant at a time, like every enum.' },
+  ]}
+/>

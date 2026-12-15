@@ -48,6 +48,8 @@ export interface Trace {
   caveat: string;
   /** Colour of the memory surface. Without it, the player uses the colour of the course. */
   tint?: string;
+  /** The program ends in a panic (exit code 101). The checker then compares only what it printed to stdout. */
+  panics?: boolean;
   steps: Step[];
 }
 

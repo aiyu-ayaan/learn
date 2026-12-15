@@ -1,0 +1,141 @@
+---
+title: panic!
+question: A program reads past the end of a list. What happens to its memory?
+description: What a Rust panic does in memory, how unwinding frees owned values, and how to read a panic and a backtrace.
+map:
+  - idea: A panic stops the thread
+    points: ["`panic!(\"...\")` or a broken rule", "Index out of range, `unwrap` on `None`"]
+  - idea: Unwinding
+    points: ["Goes back through each function", "Drops every owned value", "Heap memory is freed"]
+  - idea: Read it
+    points: ["File, line and column", "The message after it", "`RUST_BACKTRACE=1` shows the calls"]
+  - idea: When to panic
+    points: ["A bug, not bad input", "`get` gives `None` instead"]
+sources:
+  - { title: "Unrecoverable errors with panic! (The Rust book)", url: "https://doc.rust-lang.org/book/ch09-01-unrecoverable-errors-with-panic.html" }
+  - { title: "panic! (std)", url: "https://doc.rust-lang.org/std/macro.panic.html" }
+  - { title: "The panic setting of a profile (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/profiles.html#panic" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A list has three numbers. The program asks for the fourth:
+
+```rust
+fn main() {
+    let name = String::from("Ada");
+    let list = vec![1, 2, 3];
+    println!("{name}");
+    let n = list[3];
+    println!("{n}");
+}
+```
+
+There is no right number to give back. Some languages read whatever bytes lie after the list. Rust does not.
+
+## Predict
+
+<Ask
+  ask="Line 5 asks for list[3]. What happens to the letters of name on the heap?"
+  options={[
+    { text: 'They stay on the heap until the computer restarts', why: 'Rust does not leave them behind. Before the thread stops, it drops what each function owns.' },
+    { text: 'They are freed before the program stops', right: true, why: 'The panic unwinds main and drops list and name, as if main had ended. Step through it below.' },
+    { text: 'n gets the bytes after the list, and the program goes on', why: 'That is what C may do. Rust checks every index, and stops the program when one is out of range.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="A panic and a None" choose="Change line 5" focus={4} />
+
+## The rule
+
+<Rule>
+A **panic** stops the thread. On the way out, Rust **unwinds**: it goes back through each function and drops everything it owns.
+</Rule>
+
+## What makes a program panic
+
+You can call `panic!` yourself, with a message in the same form as `println!`:
+
+```rust
+fn main() {
+    let age: i32 = -4;
+    if age < 0 {
+        panic!("age cannot be negative: {age}");
+    }
+}
+```
+
+The standard library panics when a rule is broken that it cannot report in another way: an index out of range, a division by zero, `unwrap` on a `None`. In a debug build, an integer overflow panics too.
+
+A panic is for a **bug**: something that should never happen in a correct program. Input from a user or a file can always be wrong, so it is not a bug when it is. The next lesson shows the tool for that.
+
+## Break it
+
+Run the first program. This is the real output:
+
+```text
+Ada
+
+thread 'main' (122549) panicked at main.rs:5:17:
+index out of bounds: the len is 3 but the index is 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+Read it from the top. `main` is the thread, and the number after it changes on every run. `main.rs:5:17` is the file, the line and the column. The next line says what went wrong: the list has 3 numbers, and index 3 is one past the last.
+
+When the panic happens inside another function, the line alone may not be enough. You want to know who called it. Move the index into a function and set `RUST_BACKTRACE=1`:
+
+```rust
+fn third(list: &[i32]) -> i32 {
+    list[3]
+}
+fn main() {
+    let list = vec![1, 2, 3];
+    println!("{}", third(&list));
+}
+```
+
+```text
+thread 'main' (122657) panicked at main.rs:2:5:
+index out of bounds: the len is 3 but the index is 3
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: core::panicking::panic_bounds_check
+   3: main::third
+   4: main::main
+   5: <fn() as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+```
+
+The **backtrace** lists the calls that were active, the newest first. Skip the lines from `core` and `std`. The first line from your own program, `main::third`, is where to look. The line below it, `main::main`, called it.
+
+## Unwind or abort
+
+Unwinding costs some code in the program. A project can leave it out with one line in `Cargo.toml`:
+
+```toml
+[profile.release]
+panic = "abort"
+```
+
+Then a panic stops the process at once, without dropping anything. The operating system takes back all memory of a process when it ends, so nothing leaks. But values that should do something when they are dropped, such as a file that writes its last bytes, do not get the chance.
+
+## Change it
+
+Choose `let n = list.get(3);` under [Watch it run](#watch-it-run). `get` does not panic. It gives an `Option`: `Some` with a reference to the number, or `None` when there is none. The program prints `None` and ends normally, and you decide what a missing number means.
+
+## Check
+
+<Ask
+  final
+  ask="A function panics. What happens to a Vec that the calling function owns?"
+  options={[
+    { text: 'Nothing, the process ends and the Vec stays where it is', why: 'With the default setting, Rust unwinds first. The calling function is unwound too, and its Vec is dropped.' },
+    { text: 'It is dropped while the panic unwinds the calling function', right: true, why: 'Unwinding goes back through every active function and drops what each one owns, so the Vec frees its heap memory.' },
+    { text: 'It is returned to the caller as an error', why: 'A panic returns nothing. It stops the thread. Returning an error is what Result is for.' },
+  ]}
+/>

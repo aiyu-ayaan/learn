@@ -1,0 +1,105 @@
+---
+title: Panic or Result
+question: When is it right to let a program crash?
+description: "When to panic and when to return a Result in Rust: bugs against expected failures, expect, contracts, tests and drafts."
+map:
+  - idea: Return a `Result`
+    points: ["The failure can happen in a correct program", "Input, files, network"]
+  - idea: Panic
+    points: ["Only a bug can cause it", "A broken contract, an impossible state"]
+  - idea: "`expect` over `unwrap`"
+    points: ["The message says what you assumed"]
+  - idea: Also fine
+    points: ["Tests", "A first draft: replace later"]
+sources:
+  - { title: "To panic! or not to panic! (The Rust book)", url: "https://doc.rust-lang.org/book/ch09-03-to-panic-or-not-to-panic.html" }
+  - { title: "Option::expect, recommended message style (std)", url: "https://doc.rust-lang.org/std/option/enum.Option.html#recommended-message-style" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You now have two ways to fail: `panic!` stops the thread, and `Result` hands the problem to the caller. Every function that can fail needs one of the two. Choosing wrong hurts either way. A panic on bad input ends a program for a typing mistake. A `Result` for something impossible makes every caller handle a case that never happens.
+
+## Predict
+
+<Ask
+  ask="A function reads the port from a config file that the user writes. The port is not a number. What should it do?"
+  options={[
+    { text: 'Panic, the config is wrong', why: 'A wrong config is not a bug in your program. The person who wrote it should get a message and a chance to fix it.' },
+    { text: 'Return a Result with an error', right: true, why: 'The file comes from outside. A correct program must expect it to be wrong sometimes, so the failure is a value the caller handles.' },
+    { text: 'Use port 0 and go on', why: 'A made-up value hides the problem. The program then fails later, in a place that is harder to understand.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose where the failure comes from." />
+
+## The rule
+
+<Rule>
+Return a `Result` when a correct program can still meet the failure. Panic when only a bug can cause it.
+</Rule>
+
+## The question to ask
+
+Ask: "If this fails, whose mistake is it?"
+
+- The **world**: a person, a file, the network. Return a `Result`. These fail in correct programs every day.
+- **Your code**: a value that your own program made is wrong, and the code cannot go on in a sensible way. Panic. A panic with a clear message is the fastest way to find the bug.
+
+A **contract** is what a function says it needs: "a percent from 0 to 100", "a list that is not empty". It belongs in the documentation. A caller who breaks it has a bug, so the function may panic. The standard library does this too: the documentation of `Vec::remove` says it panics when the index is out of range.
+
+## expect over unwrap
+
+When you do panic on an `Err` or a `None`, prefer `expect` to `unwrap`. Its message says why you thought it could not fail:
+
+```rust
+let home: IpAddr = "127.0.0.1".parse().expect("a fixed address is valid");
+```
+
+The standard library advises writing the message as what you expected, not as what went wrong. If it ever panics, the message tells the reader which assumption broke.
+
+## Break it
+
+Call the constructor from the drawing with a value outside the contract:
+
+```rust
+let q = Percent::new(140);
+```
+
+```text
+thread 'main' (138108) panicked at main.rs:6:13:
+a percent must be 0 to 100, got 140
+```
+
+The message names the rule and the wrong value. The line points into `new`. A backtrace, with `RUST_BACKTRACE=1`, shows the caller that passed 140: that is where the bug is.
+
+## Change it
+
+Some programs read a percent from a person. Then 140 is not a bug, it is bad input. Add a second constructor next to `new` that returns a `Result`:
+
+```rust
+fn try_new(n: u8) -> Result<Percent, String> {
+    if n > 100 {
+        return Err(format!("{n} is more than 100"));
+    }
+    Ok(Percent(n))
+}
+```
+
+The standard library uses the same pattern: a function that panics, and a `try_` or `checked_` form that returns a `Result` or an `Option`.
+
+## Check
+
+<Ask
+  final
+  ask={'Your program makes a list of three items, then calls list.first().expect("the list has three items"). Is the expect right?'}
+  options={[
+    { text: 'Yes. Only a bug in your own code could make the list empty', right: true, why: 'The list comes from your program, not the world. If it is ever empty, the program text is wrong, and the message says what you assumed.' },
+    { text: 'No. Every Option must be handled with a match', why: 'A match would need an arm for a case that cannot happen in a correct program. expect states the assumption and stops loudly if it is wrong.' },
+    { text: 'No. expect is only allowed in tests', why: 'expect is fine wherever a failure would be a bug. In tests, unwrap is common too.' },
+  ]}
+/>
