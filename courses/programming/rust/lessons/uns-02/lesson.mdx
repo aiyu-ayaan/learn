@@ -1,0 +1,114 @@
+---
+title: Raw pointers
+question: "How do raw pointers differ from references, and why is creating them safe?"
+description: "Rust raw pointers *const T and *mut T, raw borrow operators &raw, and why dereferencing needs unsafe."
+map:
+  - idea: "Two raw pointer types"
+    points: ["`*const T` for reads, `*mut T` for reads and writes", "8 bytes for sized types, 16 bytes for slices"]
+  - idea: "Creating is safe"
+    points: ["`&raw const x`, `&raw mut x`, or `as_mut_ptr()`", "Can alias, be null, or dangle"]
+  - idea: "Dereferencing is unsafe"
+    points: ["`*p` requires an `unsafe` block", "Caller guarantees valid, aligned, initialised memory"]
+  - idea: "Why &raw matters"
+    points: ["Builds a pointer directly without creating `&T` or `&mut T`", "Avoids intermediate reference rules"]
+sources:
+  - { title: "Raw pointers (The Rust Reference)", url: "https://doc.rust-lang.org/reference/types/pointer.html" }
+  - { title: "Raw borrow operators (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/operator-expr.html#raw-borrow-operators" }
+  - { title: "Primitive type pointer (std)", url: "https://doc.rust-lang.org/std/primitive.pointer.html" }
+  - { title: "Unsafe Rust (The Rust Programming Language)", url: "https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+References (`&T` and `&mut T`) forbid having a reader and a writer to the same value at once, and require their target to be non-null, aligned, and initialised. Low-level code often needs an address without those promises — for example, two pointers into the same allocation, or a pointer to a field that is not initialised yet.
+
+```rust
+fn main() {
+    let mut score = 10;
+    let r_mut = &raw mut score;
+    let r_const: *const i32 = r_mut;
+    unsafe {
+        *r_mut = 25;
+        println!("{} {}", *r_const, *r_mut);
+    }
+}
+```
+
+`*const i32` and `*mut i32` are **raw pointers**. Notice that lines 3 and 4 create both a mutable and an immutable raw pointer to `score` *outside* any `unsafe` block, and both stay live at the same time.
+
+## Predict
+
+<Ask
+  ask="Which line in the program above actually needs the unsafe block?"
+  options={[
+    { text: "Line 3, where &raw mut score creates a mutable raw pointer", why: "Creating a raw pointer never reads or writes memory, so Rust allows it in safe code." },
+    { text: "Line 4, where both *mut i32 and *const i32 point at score at the same time", why: "Raw pointers are allowed to alias in safe code. No unsafe block is needed to hold both addresses." },
+    { text: "Lines 6 and 7, where *r_mut and *r_const dereference the pointers", right: true, why: "Creating a raw pointer cannot cause harm on its own. Dereferencing it reads or writes memory, so that is the unsafe step." },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Raw pointers on stack and heap" choose="Choose a program" focus={2} plain />
+
+## The rule
+
+<Rule>
+Creating a **raw pointer** (`*const T` or `*mut T`) is safe, even if it aliases, is null, or points at freed memory. Dereferencing it with `*p` requires `unsafe` because you must guarantee it points to valid, aligned, initialised memory.
+</Rule>
+
+## Raw borrow operators and pointer size
+
+A **raw borrow operator**, `&raw const place` or `&raw mut place`, takes the address of a place directly without creating an intermediate `&T` or `&mut T` reference. That matters whenever creating a reference would itself be undefined behaviour — for example, on an unaligned field of a packed struct (`uns-05`) or uninitialised memory (`uns-07`).
+
+In memory, a raw pointer to a sized type such as `*const i32` or `*mut i32` is 8 bytes on a 64-bit machine (a single address). A raw pointer to an unsized type such as `*const [i32]` is 16 bytes (address plus length, like a slice reference in `ptr-10`). Unlike references, raw pointers do not run `Drop`, do not track lifetimes, and are not guaranteed to be non-null: `std::ptr::null::<i32>()` is valid to create in safe code.
+
+## Break it
+
+Try reading through `p` without an `unsafe` block:
+
+```rust
+fn main() {
+    let score = 10;
+    let p = &raw const score;
+    println!("{}", *p);
+}
+```
+
+`rustc` stops at the `*p`:
+
+```text
+error[E0133]: dereference of raw pointer is unsafe and requires unsafe block
+ --> main.rs:4:20
+  |
+4 |     println!("{}", *p);
+  |                    ^^ dereference of raw pointer
+  |
+  = note: raw pointers may be null, dangling or unaligned; they can violate aliasing rules and cause data races: all of these are undefined behavior
+```
+
+Read the note at the bottom: it lists every guarantee a raw pointer lacks. Because `p` could be null, dangling, or unaligned, the compiler refuses `*p` outside `unsafe`.
+
+## Change it
+
+Switch the trace above to **pointer arithmetic** and run it yourself, or replace `let p = &raw const score;` in the broken example with:
+
+```rust
+let p: *const i32 = std::ptr::null();
+println!("null? {}", p.is_null());
+```
+
+This compiles without `unsafe` and prints `null? true`. Inspecting a raw pointer's address or checking `is_null()` is safe; dereferencing a null pointer is undefined behaviour.
+
+## Check
+
+<Ask
+  final
+  ask="Why does Rust provide &raw const x instead of only letting you write &x as *const T?"
+  options={[
+    { text: "&x first creates a safe reference, which requires aligned, initialised memory and obeying borrow rules; &raw const skips that step", right: true, why: "Creating an invalid &T is immediate undefined behaviour, even if you convert it to *const T on the same line. &raw const takes the address directly." },
+    { text: "&raw const returns a smaller pointer than &x as *const T", why: "Both produce the same *const T type with the exact same size (8 bytes for a sized T)." },
+    { text: "&raw const lets you dereference the pointer without an unsafe block", why: "Dereferencing any raw pointer still requires unsafe, no matter how it was created." },
+  ]}
+/>

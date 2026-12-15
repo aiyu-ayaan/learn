@@ -1,0 +1,139 @@
+---
+title: Unions and transmute
+question: "How do unions and std::mem::transmute reinterpret raw bytes, and when should you use safe methods instead?"
+description: "Reinterpreting bytes in Rust with unions, mem::transmute, and safe to_bits or to_ne_bytes methods."
+map:
+  - idea: "Unions"
+    points: ["All fields share the same bytes with no tag", "Reading a field is `unsafe`; non-`Copy` needs `ManuallyDrop`"]
+  - idea: "mem::transmute"
+    points: ["Reinterprets bits between two same-sized types", "Checks size at compile time (`E0512`), not bit validity"]
+  - idea: "Uninitialised bytes"
+    points: ["Writing a smaller union field leaves other bytes uninit", "Reading them as a larger field is UB"]
+  - idea: "Prefer safe methods"
+    points: ["`f32::to_bits`, `to_ne_bytes`, `from_ne_bytes` need no `unsafe`", "`rustc` warns on `unnecessary_transmutes`"]
+sources:
+  - { title: "Unions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/unions.html" }
+  - { title: "std::mem::transmute (std)", url: "https://doc.rust-lang.org/std/mem/fn.transmute.html" }
+  - { title: "Transmutes (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/transmutes.html" }
+  - { title: "f32::to_bits (std)", url: "https://doc.rust-lang.org/std/primitive.f32.html#method.to_bits" }
+  - { title: "u32::to_ne_bytes (std)", url: "https://doc.rust-lang.org/std/primitive.u32.html#method.to_ne_bytes" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Suppose you want to see the 32-bit IEEE 754 bit pattern of `1.0_f32` (`0x3f800000`) or inspect its four bytes. Unlike an `enum` (which stores a hidden tag to remember its active variant, `typ-05`), a **`union`** stores every field at the exact same address with no tag, and **`std::mem::transmute`** reinterprets the bits of one value as another type of the same size:
+
+```rust
+use std::mem::{size_of, transmute};
+
+union FloatBits {
+    f: f32,
+    bits: u32,
+}
+
+fn main() {
+    let u = FloatBits { f: 1.0 };
+    let from_union = unsafe { u.bits };
+    let from_transmute: u32 = unsafe { transmute(1.0_f32) };
+    let from_safe = 1.0_f32.to_bits();
+
+    println!("size = {}", size_of::<FloatBits>());
+    println!("0x{from_union:08x} 0x{from_transmute:08x} 0x{from_safe:08x}");
+}
+```
+
+All three produce `0x3f800000`, and `size_of::<FloatBits>()` is `4` bytes. Yet on `rustc 1.100.1`, one of those lines prints a compiler warning telling you not to write it that way.
+
+## Predict
+
+<Ask
+  ask="Why does reading u.bits from a union require an unsafe block, while writing FloatBits { f: 1.0 } does not?"
+  options={[
+    { text: "Because unions always live on the heap, so reading them dereferences a raw pointer", why: "A union lives inline wherever you put it (here 4 bytes on the stack), with no heap allocation." },
+    { text: "Because u32 has stricter alignment than f32", why: "Both f32 and u32 have size 4 and alignment 4. Alignment is not why union reads are unsafe." },
+    { text: "Because a union has no tag recording which field was written, so reading a field might observe invalid or uninitialised bytes", right: true, why: "Writing overwrites the bytes safely, but reading asks Rust to interpret those bytes as a chosen type without any tag check." },
+  ]}
+/>
+
+## Watch it run
+
+Compare safe byte methods, `union`, `mem::transmute`, compile-time rejections, and a Miri (nightly only) check on a partially written union:
+
+<Cases client:visible cases={cases} label="Choose a way to reinterpret bytes." result="Compiler or program output" />
+
+## The rule
+
+<Rule>
+A **`union`** overlays its fields in the same bytes with no tag (making field reads `unsafe`), and **`std::mem::transmute`** reinterprets a value's bits as another same-sized type without checking validity. Reach for safe methods like `to_bits`, `to_ne_bytes`, and `from_ne_bytes` first, and reserve `union` and `transmute` for FFI or low-level code where no safe conversion exists.
+</Rule>
+
+## What the compiler checks — and what it cannot
+
+Both tools have strict limits:
+
+- **`transmute` checks size, not validity.** Calling `transmute::<u32, u64>(1)` fails at compile time (`E0512`), because 32 bits cannot become 64 bits. Calling `transmute::<u8, bool>(2)` compiles because both are 1 byte, yet causes immediate undefined behaviour (`uns-04`).
+- **Rust warns on unnecessary transmutes.** When you compile `unsafe { transmute::<f32, u32>(1.0) }` or `unsafe { transmute::<[u8; 4], f32>(bytes) }` with `rustc 1.100.1`, the default `unnecessary_transmutes` lint recommends `f32::to_bits` and `f32::from_ne_bytes` (or `from_le_bytes` / `from_be_bytes` for an explicit byte order).
+- **Unions forbid automatic `Drop`.** Because a union has no tag, Rust cannot tell which field to drop when the union leaves scope. Every field must implement `Copy` or be wrapped in `ManuallyDrop<T>` (`uns-10`); otherwise `rustc` rejects the definition with `E0740`.
+- **Smaller writes leave uninitialised bytes.** In a union with `byte: u8` and `word: u32`, writing `byte: 7` only initialises byte 0. Reading `u.word` reads three uninitialised bytes — undefined behaviour, as Miri (nightly only) reports in the last case above.
+
+## Break it
+
+Try transmuting between two types of different sizes:
+
+```rust
+use std::mem::transmute;
+
+fn main() {
+    let x: u64 = unsafe { transmute(1_u32) };
+    println!("{x}");
+}
+```
+
+The compiler refuses before running anything:
+
+```text
+error[E0512]: cannot transmute between types of different sizes, or dependently-sized types
+ --> main.rs:4:27
+  |
+4 |     let x: u64 = unsafe { transmute(1_u32) };
+  |                           ^^^^^^^^^
+  |
+  = note: source type: `u32` (32 bits)
+  = note: target type: `u64` (64 bits)
+```
+
+Read the two `note:` lines: `transmute` never converts or zero-extends a number; it requires identical bit widths. Use `u64::from(1_u32)` instead.
+
+## Change it
+
+Replace the `union` and `transmute` lines in the opening program with safe byte methods:
+
+```rust
+fn main() {
+    let x = 1.0_f32;
+    let bits = x.to_bits();
+    let bytes = x.to_ne_bytes();
+    let back = f32::from_ne_bytes(bytes);
+    println!("0x{bits:08x} {bytes:?} {back}");
+}
+```
+
+On little-endian x86-64, this compiles with zero `unsafe` and zero warnings, and prints:
+
+```text
+0x3f800000 [0, 0, 128, 63] 1
+```
+
+## Check
+
+<Ask
+  final
+  ask="You need to turn a [u8; 4] packet header (big-endian on the wire) into a u32. Which approach is best?"
+  options={[
+    { text: "unsafe { std::mem::transmute::<[u8; 4], u32>(bytes) }, because it is faster", why: "transmute uses the host machine's native byte order (little-endian on x86-64), giving the wrong number for big-endian data, and rustc warns unnecessary_transmutes." },
+    { text: "u32::from_be_bytes(bytes), which needs no unsafe and handles big-endian byte order on every CPU", right: true, why: "from_be_bytes is safe, documents the wire byte order explicitly, and compiles to the same single load/byte-swap instruction." },
+    { text: "A union { bytes: [u8; 4], num: u32 }, because reading a union is endian-independent", why: "A union reads the raw bytes in host native endianness too, requires unsafe, and still gives the wrong result on little-endian CPUs." },
+  ]}
+/>

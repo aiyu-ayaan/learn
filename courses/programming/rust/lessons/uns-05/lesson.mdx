@@ -1,0 +1,161 @@
+---
+title: Memory layout
+question: "Why does the same struct take 8 bytes in default Rust, 12 in repr(C), and 6 when packed?"
+description: "Rust struct size, alignment, padding, offset_of!, and repr(Rust), repr(C), packed and transparent."
+map:
+  - idea: "Size and alignment"
+    points: ["Every type has a `size_of` and power-of-two `align_of`", "Size is always a multiple of alignment"]
+  - idea: "Padding"
+    points: ["Inserted so each field starts on its own alignment", "Trailing padding keeps array elements aligned"]
+  - idea: "Default repr(Rust)"
+    points: ["Compiler may reorder fields to shrink padding", "Layout is not guaranteed across builds"]
+  - idea: "Explicit repr"
+    points: ["`repr(C)` fixes field order for FFI", "`repr(packed)` removes padding; `repr(transparent)` matches inner ABI"]
+sources:
+  - { title: "Type layout (The Rust Reference)", url: "https://doc.rust-lang.org/reference/type-layout.html" }
+  - { title: "std::mem::offset_of (std)", url: "https://doc.rust-lang.org/std/mem/macro.offset_of.html" }
+  - { title: "std::mem::size_of (std)", url: "https://doc.rust-lang.org/std/mem/fn.size_of.html" }
+---
+import LayoutSim from './LayoutSim.svelte';
+
+## Problem
+
+A `u8` takes 1 byte and a `u32` takes 4 bytes, so `{ a: u8, b: u32, c: u8 }` holds 6 bytes of data. Yet `size_of` gives a different answer depending on the struct's **`repr`** attribute:
+
+```rust
+use std::mem::{align_of, offset_of, size_of};
+
+struct DefaultLayout {
+    a: u8,
+    b: u32,
+    c: u8,
+}
+
+#[repr(C)]
+struct CLayout {
+    a: u8,
+    b: u32,
+    c: u8,
+}
+
+fn main() {
+    println!(
+        "DefaultLayout: size={}, align={}, offsets=({}, {}, {})",
+        size_of::<DefaultLayout>(),
+        align_of::<DefaultLayout>(),
+        offset_of!(DefaultLayout, a),
+        offset_of!(DefaultLayout, b),
+        offset_of!(DefaultLayout, c),
+    );
+    println!(
+        "CLayout:       size={}, align={}, offsets=({}, {}, {})",
+        size_of::<CLayout>(),
+        align_of::<CLayout>(),
+        offset_of!(CLayout, a),
+        offset_of!(CLayout, b),
+        offset_of!(CLayout, c),
+    );
+}
+```
+
+Both structs have the exact same three fields in the exact same order in source code.
+
+## Predict
+
+<Ask
+  ask="What sizes do DefaultLayout and CLayout report on 64-bit Linux?"
+  options={[
+    { text: "DefaultLayout is 8 bytes (reordered), and CLayout is 12 bytes (field order fixed)", right: true, why: "rustc reordered DefaultLayout to put b: u32 at offset 0 (size 8), while #[repr(C)] kept a, b, c in written order and inserted 6 bytes of padding (size 12)." },
+    { text: "Both are 6 bytes, because 1 + 4 + 1 = 6", why: "A u32 requires 4-byte alignment, so it cannot start at offset 1 without #[repr(packed)], and the struct size must be a multiple of its 4-byte alignment." },
+    { text: "Both are 12 bytes, because Rust always lays out struct fields in written order", why: "Only #[repr(C)] guarantees written field order. Default repr(Rust) lets the compiler reorder fields to reduce padding." },
+  ]}
+/>
+
+## Watch it run
+
+<LayoutSim client:visible />
+
+## The rule
+
+<Rule>
+Every type has a **size** and a power-of-two **alignment**, and its size is always a multiple of its alignment; the compiler inserts **padding** bytes between or after fields to maintain that rule. Use `#[repr(C)]` when layout order must match C, `#[repr(packed)]` to remove padding at the cost of alignment, and `#[repr(transparent)]` for a single-field wrapper that shares its inner type's ABI.
+</Rule>
+
+## How the four representations differ
+
+You can inspect any type's real layout with `std::mem::size_of`, `std::mem::align_of`, and `std::mem::offset_of!`. On `rustc 1.100.1`, our five layouts measure as:
+
+```text
+DefaultLayout: size=8, align=4, offsets=(4, 0, 5)
+CLayout:       size=12, align=4, offsets=(0, 4, 8)
+CReordered:    size=8, align=4, offsets=(0, 4, 5)
+PackedLayout:  size=6, align=1, offsets=(0, 1, 5)
+Meters (u32):  size=4, align=4, offset=0
+```
+
+- **`repr(Rust)`** (the default) makes no promises about field order, so the compiler is free to place `b` at offset `0` before `a` (`4`) and `c` (`5`). Never rely on default layout when talking to C or reading raw bytes.
+- **`repr(C)`** places fields in source order using C's alignment rules: `a` at `0`, three padding bytes so `b` starts at `4`, `c` at `8`, and three trailing padding bytes so `[CLayout; 2]` keeps the second element aligned to `4`.
+- **`repr(C, packed)`** (or `repr(packed)`) lowers the struct's alignment to `1` and removes all padding, shrinking the struct to `6` bytes.
+- **`repr(transparent)`** works on a struct with one non-zero-sized field (plus any number of zero-sized fields like `PhantomData<u8>`) and guarantees the wrapper has the exact same layout and function-call ABI as that inner field.
+
+## Break it
+
+Try borrowing a field of a packed struct:
+
+```rust
+#[repr(C, packed)]
+struct PackedLayout {
+    a: u8,
+    b: u32,
+    c: u8,
+}
+
+fn main() {
+    let p = PackedLayout { a: 1, b: 42, c: 2 };
+    let r = &p.b;
+    println!("{r}");
+}
+```
+
+The compiler refuses to create `&p.b`:
+
+```text
+error[E0793]: reference to field of packed struct is unaligned
+  --> main.rs:10:13
+   |
+10 |     let r = &p.b;
+   |             ^^^^
+   |
+   = note: this struct is 1-byte aligned, but the type of this field may require higher alignment
+   = note: creating a misaligned reference is undefined behavior (even if that reference is never dereferenced)
+   = help: copy the field contents to a local variable, or replace the reference with a raw pointer and use `read_unaligned`/`write_unaligned` (loads and stores via `*p` must be properly aligned even when using raw pointers)
+```
+
+Read the second note carefully: creating a misaligned `&u32` is undefined behaviour even if you never read through it. Copy the value out into a local variable instead (`let val = p.b; println!("{val}");`), which compiles cleanly and prints `42`.
+
+## Change it
+
+In `CLayout`, move `b: u32` above `a: u8` and `c: u8` while keeping `#[repr(C)]`:
+
+```rust
+#[repr(C)]
+struct CReordered {
+    b: u32,
+    a: u8,
+    c: u8,
+}
+```
+
+Re-run `size_of::<CReordered>()`. Even under `#[repr(C)]`, placing larger-alignment fields first cuts the size from `12` bytes to `8` bytes (`offsets=(0, 4, 5)`).
+
+## Check
+
+<Ask
+  final
+  ask="You wrap a u32 in a newtype struct Meters(u32) to pass it across an extern 'C' boundary with the same ABI as a C uint32_t. Which attribute guarantees that?"
+  options={[
+    { text: "None: a single-field Rust struct always has the same ABI as its inner field", why: "Default repr(Rust) does not guarantee the same function-call ABI as the inner type across FFI." },
+    { text: "#[repr(packed)], because it removes padding around the u32", why: "packed drops alignment to 1, which changes the alignment from 4 to 1 and breaks matching C's uint32_t alignment." },
+    { text: "#[repr(transparent)], which guarantees the same layout and ABI as the single non-zero-sized field", right: true, why: "The Rust Reference specifies that #[repr(transparent)] gives a single-field wrapper the exact layout and ABI of its wrapped type." },
+  ]}
+/>
