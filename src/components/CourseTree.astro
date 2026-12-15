@@ -1,28 +1,10 @@
 ---
-/** Every section and lesson of a course in one tree. It is large, so the reader can zoom and move it. */
+/** Every section and lesson of a course in one tree that grows to the right. It is large, so the reader can zoom and move it. */
 import Code from './Code.astro';
 import Icon from './Icon.svelte';
-import { placeTree, ROW } from '../lib/tree';
 import type { Course } from '../lib/courses';
 interface Props { course: Course }
 const { course } = Astro.props;
-const { height, branches } = placeTree(course.sections.map((s) => s.lessons.length));
-const SECTION = 250, LESSON = 350, LINK = 70, CENTRE = 180;
-const width = CENTRE + 2 * (LINK + SECTION + LINK + LESSON);
-const middle = width / 2;
-const curve = (x1: number, y1: number, x2: number, y2: number) => `M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`;
-const sections = course.sections.map((section, i) => {
-  const { side, y, rows } = branches[i];
-  const sign = side === 'right' ? 1 : -1;
-  const near = middle + sign * (CENTRE / 2 + LINK);
-  const far = near + sign * SECTION;
-  return {
-    section, side, y, rows, i,
-    left: Math.min(near, far),
-    lessons: side === 'right' ? far + LINK : 0,
-    paths: [curve(middle + sign * (CENTRE / 2), height / 2, near, y), ...rows.map((row) => curve(far, y, far + sign * (LINK - 8), row))],
-  };
-});
 ---
 <div class="tools" role="group" aria-label="Size of the tree">
   <button type="button" data-zoom="out" aria-label="Smaller">−</button>
@@ -33,18 +15,15 @@ const sections = course.sections.map((section, i) => {
 </div>
 <!-- The keyboard can scroll this area, so it takes focus. -->
 <div class="view" data-tree tabindex="0" role="region" aria-label={`All lessons of ${course.data.title}. Scroll to move.`}>
-  <div class="tree" style={`width:${width}px;height:${height}px`}>
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-      {sections.map(({ paths, i }) => <g style={`--i:${i}`}>{paths.map((d) => <path d={d} pathLength="1" />)}</g>)}
-    </svg>
-    <p class="centre" style={`left:${middle - CENTRE / 2}px;top:${height / 2}px;width:${CENTRE}px`}>{course.data.title}</p>
-    <ul>
-      {sections.map(({ section, side, y, rows, left, lessons, i }) => (
-        <li class={side} style={`--i:${i}`}>
-          <a class="section" href={`#map-${section.number}`} style={`left:${left}px;top:${y}px;width:${SECTION}px`}>{section.number}. {section.title}</a>
-          <ul>
-            {section.lessons.map((lesson, n) => (
-              <li class="lesson" style={`left:${lessons}px;top:${rows[n]}px;width:${LESSON}px;height:${ROW}px`}>
+  <div class="tree">
+    <p class="centre">{course.data.title}</p>
+    <ul class="sections">
+      {course.sections.map((section, i) => (
+        <li style={`--i:${i}`}>
+          <a class="section" href={`#map-${section.number}`}>{section.number}. {section.title}</a>
+          <ul class="lessons">
+            {section.lessons.map((lesson) => (
+              <li class="lesson">
                 {course.ready.has(lesson.id)
                   ? <a href={`/${course.slug}/${lesson.id}`}><Code text={lesson.title} /></a>
                   : <span><Code text={lesson.title} /><span class="sr"> (not written yet)</span></span>}
@@ -65,16 +44,27 @@ const sections = course.sections.map((section, i) => {
   output { min-width: 3.6rem; text-align: center; font-variant-numeric: tabular-nums; }
   .view { overflow: auto; height: min(80dvh, 62rem); border-block: 1px solid var(--line); background: var(--code-bg); cursor: grab; }
   .view:global([data-dragging]) { cursor: grabbing; user-select: none; }
-  .tree { position: relative; margin: 2rem auto; }
-  svg { position: absolute; inset: 0; }
-  path { fill: none; stroke: var(--off); stroke-width: 2; }
+  /* Left to right: course, sections, lessons. Every box is top-aligned, so each wire meets its box at --y. */
+  .tree { --y: 1.15rem; --stub: 3rem; --r: 0.9rem; --wire: 2px solid var(--course); display: flex; align-items: flex-start; width: max-content; margin-inline: auto; padding: 2rem; }
   ul { list-style: none; margin: 0; padding: 0; }
-  .centre, .section, .lesson { position: absolute; translate: 0 -50%; }
-  .centre { background: var(--course); color: var(--on-course); border-radius: var(--radius); padding: 1rem; font-size: 1.5rem; font-weight: 800; font-stretch: 115%; text-align: center; line-height: 1.1; }
-  .section { background: var(--raised); border-radius: var(--radius-s); padding: 0.55rem 0.9rem; font-weight: 680; line-height: 1.25; text-decoration: none; text-align: center; }
+  .centre, .section, .lesson > a, .lesson > span:first-child { box-sizing: border-box; min-height: calc(var(--y) * 2); border-radius: var(--radius-s); line-height: 1.3; }
+  .centre { flex: none; margin: 0; padding: 0.5rem 1.2rem; background: var(--course); color: var(--on-course); font-size: 1.15rem; font-weight: 800; font-stretch: 115%; white-space: nowrap; }
+  .sections > li { display: flex; align-items: flex-start; padding-bottom: 1.5rem; }
+  .sections > li:last-child { padding-bottom: 0; }
+  .section { flex: none; width: 15rem; padding: 0.5rem 0.9rem; border: 2px solid var(--course); background: var(--raised); font-weight: 680; text-decoration: none; }
   .section:hover { text-decoration: underline; }
-  .lesson { display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; color: var(--soft); }
-  .lesson a { color: var(--ink); font-weight: 600; text-decoration-color: var(--off); }
-  .left .lesson { flex-direction: row-reverse; }
-  .done { color: var(--good); display: inline-flex; }
+  .lesson { display: flex; align-items: flex-start; gap: 0.5rem; padding-bottom: 0.5rem; }
+  .lesson:last-child { padding-bottom: 0; }
+  .lesson > a, .lesson > span:first-child { display: block; max-width: 22rem; padding: 0.5rem 0.8rem; border: 1.5px solid var(--line); background: var(--page); color: var(--soft); }
+  .lesson > a { color: var(--ink); font-weight: 600; text-decoration: none; }
+  .lesson > a:hover { border-color: var(--soft); text-decoration: underline; text-decoration-color: var(--off); }
+  .done { color: var(--good); display: inline-flex; margin-top: calc(var(--y) - 8px); }
+  /* The wires. The first child takes a straight line from its parent, the rest curve off a rail that runs down. */
+  .sections > li, .lesson { position: relative; padding-left: var(--stub); }
+  .sections > li::before, .lesson::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; border-left: var(--wire); }
+  .sections > li:first-child::before, .lesson:first-child::before { top: var(--y); }
+  .sections > li:last-child::before, .lesson:last-child::before { bottom: auto; height: calc(var(--y) - var(--r)); }
+  .sections > li:only-child::before, .lesson:only-child::before { display: none; }
+  .sections > li::after, .lesson::after { content: ''; position: absolute; left: 0; top: calc(var(--y) - var(--r)); width: var(--stub); height: var(--r); border-left: var(--wire); border-bottom: var(--wire); border-bottom-left-radius: var(--r); }
+  .sections > li:first-child::after, .lesson:first-child::after { top: calc(var(--y) - 1px); height: 0; border-left: 0; border-radius: 0; border-bottom: 0; border-top: var(--wire); }
 </style>

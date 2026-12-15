@@ -106,9 +106,7 @@ body > header { view-transition-name: site-bar; }
   @keyframes grow-right { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
   @keyframes grow-left { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
   @keyframes arrive { from { opacity: 0; } }
-  [data-tree].drawn path { stroke-dasharray: 1; animation: draw 0.7s calc(var(--i) * 0.03s) ease-out both; }
   [data-tree].drawn .tree > ul > li { animation: arrive 0.35s calc(0.3s + var(--i) * 0.03s) ease-out both; }
-  @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }

@@ -27,11 +27,11 @@ function choose(all: boolean) {
   const fit = view.clientWidth / (tree(view).offsetWidth + 40);
   if (fit >= 0.6) {
     setZoom(view, Math.min(1, fit));
-    centre(view);
+    view.scrollTo(0, 0); // the tree is tall, so start at its top
   } else {
-    // Both sides would be too small to read on a phone, so it starts at the first section, on the right.
+    // The whole tree would be too small to read, so it starts at the top left: the course and its first section.
     setZoom(view, 0.6);
-    view.scrollTo(view.scrollWidth, 0);
+    view.scrollTo(0, 0);
   }
   view.classList.add('drawn');
 }
