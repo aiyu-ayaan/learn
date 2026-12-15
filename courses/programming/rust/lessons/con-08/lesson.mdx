@@ -1,0 +1,153 @@
+---
+title: Deadlock
+question: "Two threads each need two locks. Why does the program stop forever?"
+description: "Why Rust mutexes can deadlock across two threads or one thread, and how a fixed lock order prevents it."
+map:
+  - idea: Deadlock
+    points: ["Each thread holds a lock the other needs", "Safe Rust does not prevent it"]
+  - idea: Lock order
+    points: ["Every thread locks in the same order", "No cycle, no deadlock"]
+  - idea: One thread
+    points: ["Mutex is not re-entrant", "Locking it twice blocks forever"]
+  - idea: Avoid waiting
+    points: ["Drop guards early", "Use try_lock when waiting is wrong"]
+sources:
+  - { title: "Mutex (std::sync)", url: "https://doc.rust-lang.org/std/sync/struct.Mutex.html" }
+  - { title: "Mutex::lock (std::sync)", url: "https://doc.rust-lang.org/std/sync/struct.Mutex.html#method.lock" }
+  - { title: "Mutex::try_lock (std::sync)", url: "https://doc.rust-lang.org/std/sync/struct.Mutex.html#method.try_lock" }
+  - { title: "Shared-state concurrency (The Rust book)", url: "https://doc.rust-lang.org/book/ch16-03-shared-state.html" }
+---
+import Locks from './Locks.svelte';
+
+## Problem
+
+Two threads both need to update two shared values, `a` and `b`. Thread 1 locks `a` first and then `b`. Thread 2 locks `b` first and then `a`:
+
+```rust
+use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
+
+fn main() {
+    let a = Mutex::new(1);
+    let b = Mutex::new(2);
+
+    thread::scope(|s| {
+        s.spawn(|| {
+            let _ga = a.lock().unwrap();
+            thread::sleep(Duration::from_millis(50));
+            let _gb = b.lock().unwrap();
+            println!("t1 got both");
+        });
+        s.spawn(|| {
+            let _gb = b.lock().unwrap();
+            thread::sleep(Duration::from_millis(50));
+            let _ga = a.lock().unwrap();
+            println!("t2 got both");
+        });
+    });
+    println!("done");
+}
+```
+
+Every line is safe Rust, and `rustc 1.100.1` compiles it with no warnings.
+
+## Predict
+
+<Ask
+  ask="What happens when you run this program?"
+  options={[
+    { text: 'The compiler rejects it with a borrow error', why: 'Mutex enforces exclusion at run time, not compile time. Both scoped threads only borrow &Mutex<i32>, which the borrow checker allows.' },
+    { text: 'It prints nothing and never finishes', right: true, why: 'Thread 1 holds a and waits for b while Thread 2 holds b and waits for a. Neither thread can drop its guard, so both wait forever.' },
+    { text: 'One thread panics with a poisoned mutex', why: 'A mutex becomes poisoned only when a thread panics while holding its guard. Here neither thread panics; both sleep on the lock.' },
+  ]}
+/>
+
+## Watch it run
+
+Step both threads under each lock order to see when a cycle forms and why a single order breaks it.
+
+<Locks client:visible />
+
+## The rule
+
+<Rule>
+A **deadlock** happens when threads wait on each other in a cycle and none can make progress. Safe Rust prevents data races, not deadlocks; prevent cycles by taking locks in one fixed **lock order** everywhere and keeping each guard short-lived.
+</Rule>
+
+## Breaking the cycle
+
+The cycle above forms because Thread 1 asks for `a` then `b`, while Thread 2 asks for `b` then `a`. When both threads take `a` first, only one of them can enter the pair of locks at a time. The other thread waits for `a` while holding nothing, so the first thread can always grab `b`, finish its work, and drop both guards.
+
+Sometimes you cannot pick an order from variable names alone, such as transferring between two accounts `from` and `to`. Give each resource a unique order, such as an account ID, and lock the smaller ID first.
+
+You can also ask for a lock without blocking. `Mutex::try_lock` returns `Err(TryLockError::WouldBlock)` right away if the mutex is already held, instead of putting the thread to sleep.
+
+## Break it
+
+You do not even need a second thread to deadlock. Lock the same `Mutex` twice on one thread while the first guard is still in scope:
+
+```rust
+use std::sync::Mutex;
+
+fn main() {
+    let m = Mutex::new(10);
+    let _g1 = m.lock().unwrap();
+    println!("locked once");
+    let _g2 = m.lock().unwrap();
+    println!("locked twice");
+}
+```
+
+Run it with a two-second timeout:
+
+```text
+$ timeout 2 ./main
+locked once
+```
+
+`timeout` kills the process with exit code `124`, and `locked twice` never prints. Read it as: `std::sync::Mutex` is not re-entrant. The standard library documentation for `Mutex::lock` states that locking a mutex on a thread that already holds it will not return. Because `_g1` lives until the closing brace of `main`, the thread waits forever for itself to unlock `m`.
+
+Replace the second `lock()` with `println!("{:?}", m.try_lock());` and the program finishes immediately:
+
+```text
+locked once
+Err("WouldBlock")
+```
+
+To lock `m` again on the same thread, call `drop(_g1)` (or end its block) before the second `lock()`.
+
+## Change it
+
+In the opening program, swap the two `lock()` lines inside the second thread so both threads take `a` before `b`:
+
+```rust
+s.spawn(|| {
+    let _ga = a.lock().unwrap();
+    thread::sleep(Duration::from_millis(50));
+    let _gb = b.lock().unwrap();
+    println!("t2 got both");
+});
+```
+
+Run it again. Both threads finish and the program exits cleanly:
+
+```text
+t1 got both
+t2 got both
+done
+```
+
+Which thread prints first depends on scheduling, but neither can block the other forever.
+
+## Check
+
+<Ask
+  final
+  ask="Two threads call transfer(&a, &b) and transfer(&b, &a) at the same time, where each Account holds an id: u64 and a balance: Mutex<i64>. How should transfer lock both accounts?"
+  options={[
+    { text: 'Lock from.balance first, then to.balance', why: 'When one call passes (a, b) and another passes (b, a), the two threads lock in opposite orders and can deadlock.' },
+    { text: 'Call clone on both mutexes so each thread has its own', why: 'Mutex does not implement Clone, and copying the balance would break shared state instead of updating the same accounts.' },
+    { text: 'Lock the account with the smaller id first, then the larger id', right: true, why: 'Both transfer(&a, &b) and transfer(&b, &a) then acquire the two locks in the exact same order, so no wait cycle can form.' },
+  ]}
+/>

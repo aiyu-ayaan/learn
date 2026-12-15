@@ -6,13 +6,13 @@ Development was paused on 2026-12-15. This page says what exists, what was check
 
 | Course | Written | Planned | Complete | Level target (37.5%) |
 | --- | --- | --- | --- | --- |
-| Rust | 165 | 240 | sections 0 to 13 | reached |
+| Rust | 179 | 240 | sections 0 to 14 | reached |
 | Python | 33 | 112 | sections 1 to 4 | 42 |
 | JavaScript | 23 | 110 | sections 1 to 3 | 41 |
 | Go | 24 | 107 | sections 1 and 2 | 40 |
 | C++ | 24 | 113 | sections 1 and 2, and `cls-04` | 42 |
 | Java | 32 | 121 | sections 1 to 3 | 45 |
-| **All** | **301** | **803** | | |
+| **All** | **315** | **803** | | |
 
 The goal is to bring the other five courses to the same share as Rust. On 2026-12-15, 81 lessons were added toward it; 74 are still missing: Python 9, JavaScript 18, Go 16, C++ 18, Java 13. The lists are in issues #17 to #21. Sections 13 to 19 of Rust are another 85.
 
@@ -133,3 +133,15 @@ Browser check tip: the Chrome window ignores resizing here, so lessons are loade
 - Not checked: no learner has tested them yet.
 
 Next: section 14 `con-01` to `con-14` (issue #30).
+
+## 2026-12-16: Rust section 14
+
+- Section 14 `con-01` to `con-14` (issue #30). All programs ran with rustc 1.100.1 and cargo 1.100.1 (edition 2024). Crates and tools run: `rayon` 1.12.0 in `con-13`; `rustc` 1.102.0-nightly (2026-11-29) with `miri` 0.1.0 in `con-09` to contrast a safe race condition against an `unsafe` data race (explicitly noting that section 17 teaches `unsafe` and UB output is unreliable). `con-14` builds and runs a multithreaded web server (`ThreadPool`, `Worker`, `Drop` graceful shutdown) against loopback TCP requests.
+- Second-reader verification: a dedicated verifier independently re-ran programs, `Break it` errors, `Change it` edits, Miri/rayon/loopback checks, `con-02` traces, and all 49 source URLs (HTTP 200), catching and verifying 3 fixes in `con-01`, `con-03`, and `con-04` before integration.
+- New drawings and simulators (all nine visually inspected by eye in headless Chrome screenshots at 1440px and 390px): `con-01/Schedule.svelte`, `con-03/Channel.svelte`, `con-04/MutexSim.svelte`, `con-05/ArcSim.svelte`, `con-07/SendSync.svelte`, `con-08/Locks.svelte`, `con-10/Cas.svelte`, `con-11/Order.svelte`, `con-14/Pool.svelte` (plus `con-02/traces.ts` and `con-06`/`con-09`/`con-13` `cases.ts` with shared `Cases.svelte`).
+- Checked: `pnpm test` (19 pass, 0 fail), `pnpm lint:lessons rust` (0 errors, 0 warnings on `con-01` to `con-14`, 52 pre-existing warnings elsewhere), `pnpm verify:traces rust` (all ok, including `con-02` `[move into spawn]` and `[thread::scope]`), `pnpm build` (`astro check` 0 errors / 0 warnings / 0 hints; 329 pages).
+- Browser check: headless Google Chrome at 390 and 1440 pixels across all 14 lessons (`con-01` to `con-14`): 28/28 page checks passed, every `astro-island` hydrated, every interactive button/trace step and `<Ask>` option clicked, `<Ask final>` marked each lesson complete in `localStorage`, zero sideways scroll, zero console/runtime errors.
+- Clips: `C` clips listed in `outline.md` for `con-01`, `con-03`, `con-08`, and `con-11` were skipped.
+- Not checked: no learner has tested them yet.
+
+Next: section 15 `asy-01` to `asy-16` (issue #31).

@@ -1,0 +1,137 @@
+---
+title: Races
+question: "Safe Rust forbids data races. Why can a safe multithreaded program still lose updates?"
+description: "The difference between a data race (UB, prevented by safe Rust) and a race condition (a timing bug)."
+map:
+  - idea: Data race
+    points: ["Two threads, same memory, at least one write", "Unsynchronised access is undefined behaviour", "Impossible in safe Rust"]
+  - idea: Race condition
+    points: ["Output depends on thread timing", "Possible even with a Mutex"]
+  - idea: Fixing a race condition
+    points: ["Hold one lock across read and write", "Keep check and act together"]
+sources:
+  - { title: "Data Races and Race Conditions (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/races.html" }
+  - { title: "Behavior considered undefined (The Rust Reference)", url: "https://doc.rust-lang.org/reference/behavior-considered-undefined.html" }
+  - { title: "Miri (README)", url: "https://github.com/rust-lang/miri" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Two threads each add `1` to a shared counter `200` times, aiming for `400`. The counter sits inside a `Mutex`, so the program compiles in safe Rust:
+
+```rust
+use std::sync::Mutex;
+use std::thread;
+
+fn main() {
+    let count = Mutex::new(0_u32);
+    thread::scope(|s| {
+        for _ in 0..2 {
+            s.spawn(|| {
+                for _ in 0..200 {
+                    let current = *count.lock().unwrap();
+                    thread::yield_now();
+                    *count.lock().unwrap() = current + 1;
+                }
+            });
+        }
+    });
+    println!("{}", *count.lock().unwrap());
+}
+```
+
+## Predict
+
+<Ask
+  ask="You run this program three times with rustc 1.100.1. What do you expect to see?"
+  options={[
+    { text: 'A different number below 400 each time, such as 241, 250, 225', right: true, why: 'The lock drops after the read. The other thread can read the same value before either thread writes current + 1, so one update overwrites the other.' },
+    { text: '400 every time, because Mutex makes the counter thread-safe', why: 'Mutex prevents simultaneous access during each call, but it does not keep another thread from running between two separate lock() calls.' },
+    { text: 'Undefined behaviour, because two threads change the same counter', why: 'Every read and write holds the mutex, so every access is synchronised. The bug is a wrong total, not undefined behaviour.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a safe race condition, its fix, and an `unsafe` data race. Section 17 teaches `unsafe`; here it appears only to show what safe Rust refuses. Where the `unsafe` case shows numbers, that output is not reliable and proves nothing.
+
+<Cases client:visible cases={cases} label="Choose a case." result="Result" />
+
+## The rule
+
+<Rule>
+A **data race** is two or more threads accessing the same memory at once, with at least one write and at least one unsynchronised access; it is undefined behaviour, and safe Rust prevents it. A **race condition** is any bug whose result depends on thread timing, and safe Rust cannot prevent it for you.
+</Rule>
+
+## Why safe Rust stops one, not the other
+
+The Rustonomicon defines a data race with three conditions: two or more threads access the same location concurrently, at least one access is a write, and at least one access is unsynchronised. The Rust Reference lists data races as undefined behaviour. Safe Rust blocks all of them through ownership, borrowing (`&T` vs `&mut T`) and `Send` and `Sync` (con-07).
+
+A race condition is wider. In the opening program, every read and write is synchronised by `Mutex`, so Miri reports zero undefined behaviour and prints `272`. Yet the timing between the first `lock()` and the second `lock()` decides how many updates disappear. To fix a race condition, keep the whole read-modify-write step inside one lock guard, or use an atomic read-modify-write operation (con-10).
+
+## Break it
+
+Remove the `Mutex` and try to let two scoped threads mutate `count` directly in safe Rust:
+
+```rust
+use std::thread;
+
+fn main() {
+    let mut count = 0_u32;
+    thread::scope(|s| {
+        s.spawn(|| count += 1);
+        s.spawn(|| count += 1);
+    });
+    println!("{count}");
+}
+```
+
+```text
+error[E0499]: cannot borrow `count` as mutable more than once at a time
+ --> main.rs:7:17
+  |
+5 |     thread::scope(|s| {
+  |                    - has type `&'1 Scope<'1, '_>`
+6 |         s.spawn(|| count += 1);
+  |         ----------------------
+  |         |       |  |
+  |         |       |  first borrow occurs due to use of `count` in closure
+  |         |       first mutable borrow occurs here
+  |         argument requires that `count` is borrowed for `'1`
+7 |         s.spawn(|| count += 1);
+  |                 ^^ ----- second borrow occurs due to use of `count` in closure
+  |                 |
+  |                 second mutable borrow occurs here
+```
+
+Read it as: the first closure takes `&mut count` for the scope of the threads. Because `&mut` is exclusive (own-07), the second closure cannot borrow `count` at the same time. The borrow checker stops the data race before the program ever runs.
+
+## Change it
+
+In the opening program, replace the three lines inside the inner loop with one lock that covers both the read and the write:
+
+```rust
+for _ in 0..200 {
+    *count.lock().unwrap() += 1;
+}
+```
+
+Run it three times. Every run prints `400`:
+
+```text
+400
+```
+
+## Check
+
+<Ask
+  final
+  ask="Two threads share a Mutex<HashMap<String, i32>>. Each runs: if map.lock().unwrap().get(&key).is_none() { map.lock().unwrap().insert(key, 1); }. What kind of bug is this?"
+  options={[
+    { text: 'A data race, because two threads can insert into the map at the same time', why: 'Every access to the map holds the mutex guard, so no two threads touch the map memory concurrently.' },
+    { text: 'A deadlock, because the same thread calls lock() twice', why: 'The guard from the first lock() is a temporary that drops at the end of the condition, before the second lock() runs.' },
+    { text: 'A race condition, because both threads can see None and then both insert', right: true, why: 'The lock is released between checking and inserting. Safe Rust allows it, and the fix is to hold one guard and use the entry API.' },
+  ]}
+/>

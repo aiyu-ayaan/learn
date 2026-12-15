@@ -1,0 +1,185 @@
+---
+title: Threads
+question: "How do you run two loops at the same time, and wait for both to finish?"
+description: "Rust threads with std::thread::spawn, JoinHandle::join, and why two threads interleave in any order."
+map:
+  - idea: "`thread::spawn`"
+    points: ["Starts a new OS thread", "Returns a `JoinHandle<T>`"]
+  - idea: "`join()`"
+    points: ["Waits until the thread finishes", "Returns `Result<T, ...>` in case it panicked"]
+  - idea: "Interleaving"
+    points: ["The OS schedules each turn", "Output order can change every run"]
+  - idea: "Process exit"
+    points: ["When `main` returns, all threads stop", "Unjoined work may be cut short"]
+sources:
+  - { title: "Using Threads to Run Code Simultaneously (The Rust book)", url: "https://doc.rust-lang.org/book/ch16-01-threads.html" }
+  - { title: "Module std::thread", url: "https://doc.rust-lang.org/std/thread/index.html" }
+  - { title: "Function std::thread::spawn", url: "https://doc.rust-lang.org/std/thread/fn.spawn.html" }
+  - { title: "Struct std::thread::JoinHandle", url: "https://doc.rust-lang.org/std/thread/struct.JoinHandle.html" }
+---
+import Schedule from './Schedule.svelte';
+
+## Problem
+
+One thread runs one line after another. If your program needs to do two jobs at the same time, you can start a second **thread** with `std::thread::spawn`:
+
+```rust
+use std::thread;
+use std::time::Duration;
+
+fn main() {
+    thread::spawn(|| {
+        for i in 1..=5 {
+            println!("worker {i}");
+            thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    for i in 1..=3 {
+        println!("main {i}");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+```
+
+The spawned loop counts to 5, while `main` counts to 3.
+
+## Predict
+
+<Ask
+  ask="Does the program above always print worker 5 before exiting?"
+  options={[
+    { text: 'Yes: the process stays alive until every spawned thread returns', why: 'Rust uses operating-system threads. When main returns, the OS ends the whole process, even if other threads are still running.' },
+    { text: 'No: when main finishes its loop, the spawned thread may be stopped early', right: true, why: 'Without join, main does not wait for the worker. In a real run, worker stopped at 4 and never reached 5.' },
+    { text: 'Yes: the spawned closure finishes first, then main runs its loop', why: 'thread::spawn starts the new thread and returns right away. Both loops run at the same time.' },
+  ]}
+/>
+
+## Watch it run
+
+<Schedule client:visible />
+
+## The rule
+
+<Rule>
+`thread::spawn` starts a new operating-system thread and returns a **`JoinHandle`**. Call `handle.join()` to block the current thread until the spawned thread finishes and to collect its return value inside a `Result`.
+</Rule>
+
+## Interleaving and return values
+
+Two running threads share the processor cores under the operating system's scheduler. Their lines mix together — this is **interleaving** — and the exact order can change from run to run.
+
+To wait for the worker and receive what its closure returned, keep the `JoinHandle` and call `join()`:
+
+```rust
+use std::thread;
+use std::time::Duration;
+
+fn main() {
+    let handle = thread::spawn(|| {
+        for i in 1..=5 {
+            println!("worker {i}");
+            thread::sleep(Duration::from_millis(1));
+        }
+        42
+    });
+
+    for i in 1..=3 {
+        println!("main {i}");
+        thread::sleep(Duration::from_millis(1));
+    }
+
+    let answer = handle.join().unwrap();
+    println!("returned {answer}");
+}
+```
+
+In one real run, this printed:
+
+```text
+main 1
+worker 1
+main 2
+worker 2
+main 3
+worker 3
+worker 4
+worker 5
+returned 42
+```
+
+Notice that `join()` returns a `Result`. If the spawned thread panics, that panic does not crash `main` on its own; instead, `join()` returns `Err(...)`, and `main` decides whether to unwrap or recover:
+
+```rust
+let handle = thread::spawn(|| {
+    panic!("bad input");
+});
+
+match handle.join() {
+    Ok(()) => println!("worker finished"),
+    Err(_) => println!("worker panicked, main keeps running"),
+}
+```
+
+```text
+thread '<unnamed>' (347764) panicked at main.rs:5:9:
+bad input
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+worker panicked, main keeps running
+```
+
+## Break it
+
+Use the result of `handle.join()` directly as an integer:
+
+```rust
+use std::thread;
+
+fn main() {
+    let handle = thread::spawn(|| 42);
+    let total = handle.join() + 1;
+    println!("{total}");
+}
+```
+
+```text
+error[E0369]: cannot add `{integer}` to `Result<{integer}, Box<dyn Any + Send>>`
+   --> main.rs:5:31
+    |
+  5 |     let total = handle.join() + 1;
+    |                 ------------- ^ - {integer}
+    |                 |
+    |                 Result<{integer}, Box<dyn Any + Send>>
+```
+
+Read the type under `handle.join()`: `Result<{integer}, Box<dyn Any + Send>>`. Even when the closure returns a plain number, the thread could panic before returning it, so `join()` wraps the value in a `Result`. Unwrap or match it before adding `1`.
+
+## Change it
+
+In the loop example with `join`, move `let answer = handle.join().unwrap();` above `main`'s `for` loop. Now `main` blocks until `worker` prints all five lines, and only then runs its own loop:
+
+```text
+worker 1
+worker 2
+worker 3
+worker 4
+worker 5
+main 1
+main 2
+main 3
+returned 42
+```
+
+Where you place `join()` decides how long the two threads overlap.
+
+## Check
+
+<Ask
+  final
+  ask="You spawn two threads to compute parts A and B in parallel. Where should you call handle_a.join()?"
+  options={[
+    { text: 'Right after spawning A, before spawning B', why: 'Calling join before spawning B blocks main until A finishes, so B never runs at the same time as A.' },
+    { text: 'Nowhere: dropping handle_a waits for thread A automatically', why: 'Dropping a JoinHandle detaches the thread instead of waiting for it. main can exit before A finishes.' },
+    { text: 'After spawning both A and B, so both run before main waits', right: true, why: 'Spawning both threads first lets them run at the same time; joining both afterwards ensures both finish and returns their results.' },
+  ]}
+/>

@@ -1,0 +1,243 @@
+---
+title: "Project: multithreaded web server"
+question: "How do you serve requests concurrently with a fixed thread pool and shut down cleanly?"
+description: "Build a multithreaded Rust web server with a fixed ThreadPool, mpsc job queue, and Drop shutdown."
+map:
+  - idea: Thread pool
+    points: ["Fixed number of Worker threads", "Caps OS threads under load"]
+  - idea: Job channel
+    points: ["Arc<Mutex<mpsc::Receiver<Job>>>", "Release lock before running job()"]
+  - idea: Graceful shutdown
+    points: ["Drop sender first via Option::take", "Then join every worker thread"]
+sources:
+  - { title: "Building a Multithreaded Web Server (The Rust book)", url: "https://doc.rust-lang.org/book/ch21-00-final-project-a-web-server.html" }
+  - { title: "Turning Our Single-Threaded Server into a Multithreaded Server (The Rust book)", url: "https://doc.rust-lang.org/book/ch21-02-multithreaded.html" }
+  - { title: "Graceful Shutdown and Cleanup (The Rust book)", url: "https://doc.rust-lang.org/book/ch21-03-graceful-shutdown-and-cleanup.html" }
+  - { title: "TcpListener (std::net)", url: "https://doc.rust-lang.org/std/net/struct.TcpListener.html" }
+---
+import Pool from './Pool.svelte';
+
+## Problem
+
+A single-threaded `TcpListener` (io-07) handles one connection at a time: if one client requests a slow route, every other client waits behind it. Spawning a brand-new thread for every connection fixes that stall, yet a burst of thousands of requests could spawn thousands of OS threads and overwhelm the machine.
+
+Instead, you will build a **thread pool**: a fixed group of worker threads pulling jobs from one channel, paired with **graceful shutdown** so in-flight requests finish before the process exits. Every program and output below comes from real runs with `rustc 1.100.1`.
+
+## Step 1: handle HTTP requests
+
+Start with a handler that reads the first line of an HTTP/1.1 request and picks one of three responses: fast `GET /`, slow `GET /sleep` (300 ms), or `404 NOT FOUND`:
+
+```rust
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
+use std::thread;
+use std::time::Duration;
+
+fn handle_connection(mut stream: TcpStream) {
+    let reader = BufReader::new(&stream);
+    let request_line = reader.lines().next().unwrap().unwrap();
+
+    let (status, body) = match request_line.as_str() {
+        "GET / HTTP/1.1" => ("HTTP/1.1 200 OK", "hello\n"),
+        "GET /sleep HTTP/1.1" => {
+            thread::sleep(Duration::from_millis(300));
+            ("HTTP/1.1 200 OK", "awake\n")
+        }
+        _ => ("HTTP/1.1 404 NOT FOUND", "not found\n"),
+    };
+
+    let response = format!(
+        "{status}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(response.as_bytes()).unwrap();
+}
+```
+
+## Step 2: the ThreadPool and workers
+
+`mpsc::channel` (con-03) gives one `Sender` and one `Receiver`. Because multiple workers pull from the same `Receiver`, wrap it in `Arc<Mutex<mpsc::Receiver<Job>>>` (con-04, con-05). Each **job** is a heap-allocated closure that runs once on another thread: `Box<dyn FnOnce() + Send + 'static>`.
+
+```rust
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+pub struct ThreadPool {
+    workers: Vec<Worker>,
+    sender: Option<mpsc::Sender<Job>>,
+}
+
+struct Worker {
+    id: usize,
+    thread: thread::JoinHandle<()>,
+}
+
+impl ThreadPool {
+    pub fn new(size: usize) -> ThreadPool {
+        assert!(size > 0);
+        let (sender, receiver) = mpsc::channel::<Job>();
+        let receiver = Arc::new(Mutex::new(receiver));
+
+        let mut workers = Vec::with_capacity(size);
+        for id in 0..size {
+            workers.push(Worker::new(id, Arc::clone(&receiver)));
+        }
+
+        ThreadPool {
+            workers,
+            sender: Some(sender),
+        }
+    }
+
+    pub fn execute<F>(&self, f: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let job = Box::new(f);
+        self.sender.as_ref().unwrap().send(job).unwrap();
+    }
+}
+
+impl Worker {
+    fn new(id: usize, receiver: Arc<Mutex<mpsc::Receiver<Job>>>) -> Worker {
+        let thread = thread::spawn(move || loop {
+            let message = receiver.lock().unwrap().recv();
+            match message {
+                Ok(job) => {
+                    println!("Worker {id} got a job; executing.");
+                    job();
+                }
+                Err(_) => {
+                    println!("Worker {id} disconnected; shutting down.");
+                    break;
+                }
+            }
+        });
+        Worker { id, thread }
+    }
+}
+```
+
+Notice why `Worker::new` writes `let message = receiver.lock().unwrap().recv();` on its own line instead of `while let Ok(job) = receiver.lock().unwrap().recv()`. With `let`, the temporary `MutexGuard` drops at the semicolon (own-15), before `job()` runs. With `while let`, the temporary guard stays alive across the entire loop body, so the second worker blocks until the first job finishes—running a 200 ms job and an instant job in a `while let` loop printed:
+
+```text
+w0 start at 0 ms
+w0 start at 200 ms
+total 200 ms
+```
+
+Keeping `let message = ...;` on its own line releases the lock right after `recv()` returns, so other workers pull jobs concurrently.
+
+## Step 3: graceful shutdown with Drop
+
+When `ThreadPool` goes out of scope, you want every worker to finish its current job and exit cleanly rather than being killed mid-response. Implement `Drop` (ptr-03):
+
+```rust
+impl Drop for ThreadPool {
+    fn drop(&mut self) {
+        drop(self.sender.take());
+        for worker in self.workers.drain(..) {
+            println!("Shutting down worker {}", worker.id);
+            worker.thread.join().unwrap();
+        }
+    }
+}
+```
+
+The order inside `drop` prevents a shutdown deadlock (con-08):
+
+1. `drop(self.sender.take())` moves the `Sender` out of `Option` and drops it first, closing the channel. Any worker waiting in `recv()` now receives `Err(_)` and breaks out of its loop.
+2. `self.workers.drain(..)` takes ownership of each `Worker` so `worker.thread.join()` can wait for it to finish.
+
+If you omit `drop(self.sender.take())` and call `join()` while `self.sender` is still alive, the worker stays blocked in `recv()` waiting for a job while `main` stays blocked in `join()` waiting for the worker. Running that version under `timeout 2` printed `dropping pool...` and was killed with exit code `124`.
+
+## Step 4: watch the pool work
+
+Send `/sleep` and `/` together, finish jobs, and trigger `Drop` to see how the channel, workers, and shutdown interact.
+
+<Pool client:visible />
+
+## Step 5: test against real loopback requests
+
+Bind to `127.0.0.1:0` so the OS picks a free local port, accept 3 connections on a server thread with a 2-worker pool, and send `/sleep`, `/` and `/missing` from client code:
+
+```rust
+use std::net::{TcpListener, TcpStream};
+use std::time::{Duration, Instant};
+
+fn send_request(addr: std::net::SocketAddr, path: &str) -> String {
+    let mut stream = TcpStream::connect(addr).unwrap();
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut first = String::new();
+    reader.read_line(&mut first).unwrap();
+    first.trim_end().to_string()
+}
+
+fn main() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server = thread::spawn(move || {
+        let pool = ThreadPool::new(2);
+        for stream in listener.incoming().take(3) {
+            let stream = stream.unwrap();
+            pool.execute(|| handle_connection(stream));
+        }
+        println!("Shutting down.");
+    });
+
+    let start = Instant::now();
+    let slow = thread::spawn(move || {
+        let status = send_request(addr, "/sleep");
+        (status, start.elapsed().as_millis())
+    });
+    thread::sleep(Duration::from_millis(40));
+    let fast = send_request(addr, "/");
+    let fast_ms = start.elapsed().as_millis();
+    let missing = send_request(addr, "/missing");
+    let (slow_status, slow_ms) = slow.join().unwrap();
+
+    server.join().unwrap();
+    println!("fast /       -> {fast} (at {fast_ms} ms)");
+    println!("missing      -> {missing}");
+    println!("slow /sleep  -> {slow_status} (at {slow_ms} ms)");
+}
+```
+
+Output from a real run:
+
+```text
+Worker 0 got a job; executing.
+Worker 1 got a job; executing.
+Shutting down.
+Shutting down worker 0
+Worker 1 got a job; executing.
+Worker 1 disconnected; shutting down.
+Worker 0 disconnected; shutting down.
+Shutting down worker 1
+fast /       -> HTTP/1.1 200 OK (at 40 ms)
+missing      -> HTTP/1.1 404 NOT FOUND
+slow /sleep  -> HTTP/1.1 200 OK (at 300 ms)
+```
+
+`GET /` returned `200 OK` at `40 ms` while `GET /sleep` was still sleeping on Worker 0 until `300 ms`. After the third connection, `pool` dropped, both workers finished their work, saw the closed channel, and exited cleanly.
+
+## Go further
+
+- Replace `assert!(size > 0)` in `ThreadPool::new` with a `ThreadPool::build(size) -> Result<ThreadPool, PoolCreationError>` constructor (err-05).
+- Swap `mpsc::channel()` for a bounded `mpsc::sync_channel(bound)` (con-03) so the queue cannot grow without limit when requests arrive faster than workers finish them.
+
+## Check
+
+<Ask
+  final
+  ask="Why does ThreadPool store sender inside Option<mpsc::Sender<Job>> and call drop(self.sender.take()) before joining the workers in Drop?"
+  options={[
+    { text: 'Because mpsc::Sender cannot be dropped automatically when a struct ends', why: 'Rust drops every field automatically after Drop::drop finishes. The problem is timing: fields drop after Drop::drop, which is too late for join().' },
+    { text: 'So Drop can close the channel before calling join(); otherwise workers wait in recv() forever and shutdown deadlocks', right: true, why: 'Option::take lets Drop::drop drop the sender first, causing recv() to return Err(_) so every worker exits its loop and join() can complete.' },
+    { text: 'Because Option makes Sender implement Sync so workers can share it', why: 'Workers hold the Receiver, not the Sender. Only ThreadPool owns the Sender, and Option is there so take() can drop it early.' },
+  ]}
+/>

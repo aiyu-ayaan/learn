@@ -1,0 +1,194 @@
+---
+title: Channels
+question: "How can threads send values to each other without sharing mutable memory?"
+description: "Rust mpsc channels: sending values across threads, cloning senders for many producers, and sync_channel."
+map:
+  - idea: "`mpsc::channel`"
+    points: ["Returns `(Sender<T>, Receiver<T>)`", "Many producers, one consumer"]
+  - idea: "Ownership transfer"
+    points: ["`tx.send(v)` moves `v`", "Sender cannot touch `v` afterwards"]
+  - idea: "Closing"
+    points: ["`for msg in rx` ends when all senders drop", "`send` returns `Err` if receiver dropped"]
+  - idea: "`sync_channel(n)`"
+    points: ["Fixed buffer of `n` messages", "`send` blocks when full"]
+sources:
+  - { title: "Using Message Passing to Transfer Data Between Threads (The Rust book)", url: "https://doc.rust-lang.org/book/ch16-02-message-passing.html" }
+  - { title: "Module std::sync::mpsc", url: "https://doc.rust-lang.org/std/sync/mpsc/index.html" }
+  - { title: "Function std::sync::mpsc::sync_channel", url: "https://doc.rust-lang.org/std/sync/mpsc/fn.sync_channel.html" }
+---
+import Channel from './Channel.svelte';
+
+## Problem
+
+One thread produces values and another thread consumes them. Instead of both threads touching the same variable, you can hand values across a **channel**:
+
+```rust
+use std::sync::mpsc;
+use std::thread;
+
+fn main() {
+    let (tx, rx) = mpsc::channel();
+
+    thread::spawn(move || {
+        let msg = String::from("ready");
+        tx.send(msg).unwrap();
+    });
+
+    let received = rx.recv().unwrap();
+    println!("got: {received}");
+}
+```
+
+## Predict
+
+<Ask
+  ask={'Inside the spawned thread, you add println!("{msg}") right after tx.send(msg).unwrap(). What happens?'}
+  options={[
+    { text: 'Compile error: tx.send moved msg, so the sender can no longer read it', right: true, why: 'send takes its argument by value. Moving msg transfers ownership to the receiver, so two threads never touch the same String at once.' },
+    { text: 'Both threads print ready, because send clones msg', why: 'send never clones. Cloning would allocate a second String on the heap without asking.' },
+    { text: 'It compiles, and panics if the receiver drops msg first', why: 'Rust enforces ownership at compile time. There is no run-time race or panic to wait for.' },
+  ]}
+/>
+
+## Watch it run
+
+<Channel client:visible />
+
+## The rule
+
+<Rule>
+A **`std::sync::mpsc`** channel (multiple producer, single consumer) moves values from one or more `Sender` halves to one `Receiver`. Clone `tx` for extra producers, and use `sync_channel(bound)` when you want a fixed-size buffer that slows down fast senders.
+</Rule>
+
+## Many producers and bounded buffers
+
+`tx` can be cloned so several threads send into the same `rx`. Iterating with `for msg in rx` reads messages until every `Sender` is dropped:
+
+```rust
+use std::sync::mpsc;
+use std::thread;
+
+fn main() {
+    let (tx, rx) = mpsc::channel();
+    let tx2 = tx.clone();
+
+    thread::spawn(move || {
+        tx.send("from A").unwrap();
+    });
+
+    thread::spawn(move || {
+        tx2.send("from B").unwrap();
+    });
+
+    for msg in rx {
+        println!("{msg}");
+    }
+}
+```
+
+In one real run this printed:
+
+```text
+from A
+from B
+```
+
+Both `tx` and `tx2` were moved into the spawned threads and dropped when those threads finished, so `for msg in rx` exited cleanly. If you leave an unused `tx` alive in `main`, the loop waits forever.
+
+`mpsc::channel()` has an unbounded queue: a fast producer can fill memory if the consumer falls behind. A **bounded channel** created with `mpsc::sync_channel(2)` holds at most two messages. `send()` blocks when the buffer is full; `try_send()` returns an error instead:
+
+```rust
+use std::sync::mpsc;
+
+fn main() {
+    let (tx, rx) = mpsc::sync_channel(2);
+    println!("send 1: {:?}", tx.try_send("a"));
+    println!("send 2: {:?}", tx.try_send("b"));
+    println!("send 3: {:?}", tx.try_send("c"));
+    println!("recv 1: {:?}", rx.recv());
+    println!("send 3 again: {:?}", tx.try_send("c"));
+    drop(tx);
+    for msg in rx {
+        println!("drained: {msg}");
+    }
+}
+```
+
+```text
+send 1: Ok(())
+send 2: Ok(())
+send 3: Err(TrySendError::Full(..))
+recv 1: Ok("a")
+send 3 again: Ok(())
+drained: b
+drained: c
+```
+
+## Break it
+
+Try printing `msg` after sending it across the channel:
+
+```rust
+use std::sync::mpsc;
+use std::thread;
+
+fn main() {
+    let (tx, rx) = mpsc::channel();
+
+    thread::spawn(move || {
+        let msg = String::from("ready");
+        tx.send(msg).unwrap();
+        println!("sent: {msg}");
+    });
+
+    println!("got: {}", rx.recv().unwrap());
+}
+```
+
+```text
+error[E0382]: borrow of moved value: `msg`
+  --> main.rs:10:26
+   |
+ 8 |         let msg = String::from("ready");
+   |             --- move occurs because `msg` has type `String`, which does not implement the `Copy` trait
+ 9 |         tx.send(msg).unwrap();
+   |                 --- value moved here
+10 |         println!("sent: {msg}");
+   |                          ^^^ value borrowed here after move
+```
+
+Read line 9 and line 10 together: `tx.send(msg)` took ownership of `msg`, because once the value enters the channel, another thread may mutate or drop it at any moment.
+
+## Change it
+
+Drop the receiver before sending:
+
+```rust
+use std::sync::mpsc;
+
+fn main() {
+    let (tx, rx) = mpsc::channel::<String>();
+    drop(rx);
+    println!("{:?}", tx.send(String::from("ready")));
+}
+```
+
+The program compiles and prints:
+
+```text
+Err(SendError { .. })
+```
+
+Sending fails with `Err(SendError)` when no receiver is left, and hands your unsent value back inside the error.
+
+## Check
+
+<Ask
+  final
+  ask="You create let (tx, rx) = mpsc::channel(), spawn two workers using tx.clone(), and then run for msg in rx { ... } in main without dropping tx. What happens after both workers finish?"
+  options={[
+    { text: 'The loop ends as soon as both workers finish', why: 'The two cloned senders were dropped, but the original tx is still alive in main.' },
+    { text: 'The loop blocks forever waiting for another message', right: true, why: 'A channel closes only when every Sender is dropped. Because main still holds the original tx, rx waits for a message that will never come.' },
+    { text: 'The compiler stops with E0382 because tx was cloned', why: 'Cloning tx only borrows &tx; the original tx stays valid in main and keeps the channel open.' },
+  ]}
+/>

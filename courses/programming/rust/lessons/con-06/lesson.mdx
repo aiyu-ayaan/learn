@@ -1,0 +1,132 @@
+---
+title: Other locks
+question: "What should you use when a plain Mutex blocks readers, wastes CPU polling, or locks a value set only once?"
+description: "Rust sync primitives beyond Mutex: RwLock, Condvar, Barrier, OnceLock, and LazyLock with runnable examples."
+map:
+  - idea: "`RwLock<T>`"
+    points: ["Many `read()` guards at once", "One exclusive `write()` guard"]
+  - idea: "`Condvar`"
+    points: ["Paired with a `Mutex`", "Use `wait_while` against spurious wakeups"]
+  - idea: "`Barrier`"
+    points: ["Holds `n` threads until all arrive", "Exactly one thread is the leader"]
+  - idea: "`OnceLock` and `LazyLock`"
+    points: ["Thread-safe `OnceCell` and `LazyCell`", "Set once, then read with no lock"]
+sources:
+  - { title: "Struct std::sync::RwLock", url: "https://doc.rust-lang.org/std/sync/struct.RwLock.html" }
+  - { title: "Struct std::sync::Condvar", url: "https://doc.rust-lang.org/std/sync/struct.Condvar.html" }
+  - { title: "Struct std::sync::Barrier", url: "https://doc.rust-lang.org/std/sync/struct.Barrier.html" }
+  - { title: "Struct std::sync::OnceLock", url: "https://doc.rust-lang.org/std/sync/struct.OnceLock.html" }
+  - { title: "Struct std::sync::LazyLock", url: "https://doc.rust-lang.org/std/sync/struct.LazyLock.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A `Mutex<T>` lets only one thread in at a time. That fits a shared counter, but it is awkward for five common jobs:
+
+- A lookup table that ten threads read and only one thread rarely updates.
+- A worker waiting until another thread marks a job ready.
+- Three threads that must all finish phase 1 before any starts phase 2.
+- A configuration value set once at startup and read forever after.
+- A `static` value computed the first time any thread touches it.
+
+```rust
+use std::sync::RwLock;
+
+let scores = RwLock::new(vec![10, 20]);
+let r1 = scores.read().unwrap();
+let r2 = scores.read().unwrap();
+```
+
+## Predict
+
+<Ask
+  ask="Two threads call scores.read().unwrap() on the same RwLock at the same time. What happens?"
+  options={[
+    { text: 'Both succeed at the same time and hold shared read guards', right: true, why: 'RwLock allows any number of concurrent readers, as long as no writer holds the lock.' },
+    { text: 'The second call blocks until the first read guard is dropped', why: 'That is how Mutex behaves. RwLock exists specifically so readers do not block each other.' },
+    { text: 'The second call panics with already borrowed', why: 'Panicking on overlapping borrows is RefCell on one thread. RwLock allows multiple shared reads and blocks writers.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a synchronisation type." result="Output" />
+
+## The rule
+
+<Rule>
+Choose the tool that matches how threads coordinate: **`RwLock`** for many readers or one writer, **`Condvar`** to sleep until a `Mutex`-protected condition changes, **`Barrier`** to wait for `n` threads to meet, and **`OnceLock`** or **`LazyLock`** for values initialised once and read by every thread.
+</Rule>
+
+## Choosing between the five
+
+An `RwLock<T>` enforces Rust's borrowing rule at run time across threads: many shared `read()` guards, or one exclusive `write()` guard. Like `Mutex`, it supports `try_read`, `try_write`, and poisoning when a writer panics.
+
+A `Condvar` (condition variable) always pairs with a `Mutex<T>`. Without it, a thread waiting for a flag to turn `true` would have to lock and check in a tight loop. Instead, `cvar.wait_while(guard, |ready| !*ready)` atomically unlocks the mutex and puts the thread to sleep until another thread calls `notify_one()` or `notify_all()`. Always check the condition in a loop (or with `wait_while`) because operating systems can trigger **spurious wakeups** even when nobody called notify.
+
+A `Barrier::new(n)` is a meeting point for `n` threads. The first `n - 1` threads block in `wait()`; when the `n`th thread arrives, all `n` proceed together, and one of them gets `is_leader() == true`.
+
+`OnceLock<T>` and `LazyLock<T>` are the thread-safe versions of `OnceCell` and `LazyCell` from [Compute once](/rust/ptr-09). Once initialised, reads return `&T` without locking a mutex.
+
+## Break it
+
+Try mutating the `Vec` through an `RwLock::read()` guard:
+
+```rust
+use std::sync::RwLock;
+
+fn main() {
+    let scores = RwLock::new(vec![10, 20]);
+    let guard = scores.read().unwrap();
+    guard.push(30);
+}
+```
+
+```text
+error[E0596]: cannot borrow data in dereference of `std::sync::RwLockReadGuard<'_, Vec<i32>>` as mutable
+ --> main.rs:6:5
+  |
+6 |     guard.push(30);
+  |     ^^^^^ cannot borrow as mutable
+  |
+  = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `std::sync::RwLockReadGuard<'_, Vec<i32>>`
+```
+
+Read the type name: `RwLockReadGuard` implements `Deref`, not `DerefMut`. Because other threads may hold read guards at the same time, writing through one would cause a data race. Use `let mut guard = scores.write().unwrap();` to modify the data.
+
+## Change it
+
+Test what happens when a writer arrives while a reader still holds a read guard:
+
+```rust
+use std::sync::RwLock;
+
+fn main() {
+    let scores = RwLock::new(vec![10, 20]);
+    let r = scores.read().unwrap();
+    println!("try_write while reading: {:?}", scores.try_write());
+    drop(r);
+    println!("try_write after drop: {:?}", scores.try_write().is_ok());
+}
+```
+
+```text
+try_write while reading: Err("WouldBlock")
+try_write after drop: true
+```
+
+While any read guard is alive, `try_write()` returns `Err("WouldBlock")` (and `write()` blocks). Dropping `r` first lets the write lock succeed.
+
+## Check
+
+<Ask
+  final
+  ask="A program builds a lookup map from a fixed list of keywords the first time any thread needs it, and never modifies it afterwards. Which type fits a static variable best?"
+  options={[
+    { text: 'RwLock<HashMap<...>>', why: 'It works, but every read still has to acquire a read guard even though the map is never written to again.' },
+    { text: 'Barrier', why: 'A Barrier synchronises threads reaching a checkpoint; it does not store a value.' },
+    { text: 'LazyLock<HashMap<...>>', right: true, why: 'LazyLock runs the initialisation closure once on first use from any thread, then hands out &HashMap with no lock guard on later reads.' },
+  ]}
+/>

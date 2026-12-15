@@ -1,0 +1,148 @@
+---
+title: Data parallelism
+question: "You have one loop doing independent work on thousands of items. How do you run it on every core?"
+description: "Data parallelism in Rust with Rayon: par_iter, map, fold, reduce, and when parallel work pays off."
+map:
+  - idea: Data parallelism
+    points: ["Same operation across many independent items", "Rayon splits work across a thread pool"]
+  - idea: Map and reduce
+    points: ["map transforms each item", "reduce merges with identity and associative op"]
+  - idea: Safety
+    points: ["Closures must be Fn + Sync + Send", "No shared mutating local variable"]
+  - idea: Cost
+    points: ["Measure in release builds", "Small loops are faster sequentially"]
+sources:
+  - { title: "rayon 1.12.0 (docs.rs)", url: "https://docs.rs/rayon/1.12.0/rayon/" }
+  - { title: "ParallelIterator (rayon 1.12.0)", url: "https://docs.rs/rayon/1.12.0/rayon/iter/trait.ParallelIterator.html" }
+  - { title: "ParallelIterator::reduce (rayon 1.12.0)", url: "https://docs.rs/rayon/1.12.0/rayon/iter/trait.ParallelIterator.html#method.reduce" }
+  - { title: "ParallelIterator::fold (rayon 1.12.0)", url: "https://docs.rs/rayon/1.12.0/rayon/iter/trait.ParallelIterator.html#method.fold" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You need to square every number in a slice of `100,000` values and add them up. Each item is independent of the others, yet writing threads, splitting chunks, and joining handles by hand takes dozens of lines. Add `rayon = "1.12.0"` to `Cargo.toml` and bring `rayon::prelude::*` into scope:
+
+```rust
+use rayon::prelude::*;
+
+fn main() {
+    let nums: Vec<i64> = (1..=100_000).collect();
+    let seq_sum: i64 = nums.iter().map(|&x| x * x).sum();
+    let par_sum: i64 = nums.par_iter().map(|&x| x * x).sum();
+    println!("seq_sum = {seq_sum}");
+    println!("par_sum = {par_sum}");
+}
+```
+
+Both lines print `333338333350000`.
+
+## Predict
+
+Rayon runs chunks on different threads at the same time. Look at this pipeline:
+
+```rust
+let evens: Vec<i32> = (1..=10)
+    .into_par_iter()
+    .filter(|x| x % 2 == 0)
+    .map(|x| x * 10)
+    .collect();
+println!("evens = {evens:?}");
+```
+
+<Ask
+  ask="What does this code print?"
+  options={[
+    { text: 'The five numbers in a different order on each run', why: 'Threads do run chunks concurrently, but Rayon keeps track of chunk order when collecting into a Vec.' },
+    { text: 'evens = [20, 40, 60, 80, 100] every time', right: true, why: 'Even though items are filtered and mapped in parallel, collect() puts the results back in input order.' },
+    { text: 'It fails to compile because a Range cannot be split across threads', why: 'Range<i32> implements IntoParallelIterator, so into_par_iter() splits it into sub-ranges automatically.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare Rayon's map, filter, fold, and reduce patterns, plus release-mode timings on heavy and tiny workloads.
+
+<Cases client:visible cases={cases} label="Choose a Rayon pattern." result="Result" />
+
+## The rule
+
+<Rule>
+**Data parallelism** runs the same operation across many independent items at once. With **Rayon**, swap `iter()` for `par_iter()`, transform items with **map**, and combine per-chunk results with **reduce** (using an identity value and an associative operation); the compiler enforces `Send` and `Sync` so parallel iterators stay data-race free.
+</Rule>
+
+## Map, fold and reduce
+
+In `ParallelIterator::reduce(identity, op)`, Rayon splits the input into chunks, folds each chunk on a worker thread, and combines chunk results in an unspecified tree order. The Rayon documentation states two requirements: `identity()` must be a true identity for `op` (such as `0` for addition or max of unsigned lengths), and `op` must be associative so grouping chunks differently never changes the result.
+
+When your accumulator has a different type from the items—for example, tracking `(count, total)` across a slice of `i64`—combine `fold` and `reduce`: `fold` builds one local accumulator per parallel chunk, and `reduce` merges those accumulators at the end.
+
+Always measure in `--release`. As the last two cases above show, counting primes up to `200,000` dropped from `17.6 ms` to `3.6 ms` on an 8-thread machine, while summing 100 squares went from `0 us` to `376 us` because waking threads and splitting work costs time.
+
+## Break it
+
+Try to add into a local `mut sum` inside `par_iter().for_each(...)`, the way you might with a sequential `iter()`:
+
+```rust
+use rayon::prelude::*;
+
+fn main() {
+    let nums = [1, 2, 3, 4];
+    let mut sum = 0;
+    nums.par_iter().for_each(|&x| {
+        sum += x;
+    });
+    println!("{sum}");
+}
+```
+
+```text
+error[E0594]: cannot assign to `sum`, as it is a captured variable in a `Fn` closure
+ --> src/main.rs:7:9
+  |
+5 |       let mut sum = 0;
+  |           ------- `sum` declared here, outside the closure
+6 |       nums.par_iter().for_each(|&x| {
+  |                       -        ---- in this closure
+  |  _____________________|
+  | |
+7 | |         sum += x;
+  | |         ^^^^^^^^ cannot assign
+8 | |     });
+  | |______- expects `Fn` instead of `FnMut`
+```
+
+Read it as: sequential `iter().for_each` asks for `FnMut`, because one thread runs the closure one item at a time. `par_iter().for_each` asks for `Fn + Sync + Send` (fun-03, con-07), because several threads call the closure simultaneously. Mutating `sum` without synchronisation would be a data race, so the compiler refuses.
+
+## Change it
+
+Replace the mutating `for_each` in Break it with a reduction:
+
+```rust
+use rayon::prelude::*;
+
+fn main() {
+    let nums = [1, 2, 3, 4];
+    let sum: i32 = nums.par_iter().sum();
+    println!("{sum}");
+}
+```
+
+Run it. Each chunk sums locally and Rayon adds the partial sums:
+
+```text
+10
+```
+
+## Check
+
+<Ask
+  final
+  ask="Someone writes nums.par_iter().copied().reduce(|| 0, |a, b| a - b) expecting the same answer as subtracting from left to right. Why is this wrong?"
+  options={[
+    { text: 'Rayon does not allow signed integers in reduce', why: 'reduce works on any Send type, including signed integers like i32 and i64.' },
+    { text: 'par_iter() reverses the order of the slice before reducing', why: 'Rayon keeps slice order when splitting chunks; it does not reverse the data. The trouble is that subtraction changes its answer when grouped differently.' },
+    { text: 'Subtraction is not associative, so grouping parallel chunks differently changes the answer', right: true, why: 'Because (1 - 2) - 3 = -4 while 1 - (2 - 3) = 2, the Rayon docs require reduce combiners to be associative for deterministic results.' },
+  ]}
+/>

@@ -1,0 +1,159 @@
+---
+title: Moving data into threads
+question: "Why does thread::spawn refuse a borrowed local, and how can a thread borrow one anyway?"
+description: "Moving data into Rust threads with move closures and borrowing local stack values with thread::scope."
+map:
+  - idea: "`thread::spawn`"
+    points: ["Requires `'static`", "May outlive the current stack frame"]
+  - idea: "`move || ...`"
+    points: ["Transfers ownership into the thread", "Original name can no longer be used"]
+  - idea: "`thread::scope`"
+    points: ["Joins every spawned thread before returning", "Allows borrowing outer locals safely"]
+sources:
+  - { title: "Using move Closures with Threads (The Rust book)", url: "https://doc.rust-lang.org/book/ch16-01-threads.html#using-move-closures-with-threads" }
+  - { title: "Function std::thread::scope", url: "https://doc.rust-lang.org/std/thread/fn.scope.html" }
+  - { title: "Function std::thread::spawn", url: "https://doc.rust-lang.org/std/thread/fn.spawn.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You have a `String` in `main` and want a spawned thread to print it:
+
+```rust
+use std::thread;
+
+fn main() {
+    let name = String::from("Ada");
+    let handle = thread::spawn(|| {
+        println!("hi {name}");
+    });
+    handle.join().unwrap();
+}
+```
+
+You even called `handle.join().unwrap()`, so `name` is still alive while the worker runs. Yet the compiler refuses the code.
+
+## Predict
+
+<Ask
+  ask={'Why does the compiler reject thread::spawn(|| println!("hi {name}")) even though handle.join() is on the next line?'}
+  options={[
+    { text: 'String cannot be printed from a worker thread', why: 'A String can be moved or shared across threads without trouble. The problem is the borrow, not the type.' },
+    { text: 'Closures can never capture variables from outside a thread', why: 'A closure can capture outer variables by move, and inside thread::scope it can even borrow them.' },
+    { text: 'thread::spawn requires a closure that outlives the function, so it cannot borrow a local', right: true, why: "thread::spawn checks only its own signature, which requires F: 'static. It does not inspect later lines to see whether you call join." },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Move into spawn vs thread::scope" choose="Choose an approach" focus={1} />
+
+## The rule
+
+<Rule>
+`thread::spawn` requires its closure to be `'static`, so use **`move`** to transfer ownership of local values into the new thread. When a thread only needs to borrow locals and finish within one block, use **`thread::scope`**, which joins every thread before returning.
+</Rule>
+
+## Two ways to give a thread data
+
+As you saw in [What a closure captures](/rust/fun-02), a closure that only reads `name` captures `&name` by default. For `thread::spawn`, that fails because the compiler cannot prove from `spawn`'s signature alone that the new thread will finish before `main` drops `name`.
+
+Adding `move` transfers ownership of `name` into the spawned thread. The thread now owns the `String`, and drops it when the thread exits. For a `Copy` value like an `i32`, `move` copies the bytes so `main` can still use its own copy.
+
+When you want to borrow a local without moving or cloning it, **scoped threads** with `std::thread::scope` solve the lifetime problem directly:
+
+```rust
+use std::thread;
+
+fn main() {
+    let name = String::from("Ada");
+    thread::scope(|s| {
+        s.spawn(|| {
+            println!("hi {name}");
+        });
+    });
+    println!("still {name}");
+}
+```
+
+```text
+hi Ada
+still Ada
+```
+
+`thread::scope` automatically joins every thread spawned on `s` before the scope block returns. Because the compiler knows the worker is gone before `name` can be dropped, borrowing `&name` is safe.
+
+## Break it
+
+Compile the original program without `move`:
+
+```rust
+use std::thread;
+
+fn main() {
+    let name = String::from("Ada");
+    let handle = thread::spawn(|| {
+        println!("hi {name}");
+    });
+    handle.join().unwrap();
+}
+```
+
+```text
+error[E0373]: closure may outlive the current function, but it borrows `name`, which is owned by the current function
+ --> main.rs:5:32
+  |
+5 |     let handle = thread::spawn(|| {
+  |                                ^^ may outlive borrowed value `name`
+6 |         println!("hi {name}");
+  |                       ---- `name` is borrowed here
+  |
+note: function requires argument type to outlive `'static`
+ --> main.rs:5:18
+  |
+5 |       let handle = thread::spawn(|| {
+  |  __________________^
+6 | |         println!("hi {name}");
+7 | |     });
+  | |______^
+help: to force the closure to take ownership of `name` (and any other referenced variables), use the `move` keyword
+  |
+5 |     let handle = thread::spawn(move || {
+  |                                ++++
+```
+
+Read the note first: `thread::spawn` requires `'static` (see [`'static`](/rust/lif-05)). That means the closure may not contain any temporary borrow of a local variable.
+
+## Change it
+
+Add `move` to the closure, and also add `println!("still {name}");` in `main` before `handle.join().unwrap()`. The compiler now stops with E0382:
+
+```text
+error[E0382]: borrow of moved value: `name`
+ --> main.rs:8:22
+  |
+4 |     let name = String::from("Ada");
+  |         ---- move occurs because `name` has type `String`, which does not implement the `Copy` trait
+5 |     let handle = thread::spawn(move || {
+  |                                ------- value moved into closure here
+6 |         println!("hi {name}");
+  |                       ---- variable moved due to use in closure
+7 |     });
+8 |     println!("still {name}");
+  |                      ^^^^ value borrowed here after move
+```
+
+Once `name` moves into the worker, `main` no longer owns it. Switch to `thread::scope` (the second trace above) to let both threads read `name` without cloning it.
+
+## Check
+
+<Ask
+  final
+  ask="Two worker threads need to read the same large Vec<i32> built in main, and main will wait for both before continuing. Which option avoids cloning the Vec?"
+  options={[
+    { text: 'Spawn both workers inside thread::scope so each borrows &Vec<i32>', right: true, why: 'thread::scope guarantees both workers finish before the scope returns, so both can hold shared references to the local Vec.' },
+    { text: 'Use thread::spawn(move || ...) for both workers', why: 'The first move closure takes ownership of the Vec, so the second thread::spawn fails with E0382.' },
+    { text: 'Pass &Vec<i32> into thread::spawn without move and call join() at the end of main', why: 'thread::spawn still requires a static closure and refuses a borrow of a local Vec with E0373.' },
+  ]}
+/>

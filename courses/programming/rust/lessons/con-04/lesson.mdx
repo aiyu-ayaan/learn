@@ -1,0 +1,150 @@
+---
+title: Mutex
+question: "How do two threads take turns changing the same value without forgetting to unlock it?"
+description: "Rust Mutex<T>: locking shared data, automatic unlock via MutexGuard, try_lock, and recovering from poisoning."
+map:
+  - idea: "`Mutex<T>`"
+    points: ["Owns the data `T` inside", "Cannot touch `T` without locking"]
+  - idea: "`MutexGuard`"
+    points: ["Implements `Deref` and `DerefMut`", "Unlocks automatically in `Drop`"]
+  - idea: "Poisoning"
+    points: ["Set if a thread panics while holding the lock", "`lock()` returns `Err(PoisonError)`"]
+  - idea: "Recovery"
+    points: ["`e.into_inner()` gives the guard back", "`try_lock()` returns `WouldBlock` instead of waiting"]
+sources:
+  - { title: "Shared-State Concurrency (The Rust book)", url: "https://doc.rust-lang.org/book/ch16-03-shared-state.html" }
+  - { title: "Struct std::sync::Mutex", url: "https://doc.rust-lang.org/std/sync/struct.Mutex.html" }
+  - { title: "Struct std::sync::PoisonError", url: "https://doc.rust-lang.org/std/sync/struct.PoisonError.html" }
+---
+import MutexSim from './MutexSim.svelte';
+
+## Problem
+
+Four threads need to add 1 to the same counter. Unlike a channel that hands values away, all four threads must update one shared number:
+
+```rust
+use std::sync::Mutex;
+use std::thread;
+
+fn main() {
+    let count = Mutex::new(0);
+    thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                let mut guard = count.lock().unwrap();
+                *guard += 1;
+            });
+        }
+    });
+    println!("count = {}", *count.lock().unwrap());
+}
+```
+
+Notice there is no `unlock()` call anywhere in the code.
+
+## Predict
+
+<Ask
+  ask="Inside the spawned closure, what releases the Mutex so the next thread can lock it?"
+  options={[
+    { text: 'The end of thread::scope unlocks every mutex used inside it', why: 'If the lock stayed held until thread::scope ended, the second thread would wait forever and the scope could never finish.' },
+    { text: 'Dropping guard at the closing brace of the closure unlocks the mutex', right: true, why: 'lock() returns a MutexGuard. Its Drop implementation releases the lock as soon as guard goes out of scope.' },
+    { text: 'The += operator unlocks the mutex right after writing the new number', why: 'The lock stays held for the entire lifetime of guard, even across multiple statements, until guard is dropped.' },
+  ]}
+/>
+
+## Watch it run
+
+<MutexSim client:visible />
+
+## The rule
+
+<Rule>
+A **`Mutex<T>`** (mutual exclusion) wraps the value it protects so no thread can reach `T` without locking. `lock()` returns a **`MutexGuard`** that unlocks automatically when dropped, and returns `Err(PoisonError)` if a previous holder panicked while holding the lock.
+</Rule>
+
+## Guards and interior mutability
+
+Because `Mutex<T>` owns `T`, the compiler rejects any attempt to modify `count` directly (`count += 1` fails with E0368). Notice also that `count` in the example above is not even `let mut`: like `RefCell` in [Cell and RefCell](/rust/ptr-05), `Mutex` provides interior mutability, so `&Mutex<T>` is enough to get `&mut T` through the guard.
+
+Because unlocking happens in `Drop` (RAII, from [Drop and RAII](/rust/ptr-03)), you can release a lock early with `drop(guard)` instead of holding it across slow work. You can also test whether a lock is free without blocking by calling `try_lock()`:
+
+```rust
+use std::sync::Mutex;
+
+fn main() {
+    let count = Mutex::new(0);
+    let mut guard = count.lock().unwrap();
+    *guard = 5;
+    println!("while held: {:?}", count.try_lock());
+    drop(guard);
+    println!("after drop: {:?}", count.try_lock());
+}
+```
+
+```text
+while held: Err("WouldBlock")
+after drop: Ok(5)
+```
+
+## Break it
+
+A thread panics while holding the guard, leaving the mutex **poisoned**:
+
+```rust
+use std::sync::Mutex;
+use std::thread;
+
+fn main() {
+    let count = Mutex::new(0);
+    let _ = thread::scope(|s| {
+        let h = s.spawn(|| {
+            let mut guard = count.lock().unwrap();
+            *guard = 1;
+            panic!("crash mid-update");
+        });
+        let _ = h.join();
+    });
+    let guard = count.lock().unwrap();
+    println!("count = {}", *guard);
+}
+```
+
+```text
+thread '<unnamed>' (350741) panicked at main.rs:10:13:
+crash mid-update
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' (350740) panicked at main.rs:14:30:
+called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+```
+
+Read both panics in order. First the worker panicked while holding `guard`; unwinding dropped `guard` (so the mutex did not stay locked forever) and flagged the mutex as poisoned. Then `main` called `count.lock().unwrap()` on line 14, and received `Err(PoisonError)` because the worker may have left the data half-finished.
+
+## Change it
+
+Replace `count.lock().unwrap()` on line 14 with recovery through `into_inner()`:
+
+```rust
+let poisoned = count.is_poisoned();
+let guard = count.lock().unwrap_or_else(|e| e.into_inner());
+println!("poisoned = {poisoned}, count = {}", *guard);
+```
+
+Now the program still prints the worker's panic message, then continues in `main` and prints:
+
+```text
+poisoned = true, count = 1
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does Rust's Mutex<T> wrap T inside the lock instead of being a separate lock variable beside T?"
+  options={[
+    { text: 'So the compiler prevents any code from reading or writing T without acquiring the MutexGuard', right: true, why: 'Because T is private inside Mutex<T>, the only way to get a reference to T is through lock() or try_lock().' },
+    { text: 'So two threads can read T at the same time while only writes lock', why: 'Mutex allows only one holder at a time, whether reading or writing. RwLock is the type that allows multiple concurrent readers.' },
+    { text: 'So T is automatically moved to the heap and shared across threads without Arc', why: 'Mutex stores T inline and has one owner. Sharing a Mutex across non-scoped threads still needs Arc.' },
+  ]}
+/>

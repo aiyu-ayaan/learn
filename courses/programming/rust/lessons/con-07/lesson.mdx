@@ -1,0 +1,177 @@
+---
+title: Send and Sync
+question: "How does the compiler know which types are safe to move or share across threads?"
+description: "Rust Send and Sync marker traits: why Rc stays on one thread, why RefCell is Send not Sync, and E0277."
+map:
+  - idea: "`Send`"
+    points: ["Safe to move ownership to another thread", "`Rc` and `MutexGuard` are not `Send`"]
+  - idea: "`Sync`"
+    points: ["Safe to share `&T` across threads", "`T: Sync` means `&T: Send`"]
+  - idea: "Auto traits"
+    points: ["Implemented automatically from fields", "One non-`Send` field makes the struct non-`Send`"]
+  - idea: "Why `Rc` stays put"
+    points: ["Non-atomic reference count", "Compiler catches it with E0277"]
+sources:
+  - { title: "Extensible Concurrency with the Send and Sync Traits (The Rust book)", url: "https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html" }
+  - { title: "Trait std::marker::Send", url: "https://doc.rust-lang.org/std/marker/trait.Send.html" }
+  - { title: "Trait std::marker::Sync", url: "https://doc.rust-lang.org/std/marker/trait.Sync.html" }
+  - { title: "Send and Sync (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/send-and-sync.html" }
+---
+import SendSync from './SendSync.svelte';
+
+## Problem
+
+You already saw that `Arc<String>` moves into `thread::spawn`, while `Rc<String>` does not. Yet Rust's compiler has no hard-coded list of "good" and "bad" pointer types. It relies on two **marker traits** — traits with no methods — checked on `thread::spawn` and `thread::scope`:
+
+```rust
+use std::rc::Rc;
+use std::thread;
+
+fn main() {
+    let label = Rc::new(String::from("job"));
+    let copy = Rc::clone(&label);
+    let handle = thread::spawn(move || {
+        println!("{copy}");
+    });
+    handle.join().unwrap();
+}
+```
+
+## Predict
+
+<Ask
+  ask="RefCell<i32> is single-threaded interior mutability. What happens if you move ownership of a RefCell<i32> into thread::spawn(move || ...), leaving no copy behind in main?"
+  options={[
+    { text: 'Compile error: RefCell is neither Send nor Sync, like Rc', why: 'Rc shares a non-atomic counter with other clones. A single owned RefCell has no other clone left behind in main.' },
+    { text: 'It compiles and runs: RefCell<i32> is Send, even though it is not Sync', right: true, why: 'Moving ownership leaves only one thread able to call borrow or borrow_mut, so RefCell<i32> is Send. Sharing &RefCell<i32> across threads is what is forbidden (!Sync).' },
+    { text: 'It compiles, then panics at run time if main and the worker run on different cores', why: 'Send and Sync are checked entirely at compile time. Once moved, RefCell works on whichever thread owns it.' },
+  ]}
+/>
+
+## Watch it run
+
+<SendSync client:visible />
+
+## The rule
+
+<Rule>
+**`Send`** means ownership of a value can move safely to another thread; **`Sync`** means shared references `&T` can be used from multiple threads at once (`T` is `Sync` if and only if `&T` is `Send`). Both are **auto traits** that a struct inherits automatically when all of its fields implement them.
+</Rule>
+
+## Why `Rc` stays on one thread
+
+Every `Rc<T>` clone points to the same heap block holding a plain, non-atomic strong count. If you moved `copy` (`Rc<String>`) to a worker thread while `label` stayed on `main`, both threads could clone or drop their `Rc` at the same instant. Their plain `+ 1` and `- 1` updates would race, corrupting the count and causing a leak or a double free.
+
+Because `Rc<T>` explicitly opts out of `Send` and `Sync`, and `thread::spawn` requires `F: Send + 'static`, the compiler rejects any closure that captures an `Rc` — or any struct containing an `Rc` field.
+
+Look closely at the difference between `Send` and `Sync` on `RefCell<i32>`:
+
+- Moving ownership works (`RefCell<i32>: Send`), because once `cell` moves into the worker, `main` cannot touch it:
+
+```rust
+use std::cell::RefCell;
+use std::thread;
+
+fn main() {
+    let cell = RefCell::new(1);
+    let h = thread::spawn(move || {
+        *cell.borrow_mut() += 1;
+        *cell.borrow()
+    });
+    println!("{}", h.join().unwrap());
+}
+```
+
+```text
+2
+```
+
+- Sharing `&RefCell<i32>` across `thread::scope`, or wrapping it in `Arc<RefCell<i32>>`, fails because `RefCell<i32>` is not `Sync`: two threads could call `borrow_mut()` at the same time and race on its non-atomic borrow flag.
+
+Your own structs get `Send` and `Sync` automatically whenever all their fields are `Send` and `Sync` — you rarely write `unsafe impl Send` or `unsafe impl Sync` by hand (and only inside carefully checked `unsafe` code, covered in Section 17).
+
+## Break it
+
+Compile the `Rc<String>` example from Problem:
+
+```rust
+use std::rc::Rc;
+use std::thread;
+
+fn main() {
+    let label = Rc::new(String::from("job"));
+    let copy = Rc::clone(&label);
+    let handle = thread::spawn(move || {
+        println!("{copy}");
+    });
+    handle.join().unwrap();
+}
+```
+
+```text
+error[E0277]: `Rc<String>` cannot be sent between threads safely
+   --> main.rs:7:32
+    |
+  7 |       let handle = thread::spawn(move || {
+    |                    ------------- ^------
+    |                    |             |
+  __|__________________|_____________within this `{closure@main.rs:7:32: 7:39}`
+ | |                  |
+ | |                  required by a bound introduced by this call
+  8 | |         println!("{copy}");
+  9 | |     });
+    | |_____^ `Rc<String>` cannot be sent between threads safely
+    |
+    = help: within `{closure@main.rs:7:32: 7:39}`, the trait `Send` is not implemented for `Rc<String>`
+note: required because `copy` is used within this closure
+   --> main.rs:8:20
+    |
+  8 |         println!("{copy}");
+    |                    ^^^^
+note: required by a bound in `spawn`
+    |
+125 | pub fn spawn<F, T>(f: F) -> JoinHandle<T>
+...
+128 |     F: Send + 'static,
+    |        ^^^^ required by this bound in `spawn`
+```
+
+Read from bottom to top: `thread::spawn` requires `F: Send`; the closure captures `copy` (`Rc<String>`); `Rc<String>` does not implement `Send`; therefore the closure itself is not `Send`.
+
+## Change it
+
+Replace `std::rc::Rc` with `std::sync::Arc` and `Rc::new` / `Rc::clone` with `Arc::new` / `Arc::clone`, then print `label` in `main` after `join`:
+
+```rust
+use std::sync::Arc;
+use std::thread;
+
+fn main() {
+    let label = Arc::new(String::from("job"));
+    let copy = Arc::clone(&label);
+    let handle = thread::spawn(move || {
+        println!("{copy}");
+    });
+    handle.join().unwrap();
+    println!("main: {label}");
+}
+```
+
+```text
+job
+main: job
+```
+
+Because `String` is `Send + Sync`, `Arc<String>` is `Send`, so the closure satisfies `spawn`'s bound.
+
+## Check
+
+<Ask
+  final
+  ask="You put a Cell<u32> inside an Arc<Cell<u32>> and try to move a clone into thread::spawn. What happens?"
+  options={[
+    { text: 'It compiles because Arc makes any inner type thread-safe', why: 'Arc only makes the reference count atomic. It does not synchronise access to the inner T.' },
+    { text: 'It compiles because Cell<u32> is Send', why: 'Arc<T> lets multiple threads hold &T at the same time, so Arc<T> implements Send only when T is both Send and Sync.' },
+    { text: 'Compile error E0277 because Cell<u32> is not Sync', right: true, why: 'Cell mutates through &Cell without synchronisation, so it is not Sync. Without T: Sync, Arc<T> is not Send.' },
+  ]}
+/>

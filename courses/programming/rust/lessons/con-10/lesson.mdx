@@ -1,0 +1,191 @@
+---
+title: Atomics
+question: "How do threads share and update a single number without a mutex?"
+description: "Rust atomic types in std::sync::atomic: load, store, fetch_add, and compare_exchange loops."
+map:
+  - idea: Atomic types
+    points: ["Shared updates through &self", "No mutex lock needed for one value"]
+  - idea: Basic operations
+    points: ["load reads, store writes", "fetch_add adds and returns the old value"]
+  - idea: Compare and swap
+    points: ["Writes only if memory still matches current", "Ok(old) on success, Err(actual) on mismatch"]
+  - idea: Ordering argument
+    points: ["Required on every atomic call", "Taught in the next lesson"]
+sources:
+  - { title: "std::sync::atomic", url: "https://doc.rust-lang.org/std/sync/atomic/index.html" }
+  - { title: "AtomicUsize (std::sync::atomic)", url: "https://doc.rust-lang.org/std/sync/atomic/type.AtomicUsize.html" }
+  - { title: "Atomic::compare_exchange", url: "https://doc.rust-lang.org/std/sync/atomic/struct.Atomic.html#method.compare_exchange" }
+  - { title: "Atomic::compare_exchange_weak", url: "https://doc.rust-lang.org/std/sync/atomic/struct.Atomic.html#method.compare_exchange_weak" }
+---
+import Cas from './Cas.svelte';
+
+## Problem
+
+Four threads each count `1,000` events into one shared number. A `Mutex<usize>` works, yet the CPU already provides indivisible instructions for a single machine word. Rust exposes them in `std::sync::atomic`:
+
+```rust
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+
+fn main() {
+    let hits = AtomicUsize::new(0);
+    thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                for _ in 0..1_000 {
+                    hits.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    println!("{}", hits.load(Ordering::Relaxed));
+}
+```
+
+Run it and it prints `4000`, using `&AtomicUsize` with no lock and no `mut`.
+
+## Predict
+
+Sometimes a single `fetch_add` is not enough: you want to change the number only if it still holds the value you saw earlier. `compare_exchange(current, new, success, failure)` checks memory, writes `new` only if memory still equals `current`, and tells you what happened:
+
+```rust
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn main() {
+    let n = AtomicUsize::new(10);
+    println!("{:?}", n.compare_exchange(10, 11, Ordering::SeqCst, Ordering::Relaxed));
+    println!("{:?}", n.compare_exchange(10, 12, Ordering::SeqCst, Ordering::Relaxed));
+    println!("now {}", n.load(Ordering::Relaxed));
+}
+```
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: 'Ok(11), then Err(11), then now 11', why: 'On success, compare_exchange returns the previous value that it replaced, not the new value it wrote.' },
+    { text: 'Ok(10), then Ok(10), then now 12', why: 'The first call changed memory from 10 to 11. The second call expects 10, sees 11, and refuses to write 12.' },
+    { text: 'Ok(10), then Err(11), then now 11', right: true, why: 'The first call matches 10, swaps in 11, and returns Ok(10). The second expects 10, finds 11, leaves memory unchanged, and returns Err(11).' },
+  ]}
+/>
+
+## Watch it run
+
+Try `load`, `fetch_add`, and `compare_exchange`. Click `Other thread: +1` before `compare_exchange` to watch a stale value fail with `Err(actual)`.
+
+<Cas client:visible />
+
+## The rule
+
+<Rule>
+An **atomic** type lets threads share and mutate one value through `&self` with indivisible CPU operations: **load** reads, **store** writes, `fetch_add` updates in one step, and **compare and swap** (`compare_exchange`) writes only if memory still holds the expected value.
+</Rule>
+
+## Building a CAS loop
+
+Suppose several threads take items from a shared `stock`, and `stock` must never go below zero. You cannot use `fetch_sub` alone because it would wrap around if two threads both checked `stock >= n` first. Instead, loop on `compare_exchange`:
+
+```rust
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn try_take(stock: &AtomicUsize, n: usize) -> bool {
+    let mut current = stock.load(Ordering::Relaxed);
+    loop {
+        if current < n {
+            return false;
+        }
+        match stock.compare_exchange(
+            current,
+            current - n,
+            Ordering::SeqCst,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+}
+
+fn main() {
+    let stock = AtomicUsize::new(5);
+    println!("take 3: {}, left {}", try_take(&stock, 3), stock.load(Ordering::Relaxed));
+    println!("take 3: {}, left {}", try_take(&stock, 3), stock.load(Ordering::Relaxed));
+    println!("take 2: {}, left {}", try_take(&stock, 2), stock.load(Ordering::Relaxed));
+}
+```
+
+```text
+take 3: true, left 2
+take 3: false, left 2
+take 2: true, left 0
+```
+
+When another thread changes `stock` between `load` and `compare_exchange`, `Err(actual)` hands you the fresh value right away so the next pass checks `current < n` against the real stock.
+
+Inside a loop you can also call `compare_exchange_weak`. The documentation notes that `compare_exchange_weak` may fail spuriously on some CPUs even when memory matches `current`, which is harmless inside a retry loop and can generate tighter machine code on those architectures.
+
+Every atomic call requires an `Ordering` argument. The next lesson (`con-11`) explains what each ordering guarantees.
+
+## Break it
+
+Leave the `Ordering` argument off `load`:
+
+```rust
+use std::sync::atomic::AtomicUsize;
+
+fn main() {
+    let hits = AtomicUsize::new(0);
+    println!("{}", hits.load());
+}
+```
+
+```text
+error[E0061]: this method takes 1 argument but 0 arguments were supplied
+ --> main.rs:5:25
+  |
+5 |     println!("{}", hits.load());
+  |                         ^^^^-- argument #1 of type `std::sync::atomic::Ordering` is missing
+  |
+help: provide the argument
+  |
+5 |     println!("{}", hits.load(/* Ordering */));
+  |                              ++++++++++++++
+```
+
+Read it as: Rust does not pick a hidden default memory ordering. Every atomic read, write or swap makes you state what synchronisation you expect from it.
+
+## Change it
+
+In `try_take`, switch `compare_exchange` to `compare_exchange_weak` and spawn 8 scoped threads that each call `try_take(&stock, 1)` on a starting `stock` of `5`:
+
+```rust
+let stock = AtomicUsize::new(5);
+let taken = AtomicUsize::new(0);
+thread::scope(|s| {
+    for _ in 0..8 {
+        s.spawn(|| {
+            if try_take(&stock, 1) {
+                taken.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+    }
+});
+println!("taken {}, left {}", taken.load(Ordering::Relaxed), stock.load(Ordering::Relaxed));
+```
+
+Run it. Exactly 5 threads succeed and the stock never underflows:
+
+```text
+taken 5, left 0
+```
+
+## Check
+
+<Ask
+  final
+  ask="Two threads share an AtomicUsize named count. Each runs: let v = count.load(Ordering::Relaxed); count.store(v + 1, Ordering::Relaxed);. Why can updates still be lost?"
+  options={[
+    { text: 'Each call is atomic alone, but another thread can run between load and store', right: true, why: 'Both threads can load the same value v and both store v + 1. Use fetch_add or a compare_exchange loop so the read and write happen as one indivisible step.' },
+    { text: 'AtomicUsize requires a Mutex before store can be called', why: 'Atomics need no mutex; they mutate through &self safely. The bug is splitting one increment into two separate operations.' },
+    { text: 'Ordering::Relaxed allows store to ignore the + 1 expression', why: 'Within a single thread, program order still computes v + 1 before storing it. The lost update comes from interleaving two threads between load and store.' },
+  ]}
+/>

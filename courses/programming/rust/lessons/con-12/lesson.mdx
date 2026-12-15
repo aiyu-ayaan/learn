@@ -1,0 +1,169 @@
+---
+title: Thread locals, parking and names
+question: "How does a thread keep private state, wear a name in panics, or sleep until woken?"
+description: "Per-thread state with thread_local!, naming threads with thread::Builder, and thread::park / unpark."
+map:
+  - idea: "thread_local!"
+    points: ["One separate copy per thread", "Accessed through LocalKey::with"]
+  - idea: Thread names
+    points: ["Set with thread::Builder::new().name(...)", "Shown in panic messages and current().name()"]
+  - idea: Parking
+    points: ["One wake-up token per thread", "Always call park inside a condition loop"]
+sources:
+  - { title: "thread_local! (std)", url: "https://doc.rust-lang.org/std/macro.thread_local.html" }
+  - { title: "LocalKey (std::thread)", url: "https://doc.rust-lang.org/std/thread/struct.LocalKey.html" }
+  - { title: "park (std::thread)", url: "https://doc.rust-lang.org/std/thread/fn.park.html" }
+  - { title: "Builder (std::thread)", url: "https://doc.rust-lang.org/std/thread/struct.Builder.html" }
+---
+
+## Problem
+
+Each thread needs its own private counter with no lock and no atomic, and you want the worker thread to carry a name you can recognise in logs and panics. Rust gives you `thread_local!` and `thread::Builder`:
+
+```rust
+use std::cell::Cell;
+use std::thread;
+
+thread_local! {
+    static COUNT: Cell<u32> = const { Cell::new(0) };
+}
+
+fn bump() -> u32 {
+    COUNT.with(|c| {
+        let next = c.get() + 1;
+        c.set(next);
+        next
+    })
+}
+
+fn main() {
+    println!("main: {} {}", bump(), bump());
+    let handle = thread::Builder::new()
+        .name("worker-1".into())
+        .spawn(|| {
+            let name = thread::current().name().unwrap_or("unnamed").to_string();
+            println!("{name}: {}", bump());
+        })
+        .unwrap();
+    handle.join().unwrap();
+    println!("main again: {}", bump());
+}
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: 'main: 1 2, then worker-1: 3, then main again: 4', why: 'A normal static shares one value across all threads. A thread_local! gives every thread its own independent copy starting at 0.' },
+    { text: 'It fails to compile because Cell<u32> is not Sync', why: 'Cell<u32> is indeed not Sync, yet thread_local! does not need Sync because no two threads ever touch the same copy.' },
+    { text: 'main: 1 2, then worker-1: 1, then main again: 3', right: true, why: 'main bumps its own COUNT from 0 to 1 to 2, worker-1 starts at 0 and prints 1, and main resumes with its own COUNT to print 3.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+**Thread-local storage** (`thread_local!`) gives each thread a separate instance of a value accessed through `LocalKey::with`. **Thread names** set via `thread::Builder` identify threads in `thread::current().name()` and panic output, and **parking** (`thread::park` and `Thread::unpark`) puts a thread to sleep until a wake-up token is available.
+</Rule>
+
+## Parking and unparking
+
+Sometimes a thread needs to sleep until another thread signals it, without setting up a channel or `Condvar` (con-06). Every Rust thread carries a single wake-up token:
+
+```rust
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+
+fn main() {
+    let ready = AtomicBool::new(false);
+    let main_thread = thread::current();
+
+    thread::scope(|s| {
+        s.spawn(|| {
+            ready.store(true, Ordering::Release);
+            main_thread.unpark();
+        });
+
+        while !ready.load(Ordering::Acquire) {
+            thread::park();
+        }
+        println!("woke with ready = true");
+    });
+}
+```
+
+```text
+woke with ready = true
+```
+
+Two rules from the `std::thread::park` documentation matter every time you use it:
+
+1. `thread::park()` may return **spuriously**, even when nobody called `unpark()`. Always wrap `thread::park()` in a `while` loop that checks a real condition such as `ready`.
+2. Calling `unpark()` before `park()` stores the token so the next `park()` consumes it and returns right away. Running `thread::current().unpark(); thread::park(); println!("did not block");` prints `did not block` and exits immediately. That is why a wake-up cannot be lost if the worker calls `unpark()` right before `main` enters `park()`.
+
+## Break it
+
+Try to return the `&Cell<u32>` reference out of `COUNT.with(...)` so you can use it later:
+
+```rust
+use std::cell::Cell;
+
+thread_local! {
+    static COUNT: Cell<u32> = const { Cell::new(0) };
+}
+
+fn main() {
+    let r = COUNT.with(|c| c);
+    println!("{}", r.get());
+}
+```
+
+```text
+error: lifetime may not live long enough
+ --> main.rs:8:28
+  |
+8 |     let r = COUNT.with(|c| c);
+  |                         -- ^ returning this value requires that `'1` must outlive `'2`
+  |                         ||
+  |                         |return type of closure is &'2 Cell<u32>
+  |                         has type `&'1 Cell<u32>`
+```
+
+Read it as: `LocalKey::with` lends a reference to the current thread's value only while the closure runs. If that reference escaped, it could outlive the thread or be sent elsewhere. Return a copied value (`c.get()`) from the closure instead, or for `Cell<T>` call the shorthand `COUNT.get()` and `COUNT.set(...)`.
+
+## Change it
+
+Give a thread a name with `thread::Builder` and let it panic to see where the name shows up:
+
+```rust
+use std::thread;
+
+fn main() {
+    let h = thread::Builder::new()
+        .name("parser-2".into())
+        .spawn(|| panic!("bad byte"))
+        .unwrap();
+    let _ = h.join();
+}
+```
+
+Run it. The panic line prints your name instead of `<unnamed>` (the numeric thread ID in parentheses varies per run):
+
+```text
+thread 'parser-2' (352530) panicked at main.rs:6:19:
+bad byte
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+## Check
+
+<Ask
+  final
+  ask="You replace while !ready.load(Ordering::Acquire) { thread::park(); } with if !ready.load(Ordering::Acquire) { thread::park(); }. What can go wrong?"
+  options={[
+    { text: 'The thread deadlocks if unpark() runs before park()', why: 'unpark() sets the thread token ahead of time, so a following park() consumes the token and returns immediately.' },
+    { text: 'park() can return spuriously while ready is still false, so the thread proceeds too early', right: true, why: 'The documentation warns that park() may wake without an unpark(). A while loop re-checks ready and parks again if it is still false.' },
+    { text: 'The compiler rejects park() outside a loop', why: 'The compiler accepts an if statement. The bug only shows up at run time on a spurious wake-up.' },
+  ]}
+/>

@@ -1,0 +1,136 @@
+---
+title: Memory ordering
+question: "Why does every atomic call ask you to choose Relaxed, Acquire, Release, or SeqCst?"
+description: "Rust atomic memory orderings: Relaxed, Acquire, Release, AcqRel and SeqCst, and what each guarantees."
+map:
+  - idea: Relaxed
+    points: ["Atomicity only", "No ordering guarantee across variables"]
+  - idea: Acquire and Release
+    points: ["Pair a store and a load on one atomic", "Writes before Release appear after Acquire"]
+  - idea: SeqCst
+    points: ["Includes Acquire and Release", "One global order across all SeqCst calls"]
+  - idea: AcqRel
+    points: ["For read-modify-write calls like fetch_add"]
+sources:
+  - { title: "Ordering (std::sync::atomic)", url: "https://doc.rust-lang.org/std/sync/atomic/enum.Ordering.html" }
+  - { title: "Atomics (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/atomics.html" }
+---
+import Order from './Order.svelte';
+
+## Problem
+
+Thread 1 writes `42` into `data` and then flips a `ready` flag to `true`. Thread 2 waits until `ready` is `true`, then reads `data`:
+
+```rust
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
+
+fn main() {
+    let data = AtomicUsize::new(0);
+    let ready = AtomicBool::new(false);
+
+    thread::scope(|s| {
+        s.spawn(|| {
+            data.store(42, Ordering::Relaxed);
+            ready.store(true, Ordering::Release);
+        });
+        s.spawn(|| {
+            while !ready.load(Ordering::Acquire) {
+                thread::yield_now();
+            }
+            println!("data = {}", data.load(Ordering::Relaxed));
+        });
+    });
+}
+```
+
+It compiles and prints `data = 42`. Both `data` operations use `Ordering::Relaxed`, while `ready` uses `Ordering::Release` and `Ordering::Acquire`.
+
+## Predict
+
+<Ask
+  ask="Suppose you change both Ordering::Release and Ordering::Acquire on ready to Ordering::Relaxed. What does Rust's memory model allow?"
+  options={[
+    { text: 'The compiler rejects Relaxed on AtomicBool', why: 'Relaxed is valid on every atomic type, including AtomicBool. The program compiles with no warning.' },
+    { text: 'Thread 2 may see ready == true and still read data == 0', right: true, why: 'Relaxed guarantees only that each operation is atomic. Without Release and Acquire, the compiler or CPU may reorder operations so ready becomes visible before data.' },
+    { text: 'The program has undefined behaviour because two threads touch ready', why: 'Atomic accesses are never data races. Reading 0 under Relaxed is a permitted outcome, not undefined behaviour.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the two patterns and the three orderings to see what the memory model permits and what it forbids.
+
+<Order client:visible />
+
+## The rule
+
+<Rule>
+A **memory ordering** tells the compiler and CPU which reads and writes around an atomic call may be reordered. **Relaxed** gives atomicity alone, **Release** and **Acquire** pair a write and a read on the same atomic so prior writes become visible, and **SeqCst** adds one single global order across all `SeqCst` operations.
+</Rule>
+
+## Choosing an ordering
+
+Rust follows the C++20 memory model for atomics (`std::sync::atomic::Ordering` and the Rustonomicon). Each level buys a stronger promise:
+
+- `Ordering::Relaxed` keeps the single operation indivisible, with no ordering promise for other variables. It fits an independent counter where no other memory depends on the count.
+- `Ordering::Release` (on stores) and `Ordering::Acquire` (on loads) work in pairs on the same atomic. When an `Acquire` load reads the value written by a `Release` store, every write the first thread made before `Release` is visible to the second thread after `Acquire`. For read-modify-write methods such as `fetch_add` or `compare_exchange`, `Ordering::AcqRel` combines both sides.
+- `Ordering::SeqCst` (sequentially consistent) gives `Acquire` on loads, `Release` on stores, `AcqRel` on read-modify-write calls, plus one total order that all threads observe for every `SeqCst` operation. Start with `SeqCst` when you are unsure; weaken to `Acquire`/`Release` or `Relaxed` only when you can state why.
+
+## Break it
+
+Pass `Ordering::Release` to a `load`:
+
+```rust
+use std::sync::atomic::{AtomicBool, Ordering};
+
+fn main() {
+    let ready = AtomicBool::new(false);
+    let _ = ready.load(Ordering::Release);
+}
+```
+
+```text
+error: atomic loads cannot have `Release` or `AcqRel` ordering
+ --> main.rs:5:24
+  |
+5 |     let _ = ready.load(Ordering::Release);
+  |                        ^^^^^^^^^^^^^^^^^
+  |
+  = help: consider using ordering modes `Acquire`, `SeqCst` or `Relaxed`
+  = note: `#[deny(invalid_atomic_ordering)]` on by default
+```
+
+Read it as: `Release` publishes writes, so it only belongs on stores or read-modify-write operations; a load can only consume writes (`Acquire`, `SeqCst` or `Relaxed`). The compiler catches the mismatch before the program runs, and likewise refuses `Acquire` or `AcqRel` on a `store`.
+
+## Change it
+
+In the opening program, replace `Ordering::Release` and `Ordering::Acquire` on `ready` with `Ordering::SeqCst`:
+
+```rust
+ready.store(true, Ordering::SeqCst);
+// ...
+while !ready.load(Ordering::SeqCst) {
+    thread::yield_now();
+}
+```
+
+Run it. It prints the same line:
+
+```text
+data = 42
+```
+
+Because `SeqCst` is stronger than `Release` and `Acquire`, the message-passing guarantee still holds.
+
+## Check
+
+<Ask
+  final
+  ask="Worker threads increment a metrics counter TOTAL_HITS with fetch_add(1, ...). No other data depends on TOTAL_HITS, and main reads it only after joining every worker. Which ordering is enough for fetch_add?"
+  options={[
+    { text: 'Ordering::Relaxed', right: true, why: 'No other writes are being published through TOTAL_HITS, and joining the threads already synchronises every worker with main before the final load.' },
+    { text: 'Ordering::Acquire', why: 'Acquire only synchronises loads with a matching Release store, and no Release store exists here.' },
+    { text: 'Ordering::SeqCst is required or increments will be lost', why: 'Even under Relaxed, fetch_add is an indivisible atomic update, so no increment is lost.' },
+  ]}
+/>

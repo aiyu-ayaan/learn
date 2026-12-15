@@ -1,0 +1,184 @@
+---
+title: Arc
+question: "How do several non-scoped threads share ownership of the same value?"
+description: "Rust Arc<T> atomic reference counting: sharing ownership across threads, Arc::clone, and Arc<Mutex<T>>."
+map:
+  - idea: "`Arc<T>`"
+    points: ["Atomically reference counted", "8-byte pointer to value plus atomic count"]
+  - idea: "`Arc::clone`"
+    points: ["Copies the pointer and bumps the atomic count", "Each thread moves its own clone"]
+  - idea: "Read-only by default"
+    points: ["Implements `Deref`, not `DerefMut`", "Pair with `Mutex<T>` to mutate across threads"]
+  - idea: "`Arc` vs `Rc`"
+    points: ["`Rc` is faster on one thread", "`Arc` is safe across threads"]
+sources:
+  - { title: "Atomic Reference Counting with Arc<T> (The Rust book)", url: "https://doc.rust-lang.org/book/ch16-03-shared-state.html#atomic-reference-counting-with-arct" }
+  - { title: "Struct std::sync::Arc", url: "https://doc.rust-lang.org/std/sync/struct.Arc.html" }
+---
+import ArcSim from './ArcSim.svelte';
+
+## Problem
+
+`thread::scope` works when every worker finishes inside one block. Often, spawned threads outlive the function that starts them, so you use `thread::spawn(move || ...)`. Four spawned threads all need the same `Mutex<i32>` counter:
+
+```rust
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+fn main() {
+    let counter = Arc::new(Mutex::new(0));
+    let mut handles = Vec::new();
+
+    for _ in 0..4 {
+        let counter = Arc::clone(&counter);
+        handles.push(thread::spawn(move || {
+            let mut n = counter.lock().unwrap();
+            *n += 1;
+        }));
+    }
+
+    for h in handles {
+        h.join().unwrap();
+    }
+
+    println!("count = {}", *counter.lock().unwrap());
+}
+```
+
+## Predict
+
+<Ask
+  ask="Each loop iteration runs let counter = Arc::clone(&counter);. What does that line copy?"
+  options={[
+    { text: 'The Mutex and the integer inside it, so each thread gets its own 0', why: 'If each thread got a separate Mutex, the final count in main would stay 0 instead of reaching 4.' },
+    { text: 'Nothing: it creates a &Mutex<i32> borrow that lives until join()', why: "thread::spawn requires owned data ('static), not a temporary borrow. Arc::clone creates a new owned Arc." },
+    { text: 'Only the 8-byte pointer, while adding 1 to an atomic counter on the heap', right: true, why: 'All clones point to the same heap block. When all four threads finish, main prints count = 4.' },
+  ]}
+/>
+
+## Watch it run
+
+<ArcSim client:visible />
+
+## The rule
+
+<Rule>
+An **`Arc<T>`** (atomically reference counted) is the thread-safe twin of `Rc<T>`: it shares ownership across threads using an **atomic** strong count, and frees the value when the last `Arc` drops. Because `Arc<T>` gives shared read-only access, pair it as `Arc<Mutex<T>>` when threads must also mutate `T`.
+</Rule>
+
+## Counting owners across threads
+
+On one thread, [Rc](/rust/ptr-04) updates its counter with plain integer instructions. If two threads cloned or dropped an `Rc` at the same time, those plain updates could collide and corrupt the count. `Arc` updates its count with atomic operations that never collide across cores. You pay a small cost for those atomic updates, which is why Rust keeps `Rc` for single-threaded code and `Arc` for multithreaded code.
+
+You can watch the strong count rise as clones are made and fall as threads exit:
+
+```rust
+use std::sync::Arc;
+use std::thread;
+
+fn main() {
+    let shared = Arc::new(String::from("config"));
+    println!("start: {}", Arc::strong_count(&shared));
+
+    let a = Arc::clone(&shared);
+    let b = Arc::clone(&shared);
+    println!("cloned: {}", Arc::strong_count(&shared));
+
+    let h1 = thread::spawn(move || format!("t1:{a}"));
+    let h2 = thread::spawn(move || format!("t2:{b}"));
+    println!("{} {}", h1.join().unwrap(), h2.join().unwrap());
+    println!("after join: {}", Arc::strong_count(&shared));
+}
+```
+
+```text
+start: 1
+cloned: 3
+t1:config t2:config
+after join: 1
+```
+
+Like `Rc<T>`, `Arc<T>` implements `Deref` but not `DerefMut`. You can mutate through `Arc::get_mut(&mut a)` only when `strong_count` is `1` (no other thread holds a clone); otherwise `get_mut` returns `None`. When multiple threads need to mutate shared data, wrap the value in `Arc<Mutex<T>>`, the multithreaded equivalent of `Rc<RefCell<T>>` from [Shared and mutable](/rust/ptr-06).
+
+## Break it
+
+Leave out `let counter = Arc::clone(&counter);` inside the `for` loop:
+
+```rust
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+fn main() {
+    let counter = Arc::new(Mutex::new(0));
+    let mut handles = Vec::new();
+
+    for _ in 0..4 {
+        handles.push(thread::spawn(move || {
+            let mut n = counter.lock().unwrap();
+            *n += 1;
+        }));
+    }
+
+    for h in handles {
+        h.join().unwrap();
+    }
+}
+```
+
+```text
+error[E0382]: the type `Arc` does not implement `Copy`
+  --> main.rs:9:36
+   |
+ 5 |     let counter = Arc::new(Mutex::new(0));
+   |         ------- this move could be avoided by cloning the original `Arc`, which is inexpensive
+...
+ 8 |     for _ in 0..4 {
+   |     ------------- inside of this loop
+ 9 |         handles.push(thread::spawn(move || {
+   |                                    ^^^^^^^ value moved into closure here, in previous iteration of loop
+10 |             let mut n = counter.lock().unwrap();
+   |                         ------- use occurs due to use in closure
+   |
+   = note: consider using `Arc::clone`
+```
+
+Read the span on line 9: the first iteration of the loop moves `counter` itself into the first thread's closure, leaving nothing for the second iteration. Clone `counter` into a fresh binding right before `thread::spawn(move || ...)`, so each closure moves its own clone.
+
+## Change it
+
+Try mutating an `Arc<i32>` directly without `Mutex`:
+
+```rust
+use std::sync::Arc;
+
+fn main() {
+    let counter = Arc::new(0);
+    *counter += 1;
+}
+```
+
+The compiler stops with E0594:
+
+```text
+error[E0594]: cannot assign to data in an `Arc`
+ --> main.rs:5:5
+  |
+5 |     *counter += 1;
+  |     ^^^^^^^^^^^^^ cannot assign
+  |
+  = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `Arc<i32>`
+```
+
+`Arc` only solves shared ownership. Add `Mutex` inside the `Arc` when threads need to write.
+
+## Check
+
+<Ask
+  final
+  ask="Three spawned threads need to read the same large configuration struct, and none of them ever change it. Which type is enough?"
+  options={[
+    { text: 'Rc<Config>', why: 'Rc uses a non-atomic counter and cannot be sent across threads; the compiler refuses it.' },
+    { text: 'Arc<Config>', right: true, why: 'Because no thread mutates the config, Arc<Config> shares read-only ownership safely with no lock needed.' },
+    { text: 'Arc<Mutex<Config>>', why: 'It compiles, but forces threads to lock one by one even though nobody writes to the config.' },
+  ]}
+/>
