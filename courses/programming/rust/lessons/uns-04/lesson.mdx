@@ -1,0 +1,121 @@
+---
+title: Undefined behaviour
+question: "What counts as undefined behaviour in Rust, and why does a program that 'worked' prove nothing?"
+description: "Rust undefined behaviour categories, why passing runs prove nothing, and catching UB with nightly Miri."
+map:
+  - idea: "What UB means"
+    points: ["Compiler assumes UB never happens", "Whole program has no defined meaning once triggered"]
+  - idea: "Core UB list"
+    points: ["Dangling or misaligned access, invalid values", "Aliasing `&mut`, data races, uninitialised reads"]
+  - idea: "Why tests pass by luck"
+    points: ["Debug and release can print opposite answers", "A quiet run is never proof of soundness"]
+  - idea: "Checking with Miri"
+    points: ["`cargo +nightly miri run` (nightly only)", "Catches UB directly, refuses on stable"]
+sources:
+  - { title: "Behavior considered undefined (The Rust Reference)", url: "https://doc.rust-lang.org/reference/behavior-considered-undefined.html" }
+  - { title: "What Unsafe Rust Can Do (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/what-unsafe-does.html" }
+  - { title: "Miri (README)", url: "https://github.com/rust-lang/miri" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In `tst-08`, you saw a dangling pointer print random numbers instead of crashing. That is only one entry in Rust's list of **undefined behaviour** (UB). Look at a completely different entry — constructing an invalid `bool`:
+
+```rust
+fn main() {
+    let b: bool = unsafe { std::mem::transmute::<u8, bool>(2) };
+    println!("b = {b}");
+    match b {
+        true => println!("matched true"),
+        false => println!("matched false"),
+    }
+}
+```
+
+A Rust `bool` is stored in one byte whose only valid values are `0` (`false`) and `1` (`true`). Handing the compiler a `bool` holding `2` violates its validity invariant. It compiles cleanly and runs without crashing.
+
+## Predict
+
+<Ask
+  ask="You run the program above in debug mode (cargo run) and release mode (cargo run --release). What happens?"
+  options={[
+    { text: "Both builds print b = true and matched true because any non-zero byte counts as true", why: "That is how C converts an integer to a boolean, not how Rust stores a bool. In Rust, any byte other than 0 or 1 is UB, so the compiler is free to assume it never happens." },
+    { text: "It is undefined behaviour: the two builds can print contradictory lines, and neither output is reliable", right: true, why: "In real runs on rustc 1.100.1, debug printed b = true followed by matched false, while release flipped to b = false followed by matched true. UB output is never reliable." },
+    { text: "The compiler panics at runtime when transmute sees 2", why: "std::mem::transmute performs no runtime validation. It reinterprets the byte directly and trusts your unsafe block." },
+  ]}
+/>
+
+## Watch it run
+
+Choose each case below to compare `cargo run`, `cargo run --release`, and `cargo +nightly miri run` (nightly only). Every native output shown for a UB program is **not reliable** — it is shown only to demonstrate that "it worked on my machine" proves nothing.
+
+<Cases client:visible cases={cases} label="Compare UB categories under debug, release, and Miri (nightly only)." result="Output" />
+
+## The rule
+
+<Rule>
+**Undefined behaviour** means the compiler is allowed to assume that code path never happens, so the program has no defined meaning. Running cleanly in debug or release never proves UB is absent; check unsafe code against the Reference list and run **Miri** (`cargo +nightly miri test`, nightly only).
+</Rule>
+
+## The Reference list of UB
+
+The Rust Reference lists the full set of operations that are always undefined behaviour, even when the CPU itself would not fault. The ones you meet most often in unsafe Rust are:
+
+- **Invalid values:** producing a `bool` other than `0` or `1`, a `char` that is not a Unicode scalar value, a null or dangling reference, or an invalid enum discriminant.
+- **Dangling or misaligned access:** reading or writing through a pointer that is null, freed, out of bounds, or not aligned to the type's alignment (even on x86-64 CPUs that handle unaligned loads in hardware).
+- **Breaking pointer aliasing rules:** holding two live `&mut T` references to the same memory at once, or mutating through one path while a `&T` reference expects the bytes not to change.
+- **Reading uninitialised memory:** reading bytes that were never written (such as padding bytes or uninitialised stack buffers) into a type that requires initialised values.
+- **Data races:** two threads accessing the same memory concurrently without synchronisation, where at least one access is a write (`con-09`).
+
+Notice the pattern in the simulator: the unaligned read printed `1` in `--release`, and the aliased `&mut` returned `2` in debug and `1` in `--release` because the optimiser assumed two `&mut` parameters never overlap. A test suite that passed on one build profile could hide a severe bug.
+
+## Break it
+
+Running `cargo miri run` on the stable toolchain refuses immediately:
+
+```text
+error: the 'miri' component which provides the command 'cargo-miri' is not available for the 'stable-x86_64-unknown-linux-gnu' toolchain
+```
+
+Miri is a **nightly-only** component. Install it with `rustup +nightly component add miri`, then run `cargo +nightly miri run` or `cargo +nightly miri test`. When Miri catches the invalid `bool` from the opening example, it points directly at the bad expression:
+
+```text
+error: Undefined Behavior: constructing invalid value of type bool: encountered 0x02, but expected a boolean
+ --> src/main.rs:2:28
+  |
+2 |     let b: bool = unsafe { std::mem::transmute::<u8, bool>(2) };
+  |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Undefined Behavior occurred here
+```
+
+Read the first line for the category (`constructing invalid value of type bool`) and the span for the exact line that broke the rule.
+
+## Change it
+
+Replace line 2 of the opening program with a safe conversion:
+
+```rust
+let b: bool = 2u8 != 0;
+```
+
+Run it under `cargo run`, `cargo run --release`, and `cargo +nightly miri run`. All three now print the same two lines with zero errors:
+
+```text
+b = true
+matched true
+```
+
+In the unaligned-read case, replacing `*p` with `p.read_unaligned()` likewise passes Miri and prints `1` reliably.
+
+## Check
+
+<Ask
+  final
+  ask="Your unsafe function dereferences a misaligned *const u32. All tests pass on x86-64 under cargo test --release, because x86-64 hardware supports unaligned loads. Is the function sound?"
+  options={[
+    { text: "No: dereferencing a misaligned pointer is UB in Rust regardless of CPU support, so the optimiser can still miscompile it", right: true, why: "UB is a language-level rule, not a CPU rule. The compiler assumes *p is 4-byte aligned and may emit instructions or optimisations that break." },
+    { text: "Yes, as long as you only compile for x86-64 targets", why: "Even on x86-64, LLVM can use aligned vector instructions or optimise away checks based on the alignment promise. Use ptr::read_unaligned instead." },
+    { text: "Yes, because cargo test --release exercises the optimised binary that users run", why: "A passing release test never proves UB is absent; a minor compiler upgrade or surrounding code change can change the generated machine code." },
+  ]}
+/>

@@ -1,0 +1,141 @@
+---
+title: The unsafe contract
+question: "What does an unsafe block actually turn off, and who is responsible for safety?"
+description: "What Rust's unsafe block unlocks: the five extra abilities, safe wrappers, and soundness boundaries."
+map:
+  - idea: "Five extra abilities"
+    points: ["Dereference raw pointers, call unsafe fn, access static mut", "Implement unsafe traits, read union fields"]
+  - idea: "Checks that stay on"
+    points: ["Borrow checker still runs inside unsafe", "Type checker still runs inside unsafe"]
+  - idea: "Safe wrappers"
+    points: ["Small unsafe block inside a safe function", "Check preconditions before entering unsafe"]
+  - idea: "Soundness"
+    points: ["No safe caller can trigger undefined behaviour", "A panic on bad input is safe; UB is unsound"]
+sources:
+  - { title: "Unsafe Rust (The Rust Programming Language)", url: "https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html" }
+  - { title: "Unsafety (The Rust Reference)", url: "https://doc.rust-lang.org/reference/unsafety.html" }
+  - { title: "Meet Safe and Unsafe (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/meet-safe-and-unsafe.html" }
+---
+import UnsafeBoundary from './UnsafeBoundary.svelte';
+
+## Problem
+
+In `own-13`, you used the standard library's `split_at_mut` to turn one mutable slice into two non-overlapping mutable slices. Suppose you want to write it yourself.
+
+```rust
+use std::slice;
+
+fn split_at_mut(values: &mut [i32], mid: usize) -> (&mut [i32], &mut [i32]) {
+    let len = values.len();
+    let ptr = values.as_mut_ptr();
+    assert!(mid <= len);
+    unsafe {
+        (
+            slice::from_raw_parts_mut(ptr, mid),
+            slice::from_raw_parts_mut(ptr.add(mid), len - mid),
+        )
+    }
+}
+
+fn main() {
+    let mut nums = [10, 20, 30, 40];
+    let (left, right) = split_at_mut(&mut nums, 2);
+    left[0] = 99;
+    right[1] = 88;
+    println!("{left:?} {right:?}");
+}
+```
+
+This compiles and prints `[99, 20] [30, 88]`. The compiler cannot see that `[..mid]` and `[mid..]` do not overlap, so the function drops down to raw pointers inside an `unsafe` block and hands back two safe `&mut [i32]` slices.
+
+## Predict
+
+<Ask
+  ask="Does putting code inside an unsafe { ... } block turn off the borrow checker for that block?"
+  options={[
+    { text: "Yes: inside unsafe, Rust stops checking borrows and lifetimes", why: "That is a common belief, but false. References created inside unsafe still go through the borrow checker." },
+    { text: "No: the borrow checker still runs, and unsafe only unlocks five specific operations", right: true, why: "The Rust Book lists five extra abilities unlocked by unsafe. Borrow checking and type checking stay active." },
+    { text: "Only for slices and arrays, not for local variables", why: "Borrow checking does not make exceptions by type. All references inside unsafe follow the same rules." },
+  ]}
+/>
+
+## Watch it run
+
+<UnsafeBoundary client:visible />
+
+## The rule
+
+<Rule>
+An **unsafe block** does not turn off the borrow checker; it unlocks five operations whose safety the compiler cannot prove, shifting that proof to you. A safe function containing `unsafe` is **sound** only if no safe caller can trigger undefined behaviour.
+</Rule>
+
+## Five abilities and the soundness boundary
+
+The Rust Book names five **unsafe superpowers** that an `unsafe` block (or `unsafe impl`) unlocks:
+
+1. Dereference a raw pointer (`*const T` or `*mut T`).
+2. Call an `unsafe` function or method (including `extern` functions).
+3. Access or modify a mutable `static` variable.
+4. Implement an `unsafe` trait.
+5. Access fields of a `union`.
+
+Everything else in Rust stays checked. The goal is to keep each `unsafe` block small and hide it inside a **safe wrapper**: a normal function whose preconditions are enforced by types or runtime checks before the `unsafe` block runs. In `split_at_mut`, `assert!(mid <= len)` is that check. Because `ptr` comes from `&mut [i32]` and `mid <= len`, the two returned slices stay inside the allocation and never overlap, so callers do not need `unsafe` at all.
+
+## Break it
+
+Try avoiding raw pointers by wrapping two mutable slice borrows in `unsafe`:
+
+```rust
+fn split_at_mut(values: &mut [i32], mid: usize) -> (&mut [i32], &mut [i32]) {
+    unsafe { (&mut values[..mid], &mut values[mid..]) }
+}
+```
+
+The compiler refuses:
+
+```text
+warning: unnecessary `unsafe` block
+ --> main.rs:2:5
+  |
+2 |     unsafe { (&mut values[..mid], &mut values[mid..]) }
+  |     ^^^^^^ unnecessary `unsafe` block
+
+error[E0499]: cannot borrow `*values` as mutable more than once at a time
+ --> main.rs:2:40
+  |
+1 | fn split_at_mut(values: &mut [i32], mid: usize) -> (&mut [i32], &mut [i32...
+  |                         - let's call the lifetime of this reference `'1`
+2 |     unsafe { (&mut values[..mid], &mut values[mid..]) }
+  |              --------------------------^^^^^^--------
+  |              |     |                   |
+  |              |     |                   second mutable borrow occurs here
+  |              |     first mutable borrow occurs here
+  |              returning this value requires that `*values` is borrowed for `'1`
+  |
+  = help: use `.split_at_mut(position)` to obtain two mutable non-overlapping sub-slices
+```
+
+Read both diagnostics together. First, `warning: unnecessary unsafe block` tells you that nothing inside the braces uses any of the five extra abilities. Second, `E0499` fires anyway because `&mut values[..mid]` and `&mut values[mid..]` are still ordinary references, and `unsafe` never suspends the borrow checker.
+
+## Change it
+
+In the working program, pass an out-of-bounds split index: `split_at_mut(&mut nums, 5)`. Run it and you get a clean panic instead of memory corruption:
+
+```text
+thread 'main' panicked at main.rs:6:5:
+assertion failed: mid <= len
+```
+
+Panicking on bad input is safe. If you deleted `assert!(mid <= len)`, the function would stay marked safe while allowing safe callers to build an out-of-bounds slice, making the API **unsound**.
+
+## Check
+
+<Ask
+  final
+  ask="You write a safe function get_unchecked_pair(slice: &[i32], i: usize) -> i32 that reads *slice.as_ptr().add(i) inside unsafe without checking i < slice.len(). What is wrong with this API?"
+  options={[
+    { text: "Nothing, because the caller should know not to pass an index past the end", why: "Safe Rust forbids undefined behaviour from any safe caller. Unchecked preconditions require an unsafe fn." },
+    { text: "It will not compile because slice.as_ptr() requires unsafe", why: "Calling slice.as_ptr() is safe. Only pointer arithmetic like add(i) and dereferencing require unsafe." },
+    { text: "It is unsound: a safe caller can pass a large i and trigger undefined behaviour", right: true, why: "A safe function must prevent undefined behaviour for every input. Either check i < slice.len() first, or mark the function unsafe fn." },
+  ]}
+/>

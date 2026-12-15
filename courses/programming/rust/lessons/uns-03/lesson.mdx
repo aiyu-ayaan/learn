@@ -1,0 +1,170 @@
+---
+title: Unsafe functions, traits and externs
+question: "When does the unsafe keyword go on a declaration instead of a block, and what changed in Rust 2024?"
+description: "Rust unsafe fn preconditions, unsafe trait invariants, Rust 2024 unsafe extern blocks and attributes."
+map:
+  - idea: "Unsafe functions"
+    points: ["Caller must uphold `# Safety` preconditions", "Rust 2024 warns if body omits inner `unsafe` block"]
+  - idea: "Unsafe traits"
+    points: ["Trait carries an invariant the compiler cannot check", "Implementers write `unsafe impl` to promise it"]
+  - idea: "Rust 2024 extern blocks"
+    points: ["Must be written `unsafe extern \"C\"`", "Items default to `unsafe`; `safe fn` marks safe ones"]
+  - idea: "Unsafe attributes"
+    points: ["Written `#[unsafe(no_mangle)]` in Rust 2024", "Signals a compiler-level safety obligation"]
+sources:
+  - { title: "Unsafe extern blocks (Rust 2024 Edition Guide)", url: "https://doc.rust-lang.org/edition-guide/rust-2024/unsafe-extern.html" }
+  - { title: "Unsafe attributes (Rust 2024 Edition Guide)", url: "https://doc.rust-lang.org/edition-guide/rust-2024/unsafe-attributes.html" }
+  - { title: "unsafe_op_in_unsafe_fn (Rust 2024 Edition Guide)", url: "https://doc.rust-lang.org/edition-guide/rust-2024/unsafe-op-in-unsafe-fn.html" }
+  - { title: "Unsafe traits (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/traits.html#unsafe-traits" }
+  - { title: "External blocks (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/external-blocks.html" }
+---
+
+## Problem
+
+An `unsafe { ... }` block says "I checked the safety rules here." Sometimes, though, the safety obligation belongs to a *caller*, an *implementer*, or an *external declaration* instead. Rust puts `unsafe` on four kinds of items to mark those contracts — and Rust 2024 tightened three of them.
+
+```rust
+unsafe extern "C" {
+    fn abs(input: i32) -> i32;
+}
+
+/// # Safety
+/// `p` must point to a valid, aligned `i32`.
+unsafe fn read_first(p: *const i32) -> i32 {
+    unsafe { *p }
+}
+
+/// # Safety
+/// Every all-zero bit pattern must be a valid value of `Self`.
+unsafe trait Zeroable {}
+unsafe impl Zeroable for u32 {}
+
+fn zeroed<T: Zeroable>() -> T {
+    unsafe { std::mem::zeroed() }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_double(x: i32) -> i32 {
+    x * 2
+}
+
+fn main() {
+    let values = [42, 7];
+    let first = unsafe { read_first(values.as_ptr()) };
+    let mag = unsafe { abs(-first) };
+    let z: u32 = zeroed();
+    println!("{first} {mag} {z} {}", rust_double(mag));
+}
+```
+
+Compiled with Rust 2024 (`rustc 1.100.1`), this prints `42 42 0 84` with zero warnings. Notice that `read_first` is already marked `unsafe fn`, yet its body still wraps `*p` in an inner `unsafe { ... }` block.
+
+## Predict
+
+<Ask
+  ask="Inside an unsafe fn in Rust 2024, what happens if you write *p directly without an inner unsafe { *p } block?"
+  options={[
+    { text: "rustc warns (unsafe_op_in_unsafe_fn) that an unsafe function restricts its caller, while its body is safe by default", right: true, why: "In Rust 2024, unsafe_op_in_unsafe_fn is warn-by-default. Marking a function unsafe declares caller preconditions; inner unsafe blocks still mark where unsafe operations happen." },
+    { text: "Nothing: marking a function unsafe fn has always treated the entire body as one quiet unsafe block with no warnings", why: "That was true in earlier editions, but Rust 2024 turned on the unsafe_op_in_unsafe_fn warning by default so unsafe operations inside unsafe fn remain visible." },
+    { text: "It is a hard compile error unless you mark main as unsafe fn too", why: "It is a warn-by-default lint in Rust 2024, not a hard error, and main is never marked unsafe." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Putting `unsafe` on a declaration names a contract the compiler cannot verify: callers must meet the **preconditions** of an `unsafe fn`, implementers must uphold the invariant of an `unsafe trait`, and in Rust 2024 you must mark foreign declarations `unsafe extern` and safety-sensitive attributes `#[unsafe(...)]`.
+</Rule>
+
+## Reading the four contracts
+
+Each `unsafe` keyword in the program above sits at a different boundary:
+
+- **`unsafe fn`** tells callers they must uphold documented **preconditions** (written under `/// # Safety` by convention) before calling it. In Rust 2024, writing `*p` without an inner `unsafe` block triggers `warning[E0133]` under `#[warn(unsafe_op_in_unsafe_fn)]`, with the note: `an unsafe function restricts its caller, but its body is safe by default`.
+- **`unsafe trait`** marks a trait whose contract other unsafe code relies on (like `Send` and `Sync` in `con-07`, or `Zeroable` above). Writing a plain `impl Zeroable for u32 {}` fails at compile time:
+
+```text
+error[E0200]: the trait `Zeroable` requires an `unsafe impl` declaration
+ --> main.rs:2:1
+  |
+2 | impl Zeroable for u32 {}
+  | ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: the trait `Zeroable` enforces invariants that the compiler can't check. Review the trait documentation and make sure this implementation upholds those invariants before adding the `unsafe` keyword
+help: add `unsafe` to this trait implementation
+  |
+2 | unsafe impl Zeroable for u32 {}
+  | ++++++
+```
+- **`unsafe extern`** (required in Rust 2024) declares functions or statics provided by another language or library. Writing an `extern` block can itself cause undefined behaviour if a signature or symbol name does not match the linked library, so the block header carries `unsafe`.
+- **Unsafe attributes** (required in Rust 2024) wrap attributes whose misuse can cause undefined behaviour in `#[unsafe(...)]` — for example `#[unsafe(no_mangle)]`, where two unmangled functions with the same symbol name can collide at link time.
+
+## Break it
+
+In Rust 2024, omit `unsafe` from the `extern "C"` block and the `no_mangle` attribute:
+
+```rust
+extern "C" {
+    fn abs(input: i32) -> i32;
+}
+
+#[no_mangle]
+pub extern "C" fn rust_double(x: i32) -> i32 {
+    x * 2
+}
+```
+
+`rustc --edition 2024` rejects both declarations:
+
+```text
+error: extern blocks must be unsafe
+ --> main.rs:1:1
+  |
+1 | / extern "C" {
+2 | |     fn abs(input: i32) -> i32;
+3 | | }
+  | | ^ help: needs `unsafe` before the extern keyword: `unsafe`
+  | |_|
+  |
+
+error: unsafe attribute used without unsafe
+ --> main.rs:5:3
+  |
+5 | #[no_mangle]
+  |   ^^^^^^^^^ usage of unsafe attribute
+  |
+help: wrap the attribute in `unsafe(...)`
+  |
+5 | #[unsafe(no_mangle)]
+  |   +++++++         +
+```
+
+Both errors carry exact `help:` fixes. Older Rust 2021 crates still compile under edition 2021, but new Rust 2024 code must write `unsafe extern` and `#[unsafe(no_mangle)]`.
+
+## Change it
+
+Inside an `unsafe extern "C"` block, foreign items default to `unsafe`, so callers need `unsafe { abs(-42) }`. When you have verified that a foreign function has no extra preconditions for any input of its Rust signature, you can mark it `safe fn` inside the `unsafe extern` block:
+
+```rust
+unsafe extern "C" {
+    safe fn abs(input: i32) -> i32;
+}
+
+fn main() {
+    println!("{}", abs(-42));
+}
+```
+
+This compiles in Rust 2024 and prints `42` with no `unsafe` block in `main`. Note the responsibility trade-off: marking `abs` as `safe` means *you* assert that every `i32` input is valid — if a C function has preconditions (such as C's `abs(i32::MIN)` overflowing signed `int` in C!), keep it `unsafe` and wrap it in a checked Rust function instead.
+
+## Check
+
+<Ask
+  final
+  ask="You declare unsafe trait Zeroable {} so safe code can call std::mem::zeroed::<T>(). Why is it unsafe to write unsafe impl Zeroable for bool or &u32?"
+  options={[
+    { text: "Both bool and &u32 are safe to zero-initialise, so unsafe impl is fine for both", why: "0 is false for bool, so all-zero bytes are valid for bool, but an all-zero &u32 is a null reference, which is immediate undefined behaviour." },
+    { text: "All-zero bytes are valid for bool (false), but an all-zero &u32 is a null reference, breaking the trait's invariant", right: true, why: "A reference &T must never be null. Implementing Zeroable for &u32 lets safe code call zeroed::<&u32>() and create undefined behaviour." },
+    { text: "The compiler forbids unsafe impl on built-in types like bool and references", why: "The compiler does not check the invariant of an unsafe trait — that is the exact reason unsafe impl exists." },
+  ]}
+/>
