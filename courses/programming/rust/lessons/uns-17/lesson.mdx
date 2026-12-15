@@ -1,0 +1,307 @@
+---
+title: "Project: build Arc and Mutex"
+question: "Which atomic orderings, fences, and Drop rules make a hand-built Arc<T> and Mutex<T> sound across threads?"
+description: "Build MyArc<T> and MyMutex<T> in unsafe Rust with Release/Acquire ordering, fence, UnsafeCell, and Miri proof."
+map:
+  - idea: "`MyArc<T>`"
+    points: ["`NonNull<ArcInner<T>>` with `AtomicUsize` count", "`Clone` uses `Relaxed` plus overflow abort guard", "`Drop` uses `Release` decrement and `fence(Acquire)`"]
+  - idea: "`MyMutex<T>`"
+    points: ["`AtomicBool` lock flag plus `UnsafeCell<T>`", "`lock` acquires via `compare_exchange_weak(Acquire)`", "`MyMutexGuard::drop` unlocks with `store(Release)`"]
+  - idea: "`Send` and `Sync`"
+    points: ["`MyArc<T>: Send + Sync` requires `T: Send + Sync`", "`MyMutex<T>: Sync` requires only `T: Send`", "`MyMutexGuard` opts out of `Send`"]
+  - idea: "Miri proof"
+    points: ["Weakening to `Relaxed` passes `cargo test` by luck", "Miri catches the exact `UnsafeCell` data race"]
+sources:
+  - { title: "Implementing Arc (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/arc-mutex/arc.html" }
+  - { title: "Dropping Arc (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/arc-mutex/arc-drop.html" }
+  - { title: "Function std::sync::atomic::fence", url: "https://doc.rust-lang.org/std/sync/atomic/fn.fence.html" }
+  - { title: "Struct std::cell::UnsafeCell", url: "https://doc.rust-lang.org/std/cell/struct.UnsafeCell.html" }
+  - { title: "Enum std::sync::atomic::Ordering", url: "https://doc.rust-lang.org/std/sync/atomic/enum.Ordering.html" }
+---
+import SyncSim from './SyncSim.svelte';
+
+## Problem
+
+In section 14 you used `Arc<Mutex<T>>` to share mutable state across threads (con-04, con-05) and saw how `Release` and `Acquire` orderings prevent memory reordering (con-11). Now build both primitives yourself—**`MyArc<T>`** and **`MyMutex<T>`**—using `NonNull`, `PhantomData`, `UnsafeCell`, and atomics, then verify them across real threads with both `cargo test` (`rustc 1.100.1`, edition 2024) and `cargo +nightly miri test`.
+
+## Step 1: define `MyArc<T>` and its thread bounds
+
+`MyArc<T>` points to one heap-allocated **`ArcInner<T>`** holding an atomic strong count next to `T`:
+
+```rust
+use std::cell::UnsafeCell;
+use std::marker::PhantomData;
+use std::ops::{Deref, DerefMut};
+use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering, fence};
+use std::thread;
+
+struct ArcInner<T> {
+    count: AtomicUsize,
+    data: T,
+}
+
+pub struct MyArc<T> {
+    ptr: NonNull<ArcInner<T>>,
+    _marker: PhantomData<ArcInner<T>>,
+}
+
+unsafe impl<T: Send + Sync> Send for MyArc<T> {}
+unsafe impl<T: Send + Sync> Sync for MyArc<T> {}
+
+impl<T> MyArc<T> {
+    pub fn new(data: T) -> Self {
+        let boxed = Box::new(ArcInner {
+            count: AtomicUsize::new(1),
+            data,
+        });
+        MyArc {
+            ptr: NonNull::from(Box::leak(boxed)),
+            _marker: PhantomData,
+        }
+    }
+
+    fn inner(&self) -> &ArcInner<T> {
+        unsafe { self.ptr.as_ref() }
+    }
+
+    pub fn strong_count(this: &Self) -> usize {
+        this.inner().count.load(Ordering::Relaxed)
+    }
+}
+
+impl<T> Deref for MyArc<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.inner().data
+    }
+}
+```
+
+`NonNull` is neither `Send` nor `Sync` by default, so we opt in manually: `MyArc<T>` requires **`T: Send + Sync`** because any thread holding a clone can both read `&T` concurrently (`Sync`) and end up being the last thread to run `Drop` on `T` (`Send`). `Box::leak` hands heap ownership to `NonNull` so we can reclaim it later with `Box::from_raw`.
+
+## Step 2: implement `Clone` and `Drop` with exact orderings
+
+The subtle heart of `MyArc<T>` is choosing the weakest *sound* memory ordering for `Clone` and `Drop`:
+
+```rust
+impl<T> Clone for MyArc<T> {
+    fn clone(&self) -> Self {
+        let old = self.inner().count.fetch_add(1, Ordering::Relaxed);
+        if old > isize::MAX as usize {
+            std::process::abort();
+        }
+        MyArc {
+            ptr: self.ptr,
+            _marker: PhantomData,
+        }
+    }
+}
+
+impl<T> Drop for MyArc<T> {
+    fn drop(&mut self) {
+        if self.inner().count.fetch_sub(1, Ordering::Release) != 1 {
+            return;
+        }
+        fence(Ordering::Acquire);
+        unsafe {
+            drop(Box::from_raw(self.ptr.as_ptr()));
+        }
+    }
+}
+```
+
+Why does each ordering work?
+
+- **`Clone` uses `Ordering::Relaxed`.** Incrementing the count does not transfer ownership of `data` to another thread yet; whichever mechanism later sends the new `MyArc` to another thread (such as `thread::spawn` or a channel) provides its own synchronisation edge. The `old > isize::MAX as usize` check aborts the process if someone leaks billions of clones in a loop with `mem::forget`, preventing the counter from wrapping around to `0` and causing a use-after-free.
+- **`Drop` uses `Ordering::Release` on `fetch_sub`, then `fence(Ordering::Acquire)` only when the count hits `0`.** Every thread that drops a clone must ensure its prior reads of `data` happen-before the final thread runs `Drop` on `T` and frees the heap block. `fetch_sub(1, Release)` publishes every earlier access on that thread; when the last dropper observes previous count `1`, **`fence(Ordering::Acquire)`** synchronises with every earlier `Release` decrement on `count` before `Box::from_raw` destroys `T` and frees memory.
+
+## Step 3: build `MyMutex<T>` and `MyMutexGuard<'a, T>`
+
+A mutex turns shared access (`&MyMutex<T>`) into exclusive mutable access (`&mut T`) for one thread at a time. Put `T` inside **`UnsafeCell<T>`** (the only legal way in Rust to mutate through a shared reference) and guard it with an `AtomicBool`:
+
+```rust
+pub struct MyMutex<T> {
+    locked: AtomicBool,
+    data: UnsafeCell<T>,
+}
+
+unsafe impl<T: Send> Send for MyMutex<T> {}
+unsafe impl<T: Send> Sync for MyMutex<T> {}
+
+pub struct MyMutexGuard<'a, T> {
+    lock: &'a MyMutex<T>,
+    _not_send: PhantomData<*const ()>,
+}
+
+unsafe impl<T: Sync> Sync for MyMutexGuard<'_, T> {}
+
+impl<T> MyMutex<T> {
+    pub fn new(value: T) -> Self {
+        MyMutex {
+            locked: AtomicBool::new(false),
+            data: UnsafeCell::new(value),
+        }
+    }
+
+    pub fn lock(&self) -> MyMutexGuard<'_, T> {
+        while self
+            .locked
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            while self.locked.load(Ordering::Relaxed) {
+                thread::yield_now();
+            }
+        }
+        MyMutexGuard {
+            lock: self,
+            _not_send: PhantomData,
+        }
+    }
+}
+
+impl<T> Deref for MyMutexGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        unsafe { &*self.lock.data.get() }
+    }
+}
+
+impl<T> DerefMut for MyMutexGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        unsafe { &mut *self.lock.data.get() }
+    }
+}
+
+impl<T> Drop for MyMutexGuard<'_, T> {
+    fn drop(&mut self) {
+        self.lock.locked.store(false, Ordering::Release);
+    }
+}
+```
+
+Notice three details:
+
+1. `MyMutex<T>: Sync` requires only `T: Send` (not `T: Sync`), because the lock guarantees only one thread accesses `T` at a time.
+2. `MyMutexGuard` includes `PhantomData<*const ()>` so it is `!Send`, matching `std::sync::MutexGuard` (con-07).
+3. `lock()` acquires with `Ordering::Acquire`, and `MyMutexGuard::drop` unlocks with `Ordering::Release`. That `Release` -> `Acquire` pair guarantees every write Thread A makes inside `*guard` happens-before Thread B's next read or write after acquiring the lock. (Production `std::sync::Mutex` parks waiting threads in the OS kernel with futex or similar primitives instead of calling `thread::yield_now()`, while relying on the same `Release`/`Acquire` handshake.)
+
+## Step 4: simulate both primitives
+
+Step through `MyArc` reference counting and `MyMutex` locking below. Switch either tab to `Relaxed` to see why atomicity alone is not enough:
+
+<SyncSim client:visible />
+
+## Step 5: run multithreaded tests and verify with Miri
+
+Test both `MyArc` drop tracking and `MyArc<MyMutex<usize>>` across four threads:
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn arc_drops_once_across_threads() {
+        static DROPS: AtomicUsize = AtomicUsize::new(0);
+        struct Watch(String);
+        impl Drop for Watch {
+            fn drop(&mut self) {
+                DROPS.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        let shared = MyArc::new(Watch(String::from("hello")));
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let clone = MyArc::clone(&shared);
+            handles.push(thread::spawn(move || {
+                assert_eq!(clone.0, "hello");
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(MyArc::strong_count(&shared), 1);
+        assert_eq!(DROPS.load(Ordering::Relaxed), 0);
+        drop(shared);
+        assert_eq!(DROPS.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn arc_and_mutex_increment_from_four_threads() {
+        let counter = MyArc::new(MyMutex::new(0usize));
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let shared = MyArc::clone(&counter);
+            handles.push(thread::spawn(move || {
+                for _ in 0..25 {
+                    let mut guard = shared.lock();
+                    *guard += 1;
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(*counter.lock(), 100);
+    }
+}
+```
+
+Output from `cargo test` (`rustc 1.100.1`):
+
+```text
+running 2 tests
+test tests::arc_drops_once_across_threads ... ok
+test tests::arc_and_mutex_increment_from_four_threads ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+Output from `cargo +nightly miri test` (nightly only):
+
+```text
+running 2 tests
+test tests::arc_and_mutex_increment_from_four_threads ... ok
+test tests::arc_drops_once_across_threads ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+```
+
+Now watch why Miri matters. Change `MyMutex`'s `compare_exchange_weak` success ordering from `Acquire` to `Relaxed` and its unlock `store` from `Release` to `Relaxed`. On `x86_64`, `cargo test` still passed by luck (`1 passed; 0 failed; finished in 0.01s`) because `x86_64` hardware happens to order stores and loads strongly—a passing run with UB proves nothing. Under `cargo +nightly miri test`, Miri caught the bug immediately:
+
+```text
+test tests::arc_and_mutex_increment_from_four_threads ... error: Undefined Behavior: Data race detected between (1) non-atomic write on thread `unnamed-2` and (2) retag write of type `usize` on thread `unnamed-4` at alloc40406
+   --> src/lib.rs:123:18
+    |
+123 |         unsafe { &mut *self.lock.data.get() }
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^ (2) just happened here
+    |
+help: and (1) occurred earlier here
+   --> src/lib.rs:174:21
+    |
+174 |                     *guard += 1;
+    |                     ^^^^^^^^^^^
+```
+
+Without the `Release` -> `Acquire` happens-before edge, two threads accessing `UnsafeCell<usize>` back-to-back form a data race under Rust's memory model.
+
+## Go further
+
+- Add `MyArc::get_mut(&mut self) -> Option<&mut T>`: check `count.load(Ordering::Acquire) == 1` (or `compare_exchange`) before handing out `&mut T`, and prove why `Relaxed` is insufficient there too.
+- Replace the `thread::yield_now()` spin loop in `MyMutex` with a three-state atomic (`0 = unlocked`, `1 = locked`, `2 = locked with waiters`) plus `std::thread::park` / `unpark` or platform futex calls.
+
+## Check
+
+<Ask
+  final
+  ask="In MyArc::drop, why do we run fetch_sub(1, Ordering::Release) and then fence(Ordering::Acquire) before calling Box::from_raw?"
+  options={[
+    { text: "Because AtomicUsize::fetch_sub does not accept Ordering::Relaxed", why: "fetch_sub accepts Relaxed, and MyArc::clone uses Relaxed. Drop needs Release and Acquire specifically to order other threads' accesses to data before T is dropped." },
+    { text: "So every earlier thread's reads of data happen-before the final thread drops T and frees the allocation", right: true, why: "Release on each decrement publishes prior accesses to data; fence(Acquire) in the final dropper synchronises with every earlier Release decrement before Box::from_raw destroys T and frees memory." },
+    { text: "Because Box::from_raw requires Ordering::SeqCst on every allocation", why: "Box::from_raw does not take an Ordering at all. The Acquire fence establishes the happens-before edge needed to avoid a data race on T." },
+  ]}
+/>

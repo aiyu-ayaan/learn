@@ -1,0 +1,212 @@
+---
+title: Being called from C
+question: "How do you export Rust functions to C with the right ABI, callbacks, variadics, and panic safety?"
+description: "Export Rust to C with #[unsafe(no_mangle)], extern C, Option callbacks, VaList, and catch_unwind."
+map:
+  - idea: "ABI and linkage"
+    points: ["`#[unsafe(no_mangle)]` keeps the symbol name", "`extern \"C\"` sets the C calling convention", "Build as `staticlib` or `cdylib`"]
+  - idea: "Callbacks"
+    points: ["Use `extern \"C\" fn(...)` function pointers", "Wrap in `Option` to accept C `NULL`"]
+  - idea: "Variadics"
+    points: ["Call C `...` in `unsafe extern \"C\"`", "Define `mut args: ...` with `args.next_arg::<T>()`"]
+  - idea: "Unwinding"
+    points: ["`extern \"C\"` aborts if a panic escapes", "Use `catch_unwind` or `extern \"C-unwind\"`"]
+sources:
+  - { title: "Foreign Function Interface (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/ffi.html" }
+  - { title: "External ABI (The Rust Reference)", url: "https://doc.rust-lang.org/reference/abi.html" }
+  - { title: "Linkage (The Rust Reference)", url: "https://doc.rust-lang.org/reference/linkage.html" }
+  - { title: "Struct std::ffi::VaList", url: "https://doc.rust-lang.org/std/ffi/struct.VaList.html" }
+  - { title: "Function std::panic::catch_unwind", url: "https://doc.rust-lang.org/std/panic/fn.catch_unwind.html" }
+---
+import ExportBoundary from './ExportBoundary.svelte';
+
+## Problem
+
+Now reverse the direction from uns-13: a C program wants to call into a Rust library, pass a C callback function pointer (which might be `NULL`), and survive a divide-by-zero error inside Rust. Write `lib.rs`:
+
+```rust
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn apply_cb(x: i32, cb: Option<extern "C" fn(i32) -> i32>) -> i32 {
+    match cb {
+        Some(f) => f(x),
+        None => x,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn safe_div(a: i32, b: i32) -> i32 {
+    match catch_unwind(AssertUnwindSafe(|| a / b)) {
+        Ok(val) => val,
+        Err(_) => -1,
+    }
+}
+```
+
+Compile it as a C-linkable static library with `rustc --edition 2024 --crate-type=staticlib lib.rs -o libmath_ffi.a`, then call it from `main.c`:
+
+```c
+#include <stdio.h>
+#include <stdint.h>
+
+extern int32_t apply_cb(int32_t x, int32_t (*cb)(int32_t));
+extern int32_t safe_div(int32_t a, int32_t b);
+
+static int32_t triple(int32_t v) {
+    return v * 3;
+}
+
+int main(void) {
+    printf("with cb: %d\n", apply_cb(7, triple));
+    printf("with NULL: %d\n", apply_cb(7, NULL));
+    printf("safe_div(12, 3): %d\n", safe_div(12, 3));
+    printf("safe_div(12, 0): %d\n", safe_div(12, 0));
+    return 0;
+}
+```
+
+Link with `gcc main.c libmath_ffi.a -o app -lpthread -ldl -lm` and run `./app`:
+
+```text
+with cb: 21
+with NULL: 7
+safe_div(12, 3): 4
+
+thread '<unnamed>' (430473) panicked at lib.rs:13:44:
+attempt to divide by zero
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+safe_div(12, 0): -1
+```
+
+## Predict
+
+<Ask
+  ask='Suppose you export `#[unsafe(no_mangle)] pub extern "C" fn panic_abort() { panic!("boom"); }` without catch_unwind, and C calls it. What happens on rustc 1.100.1?'
+  options={[
+    { text: 'The panic returns 0 to C automatically', why: 'Rust cannot invent a return value when a function panics. Unwinding either aborts or propagates according to the ABI.' },
+    { text: 'The C caller catches the panic as a normal C exception', why: 'C has no exception-handling runtime for Rust panics.' },
+    { text: 'Rust prints a non-unwinding panic message and aborts the process', right: true, why: 'The extern "C" ABI does not permit unwinding across the FFI boundary. When a panic reaches an extern "C" boundary, Rust aborts the process.' },
+  ]}
+/>
+
+## Watch it run
+
+<ExportBoundary client:visible />
+
+## The rule
+
+<Rule>
+Exporting a Rust function to C requires **`#[unsafe(no_mangle)]`** (so the linker keeps its name), **`extern "C"`** (so arguments and return values follow the C calling convention), and a C-compatible **crate type** (`staticlib` or `cdylib`). Never let a panic unwind across plain `extern "C"`: catch it with `catch_unwind`, or use **`extern "C-unwind"`** when the foreign caller supports unwinding.
+</Rule>
+
+## Linkage, callbacks, variadics and unwinding
+
+Four details make a C-facing Rust library work cleanly:
+
+- **Linkage (`staticlib` and `cdylib`).** A regular Rust `rlib` is only for other Rust crates. In `Cargo.toml`, set `crate-type = ["staticlib"]` for a `.a` archive linked into a C binary, or `["cdylib"]` for a shared library (`.so`, `.dylib`, or `.dll`). In Rust 2024, `#[unsafe(no_mangle)]` is an unsafe attribute because exporting two symbols with the same name across crates causes linker collisions and undefined behaviour.
+- **Nullable callbacks.** A Rust function pointer `extern "C" fn(i32) -> i32` is guaranteed non-null. Because of niche optimisation (typ-05), `Option<extern "C" fn(i32) -> i32>` has the exact same size and ABI as a C function pointer `int32_t (*)(int32_t)`, representing `NULL` as `None`.
+- **Variadics.** Calling a C variadic function like `snprintf` uses `...` in an `unsafe extern "C"` block. Defining a C-variadic function in Rust is also stable since Rust 1.99 (`std::ffi::VaList`): write `mut args: ...` and pull each argument with `unsafe { args.next_arg::<T>() }`:
+
+```rust
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sum_va(count: i32, mut args: ...) -> i32 {
+    let mut total = 0;
+    for _ in 0..count {
+        total += unsafe { args.next_arg::<i32>() };
+    }
+    total
+}
+```
+
+Called from C as `sum_va(4, 10, 20, 30, 5)`, it prints:
+
+```text
+sum_va(4, 10, 20, 30, 5) = 65
+```
+
+- **Unwinding.** Plain `extern "C"` aborts the process if a panic tries to cross the boundary. Running a C program that calls `panic_abort()` prints:
+
+```text
+thread '<unnamed>' (430536) panicked at lib.rs:21:5:
+crossed extern C
+...
+panic in a function that cannot unwind
+...
+thread caused non-unwinding panic. aborting.
+```
+
+and exits with status `134` (`SIGABRT`). When you must propagate unwinding through compatible foreign frames (for example, Rust calling C calling Rust, or C++ exceptions), declare both sides `extern "C-unwind"`. Otherwise, wrap the body in `std::panic::catch_unwind` and return a C error code.
+
+## Break it
+
+Remove `#[unsafe(no_mangle)]` from `apply_cb` in a static library (`mangled.rs`):
+
+```rust
+pub extern "C" fn apply_cb(x: i32) -> i32 {
+    x + 1
+}
+```
+
+Compile `libmangled.a` and link it with a C caller `call_mangled.c` that declares `extern int32_t apply_cb(int32_t x);`:
+
+```text
+/usr/bin/ld: /tmp/cciczj8L.o: in function `main':
+call_mangled.c:(.text+0xe): undefined reference to `apply_cb'
+collect2: error: ld returned 1 exit status
+```
+
+Read it as: `rustc` still compiled `apply_cb`, but it **mangled** the symbol name (adding crate and hash metadata so Rust generics and modules never collide). The C linker searched for the literal symbol `apply_cb` and could not find it.
+
+## Change it
+
+Replace `extern "C"` with `extern "C-unwind"` on a panicking function and call it from Rust through `unsafe extern "C-unwind"` inside `catch_unwind`:
+
+```rust
+// unwind_lib.rs (compiled with --crate-type=staticlib)
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn may_unwind(fail: bool) -> i32 {
+    if fail {
+        panic!("unwinding across C-unwind");
+    }
+    42
+}
+```
+
+```rust
+// unwind_main.rs
+use std::panic::catch_unwind;
+
+unsafe extern "C-unwind" {
+    fn may_unwind(fail: bool) -> i32;
+}
+
+fn main() {
+    let ok = catch_unwind(|| unsafe { may_unwind(false) });
+    let err = catch_unwind(|| unsafe { may_unwind(true) });
+    println!("ok = {ok:?}, err_is_err = {}", err.is_err());
+}
+```
+
+Run it:
+
+```text
+thread 'main' (434367) panicked at unwind_lib.rs:4:9:
+unwinding across C-unwind
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+ok = Ok(42), err_is_err = true
+```
+
+Instead of aborting the process, `extern "C-unwind"` unwinds cleanly across the ABI boundary into `catch_unwind`.
+
+## Check
+
+<Ask
+  final
+  ask='Your Rust staticlib exports `#[unsafe(no_mangle)] pub extern "C" fn run(cb: extern "C" fn(i32))` and a C caller passes NULL for cb. What is the safe Rust signature to accept a nullable callback?'
+  options={[
+    { text: 'cb: Option<extern "C" fn(i32)>', right: true, why: 'Option around a function pointer has the same C ABI as a nullable function pointer, mapping NULL to None so you can match safely.' },
+    { text: 'cb: extern "C" fn(Option<i32>)', why: 'That changes the parameter type of the callback itself and still requires the callback pointer to be non-null.' },
+    { text: 'cb: extern "C-unwind" fn(i32)', why: 'C-unwind controls unwinding across the boundary; a bare function pointer is still required to be non-null.' },
+  ]}
+/>
