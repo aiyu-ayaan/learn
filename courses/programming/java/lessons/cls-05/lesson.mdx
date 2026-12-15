@@ -1,0 +1,164 @@
+---
+title: Enums
+question: How do you name a fixed set of values, and give each one behaviour?
+description: "Write Java enums with fields and methods, switch over them, and use EnumMap for fast maps keyed by an enum."
+map:
+  - idea: Enum
+    points: ["A class with a fixed set of objects", "Each constant is made once"]
+  - idea: Fields and methods
+    points: ["A constructor runs once per constant", "A constant can override a method"]
+  - idea: Useful methods
+    points: ["`values()`, `valueOf`, `ordinal()`", "Compare with `==`"]
+  - idea: "`EnumMap`"
+    points: ["Keys are enum constants", "Printed in declaration order"]
+sources:
+  - { title: "Enum classes (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.9" }
+  - { title: "Enum types (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/java/javaOO/enum.html" }
+  - { title: "EnumMap (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/EnumMap.html" }
+---
+
+## Problem
+
+A coffee shop sells two sizes. If a size is an `int` or a `String`, the program accepts `7` or `"smal"` and nobody notices. An **enum** lists the values the type can have, and nothing else exists.
+
+```java
+enum Size { SMALL, LARGE }
+```
+
+Each constant is an object of the class `Size`, and Java makes it once. So `Size.SMALL == Size.SMALL` is always true, and `==` is the right test.
+
+## Predict
+
+<Ask
+  ask="enum Size { SMALL, LARGE } What does Size.valueOf(&quot;MEDIUM&quot;) do?"
+  options={[
+    { text: 'Returns null', why: 'valueOf never answers with null. Either the name exists, or it fails.' },
+    { text: 'Makes a new constant MEDIUM', why: 'The constants are fixed in the declaration. No code can add one while the program runs.' },
+    { text: 'Throws an IllegalArgumentException', right: true, why: 'There is no constant with that name, so valueOf throws.' },
+  ]}
+/>
+
+## Watch it run
+
+An enum is a class, so a constant can have fields, a constructor and methods. Here each constant has its own `label`, and an `EnumMap` counts sales per size:
+
+```java
+import java.util.EnumMap;
+import java.util.Map;
+
+public class Main {
+    enum Size {
+        SMALL(1) {
+            String label() { return "s"; }
+        },
+        LARGE(3) {
+            String label() { return "L"; }
+        };
+
+        private final int cups;
+
+        Size(int cups) {
+            this.cups = cups;
+        }
+
+        int cups() { return cups; }
+
+        abstract String label();
+    }
+
+    public static void main(String[] args) {
+        for (Size s : Size.values()) {
+            System.out.println(s + " " + s.ordinal() + " " + s.cups() + " " + s.label());
+        }
+        System.out.println(Size.valueOf("LARGE") == Size.LARGE);
+
+        Map<Size, Integer> sold = new EnumMap<>(Size.class);
+        sold.put(Size.LARGE, 2);
+        sold.put(Size.SMALL, 5);
+        System.out.println(sold);
+
+        Size pick = Size.LARGE;
+        String text = switch (pick) {
+            case SMALL -> "a little";
+            case LARGE -> "a lot";
+        };
+        System.out.println(text);
+    }
+}
+```
+
+```text
+SMALL 0 1 s
+LARGE 1 3 L
+true
+{SMALL=5, LARGE=2}
+a lot
+```
+
+- `values()` gives all constants in the order of the declaration, and `ordinal()` is the position, from 0.
+- The constructor runs once per constant. `SMALL(1)` calls it with 1.
+- `abstract String label()` forces each constant to bring its own body. Each constant is then an object of a small subclass.
+- `put` added `LARGE` first, and the map still prints `SMALL` first. An `EnumMap` keeps its keys in the order of the enum, and it stores them in an array indexed by `ordinal()`.
+
+## The rule
+
+<Rule>
+An enum is a class with a fixed set of constants. Each is one object, so compare with `==`. A constant can carry data and behaviour, and `EnumMap` is the map for enum keys.
+</Rule>
+
+A `switch` over an enum needs no `default` when it lists every constant. Then the compiler tells you where to add a case when the enum grows.
+
+Do not store `ordinal()` in a file or a database. Inserting a constant in the middle changes the numbers. Store the name.
+
+## Break it
+
+`valueOf` is strict about the name, including its case:
+
+```java
+public class Main {
+    enum Size { SMALL, LARGE }
+
+    public static void main(String[] args) {
+        System.out.println(Size.valueOf("MEDIUM"));
+    }
+}
+```
+
+```text
+Exception in thread "main" java.lang.IllegalArgumentException: No enum constant Main.Size.MEDIUM
+	at java.base/java.lang.Enum.valueOf(Enum.java:293)
+	at Main$Size.valueOf(Main.java:2)
+	at Main.main(Main.java:5)
+```
+
+Catch the exception when the name comes from a user. And no code can make a new constant:
+
+```java
+Size s = new Size();
+```
+
+```text
+Main.java:5: error: enum classes may not be instantiated
+```
+
+## Change it
+
+In the program of "Watch it run", add a constant `MEDIUM(2)` between the two, with its own `label` body. The program no longer compiles, because the `switch` has no case for it:
+
+```text
+Main.java:39: error: the switch expression does not cover all possible input values
+```
+
+Add `case MEDIUM -> "some";` and it runs again. This is what the compiler checks for you.
+
+## Check
+
+<Ask
+  final
+  ask="Why can an EnumMap print SMALL before LARGE, although LARGE was put first?"
+  options={[
+    { text: 'It sorts the keys by their names', why: 'Names do not decide it. SMALL comes before LARGE because it is declared first, not because of its letters.' },
+    { text: 'It keeps the keys in the order that the enum declares them', right: true, why: 'Each constant has an ordinal, and the map uses it as the position. The order of put calls does not matter.' },
+    { text: 'It remembers the order of put, but reversed', why: 'EnumMap does not remember the order of put at all.' },
+  ]}
+/>

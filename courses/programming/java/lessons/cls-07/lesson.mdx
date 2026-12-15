@@ -1,0 +1,185 @@
+---
+title: Immutability
+question: What does final freeze, and what does it leave open?
+description: "Build Java objects that never change: final fields, defensive copies, and a view against a copy of a list."
+map:
+  - idea: "`final`"
+    points: ["Freezes the variable, not the object", "A final list can still grow"]
+  - idea: Immutable class
+    points: ["`private final` fields, no setters", "Mutable input and output are copied"]
+  - idea: Views and copies
+    points: ["`unmodifiableList` is a view: changes show through", "`List.copyOf` is a copy"]
+  - idea: Why
+    points: ["Safe to share", "Safe as a map key"]
+sources:
+  - { title: "A strategy for defining immutable objects (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/concurrency/imstrat.html" }
+  - { title: "List.copyOf (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#copyOf(java.util.Collection)" }
+  - { title: "Collections.unmodifiableList (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Collections.html#unmodifiableList(java.util.List)" }
+---
+
+## Problem
+
+A `Course` should keep the topics it was made with. All its fields are `private final`, and yet its topics change after the course is made:
+
+```java
+import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        List<String> source = new ArrayList<>(List.of("math", "code"));
+        Course c = new Course("intro", source);
+        source.add("art");
+        System.out.println(c.topics());
+    }
+}
+
+final class Course {
+    private final String title;
+    private final List<String> topics;
+
+    Course(String title, List<String> topics) {
+        this.title = title;
+        this.topics = topics;
+    }
+
+    String title() { return title; }
+
+    List<String> topics() { return topics; }
+}
+```
+
+```text
+[math, code, art]
+```
+
+The course stores the reference it was given, not a copy. The caller still holds that list, and changes it.
+
+## Predict
+
+<Ask
+  ask="final List&lt;String&gt; names = new ArrayList&lt;&gt;(); names.add(&quot;Ada&quot;); Does this compile?"
+  options={[
+    { text: 'No, a final list cannot change', why: 'final fixes which list names leads to. It says nothing about what is inside the list.' },
+    { text: 'Yes, and the list holds Ada', right: true, why: 'add changes the object. final only stops a second assignment to the variable names.' },
+    { text: 'It compiles, and add throws an exception', why: 'An ArrayList allows add. The exception comes from lists that were made unmodifiable, and final does not do that.' },
+  ]}
+/>
+
+## Watch it run
+
+First, three lists. `names` is the original. `view` is `Collections.unmodifiableList(names)`, and `copy` is `List.copyOf(names)`. Then `names` gets a new element:
+
+```java
+import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        List<String> names = new ArrayList<>(List.of("Ada"));
+
+        List<String> view = Collections.unmodifiableList(names);
+        List<String> copy = List.copyOf(names);
+
+        names.add("Grace");
+        System.out.println(names);
+        System.out.println(view);
+        System.out.println(copy);
+    }
+}
+```
+
+```text
+[Ada, Grace]
+[Ada, Grace]
+[Ada]
+```
+
+A **view** is a window on the same list: you cannot write through it, but you see what others write. A **copy** is a new list, and the original cannot reach it. Now `Course` stores a copy, and a method that wants more topics makes a new course:
+
+```java
+final class Course {
+    private final String title;
+    private final List<String> topics;
+
+    Course(String title, List<String> topics) {
+        this.title = title;
+        this.topics = List.copyOf(topics);
+    }
+
+    String title() { return title; }
+
+    List<String> topics() { return topics; }
+
+    Course with(String topic) {
+        List<String> more = new ArrayList<>(topics);
+        more.add(topic);
+        return new Course(title, more);
+    }
+}
+```
+
+With the same `main`, the first line is `[math, code]`: the course did not see `art`. A `main` that also calls `c.topics().add("art")` stops with an exception, because `List.copyOf` gives a list that refuses changes.
+
+## The rule
+
+<Rule>
+`final` freezes a variable, not the object behind it. An immutable class has `private final` fields, no method that changes them, and copies of every mutable object that comes in or goes out.
+</Rule>
+
+An immutable object can be shared with anyone, and it is safe as a key in a map, because its `hashCode` never changes. You never copy it again. The price: a change means a new object, as in `with`.
+
+Strings are immutable in the same way. Records are, as far as their components are: a record that holds a `List` still needs `List.copyOf` in its constructor.
+
+## Break it
+
+Assigning a `final` variable twice does not compile:
+
+```java
+import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        final List<String> names = new ArrayList<>();
+        names.add("Ada");
+        System.out.println(names);
+        names = new ArrayList<>();
+    }
+}
+```
+
+```text
+Main.java:8: error: cannot assign a value to final variable names
+        names = new ArrayList<>();
+        ^
+```
+
+And a list from `List.of` or `List.copyOf` refuses `add` at run time, with no message:
+
+```java
+List<String> names = List.of("Ada");
+names.add("Grace");
+```
+
+```text
+Exception in thread "main" java.lang.UnsupportedOperationException
+	at java.base/java.util.ImmutableCollections.uoe(ImmutableCollections.java:142)
+	at java.base/java.util.ImmutableCollections$AbstractImmutableCollection.add(ImmutableCollections.java:147)
+	at Main.main(Main.java:6)
+```
+
+The line `at Main.main` is yours. The two lines above it are inside the JDK.
+
+## Change it
+
+In the fixed `Course`, change `List.copyOf(topics)` back to `topics`. The first program prints `[math, code, art]` again. One line decides whether the class keeps its promise.
+
+## Check
+
+<Ask
+  final
+  ask="A class has a private final List field, and a method that returns that field. Why can the caller still change the list?"
+  options={[
+    { text: 'The method returns a reference to the same list, and final does not protect the list', right: true, why: 'The caller gets a second name for the same object. Return List.copyOf(list), or an unmodifiable view.' },
+    { text: 'final only works for primitive fields', why: 'final works for every field. For a reference field it stops reassignment.' },
+    { text: 'private is ignored when a method returns the field', why: 'private controls the name of the field. It does not control a reference that you hand out.' },
+  ]}
+/>

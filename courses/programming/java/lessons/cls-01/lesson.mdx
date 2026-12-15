@@ -1,0 +1,136 @@
+---
+title: Fields, methods, constructors
+question: When does a field get its value, and what is this?
+description: "See how Java builds an object: default values, initialisers, the constructor body, and what this refers to."
+map:
+  - idea: Fields
+    points: ["Live in the object, one set per object", "Start with a default: `0`, `false`, `null`"]
+  - idea: Constructor
+    points: ["Same name as the class, no return type", "Runs after the field initialisers"]
+  - idea: "`this`"
+    points: ["The object that the call is about", "Needed when a parameter has the name of a field"]
+  - idea: Methods
+    points: ["Code is shared, fields are not", "`a.dim()` changes the object that `a` leads to"]
+sources:
+  - { title: "Providing constructors for your classes (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/java/javaOO/constructors.html" }
+  - { title: "Using the this keyword (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/java/javaOO/thiskey.html" }
+  - { title: "Creation of new class instances (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-12.html#jls-12.5" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want a `Light` that has a level and a name. Two lights must not share one level. The **fields** hold the state of each object, and the **constructor** sets it up when `new` makes the object.
+
+```java
+static class Light {
+    int level = 3;
+    String name;
+
+    Light(String name) {
+        this.name = name;
+        level = level * 2;
+    }
+}
+```
+
+The `static` in front of `class` is only there because the class stands inside `Main` in these examples. A later lesson explains it.
+
+## Predict
+
+<Ask
+  ask="Light a = new Light(&quot;hall&quot;); When the first line of the constructor body is about to run, what does level hold?"
+  options={[
+    { text: '0, because the fields are set in the body', why: 'The default 0 is there first, but the initialiser level = 3 runs before the body starts.' },
+    { text: '3', right: true, why: 'new gives every field its default, then the initialisers run, and then the body of the constructor.' },
+    { text: 'Nothing: reading it before the body is an error', why: 'A field is never undefined. It always has a value, at least its default.' },
+  ]}
+/>
+
+## Watch it run
+
+The first trace builds one object. The second has two lights and shows what `this` is. The third is a mistake that compiles.
+
+<Trace traces={traces} name="Build a Light" choose="Choose the program" focus={3} />
+
+## The rule
+
+<Rule>
+`new` makes the object with every field at its default, runs the field initialisers, and then the constructor body. Inside a method or a constructor, `this` is the object that the call is about.
+</Rule>
+
+A field has a default value, unlike a local variable. A local must be assigned before you read it. A field of a number type starts at `0`, a `boolean` at `false` and a reference at `null`.
+
+Without `this`, a name means the nearest variable. `level` finds the field, because no local has that name. `name` finds the parameter, so the field needs `this.name`.
+
+A class with no constructor gets one that takes no arguments and does nothing. When you write any constructor, that one is gone.
+
+## Break it
+
+The parameter and the field have the same name, and the line `name = name;` compiles:
+
+```java
+public class Main {
+    static class Light {
+        String name;
+
+        Light(String name) {
+            name = name;
+        }
+    }
+
+    public static void main(String[] args) {
+        Light a = new Light("hall");
+        System.out.println(a.name);
+    }
+}
+```
+
+```text
+null
+```
+
+The parameter was assigned to itself. Write `this.name = name;`.
+
+A constructor has no return type. If you add one by habit, it becomes an ordinary method that happens to be called `Light`:
+
+```java
+public class Main {
+    static class Light {
+        String name;
+
+        void Light(String name) {
+            this.name = name;
+        }
+    }
+
+    public static void main(String[] args) {
+        Light a = new Light("hall");
+        System.out.println(a.name);
+    }
+}
+```
+
+```text
+Main.java:11: error: constructor Light in class Light cannot be applied to given types;
+  required: no arguments
+  found:    String
+```
+
+The class has no constructor now, so Java gave it the empty one. It does not take a String.
+
+## Change it
+
+In the second trace, change `a.dim();` to `b.dim();`. The output is `6 5`. The method is the same code, but `this` is now the other object.
+
+## Check
+
+<Ask
+  final
+  ask="Light a = new Light(&quot;x&quot;); Light b = a; b.dim(); What is a.level?"
+  options={[
+    { text: '6, because a has its own level', why: 'a and b are two names for one object. There is only one level.' },
+    { text: '5', right: true, why: 'new ran once, so there is one object. b.dim() changes the level of that object, and a sees it.' },
+    { text: '3, because dim works on a copy', why: 'A method gets a copy of the reference, not of the object. It changes the real one.' },
+  ]}
+/>

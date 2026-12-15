@@ -1,0 +1,128 @@
+---
+title: Nested and inner classes
+question: When a class stands inside another, what does it keep of its outside?
+description: "Tell static nested classes from inner classes in Java, and see the hidden reference to the outer object."
+map:
+  - idea: Nested class
+    points: ["A class declared inside another", "Used for helpers that belong together"]
+  - idea: "`static` nested"
+    points: ["Needs no outer object", "Cannot use the outer instance fields"]
+  - idea: Inner class
+    points: ["Each object belongs to one outer object", "Holds a hidden reference to it"]
+  - idea: Consequence
+    points: ["An inner object keeps its outer object alive", "Needs an outer object to be made"]
+sources:
+  - { title: "Nested classes (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/java/javaOO/nested.html" }
+  - { title: "Inner classes and enclosing instances (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.1.3" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A `Box` has a `Lid`, and the area of the lid depends on the size of the box that it belongs to. A class inside a class can do this. It can read `size` as if it were its own. How does a `Lid` know which `Box` it belongs to, when the code `size * size` has no `box.` in front?
+
+```java
+static class Box {
+    int size = 2;
+
+    class Lid {
+        int area() {
+            return size * size;
+        }
+    }
+
+    Lid lid() {
+        return new Lid();
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="box = null; is run, and the Lid is still in use. What happens to the Box that made it?"
+  options={[
+    { text: 'It is freed, because no variable names it', why: 'Reachability is about any path, not only variables. The Lid has a path to the Box.' },
+    { text: 'The Lid stops working, and area throws an exception', why: 'The Lid still has its link to the Box, so area works.' },
+    { text: 'It stays, because the Lid holds a hidden reference to it', right: true, why: 'An inner class object always has a reference to its outer object. As long as the Lid is reachable, so is the Box.' },
+  ]}
+/>
+
+## Watch it run
+
+The first trace uses the inner class `Lid`. The second compares it with a `static` nested class.
+
+<Trace traces={traces} name="Inner and nested" choose="Choose the program" focus={3} />
+
+You can also ask the compiler. After `javac`, `javap -p` lists the members of the inner class:
+
+```text
+class Main$Box$Lid {
+  final Main$Box this$0;
+  Main$Box$Lid(Main$Box);
+  int area();
+}
+```
+
+The field `this$0` and the constructor parameter are not in the source. The compiler added them.
+
+## The rule
+
+<Rule>
+A class inside a class is **nested**. A `static` nested class is an ordinary class that lives in the namespace of the other one. An inner class (no `static`) is tied to an object: each of its objects holds a hidden reference to an outer object.
+</Rule>
+
+Because of the hidden link, an inner class can read the fields of its outer object by name. And because of it, a long-lived inner object keeps a possibly large outer object in memory. If the inner class does not need the outer fields, make it `static`.
+
+Prefer `static` nested classes for helpers. Use an inner class when the object really is a part of the outer one, such as the lid of one box.
+
+Classes can also be declared inside a method (local) or without a name (anonymous). They are inner too, and they capture the outer object when they stand in an instance method. They also capture local variables, as lambdas do, and those must be effectively final.
+
+## Break it
+
+An inner class needs an outer object. In a static method there is none:
+
+```java
+public class Main {
+    class Lid {
+        int area() { return 4; }
+    }
+
+    public static void main(String[] args) {
+        Lid lid = new Lid();
+        System.out.println(lid.area());
+    }
+}
+```
+
+```text
+Main.java:7: error: non-static variable this cannot be referenced from a static context
+        Lid lid = new Lid();
+                  ^
+```
+
+The `this` in the message is the missing outer object. Make `Lid` static, or create it from an instance method.
+
+## Change it
+
+In the first trace, write `static class Lid` in place of `class Lid`. The compiler refuses the line that reads `size`:
+
+```text
+Main.java:7: error: non-static variable size cannot be referenced from a static context
+                return size * size;
+                       ^
+```
+
+A static `Lid` has no `Box`, so `size` has no owner. Give `Lid` a field `Box box`, and write `box.size`, and it works again, with the link written by you.
+
+## Check
+
+<Ask
+  final
+  ask="A static nested class is made with new Outer.Nested(). Why does it not need an Outer object?"
+  options={[
+    { text: 'The compiler makes a hidden Outer object for it', why: 'That is the opposite of an inner class. Nothing hidden is made for a static class.' },
+    { text: 'It has no hidden reference to an outer object, so it needs none', right: true, why: 'It is separate from every Outer object. It can only use the static members of Outer by name.' },
+    { text: 'The Outer object is made when the program starts', why: 'Java makes no object for you. Only the class is prepared, when it is first used.' },
+  ]}
+/>

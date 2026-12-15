@@ -1,0 +1,152 @@
+---
+title: Records
+question: How do you write a class that only carries data, in one line?
+description: Write Java records for small data carriers, and check their values in a compact constructor.
+map:
+  - idea: Record
+    points: ["`record Point(int x, int y) { }`", "Fields are private and final"]
+  - idea: What you get
+    points: ["Accessors `x()` and `y()`", "`equals`, `hashCode`, `toString`"]
+  - idea: Compact constructor
+    points: ["Checks or fixes the parameters", "The fields are set after it"]
+  - idea: Not allowed
+    points: ["Assigning a field later", "Extra instance fields"]
+sources:
+  - { title: "Record classes (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.10" }
+  - { title: "Record classes (dev.java)", url: "https://dev.java/learn/records/" }
+---
+
+## Problem
+
+A `Point` has an `x` and a `y`. As a class, you write two private fields, a constructor, two getters, `equals`, `hashCode` and `toString`. It is about 30 lines, and all of them are routine. A **record** says it in one line, and the compiler writes the rest.
+
+```java
+record Point(int x, int y) { }
+```
+
+## Predict
+
+<Ask
+  ask="With record Point(int x, int y) { }, what does new Point(1, 2).equals(new Point(1, 2)) give?"
+  options={[
+    { text: 'false, because they are two objects', why: 'That is the default of an ordinary class. A record defines equals for you, and compares the components.' },
+    { text: 'An error, because nobody wrote equals', why: 'Every class has equals from Object. A record also gets a better one from the compiler.' },
+    { text: 'true', right: true, why: 'The generated equals compares every component. The values are equal, so the records are equal.' },
+  ]}
+/>
+
+## Watch it run
+
+This record also checks its values, and has a method that makes a changed copy:
+
+```java
+public class Main {
+    record Point(int x, int y) {
+        Point {
+            if (x < 0 || y < 0) throw new IllegalArgumentException("negative: " + x + ", " + y);
+        }
+
+        Point moved(int dx, int dy) {
+            return new Point(x + dx, y + dy);
+        }
+    }
+
+    public static void main(String[] args) {
+        Point p = new Point(1, 2);
+        System.out.println(p);
+        System.out.println(p.x() + " " + p.y());
+        System.out.println(p.equals(new Point(1, 2)));
+        System.out.println(p.moved(2, 0));
+        System.out.println(p);
+        System.out.println(new Point(-1, 0));
+    }
+}
+```
+
+```text
+Point[x=1, y=2]
+1 2
+true
+Point[x=3, y=2]
+Point[x=1, y=2]
+Exception in thread "main" java.lang.IllegalArgumentException: negative: -1, 0
+	at Main$Point.<init>(Main.java:4)
+	at Main.main(Main.java:19)
+```
+
+- `Point[x=1, y=2]` is the generated `toString`.
+- The accessors are named like the components: `x()`, not `getX()`.
+- `moved` does not change `p`. It makes a new record. A record cannot change after it is made.
+- The block `Point { ... }` is a **compact constructor**. It has no parameter list, and it runs before the fields are set. The wrong point never exists.
+
+## The rule
+
+<Rule>
+A record is a class whose state is its list of components. Its fields are `private final`, and it gets accessors, `equals`, `hashCode` and `toString` that use all of them.
+</Rule>
+
+In a compact constructor, the components are parameters, and you may assign them: `x = Math.max(x, 0);` fixes the value before it is stored. You never write `this.x = x`. The compiler adds it at the end.
+
+A record is a good key for a `HashSet` or a `HashMap`, because its `equals` and `hashCode` agree. A later lesson in this section shows what happens with a class where they do not.
+
+Use a record for plain data. Use a normal class when the object has a life of its own, with state that changes.
+
+## Break it
+
+A record cannot change after it is made:
+
+```java
+public class Main {
+    record Point(int x, int y) { }
+
+    public static void main(String[] args) {
+        Point p = new Point(1, 2);
+        p.x = 5;
+    }
+}
+```
+
+```text
+Main.java:6: error: cannot assign a value to final variable x
+        p.x = 5;
+         ^
+```
+
+And the state is the list in the header. A record cannot add a field of its own:
+
+```java
+record Point(int x, int y) {
+    int z;
+}
+```
+
+```text
+Main.java:3: error: field declaration must be static
+        int z;
+            ^
+  (consider replacing field with record component)
+```
+
+## Change it
+
+Put records in a `HashSet`:
+
+```java
+Set<Point> seen = new HashSet<>();
+seen.add(new Point(1, 2));
+System.out.println(seen.contains(new Point(1, 2)));
+```
+
+It prints `true`: a new, equal point finds the old one. With a plain class that has no `equals`, it would print `false`.
+
+## Check
+
+<Ask
+  final
+  ask="record Point(int x, int y) { Point { x = Math.max(x, 0); } } What does new Point(-3, 4).x() return?"
+  options={[
+    { text: '-3', why: 'The compact constructor changes the parameter x, and then the field is set from it.' },
+    { text: '0', right: true, why: 'x is a parameter inside the compact constructor. The new value 0 is what gets stored.' },
+    { text: 'An error: the compact constructor cannot assign x', why: 'It can assign the parameters. It cannot write this.x, but you never need to.' },
+  ]}
+/>

@@ -1,0 +1,86 @@
+---
+title: toString, equals, hashCode
+question: Why does a HashSet not find an object that equals says is there?
+description: "Override toString, equals and hashCode together, and see why a HashSet loses an object whose key changed."
+map:
+  - idea: "`toString`"
+    points: ["The text of an object", "Default: class name and a number"]
+  - idea: "`equals`"
+    points: ["Default is `==`", "Parameter must be `Object`, so use `@Override`"]
+  - idea: "`hashCode`"
+    points: ["Equal objects must give equal numbers", "Override both or neither"]
+  - idea: Keys that change
+    points: ["Hash code at `add` time decides the bucket", "Do not change a key in a set"]
+sources:
+  - { title: "Object.equals (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html#equals(java.lang.Object)" }
+  - { title: "Object.hashCode (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html#hashCode()" }
+  - { title: "Object.toString (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html#toString()" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Every class inherits three methods from `Object`, and each one does little: `toString` gives a name and a number, `equals` is `==`, and `hashCode` is a number made from the object's identity. A `HashSet` or `HashMap` uses the last two. If they do not fit your data, a set that holds `(1, 2)` says it does not hold `(1, 2)`.
+
+All the cases below use this class. They leave out `import java.util.*;`, which the sets need.
+
+```java
+class Point {
+    final int x, y;
+    Point(int x, int y) { this.x = x; this.y = y; }
+}
+```
+
+## Predict
+
+<Ask
+  ask="Point has an equals that compares x and y, and no hashCode. Then set.add(new Point(1, 2)); set.contains(new Point(1, 2)); What do you expect?"
+  options={[
+    { text: 'true, because equals says they are equal', why: 'The set does not ask equals first. It uses hashCode to choose where to look.' },
+    { text: 'A compile error, because hashCode is missing', why: 'hashCode exists in Object, so it compiles. Nothing makes you override it.' },
+    { text: 'false, most of the time', right: true, why: 'The new point has another default hash code, so the set looks in another place and never calls equals.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case. The results come from real runs.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+If two objects are equal by `equals`, they must have the same `hashCode`. Override both or neither, and write `@Override` on both. Do not change a field that they use while the object is a key.
+</Rule>
+
+The full contract of `equals` is also this: it never throws for `null` (it answers `false`), it is the same both ways round (`a.equals(b)` gives what `b.equals(a)` gives), and the answer stays the same as long as nothing changes.
+
+`Objects.hash(x, y)` is a short way to build a hash code from fields. A record, or an IDE, writes all three methods for you.
+
+## Break it
+
+The classic mistake is a method that looks like `equals` and is not. Its parameter is a `Point`, not an `Object`. The case "wrong signature" shows `true` and `false` for the same two points. With `@Override`, the compiler finds it at once:
+
+```text
+error: method does not override or implement a method from a supertype
+```
+
+The other trap needs no error: a key that changes. The case "changing key" printed `false` and `1`. The set still has one element, but you cannot find it, and you cannot remove it. Use a record, or fields that are `final`, for a key.
+
+## Change it
+
+In the case "equals only", add the method `public int hashCode() { return 1; }` to `Point`. Then `contains` gives `true`, and the set is correct, but slow: every point has the same number, so every point lands in one bucket. Good hash codes spread equal data and unequal data.
+
+## Check
+
+<Ask
+  final
+  ask="You change a field that hashCode uses, on an object that is already in a HashSet. What happens to contains(thatObject)?"
+  options={[
+    { text: 'It still finds it, because it is the same object', why: 'The set looks at the new hash code, which leads to a different bucket. The object stays in the old one.' },
+    { text: 'It throws a ConcurrentModificationException', why: 'That exception is for changing the set while looping over it. A changed key does not trigger anything.' },
+    { text: 'It usually answers false, and the object is stuck in the set', right: true, why: 'The set stored the object under its old hash code. It looks under the new one, finds nothing, and no error tells you.' },
+  ]}
+/>

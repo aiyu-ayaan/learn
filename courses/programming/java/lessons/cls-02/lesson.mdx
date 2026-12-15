@@ -1,0 +1,151 @@
+---
+title: Encapsulation
+question: How can a class make sure its own data is never wrong?
+description: Keep fields private, check every change in a method, and learn what private, package-private and public allow.
+map:
+  - idea: Invariant
+    points: ["A fact that must hold for every object", "Example: a balance is never negative"]
+  - idea: "`private` fields"
+    points: ["Only the class itself can write them", "Others call methods"]
+  - idea: Access levels
+    points: ["`private`, none, `protected`, `public`", "None means: the same package"]
+  - idea: Where the check lives
+    points: ["Constructor and methods that change state", "One place, not every caller"]
+sources:
+  - { title: "Controlling access to members of a class (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/java/javaOO/accesscontrol.html" }
+  - { title: "Access control (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-6.html#jls-6.6" }
+---
+
+## Problem
+
+A bank account must never hold a negative balance. If the field is `public`, every line of the program can break that, and you must read all of them to find who did:
+
+```java
+public class Main {
+    public static void main(String[] args) {
+        Account acct = new Account(100);
+        acct.balance = -500;
+        System.out.println(acct.balance);
+    }
+}
+
+class Account {
+    public long balance;
+
+    Account(long start) {
+        balance = start;
+    }
+}
+```
+
+```text
+-500
+```
+
+A fact that must always be true for an object is an **invariant**. The class that owns the data should be the only one that can break it.
+
+## Predict
+
+<Ask
+  ask="Now the field is declared private long balance; and Main still runs acct.balance = -500; What happens?"
+  options={[
+    { text: 'The balance becomes -500, and private only hides it from printing', why: 'private is about access, not printing. The write is refused.' },
+    { text: 'The program starts and throws an exception on that line', why: 'The check is done earlier, by the compiler. The program never starts.' },
+    { text: 'The compiler refuses the line', right: true, why: 'A private member can be used only inside its own class. Main is another class.' },
+  ]}
+/>
+
+## Watch it run
+
+Now `balance` is `private`, and the only way in is a method that checks the change:
+
+```java
+public class Main {
+    public static void main(String[] args) {
+        Account acct = new Account(100);
+        acct.deposit(50);
+        System.out.println(acct.balance());
+        try {
+            acct.deposit(-500);
+        } catch (IllegalArgumentException e) {
+            System.out.println(e.getMessage());
+        }
+        System.out.println(acct.balance());
+    }
+}
+
+class Account {
+    private long balance;
+
+    Account(long start) {
+        if (start < 0) throw new IllegalArgumentException("start must not be negative");
+        balance = start;
+    }
+
+    void deposit(long amount) {
+        if (amount <= 0) throw new IllegalArgumentException("amount must be positive");
+        balance += amount;
+    }
+
+    long balance() {
+        return balance;
+    }
+}
+```
+
+```text
+150
+amount must be positive
+150
+```
+
+The bad deposit was refused and the balance stayed 150. Both ways to change `balance`, the constructor and `deposit`, check first. To find a wrong balance, you read these two places and nothing else.
+
+Java has four levels of access. A member is the field, method or constructor of a class:
+
+| Written | Same class | Same package | Subclass in another package | Everywhere |
+| --- | --- | --- | --- | --- |
+| `private` | yes | no | no | no |
+| nothing | yes | yes | no | no |
+| `protected` | yes | yes | yes | no |
+| `public` | yes | yes | yes | yes |
+
+Writing nothing is called **package-private**. A later lesson explains packages and subclasses.
+
+## The rule
+
+<Rule>
+Make fields `private`, and let methods and constructors check every change. Then an invariant has to be kept in one class only.
+</Rule>
+
+Give a class the narrowest access that works. A member that is not `public` can change later, because nobody outside can depend on it.
+
+One detail: `private` means "inside the same top-level class". A class nested inside `Main` can have its private fields read by `Main`. The access table is about separate top-level classes, as in this lesson.
+
+## Break it
+
+Take the first program, and change `public long balance;` to `private long balance;`. The compiler stops at the line that writes the field, and again at the line that reads it:
+
+```text
+Main.java:4: error: balance has private access in Account
+        acct.balance = -500;
+            ^
+```
+
+The message names the field, the class, and the exact place. To read the balance, you now call a method that the class chose to offer, like `acct.balance()`.
+
+## Change it
+
+In the program of "Watch it run", remove the word `private` and add `acct.balance = -500;` just before the last `println`. It compiles and prints `150`, the message, and then `-500`. The checks in `deposit` still work, but nothing forces anybody to use them.
+
+## Check
+
+<Ask
+  final
+  ask="Where does the rule &quot;a balance is never negative&quot; have to be checked, when balance is private?"
+  options={[
+    { text: 'In every method that calls deposit', why: 'There can be many callers, and one forgotten check breaks the rule. The class should not depend on them.' },
+    { text: 'Nowhere: private already makes the value safe', why: 'private only restricts who can write. It does not stop the class from storing a wrong value itself.' },
+    { text: 'In the constructor and in each method of Account that changes balance', right: true, why: 'Only these can write the field, so these are all the places where the rule can break.' },
+  ]}
+/>

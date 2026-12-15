@@ -1,0 +1,179 @@
+---
+title: Packages
+question: How do many classes with the same name live in one program?
+description: "Group Java classes into packages, match folders to names, use import, and learn package-private access."
+map:
+  - idea: Package
+    points: ["A named group of classes", "`package shop;` at the top of the file"]
+  - idea: Names and folders
+    points: ["`shop.Item` lives in `shop/Item.java`", "The full name stops clashes"]
+  - idea: "`import`"
+    points: ["Lets you write `Item` for `shop.Item`", "Not needed inside the same package"]
+  - idea: Access
+    points: ["No modifier: only the same package", "`public` is for other packages"]
+sources:
+  - { title: "Creating and using packages (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/java/package/packages.html" }
+  - { title: "Packages and modules (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-7.html" }
+---
+
+## Problem
+
+A program with two hundred classes will have two with the same name: a `Date`, a `Node`, an `Item`. And some classes should be a private matter of one part of the program. A **package** is a named group of classes. It gives each class a full name, such as `shop.Item`, and it is the unit of access that sits between `private` and `public`.
+
+## Predict
+
+<Ask
+  ask="Item is in package shop, with a field final int cents; that has no modifier. Main is in package app. Can Main write item.cents?"
+  options={[
+    { text: 'Yes, because no modifier means no limit', why: 'No modifier means package-private: the same package only. Only public has no limit.' },
+    { text: 'Yes, but only after import shop.Item', why: 'import changes how you write a name. It never changes who may use the member.' },
+    { text: 'No, the compiler refuses', right: true, why: 'Main is in another package, and the field is package-private.' },
+  ]}
+/>
+
+## Watch it run
+
+Three files, in two packages. The folders match the package names:
+
+```text
+src/app/Main.java
+src/shop/Cart.java
+src/shop/Item.java
+```
+
+`Item` has a `public` constructor and a `public` method, and a package-private field `cents`:
+
+```java
+package shop;
+
+public class Item {
+    public final String name;
+    final int cents;
+
+    public Item(String name, int cents) {
+        this.name = name;
+        this.cents = cents;
+    }
+
+    public int cents() {
+        return cents;
+    }
+}
+```
+
+`Cart` is in the same package, so it may read `item.cents` directly:
+
+```java
+package shop;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class Cart {
+    private final List<Item> items = new ArrayList<>();
+
+    public void add(Item item) {
+        items.add(item);
+    }
+
+    public int total() {
+        int sum = 0;
+        for (Item item : items) sum += item.cents;
+        return sum;
+    }
+}
+```
+
+`Main` is in another package. It imports the two classes it uses:
+
+```java
+package app;
+
+import shop.Cart;
+import shop.Item;
+
+public class Main {
+    public static void main(String[] args) {
+        Cart cart = new Cart();
+        cart.add(new Item("tea", 250));
+        cart.add(new Item("jam", 399));
+        System.out.println(cart.total());
+        System.out.println(Main.class.getName());
+    }
+}
+```
+
+Compile all files into a folder `out`, and run the class by its full name:
+
+```text
+$ javac -d out $(find src -name '*.java')
+$ java -cp out app.Main
+649
+app.Main
+```
+
+`javac -d out` puts each `.class` file in a folder that matches its package:
+
+```text
+out/app/Main.class
+out/shop/Cart.class
+out/shop/Item.class
+```
+
+## The rule
+
+<Rule>
+A class belongs to the package named on the first line of its file. The source folders follow the package names, and so do the folders of the compiled classes. Use `import` to write a short name. Members with no modifier are open to the same package only.
+</Rule>
+
+The name of a package is written in lowercase. In real projects it starts with a reversed domain name, such as `com.example.shop`, so that two organisations do not clash.
+
+`import` never loads anything and never grants access. It only saves typing. You can skip it and write the full name, `shop.Cart cart = new shop.Cart();`. Everything in `java.lang`, such as `String` and `Math`, is imported for you.
+
+## Break it
+
+`Main` reads the package-private field:
+
+```java
+System.out.println(new Item("x", 1).cents);
+```
+
+```text
+src/app/Main.java:12: error: cents is not public in Item; cannot be accessed from outside package
+        System.out.println(new Item("x", 1).cents);
+                                           ^
+```
+
+Remove the two `import` lines from `Main`, and the compiler no longer knows the names (this is the first of four errors):
+
+```text
+src/app/Main.java:6: error: cannot find symbol
+        Cart cart = new Cart();
+        ^
+  symbol:   class Cart
+  location: class Main
+```
+
+And a class in a package is run by its full name. The short name finds nothing:
+
+```text
+$ java -cp out Main
+Error: Could not find or load main class Main
+Caused by: java.lang.ClassNotFoundException: Main
+```
+
+## Change it
+
+In `Item`, write `public final int cents;`. The first error is gone, and `Main` prints `649` and then `1`. Making a member `public` is a promise to every other package: you cannot take it back without breaking them. Prefer the method `cents()`.
+
+## Check
+
+<Ask
+  final
+  ask="javac -d out compiles a file that starts with package shop.tools; Where does the .class file go?"
+  options={[
+    { text: 'out/shop.tools/', why: 'A dot in a package name is a folder separator. It does not stay in a folder name.' },
+    { text: 'out/shop/tools/', right: true, why: 'Each part of the package name is a folder, and java finds the class by that path.' },
+    { text: 'out/, next to all the others', why: 'Then two classes with the same name in different packages would overwrite each other. The folders prevent it.' },
+  ]}
+/>

@@ -1,0 +1,162 @@
+---
+title: "Project: bank ledger"
+question: Can you build a small class that never lets its data go wrong?
+description: "Build a bank ledger in Java with a record, a class that keeps its invariants, and checks that prove them."
+map:
+  - idea: Entry
+    points: ["A record that checks itself", "Cannot change after it is made"]
+  - idea: Ledger
+    points: ["Private list, changed in one place", "Hands out a copy"]
+  - idea: Invariants
+    points: ["Balance never below 0", "A transfer is both entries or none"]
+  - idea: Checks
+    points: ["`assert` with `java -ea`", "A helper that expects an exception"]
+sources:
+  - { title: "Record classes (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.10" }
+  - { title: "The assert statement (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-14.10" }
+  - { title: "List.copyOf (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#copyOf(java.util.Collection)" }
+---
+
+## Problem
+
+Write a ledger. It keeps a list of entries, each for one account and an amount in cents. The balance of an account is the sum of its entries, and it must never go below 0. A transfer moves money from one account to another: both entries are written, or none.
+
+```text
+$ java -ea Main.java
+ada 7500
+bob 2500
+3 entries
+all checks passed
+```
+
+You will use the record, the invariant and the immutable copy of the last lessons. Keep everything in one file, `Main.java`. Money is a `long` of cents, because decimal numbers are not exact.
+
+## Step 1: the entry
+
+An entry cannot change after it is made, so it is a record. Its compact constructor refuses nonsense, so a wrong entry never exists:
+
+```java
+record Entry(String account, long cents) {
+    Entry {
+        if (account == null || account.isBlank()) throw new IllegalArgumentException("account is empty");
+        if (cents == 0) throw new IllegalArgumentException("an entry of 0 changes nothing");
+    }
+}
+```
+
+Positive cents are money that comes in, and negative cents are money that goes out.
+
+## Step 2: the ledger
+
+The list is `private final`, and only `post` adds to it. The balance is not stored: it is the sum, so it cannot disagree with the entries.
+
+```java
+static class Ledger {
+    private final List<Entry> entries = new ArrayList<>();
+
+    long balance(String account) {
+        long sum = 0;
+        for (Entry e : entries) {
+            if (e.account().equals(account)) sum += e.cents();
+        }
+        return sum;
+    }
+
+    void post(String account, long cents) {
+        Entry entry = new Entry(account, cents);
+        if (balance(account) + cents < 0) throw new IllegalStateException("not enough money in " + account);
+        entries.add(entry);
+    }
+
+    List<Entry> entries() {
+        return List.copyOf(entries);
+    }
+}
+```
+
+`entries()` returns a copy, so no caller can change the list. The invariant "no balance below 0" is kept in one place: `post`.
+
+## Step 3: the transfer
+
+Make both entries first, because making an entry is what validates it. Check the balance. Only then add both. If anything fails, nothing was added yet.
+
+```java
+void transfer(String from, String to, long cents) {
+    if (cents <= 0) throw new IllegalArgumentException("amount must be positive");
+    Entry debit = new Entry(from, -cents);
+    Entry credit = new Entry(to, cents);
+    if (balance(from) < cents) throw new IllegalStateException("not enough money in " + from);
+    entries.add(debit);
+    entries.add(credit);
+}
+```
+
+Put this method inside `Ledger`. If you had called `post(from, -cents)` and then `post(to, cents)`, a blank `to` would fail after the money had left `from`.
+
+## Step 4: the checks
+
+A helper that expects an exception, and a `main` that uses the ledger and then proves its rules. The whole file also needs `import java.util.ArrayList;` and `import java.util.List;` at the top, inside `public class Main { ... }`:
+
+```java
+static void fails(Class<? extends RuntimeException> type, Runnable action) {
+    try {
+        action.run();
+    } catch (RuntimeException e) {
+        if (type.isInstance(e)) return;
+        throw e;
+    }
+    throw new AssertionError("expected " + type.getSimpleName());
+}
+
+public static void main(String[] args) {
+    Ledger ledger = new Ledger();
+    ledger.post("ada", 10_000);
+    ledger.transfer("ada", "bob", 2_500);
+    System.out.println("ada " + ledger.balance("ada"));
+    System.out.println("bob " + ledger.balance("bob"));
+    System.out.println(ledger.entries().size() + " entries");
+
+    assert ledger.balance("ada") == 7_500;
+    assert ledger.balance("bob") == 2_500;
+    assert new Entry("ada", 5).equals(new Entry("ada", 5));
+    fails(IllegalStateException.class, () -> ledger.transfer("bob", "ada", 9_999));
+    fails(IllegalArgumentException.class, () -> ledger.transfer("ada", "", 100));
+    fails(IllegalArgumentException.class, () -> ledger.transfer("ada", "bob", -1));
+    fails(UnsupportedOperationException.class, () -> ledger.entries().clear());
+    assert ledger.entries().size() == 3 : "a failed transfer left a trace";
+    System.out.println("all checks passed");
+}
+```
+
+Run it with `java -ea Main.java`. Without `-ea`, Java skips every `assert`, but the `fails` lines still run. The three failed transfers and the `clear` are checked by `fails`, and the last `assert` checks that a failed transfer wrote nothing.
+
+## Step 5: see a check catch a bug
+
+Delete the line `if (balance(from) < cents) ...` from `transfer`, and run again. The first rule that depended on it stops the program:
+
+```text
+ada 7500
+bob 2500
+3 entries
+Exception in thread "main" java.lang.AssertionError: expected IllegalStateException
+```
+
+Put the line back. A check that has never failed once is a check you cannot trust yet.
+
+## Go further
+
+- Add `history(String account)` that returns the entries of one account, as a copy.
+- Make a second `Ledger` method `close(String account)` that refuses when the balance is not 0.
+- Why does `balance` run through all entries? What would you change to keep it fast, and which invariant would that put at risk?
+
+## Check
+
+<Ask
+  final
+  ask="Why does transfer create both Entry objects before it adds either one to the list?"
+  options={[
+    { text: 'To make the program faster', why: 'Speed is not the reason. The order is chosen for correctness.' },
+    { text: 'A record needs two objects to exist before it can be stored', why: 'A record can be stored alone. The order is a choice of this method.' },
+    { text: 'The constructor of Entry validates, so a bad entry fails before the ledger has changed', right: true, why: 'If the second entry were made after the first was added, a failure would leave half a transfer in the ledger.' },
+  ]}
+/>

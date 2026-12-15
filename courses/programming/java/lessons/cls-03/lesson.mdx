@@ -1,0 +1,128 @@
+---
+title: Static members
+question: What does static change, and when does a class get ready?
+description: "Learn that a static field exists once per class, not per object, and that a class is prepared at first use."
+map:
+  - idea: "`static` field"
+    points: ["One for the whole class", "Reached as `Ticket.made`"]
+  - idea: Instance field
+    points: ["One for each object", "Needs an object"]
+  - idea: "`static` method"
+    points: ["No `this`", "Cannot use instance fields by name"]
+  - idea: First use
+    points: ["The class is prepared once", "Static initialisers run then, not at the start"]
+sources:
+  - { title: "Understanding class members (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/java/javaOO/classvars.html" }
+  - { title: "When initialization occurs (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-12.html#jls-12.4.1" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Every `Ticket` needs its own number, and the numbers must go 1, 2, 3 across all tickets. Each ticket has to know how many tickets were made. That count does not belong to one ticket, but to the class. A **static** member belongs to the class.
+
+```java
+static class Ticket {
+    static int made = 0;
+    final int number;
+
+    Ticket() {
+        made++;
+        number = made;
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="After Ticket a = new Ticket(); Ticket b = new Ticket(); how many copies of made exist?"
+  options={[
+    { text: 'One. Both tickets use it.', right: true, why: 'A static field belongs to the class. new does not copy it.' },
+    { text: 'Two, one in each ticket', why: 'That describes number, which has no static. A static field is not part of any object.' },
+    { text: 'Three: one for the class and one for each ticket', why: 'Objects do not hold copies of static fields. a.made would only be another way to write Ticket.made.' },
+  ]}
+/>
+
+## Watch it run
+
+The first trace counts tickets. The static field is drawn as a frame called `Ticket (class)`. The second shows when a static initialiser runs.
+
+<Trace traces={traces} name="Static fields" choose="Choose the program" focus={3} />
+
+## The rule
+
+<Rule>
+A `static` member exists once for the class, and is reached through the class name. A class is prepared at its first use, and its static initialisers run then, once.
+</Rule>
+
+An instance field is made by every `new`. A static field is made when the class is prepared, and not again.
+
+Inside a static method there is no `this`, so there is no object. Such a method can use other static members by name. To use an instance field, it needs an object to ask.
+
+The program starts in `main`, which is static. That is why `main` needs `new` to get any object.
+
+## Break it
+
+A static method has no ticket to read `number` from:
+
+```java
+public class Main {
+    static class Ticket {
+        int number;
+
+        static int next() {
+            return number + 1;
+        }
+    }
+
+    public static void main(String[] args) {
+        System.out.println(Ticket.next());
+    }
+}
+```
+
+```text
+Main.java:6: error: non-static variable number cannot be referenced from a static context
+            return number + 1;
+                   ^
+```
+
+The word "static context" means: code that runs without an object. Pass the ticket as a parameter, or make `next` an instance method.
+
+## Change it
+
+Through a variable, you can write a static field. It does not change an object, it changes the class:
+
+```java
+public class Main {
+    static class Ticket {
+        static int made = 0;
+    }
+
+    public static void main(String[] args) {
+        Ticket a = new Ticket();
+        a.made = 5;
+        Ticket b = new Ticket();
+        System.out.println(b.made + " " + Ticket.made);
+    }
+}
+```
+
+```text
+5 5
+```
+
+It compiles, but it reads as if `a` had its own `made`. Write `Ticket.made`.
+
+## Check
+
+<Ask
+  final
+  ask="In the second program, Config.NAME is read twice. How often does load() run?"
+  options={[
+    { text: 'Twice, once for each read', why: 'The first read prepares the class. The second finds it ready.' },
+    { text: 'Before main starts', why: 'Java does not prepare every class at the start. It waits for the first use, and the output shows start first.' },
+    { text: 'Once, at the first read', right: true, why: 'The initialiser belongs to the preparation of the class, which happens once.' },
+  ]}
+/>
