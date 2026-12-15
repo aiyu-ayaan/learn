@@ -1,0 +1,141 @@
+---
+title: "Macro patterns"
+question: "How do macros handle nested or custom syntax that a single repetition cannot express?"
+description: "Recursive Rust macros, TT munchers, small domain languages, variadic calls, and follow-set ambiguity rules."
+map:
+  - idea: Recursive macros
+    points: ["A macro calls itself until a base case matches", "Bounded by #![recursion_limit] (default 128)"]
+  - idea: TT muncher
+    points: ["Peels one command off the front, forwards $($rest:tt)*", "Uses internal @rules for intermediate state"]
+  - idea: Variadic calls
+    points: ["One base arm + one head-and-tail arm", "Handles 1 or many arguments of the same shape"]
+  - idea: Follow-set rules
+    points: [":expr and :stmt allow only =>, , or ; after them", ":ident and :tt have no follow-set restriction"]
+sources:
+  - { title: "Follow-set ambiguity restrictions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/macros-by-example.html#follow-set-ambiguity-restrictions" }
+  - { title: "The recursion_limit attribute (The Rust Reference)", url: "https://doc.rust-lang.org/reference/attributes/limits.html" }
+  - { title: "DSL (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/macros/dsl.html" }
+  - { title: "Variadic interfaces (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/macros/variadics.html" }
+---
+import MuncherSim from './MuncherSim.svelte';
+
+## Problem
+
+A `$(...),*` repetition runs the same template on every element. What if you want a small domain language where each step can be a different command — `add 3`, then `mul 4` — and each step updates the running result?
+
+A **recursive macro** solves this by calling itself on the unparsed tail. Here is a **TT muncher** (token-tree muncher) that parses a step-by-step calculation:
+
+```rust
+macro_rules! calc {
+    (@acc $total:expr) => {
+        $total
+    };
+    (@acc $total:expr, add $n:expr $(, $($rest:tt)*)?) => {
+        calc!(@acc $total + $n $(, $($rest)*)?)
+    };
+    (@acc $total:expr, mul $n:expr $(, $($rest:tt)*)?) => {
+        calc!(@acc $total * $n $(, $($rest)*)?)
+    };
+    ($start:expr $(, $($rest:tt)*)?) => {
+        calc!(@acc $start $(, $($rest)*)?)
+    };
+}
+
+fn main() {
+    println!("{}", calc!(2, add 3, mul 4));
+}
+```
+
+## Predict
+
+Trace `calc!(2, add 3, mul 4)`: the first step builds `2 + 3`, and the second step passes that as `$total:expr` into `$total * $n`.
+
+<Ask
+  ask="What does calc!(2, add 3, mul 4) print?"
+  options={[
+    { text: '20, because each $total:expr stays grouped when passed to the next step', right: true, why: 'When $total:expr captures 2 + 3, Rust keeps it as one expression node, so $total * 4 evaluates as (2 + 3) * 4 = 20.' },
+    { text: '14, because text expansion produces 2 + 3 * 4 and multiplication binds tighter', why: 'Rust metavariables bind parsed syntax fragments, not raw text, so 2 + 3 is not split apart by *.' },
+    { text: 'A compile error because macro_rules! cannot invoke itself', why: 'Macros by example may call themselves recursively up to the crate recursion limit.' },
+  ]}
+/>
+
+## Watch it run
+
+<MuncherSim client:visible />
+
+## The rule
+
+<Rule>
+A recursive macro peels one item off the front of its input and passes the rest (`$($rest:tt)*` or `$($rest:expr),+`) back to itself until a base case stops, up to `#![recursion_limit]` (default `128`). **Follow-set rules** restrict which tokens may immediately follow certain fragments—for example, `:expr` and `:stmt` allow only `=>`, `,`, or `;`—so future Rust syntax cannot make existing macros ambiguous.
+</Rule>
+
+## Common patterns and limits
+
+Three patterns cover most complex `macro_rules!` designs:
+
+- **Internal rules** (`@acc`): prefix helper arms with a token callers would never write, such as `@acc`. They carry intermediate state (an accumulator) across recursive expansions while keeping the public call syntax clean.
+- **Variadic** interfaces: pair one base arm with one recursive head-and-tail arm. For example, `min_val!($x:expr)` returns `$x`, and `min_val!($x:expr, $($rest:expr),+)` expands to `std::cmp::min($x, min_val!($($rest),+))`. That accepts one, two, or ten arguments without a separate arm for each count.
+- Recursion limit: every recursive expansion costs one level of depth. The default in `rustc` is `128`; an infinite macro like `macro_rules! spin { () => { spin!() }; }` stops with ``error: recursion limit reached while expanding `spin!` ``, and deeply nested legitimate macros can raise the cap with `#![recursion_limit = "256"]`.
+
+Because TT munchers re-match the entire tail at every step, prefer a plain `$(...),*` repetition whenever every element has the same shape, and reach for recursion only when steps differ or depend on earlier steps.
+
+## Break it
+
+Try to write a miniature addition syntax using `+` directly after `$a:expr`:
+
+```rust
+macro_rules! bad_add {
+    ($a:expr + $b:expr) => {
+        $a + $b
+    };
+}
+
+fn main() {
+    println!("{}", bad_add!(1 + 2));
+}
+```
+
+`rustc` rejects the macro definition:
+
+```text
+error: `$a:expr` is followed by `+`, which is not allowed for `expr` fragments
+ --> main.rs:2:14
+  |
+2 |     ($a:expr + $b:expr) => {
+  |              ^ not allowed after `expr` fragments
+  |
+  = note: allowed there are: `=>`, `,` or `;`
+```
+
+Read the note line first: `rustc` lists the exact tokens allowed after `:expr`. Because `+` can continue an expression, Rust forbids it immediately after `:expr` to keep macro parsing unambiguous now and in future language versions. Notice that `calc!` avoided this by placing a comma `,` after every `$total:expr` and `$start:expr`.
+
+## Change it
+
+Add a `sub` arm to `calc!`:
+
+```rust
+    (@acc $total:expr, sub $n:expr $(, $($rest:tt)*)?) => {
+        calc!(@acc $total - $n $(, $($rest)*)?)
+    };
+```
+
+Then call `println!("{}", calc!(2, add 3, mul 4, sub 5));`. Running it prints:
+
+```text
+15
+```
+
+And if you want `bad_add!` to compile, either separate expressions with an allowed follow token such as `,` or `=>` (`($a:expr => $b:expr)`), or restrict the operands to a single-token fragment like `:ident` (`($a:ident + $b:ident)`).
+
+## Check
+
+<Ask
+  final
+  ask="Which matcher does rustc reject under the follow-set rules?"
+  code
+  options={[
+    { text: '($e:expr => $t:ty)', why: '=> is one of the three tokens allowed immediately after :expr (=>, , and ;).' },
+    { text: '($e:expr $x:ident)', right: true, why: 'An :expr fragment may only be followed by =>, , or ;, never directly by another metavariable like $x:ident.' },
+    { text: '($a:ident + $b:ident)', why: 'An :ident fragment is a single token, so any token including + may follow it without ambiguity.' },
+  ]}
+/>
