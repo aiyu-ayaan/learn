@@ -1,0 +1,142 @@
+---
+title: null and undefined
+question: JavaScript has two kinds of nothing. Where does each come from?
+description: "Tell null from undefined in JavaScript: where each comes from, how == and ?? treat them, and typeof null."
+map:
+  - idea: "`undefined`"
+    points: ["No value was given", "Made by the language"]
+  - idea: "`null`"
+    points: ["An empty value on purpose", "Written by a person or a function"]
+  - idea: Checking
+    points: ["`x == null` for both", "`??` and `?.` treat both alike"]
+  - idea: Quirks
+    points: ["`typeof null` is `'object'`", "Defaults skip only `undefined`"]
+sources:
+  - { title: "undefined (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/undefined" }
+  - { title: "null (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/null" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You read `user.profile.name` and the program stops. The message talks about `undefined` in one program and about `null` in another. They look the same, and the rest of the code does not care. You want to know which one you got, and who made it.
+
+## Predict
+
+<Ask
+  ask="A function has no return statement. What does the call give?"
+  options={[
+    { text: 'null', why: 'null is a value that somebody writes. The language does not write it for you here.' },
+    { text: 'undefined', right: true, why: 'No value was given, so the language fills in undefined.' },
+    { text: 'An error, because there is no value', why: 'A call always gives something. Without return it is undefined.' },
+  ]}
+/>
+
+## Watch it run
+
+Each button is a line of code that gives "nothing". The title says who made it.
+
+<Cases client:visible cases={cases} label="Where does nothing come from?" result="Output" />
+
+## The rule
+
+<Rule>
+`undefined` means that no value was given, and the language makes it. `null` means "empty, on purpose", and a person or a function writes it. Both are falsy, and `x == null` is true for both.
+</Rule>
+
+You write `null` yourself when a value is missing and you want to say so. Do not write `undefined` into your own data. Let the language use it.
+
+## Tell them apart
+
+```js
+console.log(typeof null, typeof undefined);
+console.log(null == undefined, null === undefined, null == 0, undefined == 0, null >= 0);
+console.log(null + 1, undefined + 1);
+```
+
+```text
+object undefined
+true false false false true
+1 NaN
+```
+
+- `typeof null` is `'object'`. This is an old mistake that was never corrected.
+- `null == undefined` is `true`, and neither is equal to `0`. The one use of `==` that most teams allow is `x == null`.
+- In a calculation, `null` becomes `0` and `undefined` becomes `NaN`. The `null >= 0` line is `true` for that reason.
+
+## Defaults
+
+A default parameter and a default in destructuring apply only to `undefined`:
+
+```js
+function greet(name = 'friend') { return `Hi, ${name}`; }
+console.log(greet(undefined), greet(null), greet());
+const { port = 80 } = { port: undefined };
+const { host = 'x' } = { host: null };
+console.log(port, host);
+```
+
+```text
+Hi, friend Hi, null Hi, friend
+80 null
+```
+
+A `null` from a server is a value, so it is kept. Use `??` when both should be replaced.
+
+JSON has `null`, but no `undefined`:
+
+```js
+console.log(JSON.stringify({ a: null, b: undefined, c: [undefined] }));
+```
+
+```text
+{"a":null,"c":[null]}
+```
+
+A property with `undefined` disappears, and an item in an array becomes `null`.
+
+## Break it
+
+```js
+const user = { profile: null };
+console.log(user.profile.name);
+```
+
+```text
+TypeError: Cannot read properties of null (reading 'name')
+```
+
+Take out `profile`, and the line `const user = {};` gives the same error with a different word:
+
+```text
+TypeError: Cannot read properties of undefined (reading 'name')
+```
+
+Read the word after "of". It names what was empty: `profile`, the thing on the left of the last dot. The word in brackets is the name that you asked for.
+
+A name that was never declared is another error. It is not `undefined`:
+
+```js
+console.log(missing);
+```
+
+```text
+ReferenceError: missing is not defined
+```
+
+## Change it
+
+Write `user.profile?.name`. The line now gives `undefined` in both programs. That is the right choice only if a missing profile is normal.
+
+## Check
+
+<Ask
+  final
+  ask="Which line gives a default of 80 for a port that is null, undefined or missing?"
+  options={[
+    { text: 'const { port = 80 } = config;', code: true, why: 'A default in destructuring applies only to undefined. A null stays null.' },
+    { text: 'const port = config.port ?? 80;', code: true, right: true, why: '?? replaces both null and undefined.' },
+    { text: 'const port = config.port || null;', code: true, why: 'This gives null for every falsy port, and it never gives 80.' },
+  ]}
+/>

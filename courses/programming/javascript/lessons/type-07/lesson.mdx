@@ -1,0 +1,153 @@
+---
+title: Coercion
+question: Why does '5' + 3 give '53' and '5' - 3 give 2?
+description: "See how JavaScript converts values between types: what + does, how comparison works, and valueOf and toString."
+map:
+  - idea: Coercion
+    points: ["The language converts a value", "To a text, number or boolean"]
+  - idea: "`+`"
+    points: ["A text on either side: join", "Else: add"]
+  - idea: "`-`, `*`, `<`"
+    points: ["Numbers", "Two texts: letter by letter"]
+  - idea: Objects
+    points: ["`valueOf` and `toString`", "`Symbol.toPrimitive`"]
+  - idea: Your habit
+    points: ["Convert on purpose", "`Number(x)`, `String(x)`"]
+sources:
+  - { title: "Type coercion (MDN)", url: "https://developer.mozilla.org/en-US/docs/Glossary/Type_coercion" }
+  - { title: "Symbol.toPrimitive (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Symbol/toPrimitive" }
+  - { title: "Equality comparisons and sameness (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Equality_comparisons_and_sameness" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A form gives you the text `'10'`. You add 5, and the total is `105`. You subtract 5, and the answer is `5`. Same value, two operators, two kinds of result.
+
+```js
+const total = '10' + 5;
+console.log(total, typeof total);
+console.log(total - 5);
+```
+
+```text
+105 string
+100
+```
+
+## Predict
+
+<Ask
+  ask="What does '5' + 3 give?"
+  options={[
+    { text: '8', why: 'That would need both sides to become numbers. + does that only when no side is a text.' },
+    { text: 'An error, because a text and a number do not match', why: 'JavaScript does not stop. It converts one side.' },
+    { text: "'53'", right: true, why: 'With a text on one side, + joins. The number 3 becomes the text "3".' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Which line shall run?" result="Output" />
+
+## The rule
+
+<Rule>
+**Coercion** is when JavaScript converts a value to another type for you. `+` joins when one side is a text and adds otherwise. Other operators, such as `-` and `*`, want numbers.
+</Rule>
+
+The conversions follow a few steps:
+
+- To a **number**: `''` is `0`, `' 12 '` is `12`, `'12px'` is `NaN`, `null` is `0`, `undefined` is `NaN`, `true` is `1`.
+- To a **text**: the text that `String(x)` gives, such as `'null'` or `'1,2'` for `[1, 2]`.
+- To a **boolean**: the eight falsy values give `false`, everything else `true`.
+
+```js
+console.log(Number(''), Number(' 12 '), Number('12px'), Number(null), Number(undefined), Number([]), Number([5]), Number([1, 2]), Number(true));
+console.log(String(null), String(undefined), String(123), String(true), String({}));
+```
+
+```text
+0 12 NaN 0 NaN 0 5 NaN 1
+null undefined 123 true [object Object]
+```
+
+## Objects
+
+An object has to become a primitive first. JavaScript asks it, in one of two ways. It calls `toString()` where a text is wanted, and `valueOf()` where a number is wanted. For `+` and `==` it asks for a number first, and `toString` is the fallback.
+
+A plain object gives `[object Object]`, and an array gives its items joined by commas. You can decide it for your own object. The case `valueOf` above shows `price + 1` as `451`, and `${price}` as `4.5 euro`.
+
+`Symbol.toPrimitive` is the one method that replaces both. It is told what is wanted: `'string'`, `'number'` or `'default'`.
+
+```js
+const temp = {
+  [Symbol.toPrimitive](hint) { console.log('hint:', hint); return hint === 'string' ? '20 C' : 20; },
+};
+console.log(`${temp}`);
+console.log(temp + 1);
+console.log(temp * 2);
+console.log(temp > 10);
+```
+
+```text
+hint: string
+20 C
+hint: default
+21
+hint: number
+40
+hint: number
+true
+```
+
+## Habits
+
+Do not rely on coercion. Convert at the edge of your code, on purpose:
+
+- `Number(x)` for a number. It gives `NaN` for a bad text, and `parseInt('12px')` gives `12`. Check with `Number.isNaN`.
+- `String(x)` or a template for a text.
+- `===` for equality, which never converts.
+
+The oddest results come from `==`:
+
+```js
+console.log([] == ![], [] == 0, '' == 0, '0' == 0, '' == '0');
+console.log('b' + 'a' + +'a' + 'a');
+```
+
+```text
+true true true true false
+baNaNa
+```
+
+`'0' == 0` and `'' == 0` are true, but `'' == '0'` is false. Two values that equal the same third value need not equal each other. That is why you write `===`.
+
+## Break it
+
+```js
+console.log(Symbol('s') + '');
+```
+
+```text
+TypeError: Cannot convert a Symbol value to a string
+```
+
+A symbol is the one value that has no automatic conversion. It stops you instead of guessing.
+
+## Change it
+
+In the case `valueOf`, take out the `valueOf` method. Then `price + 1` uses `toString`, and the result is the text `4.5 euro1`.
+
+## Check
+
+<Ask
+  final
+  ask="qty is the text '3' from a form. Which line gives the number 4?"
+  options={[
+    { text: "qty + 1", code: true, why: "A text is on one side, so + joins and gives '31'." },
+    { text: "Number(qty) + 1", code: true, right: true, why: 'The conversion is written down, and then + adds two numbers.' },
+    { text: "qty + '1'", code: true, why: "This joins two texts and gives '31'." },
+  ]}
+/>

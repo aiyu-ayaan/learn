@@ -1,0 +1,119 @@
+---
+title: BigInt
+question: How do you store a whole number that has more digits than a number can hold?
+description: "Use BigInt for whole numbers of any size in JavaScript, and see why it cannot be mixed with number."
+map:
+  - idea: "`BigInt`"
+    points: ["Whole numbers, any size", "Written `123n`"]
+  - idea: Why
+    points: ["`number` is exact only to `2 ** 53 - 1`", "Ids, counters, big maths"]
+  - idea: No mixing
+    points: ["`1n + 1` is an error", "Convert on purpose"]
+  - idea: Limits
+    points: ["`/` cuts off the fraction", "No JSON, no `Math`"]
+sources:
+  - { title: "BigInt (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/BigInt" }
+  - { title: "Number.MAX_SAFE_INTEGER (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/MAX_SAFE_INTEGER" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You count the 25th factorial, or you read a 19-digit id. With a `number`, the last digits are wrong. Run the same loop with a type that has no upper limit:
+
+```js
+function fact(n) { let r = 1n; for (let i = 2n; i <= n; i++) r *= i; return r; }
+console.log(fact(25n));
+let f = 1; for (let i = 2; i <= 25; i++) f *= i;
+console.log(f);
+```
+
+```text
+15511210043330985984000000n
+1.5511210043330986e+25
+```
+
+## Predict
+
+<Ask
+  ask="What does 2 ** 53 + 1 print?"
+  options={[
+    { text: '9007199254740993', why: 'That is the exact sum. A number cannot store it. The nearest number that it can store is 9007199254740992.' },
+    { text: 'An error, because the number is too large', why: 'A number never overflows with an error. It loses digits.' },
+    { text: '9007199254740992', right: true, why: 'Above 2 ** 53, a number skips some whole numbers, and the sum is rounded to a neighbour.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a line, and look at the result.
+
+<Cases client:visible cases={cases} label="Which line shall run?" result="Output" />
+
+## The rule
+
+<Rule>
+A `BigInt` is a whole number of any size. Write it with an `n`, as in `123n`. It never mixes with a `number`: convert one side yourself.
+</Rule>
+
+```js
+const big = 12345678901234567890n;
+console.log(big * 2n, big.toString().length, typeof (big * 2n));
+console.log(BigInt(10) + 5n, Number(5n) + 1);
+```
+
+```text
+24691357802469135780n 20 bigint
+15n 6
+```
+
+Make one with `BigInt(10)` or `BigInt('123456789012345678901234567890')`. Turn one back with `Number(x)`, but only when you know that it fits.
+
+## When to use it
+
+Use a `number` for almost everything. Take a `BigInt` for whole numbers that can pass `Number.MAX_SAFE_INTEGER`: ids from a database, counts of nanoseconds, or maths with huge numbers. A `BigInt` has no fractions.
+
+## Break it
+
+```js
+console.log(1n + 1);
+```
+
+```text
+TypeError: Cannot mix BigInt and other types, use explicit conversions
+```
+
+JavaScript could pick one side, but either choice can lose digits or a fraction. It stops instead. Write `1n + BigInt(1)` or `Number(1n) + 1`, and say what you want.
+
+Two more places where a `BigInt` does not work:
+
+```js
+try { BigInt(1.5); } catch (e) { console.log(String(e)); }
+try { JSON.stringify({ n: 1n }); } catch (e) { console.log(String(e)); }
+try { Math.max(1n, 2n); } catch (e) { console.log(String(e)); }
+```
+
+```text
+RangeError: The number 1.5 cannot be converted to a BigInt because it is not an integer
+TypeError: Do not know how to serialize a BigInt
+TypeError: Cannot convert a BigInt value to a number
+```
+
+For JSON, send the digits as text: `String(1n)`.
+
+## Change it
+
+Compare `10n === 10`, then `10n == 10`. The first is `false`, because the types differ. The second is `true`. See the case `10n == 10` above.
+
+## Check
+
+<Ask
+  final
+  ask="A server sends the id 9007199254740993 inside JSON. What is a safe way to keep it?"
+  options={[
+    { text: 'As text in the JSON, then BigInt(text)', right: true, why: 'Text keeps every digit, and BigInt reads all of them.' },
+    { text: 'As a number: JSON.parse gives you the exact value', why: 'JSON.parse makes a number, and a number cannot hold this id. The last digit changes.' },
+    { text: 'As a number, and add 0n to it', why: '0n cannot be added to a number. It is a TypeError, and the digits are already lost.' },
+  ]}
+/>

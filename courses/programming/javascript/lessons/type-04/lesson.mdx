@@ -1,0 +1,138 @@
+---
+title: Template literals
+question: How do you build a text from values without a chain of plus signs?
+description: "Write JavaScript template literals with backticks: insert values, span several lines, and meet tag functions."
+map:
+  - idea: Backticks
+    points: ["Between backticks", "`${expression}` inside"]
+  - idea: Lines
+    points: ["A line break stays in the text"]
+  - idea: Conversion
+    points: ["Every value becomes text", "Objects: `[object Object]`"]
+  - idea: Tags
+    points: ["A function before the backtick", "Gets pieces and values apart"]
+sources:
+  - { title: "Template literals (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Template_literals" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You build a message from three values. With `+`, you must remember every space and every closing quote:
+
+```js
+const name = 'Ana';
+const n = 3;
+console.log('Hello, ' + name + '! ' + n + ' + ' + n + ' = ' + (n + n));
+console.log(`Hello, ${name}! ${n} + ${n} = ${n + n}`);
+```
+
+```text
+Hello, Ana! 3 + 3 = 6
+Hello, Ana! 3 + 3 = 6
+```
+
+## Predict
+
+<Ask
+  ask="A template literal holds Total: ${1 + 1}. What text does it give?"
+  options={[
+    { text: 'The text Total: 2', right: true, why: 'The part between ${ and } is calculated, and its value becomes text.' },
+    { text: 'The text Total: ${1 + 1}', why: 'That would happen with quotes. Backticks look for ${ }.' },
+    { text: 'The text Total: 1 + 1', why: 'The expression is not pasted as written. It is calculated first.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Which template shall run?" result="Output" />
+
+## The rule
+
+<Rule>
+A **template literal** is text between backticks. `${expression}` calculates the expression and puts its value, as text, into the string. A line break inside stays in the text.
+</Rule>
+
+Use it whenever you join more than two pieces. Between `${` and `}` you may write anything that has a value, even another template:
+
+```js
+console.log(`${`a${1 + 1}`}`);
+```
+
+This prints `a2`.
+
+## Tags
+
+Put a function name before the first backtick, and JavaScript calls that function. It gets the fixed pieces as an array and the values as the other arguments:
+
+```js
+function tag(strings, ...values) {
+  console.log(strings, values);
+  return strings.raw.join('|');
+}
+const x = 1, y = 2;
+console.log(tag`a${x}b${y}c`);
+```
+
+```text
+[ 'a', 'b', 'c' ] [ 1, 2 ]
+a|b|c
+```
+
+A tag can build anything, not only text. Libraries use tags for database queries and styles. This one cleans each value before it is joined to the page:
+
+```js
+function safe(strings, ...values) {
+  return strings.reduce((out, s, i) => out + s + (i < values.length ? String(values[i]).replaceAll('<', '&lt;') : ''), '');
+}
+const input = '<b>hi</b>';
+console.log(safe`<p>${input}</p>`);
+```
+
+```text
+<p>&lt;b>hi&lt;/b></p>
+```
+
+This sketch replaces only `<`. A real page needs a tested library.
+
+## Break it
+
+```js
+const user = { name: 'Ana' };
+console.log(`Hello, ${user}`);
+console.log(`Age: ${user.age}`);
+```
+
+```text
+Hello, [object Object]
+Age: undefined
+```
+
+There is no error. A template turns every value into text, and an object has only a poor text. A missing property gives the text `undefined`. Write `${user.name}`, and look at the output before you ship it.
+
+A symbol is the one value that refuses:
+
+```js
+console.log(`Hello, ${Symbol('id')}`);
+```
+
+```text
+TypeError: Cannot convert a Symbol value to a string
+```
+
+## Change it
+
+Put a backslash before `${`, as in `` `\${price}` ``. The template prints `${price}` and does not calculate it. Try the case `Escape` above.
+
+## Check
+
+<Ask
+  final
+  ask="items is [1, 2, 3]. A template literal holds Items: ${items}. What text does it give?"
+  options={[
+    { text: 'Items: [1, 2, 3]', why: 'That is how console.log shows an array. A template calls String(items).' },
+    { text: 'Items: 1,2,3', right: true, why: 'An array turns into its items joined by commas.' },
+    { text: 'Items: [object Object]', why: 'This is the text of a plain object. An array has its own.' },
+  ]}
+/>

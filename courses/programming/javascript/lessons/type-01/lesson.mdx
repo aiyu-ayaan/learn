@@ -1,0 +1,158 @@
+---
+title: Numbers
+question: Why is 0.1 + 0.2 not 0.3 in JavaScript?
+description: "See how JavaScript stores every number as a 64-bit float: 0.1 + 0.2, safe integers, NaN and rounding."
+map:
+  - idea: One type
+    points: ["`number` is a 64-bit float", "Whole numbers and decimals alike"]
+  - idea: Not exact
+    points: ["`0.1` is only close", "Compare with a tolerance"]
+  - idea: Safe integers
+    points: ["Up to `Number.MAX_SAFE_INTEGER`", "Above it, numbers skip"]
+  - idea: Special values
+    points: ["`NaN`, `Infinity`", "`Number.isNaN`"]
+  - idea: Rounding
+    points: ["`Math.round`", "`toFixed` gives text"]
+sources:
+  - { title: "Number (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number" }
+  - { title: "Number.MAX_SAFE_INTEGER (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/MAX_SAFE_INTEGER" }
+  - { title: "Math.round (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Math/round" }
+  - { title: "Math.fround (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Math/fround" }
+---
+import Floats from '../../../Floats.svelte';
+
+## Problem
+
+```js
+console.log(0.1 + 0.2, 0.1 + 0.2 === 0.3);
+```
+
+```text
+0.30000000000000004 false
+```
+
+The computer adds correctly. But the numbers that it adds are not 0.1 and 0.2.
+
+JavaScript has one kind of number. `1`, `1.5` and `1e21` are all a `number`, stored as a **64-bit float**: a number that is a sum of halves, quarters, eighths and so on, with a fixed amount of room.
+
+## Predict
+
+<Ask
+  ask="What does 0.1 + 0.7 print?"
+  options={[
+    { text: '0.7999999999999999', right: true, why: 'Neither 0.1 nor 0.7 is a sum of halves, quarters and so on. Both are cut off, and the sum lands just below 0.8.' },
+    { text: '0.8', why: 'You get 0.8 only if the stored numbers are exact. They are not.' },
+    { text: 'An error, because the sum is not exact', why: 'JavaScript never complains about this. It gives you the nearest number it has.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a sum. The simulator shows what each side really stores. The second button rounds every number to a 32-bit float, as `Math.fround` does. JavaScript uses it only for special arrays. It shows how a smaller float behaves.
+
+<Floats client:visible wide="number" narrow="Math.fround" />
+
+## The rule
+
+<Rule>
+A `number` stores the nearest value that it can. Never compare two results with `===`. Ask whether they are close.
+</Rule>
+
+```js
+const x = 0.1 + 0.2;
+console.log(Math.abs(x - 0.3) < 1e-9, x === 0.3);
+```
+
+```text
+true false
+```
+
+`Number.EPSILON` is the gap between 1 and the next number. It fits numbers near 1. For large numbers, choose a larger tolerance.
+
+## Whole numbers
+
+There is no separate type for whole numbers, so `5 / 2` is `2.5`. A float stores whole numbers exactly, up to a limit:
+
+```js
+console.log(Number.MAX_SAFE_INTEGER);
+console.log(2 ** 53 === 2 ** 53 + 1);
+console.log(Number.isSafeInteger(2 ** 53), Number.isSafeInteger(2 ** 53 - 1));
+```
+
+```text
+9007199254740991
+true
+false true
+```
+
+Above `2 ** 53`, the float cannot store every whole number, and some are skipped. A **safe integer** is one that is stored exactly, and whose neighbours are too. For bigger whole numbers, see the next lesson.
+
+## Special values
+
+```js
+console.log(1 / 0, -1 / 0, 0 / 0);
+console.log(typeof NaN, NaN === NaN, Number.isNaN(NaN), Number('abc'));
+```
+
+```text
+Infinity -Infinity NaN
+number false true NaN
+```
+
+Dividing by zero does not stop the program. `NaN`, "not a number", is itself a `number`, and it is not equal to anything, not even to itself. Test for it with `Number.isNaN(x)`.
+
+## Rounding
+
+```js
+console.log(Math.round(2.5), Math.round(-2.5), Math.round(3.5));
+console.log((2.675).toFixed(2), (1.005).toFixed(2));
+```
+
+```text
+3 -2 4
+2.67 1.00
+```
+
+`Math.round` rounds a half towards the larger number, so `-2.5` becomes `-2`. `toFixed(2)` gives **text**, and it works on the stored number. The stored `2.675` is a little below 2.675, so it rounds down. For money, count cents as whole numbers and write the point only when you print:
+
+```js
+const cents = 1999 + 1;
+console.log(cents / 100);
+```
+
+```text
+20
+```
+
+## Break it
+
+An id from a server arrives as a very large number:
+
+```js
+const id = 9007199254740993;
+console.log(id);
+console.log(9007199254740993 === 9007199254740992);
+```
+
+```text
+9007199254740992
+true
+```
+
+There is no error. The number was rounded to the nearest one that exists, when the file was read. The last digit is lost for good. Keep such ids as text, or use `BigInt`.
+
+## Change it
+
+Try `(0.1 + 0.2).toFixed(2)`. You get the text `'0.30'`. Wrap it in `Number(...)` to get the number `0.3` back.
+
+## Check
+
+<Ask
+  final
+  ask="How do you test that a result x is the number 0.3, give or take rounding?"
+  options={[
+    { text: 'x === 0.3', code: true, why: 'This is exact. 0.1 + 0.2 fails it.' },
+    { text: 'Number.isNaN(x - 0.3)', code: true, why: 'This asks whether the difference is not a number. It is a number, so the answer is always false.' },
+    { text: 'Math.abs(x - 0.3) < 1e-9', code: true, right: true, why: 'It asks whether the two numbers are closer than a small tolerance.' },
+  ]}
+/>

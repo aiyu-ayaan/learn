@@ -1,0 +1,158 @@
+---
+title: Truthy and falsy
+question: What counts as true in an if, and what do &&, || and ?? give back?
+description: "Learn which JavaScript values count as false, and how &&, ||, ?? and ?. choose, default and stop early."
+map:
+  - idea: Falsy
+    points: ["`false`, `0`, `-0`, `0n`, `''`", "`null`, `undefined`, `NaN`"]
+  - idea: Truthy
+    points: ["Everything else", "`'0'`, `[]`, `{}`"]
+  - idea: "`&&` and `||`"
+    points: ["Give back one of the two values", "Stop early"]
+  - idea: "`??`"
+    points: ["Only `null` and `undefined`", "Keeps `0` and `''`"]
+  - idea: "`?.`"
+    points: ["Stops at `null` or `undefined`", "Gives `undefined`"]
+sources:
+  - { title: "Falsy (MDN)", url: "https://developer.mozilla.org/en-US/docs/Glossary/Falsy" }
+  - { title: "Truthy (MDN)", url: "https://developer.mozilla.org/en-US/docs/Glossary/Truthy" }
+  - { title: "Nullish coalescing operator (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Nullish_coalescing" }
+  - { title: "Optional chaining (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Optional_chaining" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A settings page shows a default volume of 10 when the user has set none. A user sets the volume to 0, to be quiet, and the page plays at 10.
+
+```js
+const count = 0;
+console.log(count || 10, count ?? 10);
+```
+
+```text
+10 0
+```
+
+## Predict
+
+<Ask
+  ask="What does Boolean([]) give, for an empty array?"
+  options={[
+    { text: 'false, because there is nothing in it', why: 'An array is an object, and every object is truthy, empty or not.' },
+    { text: 'true, because it is an object', right: true, why: 'Every object is truthy. Check the length to test for empty: items.length === 0.' },
+    { text: 'An error, because it is not a boolean', why: 'Any value can be asked. Boolean() and if never fail for this.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Which line shall run?" result="Output" />
+
+## The rule
+
+<Rule>
+`if` treats eight values as false: `false`, `0`, `-0`, `0n`, `''`, `null`, `undefined` and `NaN`. Everything else is true. `||` and `&&` give back one of their two sides. `??` replaces only `null` and `undefined`.
+</Rule>
+
+The eight are **falsy**. All other values are **truthy**, including `'0'`, `'false'`, `[]` and `{}`. Browsers add one old exception, `document.all`, which you will not meet in new code.
+
+## What each operator gives back
+
+- `a || b` gives `a` if it is truthy, else `b`.
+- `a && b` gives `a` if it is falsy, else `b`.
+- `a ?? b` gives `b` only if `a` is `null` or `undefined`, else `a`.
+
+`&&` and `||` stop as soon as they know the answer, so the right side may never run.
+
+```js
+console.log(1 && 2, 0 && 2, 'a' && 'b' && 'c', '' || null || 'last');
+```
+
+```text
+2 0 c last
+```
+
+For a default value, use `??` when `0`, `''` or `false` are real values:
+
+```js
+const name = '';
+console.log(name || 'anonymous', name ?? 'anonymous');
+```
+
+```text
+anonymous 
+```
+
+The second result is the empty text, so the line ends with a space. A name that is empty on purpose stays empty with `??`.
+
+## Optional chaining
+
+`?.` stops when the left side is `null` or `undefined`, and gives `undefined`. It works for properties, items and calls:
+
+```js
+const user = { address: { city: 'Rome' } };
+console.log(user?.address?.city, user.phone?.number, user.phone?.number.length);
+const list = null;
+console.log(list?.[0], list?.length);
+const fn = undefined;
+console.log(fn?.());
+```
+
+```text
+Rome undefined undefined
+undefined undefined
+undefined
+```
+
+In `user.phone?.number.length`, the whole rest of the chain is skipped.
+
+There are assignment forms too. `x ||= 5` assigns when `x` is falsy, and `x ??= 5` only when `x` is `null` or `undefined`:
+
+```js
+let settings = { volume: 0 };
+settings.volume ||= 5;
+console.log(settings.volume);
+settings.volume = 0;
+settings.volume ??= 5;
+console.log(settings.volume);
+```
+
+```text
+5
+0
+```
+
+## Break it
+
+`?.` does not hide every error. It covers only the value on its left:
+
+```js
+const user = null;
+console.log(user?.name);
+console.log(user.name);
+```
+
+```text
+undefined
+TypeError: Cannot read properties of null (reading 'name')
+```
+
+The first line is calm, the second stops the program. Use `?.` where "nothing there" is a normal case. Do not add it everywhere, or a real bug turns into a silent `undefined`.
+
+## Change it
+
+Compare `[] == false` with `[] ? 'truthy' : 'falsy'`. The first is `true` and the second says `truthy`. An `if` looks at the value alone. `==` first converts. The next lessons come back to this.
+
+## Check
+
+<Ask
+  final
+  ask="options.retries may be 0, and 3 is the default only when the option is missing. Which line is right?"
+  options={[
+    { text: 'const r = options.retries ?? 3;', code: true, right: true, why: 'Only null and undefined are replaced, so 0 stays.' },
+    { text: 'const r = options.retries || 3;', code: true, why: 'A real 0 is falsy, so this gives 3.' },
+    { text: 'const r = options.retries && 3;', code: true, why: 'This gives 3 when retries is set, and the missing value otherwise. It is the wrong way round.' },
+  ]}
+/>

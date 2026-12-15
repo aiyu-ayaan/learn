@@ -1,0 +1,160 @@
+---
+title: typeof and checking types
+question: How do you ask what kind of value you have, and trust the answer?
+description: "Check types in JavaScript with typeof, Array.isArray, Number.isNaN and instanceof, and avoid the null trap."
+map:
+  - idea: "`typeof`"
+    points: ["Names the primitive types", "`'object'` for most objects"]
+  - idea: Traps
+    points: ["`typeof null` is `'object'`", "`typeof NaN` is `'number'`"]
+  - idea: Better checks
+    points: ["`Array.isArray`", "`Number.isNaN`, `Number.isInteger`"]
+  - idea: Objects
+    points: ["`instanceof`", "`Object.prototype.toString.call`"]
+sources:
+  - { title: "typeof (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/typeof" }
+  - { title: "Array.isArray (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/isArray" }
+  - { title: "Number (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A function takes an object and counts its keys. Somebody calls it with `null`. The check `typeof x === 'object'` lets it through, and the program stops.
+
+```js
+function size(x) {
+  if (typeof x === 'object') return Object.keys(x).length;
+}
+console.log(size({ a: 1 }));
+console.log(size(null));
+```
+
+```text
+1
+TypeError: Cannot convert undefined or null to object
+```
+
+## Predict
+
+<Ask
+  ask="What does typeof null give?"
+  options={[
+    { text: "'object'", right: true, why: 'This is a mistake from the first version of the language. It was kept, because old code relies on it.' },
+    { text: "'null'", why: 'It would make sense, but typeof has no such answer.' },
+    { text: "'undefined'", why: 'null and undefined are two values. typeof tells them apart, but not in the way you expect.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Which line shall run?" result="Output" />
+
+## The rule
+
+<Rule>
+`typeof` names the type of a primitive, and says `'object'` for `null` and for every object but a function. Use a precise check for the kind that you want.
+</Rule>
+
+All answers of `typeof`: `'undefined'`, `'boolean'`, `'number'`, `'bigint'`, `'string'`, `'symbol'`, `'function'` and `'object'`.
+
+```js
+class Dog {}
+console.log(typeof 1, typeof 'a', typeof true, typeof undefined, typeof 1n, typeof Symbol());
+console.log(typeof {}, typeof [], typeof null, typeof function () {}, typeof Dog, typeof new Dog(), typeof new Date(), typeof /x/);
+```
+
+```text
+number string boolean undefined bigint symbol
+object object object function function object object object
+```
+
+## Precise checks
+
+| You want | Write |
+| --- | --- |
+| A text | `typeof x === 'string'` |
+| A number that is not `NaN` | `typeof x === 'number' && !Number.isNaN(x)` |
+| A whole number | `Number.isInteger(x)` |
+| `NaN` | `Number.isNaN(x)` |
+| `null` or `undefined` | `x == null` |
+| An array | `Array.isArray(x)` |
+| A plain object, not `null`, not an array | `typeof x === 'object' && x !== null && !Array.isArray(x)` |
+| An instance of a class | `x instanceof Dog` |
+
+```js
+console.log(Array.isArray([]), Array.isArray({ length: 0 }), Array.isArray('abc'));
+console.log(Number.isNaN(NaN), Number.isNaN('abc'), isNaN('abc'));
+console.log(Number.isInteger(5), Number.isInteger(5.5), Number.isInteger('5'), Number.isFinite(Infinity));
+```
+
+```text
+true false false
+true false true
+true false false false
+```
+
+The old global `isNaN('abc')` converts its argument first, and says `true` for a text. `Number.isNaN` does not convert.
+
+## instanceof and the long form
+
+`x instanceof Dog` asks whether `Dog.prototype` is somewhere in the chain of `x`. It is true for a subclass too:
+
+```js
+class Animal {}
+class Dog extends Animal {}
+const d = new Dog();
+console.log(d instanceof Dog, d instanceof Animal, d instanceof Object, [] instanceof Array);
+console.log('abc' instanceof String, new String('abc') instanceof String, typeof new String('abc'));
+```
+
+```text
+true true true true
+false true object
+```
+
+A primitive text is not an instance of `String`. A wrapper made with `new String` is. Do not make wrappers. For built-in kinds, one function gives their name:
+
+```js
+const tag = (v) => Object.prototype.toString.call(v);
+console.log(tag(null), tag(undefined), tag([]), tag(new Date(0)), tag(/x/), tag(new Map()), tag(1), tag(function () {}));
+```
+
+```text
+[object Null] [object Undefined] [object Array] [object Date] [object RegExp] [object Map] [object Number] [object Function]
+```
+
+## Break it
+
+`typeof` is the one operator that does not fail for a name that does not exist. Every other use fails:
+
+```js
+console.log(typeof undeclared);
+console.log(undeclared);
+```
+
+```text
+undefined
+ReferenceError: undeclared is not defined
+```
+
+The first line prints, and the second stops the program.
+
+Use `typeof name === 'undefined'` to test whether a global, such as a library, exists.
+
+## Change it
+
+Fix `size` from the start of the lesson: add `x !== null` to the test. Then `size(null)` returns `undefined` instead of stopping. Decide what a missing object should give, and return it on purpose.
+
+## Check
+
+<Ask
+  final
+  ask="Which test is true for an array, and for nothing else?"
+  options={[
+    { text: "typeof x === 'array'", code: true, why: "typeof never gives 'array'. This is always false." },
+    { text: "typeof x === 'object'", code: true, why: 'This is true for arrays, objects, dates and null.' },
+    { text: 'Array.isArray(x)', code: true, right: true, why: 'It is made for this one question.' },
+  ]}
+/>

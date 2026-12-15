@@ -1,0 +1,160 @@
+---
+title: Strings and Unicode
+question: Why is the length of one emoji 2?
+description: "See how a JavaScript string counts UTF-16 units, why an emoji has length 2, and how to count characters."
+map:
+  - idea: A string
+    points: ["A row of UTF-16 units", "`length` counts units"]
+  - idea: Code points
+    points: ["One number per symbol", "`[...s]`, `codePointAt`"]
+  - idea: Surrogate pairs
+    points: ["Two units for one symbol", "`s[0]` gives half of it"]
+  - idea: What a reader sees
+    points: ["Several code points", "`Intl.Segmenter`"]
+  - idea: Immutable
+    points: ["`s[0] = 'J'` does nothing", "Make a new string"]
+sources:
+  - { title: "String: UTF-16 characters, Unicode code points, and grapheme clusters (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String#utf-16_characters_unicode_code_points_and_grapheme_clusters" }
+  - { title: "Intl.Segmenter (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter" }
+---
+import Units from '../../../Units.svelte';
+
+## Problem
+
+A form allows 10 characters, and a user types five thumbs-up. The form says that the text is too long. Another page reverses a name, and the emoji in it turns into two question marks.
+
+```js
+console.log('né'.length, '日本'.length, '👍'.length, '👍🏽'.length);
+```
+
+```text
+2 2 2 4
+```
+
+## Predict
+
+<Ask
+  ask="What is '👍'.length?"
+  options={[
+    { text: '1, because it is one symbol', why: 'That is what you see. length counts something else.' },
+    { text: '2, because it is two UTF-16 units', right: true, why: 'length counts the 16-bit units that the string is made of. This symbol needs two.' },
+    { text: '4, because it needs four bytes', why: 'In UTF-8 it takes four bytes. A JavaScript string does not count bytes.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a text. Every box is one UTF-16 unit, and every group is one code point. Click a box to see what `s[n]` gives.
+
+<Units client:visible unit="utf16" length="s.length" index="s[#]" />
+
+## The rule
+
+<Rule>
+A string is a row of **UTF-16 units**. `length` and `s[n]` count units, not symbols. A **code point** is one Unicode symbol, and some need two units, called a **surrogate pair**.
+</Rule>
+
+```js
+const s = '👍';
+console.log(s.length, [...s].length);
+console.log(s.codePointAt(0), s.codePointAt(0).toString(16));
+```
+
+```text
+2 1
+128077 1f44d
+```
+
+Spread (`[...s]`) and `for...of` walk through code points. `s.codePointAt(0)` gives the number of a symbol. For `'👍'` it is `128077`, in hexadecimal `1f44d`.
+
+## What a reader sees
+
+A thumbs-up with a skin colour is two code points: the thumb and a colour. A reader sees one symbol.
+
+```js
+const flag = '👍🏽';
+console.log(flag.length, [...flag].length);
+console.log([...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(flag)].length);
+console.log([...flag].map((c) => c.codePointAt(0).toString(16)));
+```
+
+```text
+4 2
+1
+[ '1f44d', '1f3fd' ]
+```
+
+A **grapheme** is what a reader counts as one character. `Intl.Segmenter` counts them. Use it when a limit is meant for people.
+
+Some letters are also written in two ways: `é` as one code point, or `e` followed by an accent. They look the same, and are not equal until you call `normalize()`:
+
+```js
+const a = 'é';
+const b = 'é';
+console.log(a === b, a.length, b.length);
+console.log(a === b.normalize());
+```
+
+```text
+false 1 2
+true
+```
+
+## Strings do not change
+
+```js
+let s = 'hello';
+s[0] = 'J';
+console.log(s);
+s = 'J' + s.slice(1);
+console.log(s);
+```
+
+```text
+hello
+Jello
+```
+
+The first assignment does nothing in a plain script. In a module, which is strict, it is a `TypeError`. A string is a primitive, so you make a new one.
+
+## Break it
+
+Reverse a text the quick way:
+
+```js
+const s = 'a👍b';
+console.log(s.split('').reverse().join(''));
+console.log([...s].reverse().join(''));
+```
+
+```text
+b��a
+b👍a
+```
+
+`split('')` cuts between units. Reversing puts the two halves of the emoji in the wrong order, and neither half is a symbol. The spread version works with code points. It would still break a thumb with a colour. A cut like `s.slice(0, 1)` leaves one half:
+
+```js
+const s = '👍';
+console.log(JSON.stringify(s.slice(0, 1)), s.slice(0, 1).isWellFormed());
+```
+
+```text
+"\ud83d" false
+```
+
+## Change it
+
+In the simulator, choose `👍🏽` and click all four boxes. Then look at the line under the boxes. Count the code points, and count what a reader sees. They are 2 and 1.
+
+## Check
+
+<Ask
+  final
+  ask="You limit a name to 10 characters for people. Which test counts what a reader sees?"
+  options={[
+    { text: 'name.length <= 10', code: true, why: 'This counts UTF-16 units. A single emoji counts as 2, and one with a skin colour as 4.' },
+    { text: '[...name].length <= 10', code: true, why: 'Better, because it counts code points. But a thumb with a colour is still 2.' },
+    { text: 'segmenter.segment(name) has at most 10 items', right: true, why: 'Intl.Segmenter counts graphemes, which is what a reader counts.' },
+  ]}
+/>

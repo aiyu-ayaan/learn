@@ -1,0 +1,151 @@
+---
+title: Symbols
+question: How can an object have a key that no other code can clash with?
+description: "Learn JavaScript symbols: unique property keys, Symbol.for, and well-known symbols such as Symbol.iterator."
+map:
+  - idea: A symbol
+    points: ["Unique, made by `Symbol('id')`", "The text is only a label"]
+  - idea: As a key
+    points: ["`{ [id]: 42 }`", "No clash with text keys"]
+  - idea: Hidden
+    points: ["Not in `for...in`, `Object.keys`, JSON", "Not private"]
+  - idea: Shared
+    points: ["`Symbol.for('id')`", "One registry"]
+  - idea: Well known
+    points: ["`Symbol.iterator`", "`Symbol.toPrimitive`"]
+sources:
+  - { title: "Symbol (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Symbol" }
+  - { title: "Symbol.toPrimitive (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Symbol/toPrimitive" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A library adds a property `id` to your objects. Your code already uses `id`, and the two overwrite each other. You need a key that cannot be the same as any text.
+
+## Predict
+
+<Ask
+  ask="const a = Symbol('id'); const b = Symbol('id'); What is a === b?"
+  options={[
+    { text: 'true, because both have the label id', why: 'The label is only a note for people. It is not part of the value.' },
+    { text: 'An error, because the name is taken', why: 'You may make as many symbols with one label as you like.' },
+    { text: 'false, because every symbol is unique', right: true, why: 'Each call makes a new value that is equal only to itself.' },
+  ]}
+/>
+
+## Watch it run
+
+Each button shows one behaviour of a symbol.
+
+<Cases client:visible cases={cases} label="Which line shall run?" result="Output" />
+
+## The rule
+
+<Rule>
+A **symbol** is a primitive that is unique. Each call of `Symbol()` makes a new one, and it can be used as a property key that no text key can match.
+</Rule>
+
+`typeof` says `'symbol'`. A symbol has an optional label, which you read with `.description`, and it is only there for debugging.
+
+## Keys that stay out of the way
+
+```js
+const id = Symbol('id');
+const user = { name: 'Ana', [id]: 42 };
+console.log(user[id], user.id);
+console.log(Object.keys(user), JSON.stringify(user));
+for (const k in user) console.log('for-in', k);
+console.log(Object.getOwnPropertySymbols(user), user);
+```
+
+```text
+42 undefined
+[ 'name' ] {"name":"Ana"}
+for-in name
+[ Symbol(id) ] { name: 'Ana', Symbol(id): 42 }
+```
+
+`Object.keys`, `for...in` and `JSON.stringify` skip symbol keys. This stops a clash and keeps the extra data out of a saved file. It does not keep a secret: `Object.getOwnPropertySymbols` finds the key, and `console.log` shows it. Spread copies a symbol key too:
+
+```js
+const SECRET = Symbol('secret');
+const lib = { [SECRET]: 1, a: 1 };
+const copy = { ...lib };
+console.log(copy, SECRET in copy);
+```
+
+```text
+{ a: 1, Symbol(secret): 1 } true
+```
+
+## A shared symbol
+
+`Symbol.for('id')` looks in a registry that the whole program shares, and makes a symbol only if it is missing. Two files that ask for the same name get the same symbol.
+
+```js
+const a = Symbol('id');
+console.log(Symbol.for('id') === Symbol.for('id'), Symbol.keyFor(Symbol.for('id')), Symbol.keyFor(a));
+```
+
+```text
+true id undefined
+```
+
+`Symbol.keyFor` returns the registry name, and `undefined` for a symbol that is not in the registry.
+
+## Well-known symbols
+
+The language itself uses some symbols as hooks. You put a method under one, and a feature of the language finds it. The case `Iterator` above uses `Symbol.iterator`, and then spread works on your object. The lesson on coercion used `Symbol.toPrimitive`. Another one is `Symbol.toStringTag`:
+
+```js
+class Temp {
+  get [Symbol.toStringTag]() { return 'Temp'; }
+}
+console.log(String(new Temp()), Object.prototype.toString.call(new Temp()));
+console.log(Symbol.iterator, typeof Symbol.iterator);
+```
+
+```text
+[object Temp] [object Temp]
+Symbol(Symbol.iterator) symbol
+```
+
+## Break it
+
+```js
+const id = Symbol('id');
+console.log(`${id}`);
+```
+
+```text
+TypeError: Cannot convert a Symbol value to a string
+```
+
+```js
+const id = Symbol('id');
+console.log(String(id), id.toString(), id + 1);
+```
+
+```text
+TypeError: Cannot convert a Symbol value to a number
+```
+
+A symbol does not turn into text or a number by accident. `String(id)` and `id.toString()` are allowed, and give `Symbol(id)`. And `new Symbol('id')` gives `TypeError: Symbol is not a constructor`: call it without `new`.
+
+## Change it
+
+In the case `Hidden`, add `Object.getOwnPropertySymbols(user)` and check that the key is still there. Then change `Symbol('id')` to `Symbol.for('id')` and make a second `Symbol.for('id')` key. Both lines now write to one key.
+
+## Check
+
+<Ask
+  final
+  ask="Two files each write user[Symbol('id')] = 1. How many keys does user have?"
+  options={[
+    { text: 'One, because both symbols have the label id', why: 'The label is not part of the value. Equal labels do not make equal symbols.' },
+    { text: 'Two, because each call makes a new symbol', right: true, why: 'Two Symbol() calls give two different keys. With Symbol.for, there would be one.' },
+    { text: 'An error, because the key exists', why: 'There is no clash. These are two keys.' },
+  ]}
+/>
