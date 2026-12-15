@@ -1,0 +1,269 @@
+---
+title: "Attribute and function-like macros"
+question: "How do attribute and function-like procedural macros differ from derive macros, and when should you pick each?"
+description: "Write Rust attribute and function-like procedural macros with syn and quote, and know when to use each."
+map:
+  - idea: "Attribute macros"
+    points: ["`#[proc_macro_attribute]` takes `(attr, item)`", "Replaces the annotated item completely", "Works on functions, modules, structs, traits"]
+  - idea: "Function-like macros"
+    points: ["`#[proc_macro]` takes one `TokenStream`", "Invoked with `!` like `name!(...)`", "Custom syntax via `syn::parse::Parse`"]
+  - idea: "Picking the right tool"
+    points: ["Functions and generics first", "`macro_rules!` before proc macros", "Derive appends; attribute rewrites"]
+sources:
+  - { title: "Procedural macros (The Rust Reference)", url: "https://doc.rust-lang.org/reference/procedural-macros.html" }
+  - { title: "Macros (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-05-macros.html" }
+  - { title: "Struct syn::ItemFn", url: "https://docs.rs/syn/latest/syn/struct.ItemFn.html" }
+  - { title: "Trait syn::parse::Parse", url: "https://docs.rs/syn/latest/syn/parse/trait.Parse.html" }
+  - { title: "Crate quote", url: "https://docs.rs/quote/latest/quote/" }
+---
+
+## Problem
+
+Suppose you want two things a derive macro cannot do:
+
+1. Wrap a function so it prints `enter` and `exit` lines whenever it runs, without editing its body by hand.
+2. Write `upper_const!(greeting = "hello rust")` and have the compiler uppercase both the identifier (`GREETING`) and the string literal (`"HELLO RUST"`) at compile time.
+
+A derive macro only attaches to `struct`, `enum`, and `union`, and only appends items. For rewriting a function you need an **attribute macro** (`#[proc_macro_attribute]`), and for custom compile-time syntax invoked with `!` you need a **function-like procedural macro** (`#[proc_macro]`).
+
+In a workspace where `extra_macros` has `[lib] proc-macro = true`, `quote = "1"`, and `syn = { version = "2", features = ["full"] }` (runs used `rustc 1.100.1`, `syn 2.0.119`, and `quote 1.0.47`), the consumer crate calls both:
+
+```rust
+// app/src/main.rs
+use extra_macros::{trace_call, upper_const};
+
+upper_const!(greeting = "hello rust");
+
+#[trace_call]
+fn add(a: i32, b: i32) -> i32 {
+    a + b
+}
+
+#[trace_call("math")]
+fn double(n: i32) -> i32 {
+    n * 2
+}
+
+fn main() {
+    println!("{GREETING}");
+    println!("add = {}", add(2, 3));
+    println!("double = {}", double(4));
+}
+```
+
+## Predict
+
+Now imagine writing a smaller attribute macro `#[only_helper]` that parses a function and returns only a helper function `add_name`:
+
+```rust
+#[proc_macro_attribute]
+pub fn only_helper(_attr: TokenStream, item: TokenStream) -> TokenStream {
+    let func = parse_macro_input!(item as ItemFn);
+    let helper = format_ident!("{}_name", func.sig.ident);
+    let fn_name = func.sig.ident.to_string();
+
+    quote! {
+        fn #helper() -> &'static str { #fn_name }
+    }
+    .into()
+}
+```
+
+And the consumer crate writes:
+
+```rust
+#[only_helper]
+fn add(a: i32, b: i32) -> i32 {
+    a + b
+}
+
+fn main() {
+    println!("name = {}", add_name());
+    println!("sum  = {}", add(2, 3));
+}
+```
+
+<Ask
+  ask="What happens when you compile this program with #[only_helper]?"
+  options={[
+    { text: 'It compiles and prints name = add and sum  = 5', why: 'Derive macros keep the original item and append new code, but attribute macros replace the item. Because only_helper did not re-emit fn add, add no longer exists.' },
+    { text: 'It fails because attribute macros cannot be placed on free functions', why: 'Attribute macros can be placed on functions, structs, enums, modules, traits, and impl blocks.' },
+    { text: 'add_name() compiles, but add(2, 3) fails because fn add was replaced', right: true, why: 'An attribute macro replaces the entire annotated item with its returned TokenStream. Only fn add_name remains in scope.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+An attribute macro (`#[proc_macro_attribute]`) takes `(attr, item)` and replaces the annotated item with its output; a function-like procedural macro (`#[proc_macro]`) takes one `TokenStream` and replaces the `name!(...)` call. Prefer ordinary functions, generics, and `macro_rules!` whenever they are enough.
+</Rule>
+
+## Attribute macros
+
+`#[trace_call]` needs `syn` with `features = ["full"]` so `ItemFn` is available. It reads an optional string label from `attr`, parses `item` as `ItemFn`, and returns a rewritten function with the original signature and visibility:
+
+```rust
+use proc_macro::TokenStream;
+use quote::{format_ident, quote};
+use syn::parse::{Parse, ParseStream};
+use syn::{Ident, ItemFn, LitStr, Token, parse_macro_input};
+
+#[proc_macro_attribute]
+pub fn trace_call(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let label = if attr.is_empty() {
+        String::new()
+    } else {
+        let lit = parse_macro_input!(attr as LitStr);
+        format!("[{}] ", lit.value())
+    };
+
+    let func = parse_macro_input!(item as ItemFn);
+    let attrs = &func.attrs;
+    let vis = &func.vis;
+    let sig = &func.sig;
+    let block = &func.block;
+    let fn_name = sig.ident.to_string();
+
+    quote! {
+        #(#attrs)*
+        #vis #sig {
+            println!("{label}enter {fn_name}", label = #label, fn_name = #fn_name);
+            let __result = (|| #block)();
+            println!("{label}exit  {fn_name}", label = #label, fn_name = #fn_name);
+            __result
+        }
+    }
+    .into()
+}
+```
+
+Wrapping `#block` inside `(|| #block)()` catches early `return` statements inside the function body so the `exit` line still runs before returning `__result`.
+
+## Function-like macros
+
+`macro_rules!` cannot uppercase an identifier or a string literal at compile time. With `#[proc_macro]`, define a small struct that implements `syn::parse::Parse`, transform the parsed tokens with ordinary Rust code, and emit the result:
+
+```rust
+struct ConstSpec {
+    name: Ident,
+    value: LitStr,
+}
+
+impl Parse for ConstSpec {
+    fn parse(input: ParseStream) -> syn::Result<Self> {
+        let name: Ident = input.parse()?;
+        let _eq: Token![=] = input.parse()?;
+        let value: LitStr = input.parse()?;
+        Ok(Self { name, value })
+    }
+}
+
+#[proc_macro]
+pub fn upper_const(input: TokenStream) -> TokenStream {
+    let spec = parse_macro_input!(input as ConstSpec);
+    let upper_name = format_ident!("{}", spec.name.to_string().to_uppercase());
+    let upper_val = spec.value.value().to_uppercase();
+
+    quote! {
+        const #upper_name: &str = #upper_val;
+    }
+    .into()
+}
+```
+
+Running `cargo run -p app` with `trace_call` and `upper_const` prints:
+
+```text
+HELLO RUST
+enter add
+exit  add
+add = 5
+[math] enter double
+[math] exit  double
+double = 8
+```
+
+## When to use each tool
+
+Procedural macros add a separate crate, extra dependencies (`syn`, `quote`), and slower compile times, so pick the lightest tool that solves the problem:
+
+- **Functions, traits, and generics**: default choice whenever you are working with values and types.
+- **`macro_rules!`**: repetition, variable argument counts, or small syntax shorthands that do not need to inspect struct fields or transform text.
+- **`#[proc_macro_derive]`**: generating trait implementations or companion items for a `struct`, `enum`, or `union` without changing the type itself.
+- **`#[proc_macro_attribute]`**: rewriting an existing item (such as a function or module) or attaching arguments directly to an item, like `#[tokio::main]`.
+- **`#[proc_macro]`**: custom mini-languages, compile-time validation, or token transforms that `macro_rules!` cannot express.
+
+## Break it
+
+Compile the `#[only_helper]` example from Predict with `cargo check -p app`:
+
+```text
+error[E0425]: cannot find function `add` in this scope
+  --> app/src/main.rs:10:27
+   |
+10 |     println!("sum  = {}", add(2, 3));
+   |                           ^^^ not found in this scope
+```
+
+Read it as: `add_name()` compiled without complaint, while `add` vanished because `#[only_helper]` replaced `fn add` instead of keeping it.
+
+Syntax mismatches in `Parse` produce targeted errors too. Writing a colon instead of `=` in `upper_const!(greeting: "hello rust");` fails right on the unexpected token:
+
+```text
+error: expected `=`
+ --> app/src/main.rs:3:22
+  |
+3 | upper_const!(greeting: "hello rust");
+  |                      ^
+```
+
+And putting `#[trace_call]` on `struct Point { x: i32 }` fails on `struct` because `parse_macro_input!(item as ItemFn)` expects `fn`:
+
+```text
+error: expected `fn`
+ --> app/src/main.rs:4:1
+  |
+4 | struct Point {
+  | ^^^^^^
+```
+
+## Change it
+
+Keep the original function alongside the helper by adding `#func` inside `quote!` in `extra_macros/src/lib.rs`:
+
+```rust
+#[proc_macro_attribute]
+pub fn with_name_helper(_attr: TokenStream, item: TokenStream) -> TokenStream {
+    let func = parse_macro_input!(item as ItemFn);
+    let helper = format_ident!("{}_name", func.sig.ident);
+    let fn_name = func.sig.ident.to_string();
+
+    quote! {
+        #func
+        fn #helper() -> &'static str { #fn_name }
+    }
+    .into()
+}
+```
+
+Apply `#[with_name_helper]` to `fn add` in `app/src/main.rs` and run `cargo run -p app`:
+
+```text
+name = add
+sum  = 5
+```
+
+Because `#func` was re-emitted, both `add` and `add_name` now exist in scope.
+
+## Check
+
+<Ask
+  final
+  ask="You want to write a macro that takes a regular async fn main() and rewrites its body to start a runtime and block on the future. Which kind of macro fits?"
+  options={[
+    { text: 'A derive macro (#[proc_macro_derive])', why: 'Derive macros only apply to structs, enums, and unions, and they can only append items rather than rewrite a function body.' },
+    { text: 'An attribute macro (#[proc_macro_attribute])', right: true, why: 'An attribute macro attaches directly to a function, receives its tokens as ItemFn, and replaces it with the rewritten function.' },
+    { text: 'A function-like macro (#[proc_macro]) with no arguments', why: 'A function-like macro is invoked with ! and would require wrapping the whole fn main() inside macro!(...) delimiters instead of annotating fn main().' },
+    { text: 'A plain generic function with impl Future', why: 'A generic helper can run a future, but it cannot transform async fn main() itself because Rust requires fn main() to be synchronous.' },
+  ]}
+/>

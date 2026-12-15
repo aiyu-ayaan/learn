@@ -1,0 +1,259 @@
+---
+title: "Writing a derive macro"
+question: "How do you build a custom #[derive(...)] macro with syn and quote from start to finish?"
+description: "Write a Rust derive macro end to end with syn, quote, split_for_impl, and helper attributes in Cargo."
+map:
+  - idea: "Workspace layout"
+    points: ["`proc-macro = true` crate for the macro", "Consumer crate depends on it by path"]
+  - idea: "Derive mechanics"
+    points: ["Appends items; never replaces the type", "Parse with `parse_macro_input!(input as DeriveInput)`", "Emit with `quote!` and `#(#names),*`"]
+  - idea: "Generics and helpers"
+    points: ["`input.generics.split_for_impl()`", "Declare helper attrs via `attributes(...)`"]
+sources:
+  - { title: "Procedural macros (The Rust Reference)", url: "https://doc.rust-lang.org/reference/procedural-macros.html" }
+  - { title: "Struct syn::DeriveInput", url: "https://docs.rs/syn/latest/syn/struct.DeriveInput.html" }
+  - { title: "Struct syn::Generics", url: "https://docs.rs/syn/latest/syn/struct.Generics.html" }
+  - { title: "Macro syn::parse_macro_input", url: "https://docs.rs/syn/latest/syn/macro.parse_macro_input.html" }
+  - { title: "Macro quote::quote", url: "https://docs.rs/quote/latest/quote/macro.quote.html" }
+  - { title: "Cargo targets (The Cargo Book)", url: "https://doc.rust-lang.org/cargo/reference/cargo-targets.html" }
+---
+
+## Problem
+
+You have several configuration structs, and you want each one to report its field names through a `FieldNames` trait:
+
+```rust
+trait FieldNames {
+    fn field_names() -> &'static [&'static str];
+}
+```
+
+Writing `impl FieldNames for Config` by hand means updating the string list every time you add or rename a field. A custom **derive macro** lets you write `#[derive(FieldNames)]` on any named struct and generate the `impl` block automatically.
+
+Start with a two-crate Cargo workspace (these runs used `rustc 1.100.1`, `syn 2.0.119`, and `quote 1.0.47`):
+
+```toml
+# Cargo.toml
+[workspace]
+members = ["field_names_derive", "app"]
+resolver = "3"
+```
+
+```toml
+# field_names_derive/Cargo.toml
+[package]
+name = "field_names_derive"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+quote = "1"
+syn = "2"
+```
+
+Here is the derive macro in `field_names_derive/src/lib.rs`:
+
+```rust
+use proc_macro::TokenStream;
+use quote::quote;
+use syn::{Data, DeriveInput, Fields, parse_macro_input};
+
+#[proc_macro_derive(FieldNames)]
+pub fn derive_field_names(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    let name = &input.ident;
+
+    let fields = match &input.data {
+        Data::Struct(data) => match &data.fields {
+            Fields::Named(named) => &named.named,
+            _ => {
+                return syn::Error::new_spanned(
+                    name,
+                    "FieldNames only supports structs with named fields",
+                )
+                .to_compile_error()
+                .into();
+            }
+        },
+        _ => {
+            return syn::Error::new_spanned(
+                name,
+                "FieldNames can only be derived for structs",
+            )
+            .to_compile_error()
+            .into();
+        }
+    };
+
+    let names = fields.iter().map(|f| f.ident.as_ref().unwrap().to_string());
+
+    let expanded = quote! {
+        impl FieldNames for #name {
+            fn field_names() -> &'static [&'static str] {
+                &[#(#names),*]
+            }
+        }
+    };
+
+    expanded.into()
+}
+```
+
+Notice that `quote!` returns only the `impl FieldNames for #name` block — it does not re-emit `struct Config`.
+
+## Predict
+
+Now `app/src/main.rs` uses `#[derive(FieldNames)]` and constructs a `Config`:
+
+```rust
+use field_names_derive::FieldNames;
+
+trait FieldNames {
+    fn field_names() -> &'static [&'static str];
+}
+
+#[derive(FieldNames)]
+struct Config {
+    host: String,
+    port: u16,
+    tls: bool,
+}
+
+fn main() {
+    let cfg = Config {
+        host: String::from("localhost"),
+        port: 8080,
+        tls: true,
+    };
+    println!("host={} port={} tls={}", cfg.host, cfg.port, cfg.tls);
+    println!("fields: {:?}", Config::field_names());
+}
+```
+
+<Ask
+  ask="Because derive_field_names returns only the impl block and not the struct itself, what happens when you run cargo run -p app?"
+  options={[
+    { text: 'It compiles and prints ["host", "port", "tls"]', right: true, why: 'A derive macro keeps the original struct untouched and appends the returned items right after it in the same module.' },
+    { text: 'It fails to compile because Config was replaced by the impl block', why: 'Attribute macros replace the item they sit on, but derive macros never replace it. Re-emitting the struct inside a derive macro defines Config twice and fails to compile.' },
+    { text: 'It compiles, but Config gains a hidden field storing the names at run time', why: 'Derive macros cannot alter the fields of the input type. Here field_names() returns a static slice of string literals.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A derive macro (`#[proc_macro_derive(Name)]`) receives the tokens of a `struct`, `enum`, or `union`, parses them into `syn::DeriveInput`, and returns new items that `rustc` appends after the original definition.
+</Rule>
+
+## Walking through the workspace
+
+Running `cargo run -p app` compiles `field_names_derive`, expands `#[derive(FieldNames)]`, and prints:
+
+```text
+host=localhost port=8080 tls=true
+fields: ["host", "port", "tls"]
+```
+
+Four pieces do the work inside `derive_field_names`:
+
+1. `parse_macro_input!(input as DeriveInput)` turns the incoming `proc_macro::TokenStream` into a `syn::DeriveInput`. If parsing fails, it returns a compiler error automatically.
+2. Matching `&input.data` against `Data::Struct` and `Fields::Named` separates named structs from tuple structs, unit structs, enums, and unions. Unsupported shapes return `syn::Error::new_spanned(...).to_compile_error().into()` instead of panicking.
+3. `fields.iter().map(|f| f.ident.as_ref().unwrap().to_string())` builds an iterator of field names. Every field in `Fields::Named` is guaranteed to have an `ident`.
+4. Inside `quote!`, `#name` interpolates the struct identifier, and `#(#names),*` repeats every item in the iterator separated by commas, producing `&["host", "port", "tls"]`.
+
+Published crates such as `serde` usually place the trait in a normal library crate and re-export the derive macro from that library so users depend on a single crate.
+
+## Break it
+
+Apply the same `#[derive(FieldNames)]` macro to a generic struct in `app/src/main.rs`:
+
+```rust
+#[derive(FieldNames)]
+struct Pair<T> {
+    left: T,
+    right: T,
+}
+```
+
+Run `cargo check -p app`:
+
+```text
+error[E0107]: missing generics for struct `Pair`
+ --> app/src/main.rs:8:8
+  |
+7 | #[derive(FieldNames)]
+  |          ---------- this derive macro might not support items with generic parameters
+8 | struct Pair<T> {
+  |        ^^^^
+```
+
+Read it as: our `quote!` wrote `impl FieldNames for Pair`, leaving off `<T>` on both `impl` and `Pair`. `rustc` even hints that the derive macro ignored generic parameters.
+
+## Change it
+
+Fix generics with `input.generics.split_for_impl()`, which returns the three pieces an `impl` header needs (`impl_generics`, `ty_generics`, and `where_clause`). While you are there, declare a **helper attribute** `attributes(skip)` so callers can hide a field with `#[skip]`:
+
+```rust
+#[proc_macro_derive(FieldNames, attributes(skip))]
+pub fn derive_field_names(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    let name = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    // ... match Data::Struct and Fields::Named as before ...
+
+    let names = fields
+        .iter()
+        .filter(|f| !f.attrs.iter().any(|a| a.path().is_ident("skip")))
+        .map(|f| f.ident.as_ref().unwrap().to_string());
+
+    let expanded = quote! {
+        impl #impl_generics FieldNames for #name #ty_generics #where_clause {
+            fn field_names() -> &'static [&'static str] {
+                &[#(#names),*]
+            }
+        }
+    };
+
+    expanded.into()
+}
+```
+
+Now annotate `Pair<T>` in `app/src/main.rs`:
+
+```rust
+#[derive(FieldNames)]
+struct Pair<T> {
+    left: T,
+    #[skip]
+    right: T,
+}
+
+fn main() {
+    let p = Pair { left: 1, right: 2 };
+    println!("({}, {}) {:?}", p.left, p.right, Pair::<i32>::field_names());
+}
+```
+
+Run `cargo run -p app`:
+
+```text
+(1, 2) ["left"]
+```
+
+`Pair<T>` compiles cleanly for any `T`, and `#[skip]` omits `"right"` from the returned slice.
+
+## Check
+
+<Ask
+  final
+  ask="You want your derive macro #[derive(Check)] to allow users to write #[ignore_field] on individual struct fields without rustc complaining about an unknown attribute. What must you add?"
+  options={[
+    { text: 'Define a second #[proc_macro_attribute] function named ignore_field', why: 'A separate attribute macro is not needed and cannot attach to struct fields directly. Helper attributes are inert markers read by the derive macro.' },
+    { text: 'Call input.generics.split_for_impl() inside the derive function', why: 'split_for_impl handles generic type parameters, lifetimes, and where clauses, not custom field attributes.' },
+    { text: 'Declare attributes(ignore_field) in #[proc_macro_derive(Check, attributes(ignore_field))]', right: true, why: 'Listing the attribute name in attributes(...) registers it as an inert derive helper attribute in scope on the annotated item and its fields.' },
+    { text: 'Re-emit the struct definition with #[ignore_field] stripped out', why: 'Derive macros append items and never replace the struct definition. Re-emitting the struct causes a duplicate definition error.' },
+  ]}
+/>

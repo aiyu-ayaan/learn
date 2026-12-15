@@ -1,0 +1,191 @@
+---
+title: "Procedural macros"
+question: "How does a procedural macro read Rust code and emit new code during compilation?"
+description: "How Rust procedural macros turn TokenStream into syn AST and quote! output across a proc-macro crate."
+map:
+  - idea: "Proc-macro crate"
+    points: ["Own crate with `proc-macro = true`", "Compiled first and run by `rustc`", "Exports only macro functions"]
+  - idea: "Token pipeline"
+    points: ["`proc_macro::TokenStream` in and out", "`syn` parses tokens into an AST", "`quote!` builds new tokens with `#var`"]
+  - idea: "Why `proc-macro2`"
+    points: ["`proc_macro` panics outside a macro", "`proc_macro2` works in `cargo test`"]
+sources:
+  - { title: "Procedural macros (The Rust Reference)", url: "https://doc.rust-lang.org/reference/procedural-macros.html" }
+  - { title: "Macros (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-05-macros.html" }
+  - { title: "Crate proc_macro", url: "https://doc.rust-lang.org/proc_macro/index.html" }
+  - { title: "Crate syn", url: "https://docs.rs/syn/latest/syn/" }
+  - { title: "Crate quote", url: "https://docs.rs/quote/latest/quote/" }
+  - { title: "Crate proc-macro2", url: "https://docs.rs/proc-macro2/latest/proc-macro2/" }
+---
+import ProcMacroFlow from './ProcMacroFlow.svelte';
+
+## Problem
+
+`macro_rules!` matches patterns of tokens, which works well for repetition and small syntax shortcuts. When you want to inspect the name and fields of any `struct` or `enum` with normal Rust code — the way `#[derive(Serialize)]` or `#[derive(Debug)]` works — pattern matching hits a wall.
+
+A **procedural macro** is a Rust function that runs inside the compiler. It receives a **token stream** (`proc_macro::TokenStream`), parses it with `syn`, and builds replacement or appended tokens with `quote` (these runs used `syn 2.0.119`, `quote 1.0.47`, and `proc-macro2 1.0.107`).
+
+In a Cargo workspace with two crates, `my_macros` declares `[lib] proc-macro = true` in `my_macros/Cargo.toml`:
+
+```rust
+// my_macros/src/lib.rs
+use proc_macro::TokenStream;
+use quote::quote;
+use syn::{DeriveInput, parse_macro_input};
+
+#[proc_macro_derive(TypeName)]
+pub fn derive_type_name(input: TokenStream) -> TokenStream {
+    let ast = parse_macro_input!(input as DeriveInput);
+    let name = &ast.ident;
+    let name_str = name.to_string();
+
+    let expanded = quote! {
+        impl #name {
+            pub fn type_name() -> &'static str {
+                #name_str
+            }
+        }
+    };
+
+    expanded.into()
+}
+```
+
+And a second crate `app` depends on `my_macros`:
+
+```rust
+// app/src/main.rs
+use my_macros::TypeName;
+
+#[derive(TypeName)]
+struct Sensor {
+    id: u32,
+}
+
+fn main() {
+    println!("type: {}", Sensor::type_name());
+}
+```
+
+## Predict
+
+Look at `derive_type_name`. It runs `name.to_string()` and calls `quote!`.
+
+<Ask
+  ask="When does derive_type_name execute?"
+  options={[
+    { text: 'At run time, the first time Sensor::type_name() is called', why: 'No macro code ships in the app binary. By the time main runs, only the generated impl Sensor block exists.' },
+    { text: 'At compile time, while rustc is compiling app', right: true, why: 'Cargo compiles my_macros first, then rustc loads it as a compiler plugin, runs derive_type_name on the tokens of Sensor, and compiles the returned impl block.' },
+    { text: 'At run time, inside a Cargo test runner', why: 'Procedural macros run during every build of app, not only during tests, and they run inside rustc before the binary starts.' },
+  ]}
+/>
+
+## Watch it run
+
+<ProcMacroFlow client:visible />
+
+## The rule
+
+<Rule>
+A procedural macro lives in its own `proc-macro = true` crate, receives a `proc_macro::TokenStream` from `rustc`, and returns a `proc_macro::TokenStream`. Use `syn` to parse tokens into a typed **abstract syntax tree** (AST), `quote!` to emit Rust tokens, and `proc_macro2` when you want to run or test the logic outside the compiler.
+</Rule>
+
+## Three crates in one pipeline
+
+Running `cargo run -p app` compiles `my_macros` first, runs `derive_type_name`, and prints:
+
+```text
+type: Sensor
+```
+
+Three crates work together inside almost every procedural macro:
+
+- `proc_macro` ships with Rust itself. Its `TokenStream` is the stable interface between `rustc` and your macro function. Because it talks to the live compiler, `proc_macro::TokenStream` cannot be constructed in a normal program or unit test — doing so panics with `procedural macro API is used outside of a procedural macro`.
+- `proc-macro2` wraps `proc_macro` with its own `proc_macro2::TokenStream` that also works outside the compiler. Move your expansion logic into a helper that takes and returns `proc_macro2::TokenStream`, convert at the boundary with `.into()`, and you can unit-test the helper with `cargo test`.
+- `syn` parses a token stream into typed Rust syntax nodes such as `DeriveInput` (for `struct`, `enum`, and `union`), while `quote!` turns Rust-like syntax with `#variable` interpolation back into a `proc_macro2::TokenStream`.
+
+Procedural macros come in three flavours, all defined as `pub` functions at the root of a `proc-macro = true` crate:
+
+- `#[proc_macro_derive(Name)]`: receives a `struct`, `enum`, or `union` and appends new items after it.
+- `#[proc_macro_attribute]`: receives attribute arguments plus an item and replaces that item.
+- `#[proc_macro]`: function-like (`name!(...)`), receives arbitrary tokens inside delimiters and replaces the call.
+
+Unlike `macro_rules!`, procedural macros are **unhygienic**: the returned tokens behave as if you wrote them inline at the call site, so use full paths such as `::std::option::Option` in library macros to avoid name clashes.
+
+## Break it
+
+Try to define `#[proc_macro_derive(TypeName)]` in a normal library crate without `[lib] proc-macro = true` in `Cargo.toml`:
+
+```rust
+extern crate proc_macro;
+use proc_macro::TokenStream;
+
+#[proc_macro_derive(TypeName)]
+pub fn derive_type_name(_input: TokenStream) -> TokenStream {
+    TokenStream::new()
+}
+```
+
+`cargo check` refuses:
+
+```text
+error: the `proc_macro_derive` attribute is only usable with crates of the `proc-macro` crate type
+ --> src/lib.rs:4:3
+  |
+4 | #[proc_macro_derive(TypeName)]
+  |   ^^^^^^^^^^^^^^^^^
+```
+
+Once you add `[lib] proc-macro = true`, a second restriction applies — if you also try to export a normal `pub fn helper()` from the same crate, `rustc` rejects it:
+
+```text
+error: `proc-macro` crate types currently cannot export any items other than functions tagged with `#[proc_macro]`, `#[proc_macro_derive]`, or `#[proc_macro_attribute]`
+ --> src/lib.rs:3:1
+  |
+3 | pub fn helper() -> &'static str {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+Read both errors as one crate boundary rule: procedural macros must live in a dedicated `proc-macro = true` crate, and regular traits or helper functions belong in a separate normal library crate (or stay private inside the macro crate).
+
+## Change it
+
+Because `DeriveInput` handles `struct`, `enum`, and `union`, `#[derive(TypeName)]` already works on enums. Add `Mode` to `app/src/main.rs` and print both names:
+
+```rust
+#[derive(TypeName)]
+struct Sensor;
+
+#[derive(TypeName)]
+enum Mode {
+    Fast,
+    Quiet,
+}
+
+fn main() {
+    println!("struct: {}", Sensor::type_name());
+    println!("enum:   {}", Mode::type_name());
+}
+```
+
+Run `cargo run -p app`:
+
+```text
+struct: Sensor
+enum:   Mode
+```
+
+You can also split the expansion body into a private `fn expand_type_name(ast: &DeriveInput) -> proc_macro2::TokenStream` and test it directly inside `my_macros` with `syn::parse_quote! { struct Sensor; }` under `cargo test -p my_macros`.
+
+## Check
+
+<Ask
+  final
+  ask="You want to write unit tests in cargo test for a helper function that transforms tokens inside your proc-macro crate. Which token stream type should that helper use?"
+  options={[
+    { text: 'proc_macro::TokenStream, because that is what rustc passes to every proc macro', why: 'proc_macro::TokenStream talks directly to the live compiler bridge and panics when constructed inside a normal cargo test binary.' },
+    { text: 'String, because syn can only parse plain Rust source strings in unit tests', why: 'syn::parse2 parses proc_macro2::TokenStream directly, preserving spans and avoiding fragile string formatting.' },
+    { text: 'Vec<char>, so the helper can scan characters one by one without dependencies', why: 'Procedural macros work on lexical tokens (identifiers, punctuation, literals, and delimited groups), not raw characters.' },
+    { text: 'proc_macro2::TokenStream, converting with .into() at the proc-macro entry point', right: true, why: 'proc_macro2 works both inside a procedural macro and in regular cargo test binaries, while .into() converts between proc_macro and proc_macro2 at the boundary.' },
+  ]}
+/>
