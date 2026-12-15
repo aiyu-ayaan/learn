@@ -29,6 +29,7 @@
 - A mind map of every course, and official sources linked from every lesson
 - Progress, answers and place saved in your browser only. Nothing is sent anywhere
 - A [course progress tracker](/tracker) for checking off and reviewing completed lessons
+- A [project completion page](/Completion) with circular progress by course and section
 - Every program shown was run, and its output is pasted unchanged
 
 ## Courses
@@ -46,7 +47,9 @@ Each course is a folder with a `course.yaml`, an `outline.md`, and one folder pe
 
 ## Course progress tracker
 
-Open [/tracker](https://learn.aiyu.co.in/tracker) to see completed lessons across courses. You can mark a ready lesson complete or reopen it from the tracker. At the bottom, a project completion summary shows how many course modules are finished and which planned lessons remain. Progress stays in your browser, just like progress from the lesson pages.
+Open [/tracker](https://learn.aiyu.co.in/tracker) to see completed lessons across courses. You can mark a ready lesson complete or reopen it from the tracker. Progress stays in your browser, just like progress from the lesson pages.
+
+Open [/Completion](https://learn.aiyu.co.in/Completion) to see how much of each course outline is ready. The circular indicators show course and section completion; unfinished section lesson counts come from the course outlines.
 
 ## How a lesson works
 
