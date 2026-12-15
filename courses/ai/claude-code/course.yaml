@@ -1,0 +1,38 @@
+title: "Claude Code"
+tagline: "Every part of Claude Code, from the first prompt to hooks, subagents, plugins and the Agent SDK."
+description: "A full course on Anthropic's coding agent: daily use, memory, permissions, settings, skills, every hook event, subagents, MCP, plugins, parallel work, CI and building your own agents with the Agent SDK."
+order: 8
+colour: "#9a4a1c"
+ink: light
+outcomes:
+  - "Work in Claude Code with commands, shortcuts, sessions and checkpoints"
+  - "Write CLAUDE.md files, rules and skills that load only when needed"
+  - "Set permission rules and modes, and sandbox what an agent can run"
+  - "Write hooks for any lifecycle event, and read their input and output"
+  - "Create subagents, connect MCP servers and package a plugin"
+  - "Run Claude Code in parallel, on a schedule, in CI and through the Agent SDK"
+requirements:
+  - "A computer with Windows, macOS or Linux"
+  - "A terminal and git"
+  - "A Claude account"
+starts:
+  - who: "I have never used Claude Code"
+    advice: "Take sections 0 to 4 in order."
+    section: 0
+  - who: "I use it daily and want automation"
+    advice: "Start with skills and hooks."
+    section: 6
+  - who: "I want to build my own agent"
+    advice: "Go to the Agent SDK."
+    section: 14
+stages:
+  - { title: "Core", note: "Take these in order.", from: 0, to: 4 }
+  - { title: "Extend", note: "In any order. Hooks are the deepest.", from: 5, to: 10 }
+  - { title: "Scale", note: "Parallel work, CI and the SDK.", from: 11, to: 14 }
+sources:
+  - { title: "Claude Code overview", url: "https://code.claude.com/docs/en/overview" }
+  - { title: "Hooks reference", url: "https://code.claude.com/docs/en/hooks" }
+  - { title: "Create custom subagents", url: "https://code.claude.com/docs/en/sub-agents" }
+  - { title: "Extend Claude with skills", url: "https://code.claude.com/docs/en/skills" }
+  - { title: "Configure permissions", url: "https://code.claude.com/docs/en/permissions" }
+  - { title: "Agent SDK overview", url: "https://code.claude.com/docs/en/agent-sdk/overview" }

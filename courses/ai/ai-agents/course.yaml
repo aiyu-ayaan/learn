@@ -1,0 +1,29 @@
+title: "AI coding agents"
+tagline: "See what an agent can see, then give it the context, patterns and checks to do real work."
+description: "The ideas under every coding agent, in any tool: the loop, the context window, the patterns that combine model calls, running many agents at once, and checking what they did."
+order: 7
+colour: "#1d7a4f"
+ink: light
+outcomes:
+  - "Say what is in an agent's context window at a given moment, and what fell out"
+  - "Pick a workflow or an agent pattern for a task, and say why"
+  - "Split a large task across subagents or parallel sessions and merge the result"
+  - "Check an agent's work with tests and runs before you trust it"
+requirements:
+  - "A computer with Windows, macOS or Linux"
+  - "Some programming experience in any language"
+starts:
+  - who: "I have never used a coding agent"
+    advice: "Take sections 0 and 1 in order."
+    section: 0
+  - who: "I want many agents to work at once"
+    advice: "Read the patterns first, then orchestration."
+    section: 2
+stages:
+  - { title: "Core", note: "Take these in order.", from: 0, to: 1 }
+  - { title: "Advanced", note: "Patterns before orchestration. Finish with trust.", from: 2, to: 4 }
+sources:
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+  - { title: "How Claude Code works", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+  - { title: "How AI agents work (Antigravity)", url: "https://antigravity.google/docs/learn/how-agents-work/" }
+  - { title: "Choosing an agent pattern (Antigravity)", url: "https://antigravity.google/docs/learn/choosing-an-agent-pattern/" }

@@ -7,11 +7,12 @@ import { absolute } from '../lib/seo';
 
 const courses = await getCourses();
 const categories = [...new Set(courses.map((c) => c.category))].map((name) => ({
-  name: name[0].toUpperCase() + name.slice(1).replaceAll('-', ' '),
+  name: name === 'ai' ? 'AI' : name[0].toUpperCase() + name.slice(1).replaceAll('-', ' '),
   courses: courses.filter((c) => c.category === name),
 }));
 const names = new Intl.ListFormat('en-GB').format(courses.map((c) => c.data.title));
-const traces = courses.map((c) => ({ ...c.cover, label: c.data.title, tint: c.data.colour }));
+// The cover comparison is about languages, so only language courses take part.
+const traces = courses.filter((c) => c.category === 'programming').map((c) => ({ ...c.cover, label: c.data.title, tint: c.data.colour }));
 const steps = [
   { name: 'Predict', text: 'Read a few lines of code and say what will happen.' },
   { name: 'Watch', text: 'Step through it and see every value move.' },
@@ -38,7 +39,7 @@ const steps = [
             {category.courses.map((course) => (
               <li>
                 <div class="cover" transition:name={`cover-${course.slug}`}><Cover {course} /></div>
-                <h3><a href={`/${course.slug}`}>{course.data.title}</a></h3>
+                <h3><a href={`/${course.slug}`}>{course.data.title}</a>{course.ready.size === 0 && <span class="soon">Coming soon</span>}</h3>
                 <p>{course.data.tagline}</p>
                 <p class="facts">{plural(course.sections.length, 'section')}, {plural(course.lessons.length, 'lesson')}<br />{course.ready.size} ready to read</p>
                 <div data-course-progress={course.slug} data-when-started hidden>
@@ -77,6 +78,7 @@ const steps = [
   .cover { container-type: inline-size; aspect-ratio: 4 / 3; margin-bottom: 1rem; transition: translate 0.18s; }
   .shelf li:hover .cover { translate: 0 -5px; }
   .shelf h3 a { text-decoration: none; }
+  .soon { display: inline-block; margin-left: 0.6rem; padding: 0.1rem 0.55rem; border: 1px solid var(--line); border-radius: 999px; font-size: 0.8rem; font-weight: 600; color: var(--soft); vertical-align: middle; }
   .shelf h3 a::after { content: ''; position: absolute; inset: 0; }
   .shelf li:hover h3 a { text-decoration: underline; }
   .shelf h3 + p { margin-top: 0.3rem; line-height: 1.5; }

@@ -28,6 +28,7 @@ const includes = [
     <div class="wrap">
       <p class="crumb"><a href="/#courses">Courses</a></p>
       <h1>{data.title}</h1>
+      {ready.size === 0 && <p class="soon">Coming soon</p>}
       <p class="tagline">{data.tagline}</p>
       <p>{data.description}</p>
     </div>
@@ -36,7 +37,7 @@ const includes = [
   <div class="wrap columns">
     <aside aria-label="About this course">
       <div class="thumb" transition:name={`cover-${slug}`}><Cover {course} untitled /></div>
-      <p class="caption">What <code>b = a</code> does to memory in {data.title}.</p>
+      <p class="caption">{course.category === 'programming' ? <>What <code>b = a</code> does to memory in {data.title}.</> : <>Two agents handed one context, drawn as <code>b = a</code> in Python.</>}</p>
       {first && <a class="button" href={`/${slug}/${first.id}`} data-continue={slug}>{first === lessons[0] ? 'Start the course' : 'Read the first ready lesson'}</a>}
       <a class="button quiet" href={`/${slug}/map`}><Icon name="map" />Mind map</a>
       <div class="progress" data-course-progress={slug} data-when-started hidden>
@@ -113,6 +114,7 @@ const includes = [
   .crumb a { text-decoration-color: currentColor; display: inline-block; padding-block: 0.3rem; }
   h1 { font-size: clamp(3rem, 2rem + 6vw, 6rem); font-weight: 840; font-stretch: 125%; line-height: 0.95; margin-bottom: 1.25rem; }
   .tagline { font-size: clamp(1.2rem, 1rem + 0.8vw, 1.5rem); line-height: 1.35; font-weight: 600; margin-bottom: 0.8rem; text-wrap: balance; }
+  .soon { display: inline-block; margin-bottom: 1rem; padding: 0.15rem 0.7rem; border: 1.5px solid currentColor; border-radius: 999px; font-size: 0.9rem; font-weight: 650; }
   .columns { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 2rem clamp(2rem, 5vw, 4.5rem); align-items: start; }
   aside { grid-column: 2; grid-row: 1; display: grid; gap: 0.9rem; background: var(--panel); border-radius: var(--radius); padding: 1rem 1rem 1.4rem; margin-top: -11rem; position: sticky; top: calc(var(--bar) + 1rem); }
   .thumb { container-type: inline-size; border: 1.5px solid color-mix(in srgb, var(--on-course) 35%, transparent); border-radius: 6px 11px 11px 6px; }

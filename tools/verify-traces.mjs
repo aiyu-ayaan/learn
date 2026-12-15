@@ -27,7 +27,8 @@ for (const path of globSync(['courses/*/*/cover.ts', 'courses/*/*/lessons/*/trac
     const dir = mkdtempSync(join(tmpdir(), 'trace-'));
     let result;
     try {
-      const language = languages[course];
+      // Courses on the AI shelf show their programs in Python.
+      const language = languages[course] ?? (path.split(sep)[1] === 'ai' ? languages.python : undefined);
       if (!language) throw new Error('no entry in tools/verify-traces.mjs');
       writeFileSync(join(dir, language.file), language.wrap(trace.source));
       let output = '';

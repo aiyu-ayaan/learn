@@ -159,3 +159,26 @@ Next: section 15 `asy-01` to `asy-16` (issue #31).
 - The Gemini worktrees and `swarm-*` branches are still there. All their commits are now in `master`, so `git worktree remove` and `git branch -d` on them lose nothing.
 
 Next: a second reader for the crate, FFI and nightly programs of sections 15 to 17, then section 18 (issue #34).
+
+## 2026-12-16: Chrome quality check of Rust sections 15 to 17
+
+- Done in real Chrome (Claude in Chrome) on `astro preview`. All 42 pages were read through the DOM, and four lessons were read in full as a learner: `asy-06`, `mac-02`, `uns-05` and `uns-13`.
+- Passes: every lesson has the fixed headings in order, and the 6 lessons without one are `none` in the outline. Each has one `Predict` and one `<Ask final>`, every question has exactly one right answer, and no `why` is shorter than 40 characters. The two hits for banned words are fine: "Just as `Iterator`…" and a line of compiler output. The `asy-06` trace was stepped with Next, the arrow keys and End, and its "Pin on heap" variant matches its notes. In the Check, clicking a wrong answer shows "Not quite." with its `why`, and the right one completes the lesson and ticks the sidebar. I ran the `mac-02` Change it and the `double!` program: output matches, with no warnings. I built and ran the `uns-13` C library and Rust program: the output, the Break it error and the Change it output match exactly.
+- Problem 1: the right answer is the longest option in 54 of 80 questions (68%), against 26 of 62 (42%) in sections 12 to 14. The right option is 1.3 times as long as the others (median). A learner can guess from length alone, and the guardrails forbid this. Not fixed yet.
+- Problem 2: the `mac-02` mind map says "Delimiters can be (), [] or {}", which the lesson never teaches. Not fixed yet.
+- Not done: the Chrome window ignores resizing, so 390 px was not seen in real Chrome. The headless run of 84 pages covers it.
+
+## 2026-12-16: AI shelf (coming soon)
+
+- New home-page shelf `courses/ai/` with 7 planned courses and 362 lessons. None is written yet. Issues: tracking #36, one per course #37 to #43 (#44 was closed when the plan changed).
+  - `ai-agents`: AI coding agents, tool-neutral (loop, context window, patterns, orchestration, trust). 5 sections, 32 lessons.
+  - `claude-code`: every part of Claude Code, with 19 lessons on hooks covering every event in the hooks reference, plus permissions, settings, skills, subagents, MCP, plugins, parallel work, CI and the Agent SDK. 15 sections, 129 lessons.
+  - `antigravity`: App, IDE and `agy` CLI, plans and artifacts, rules, skills, its six hook events, MCP, safety, browser, Orchestrator, `/boost`, `/swarm`, `/teamwork`, `/run-workflow`. 10 sections, 67 lessons.
+  - `prompt-engineering`: 7 sections, 38 lessons. `claude-api`: 9 sections, 51 lessons, including Managed Agents. `mcp`: 6 sections, 25 lessons. `llm-basics` (How LLMs work): 6 sections, 20 lessons. The last one fits the site's "watch the memory" style best.
+- Research: the outlines follow the page lists and headings of code.claude.com/docs (`llms.txt` and 44 pages read), antigravity.google/docs (49 pages read), platform.claude.com (`llms.txt` and the prompting best-practices page), and modelcontextprotocol.io (`llms.txt` and the 2025-11-25 specification). Every URL in a `course.yaml` returned HTTP 200. These products change fast: each lesson must re-check its page and run its commands before it is written.
+- "Coming soon": no new field. It comes from 0 ready lessons and shows on the home card and the course page. It disappears when the first lesson exists. The shelf heading reads "AI". The home page's "b = a in each language" player shows only `programming` courses.
+- Cover: all AI courses share `courses/ai/cover.ts`, the Python `b = a` list, read as two agents handed one context. `tools/verify-traces.mjs` runs Python for any course on the `ai` shelf.
+- Checked: `pnpm test` 19 pass. `pnpm verify:traces` ok for all 7 covers. `pnpm lint:lessons` shows 0 errors and 0 warnings for each of the 7. `pnpm build`: 0 errors, 385 pages. In Chrome, the shelf shows 7 cards with "Coming soon", and the Claude Code page lists 15 sections.
+- Folder names (slugs) are permanent once a lesson is written. Rename now if one is wrong.
+
+Next: fix the two Rust problems above. Then write `ai-agents` section 0 or `llm-basics` section 0 first.

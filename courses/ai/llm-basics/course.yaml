@@ -1,0 +1,30 @@
+title: "How LLMs work"
+tagline: "Watch text become tokens, vectors and probabilities, one step at a time."
+description: "What happens inside a large language model: tokens, embeddings, attention, next-token prediction, sampling, training, and why models make things up. Every step is a small program you can run."
+order: 13
+colour: "#5a6b14"
+ink: light
+outcomes:
+  - "Split text into tokens and count them"
+  - "Compare two words by their embeddings"
+  - "Follow one prediction from logits to a chosen token"
+  - "Explain what temperature and top-p change"
+  - "Say why a model can state a false fact with confidence"
+requirements:
+  - "A computer with Python 3"
+  - "School maths: sums and multiplication"
+starts:
+  - who: "I am new to machine learning"
+    advice: "Take the sections in order."
+    section: 0
+  - who: "I only want to understand sampling"
+    advice: "Go to generation."
+    section: 3
+stages:
+  - { title: "Core", note: "Take these in order.", from: 0, to: 3 }
+  - { title: "Beyond", note: "Training and limits.", from: 4, to: 5 }
+sources:
+  - { title: "Attention Is All You Need", url: "https://arxiv.org/abs/1706.03762" }
+  - { title: "Glossary (Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+  - { title: "Embeddings (Claude Platform)", url: "https://platform.claude.com/docs/en/build-with-claude/embeddings" }
+  - { title: "Constitutional AI (Anthropic)", url: "https://www.anthropic.com/research/constitutional-ai-harmlessness-from-ai-feedback" }

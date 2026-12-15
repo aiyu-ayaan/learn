@@ -1,0 +1,28 @@
+title: "Prompt engineering"
+tagline: "Write prompts and instructions that work the first time, and prove it with tests."
+description: "How to instruct a model: clear goals, examples, structure, output control, thinking, prompts for agents and tools, and evaluations that show whether a change helped."
+order: 10
+colour: "#44515f"
+ink: light
+outcomes:
+  - "Turn a vague request into a prompt with a goal, context and examples"
+  - "Control the format and length of an answer"
+  - "Write a system prompt for an agent that uses tools"
+  - "Build a test set and grade a prompt before and after a change"
+requirements:
+  - "A computer with a browser"
+  - "No programming needed for sections 0 to 2"
+starts:
+  - who: "I am new to prompting"
+    advice: "Take sections 0 to 2 in order."
+    section: 0
+  - who: "I write prompts for agents"
+    advice: "Start with prompts for agents."
+    section: 3
+stages:
+  - { title: "Core", note: "Take these in order.", from: 0, to: 2 }
+  - { title: "Advanced", note: "Agents, evaluation and guardrails.", from: 3, to: 6 }
+sources:
+  - { title: "Prompt engineering overview", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview" }
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Define success and build tests", url: "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests" }

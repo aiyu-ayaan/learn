@@ -1,0 +1,29 @@
+title: "Model Context Protocol"
+tagline: "How agents connect to tools and data, and how to build servers and clients."
+description: "The open protocol behind tool connections in Claude Code, Antigravity and other agents: its architecture, server and client features, transports, security, and building your own servers and clients."
+order: 12
+colour: "#374ab5"
+ink: light
+outcomes:
+  - "Name the host, client and server in a setup, and what each does"
+  - "Expose tools, resources and prompts from a server"
+  - "Build and debug a server with an SDK and the Inspector"
+  - "Secure a remote server with authorization"
+requirements:
+  - "Python or TypeScript"
+  - "An agent that supports MCP"
+starts:
+  - who: "I am new to MCP"
+    advice: "Take sections 0 and 1 in order."
+    section: 0
+  - who: "I want to build a server now"
+    advice: "Go to building."
+    section: 4
+stages:
+  - { title: "Core", note: "Take these in order.", from: 0, to: 1 }
+  - { title: "Protocol", note: "Client features and utilities.", from: 2, to: 3 }
+  - { title: "Build", note: "Building and security.", from: 4, to: 5 }
+sources:
+  - { title: "Introduction to MCP", url: "https://modelcontextprotocol.io/docs/getting-started/intro" }
+  - { title: "MCP architecture", url: "https://modelcontextprotocol.io/docs/learn/architecture" }
+  - { title: "MCP specification 2025-11-25", url: "https://modelcontextprotocol.io/specification/2025-11-25" }

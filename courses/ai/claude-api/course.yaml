@@ -1,0 +1,31 @@
+title: "Building with the Claude API"
+tagline: "Call Claude from code: messages, tools, caching, thinking and managed agents."
+description: "Build your own applications on the Claude API: the Messages API, images and files, tool use, context management, thinking and effort, structured output, skills and MCP, and Claude Managed Agents."
+order: 11
+colour: "#6b5a12"
+ink: light
+outcomes:
+  - "Send a request, stream the answer and count its tokens"
+  - "Give Claude tools and handle its tool calls"
+  - "Cut cost and latency with prompt caching and batches"
+  - "Get structured output that matches a schema"
+  - "Deploy an agent with Claude Managed Agents"
+requirements:
+  - "Python or TypeScript"
+  - "A Claude Platform API key"
+starts:
+  - who: "I have never called the API"
+    advice: "Take sections 0 to 2 in order."
+    section: 0
+  - who: "I want hosted agents"
+    advice: "Go to Managed Agents."
+    section: 7
+stages:
+  - { title: "Core", note: "Take these in order.", from: 0, to: 2 }
+  - { title: "Advanced", note: "In any order.", from: 3, to: 6 }
+  - { title: "Production", note: "Hosted agents and going live.", from: 7, to: 8 }
+sources:
+  - { title: "Build with Claude", url: "https://platform.claude.com/docs/en/build-with-claude/overview" }
+  - { title: "Tool use overview", url: "https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview" }
+  - { title: "Claude Managed Agents", url: "https://platform.claude.com/docs/en/managed-agents/overview" }
+  - { title: "Token counting", url: "https://platform.claude.com/docs/en/build-with-claude/token-counting" }

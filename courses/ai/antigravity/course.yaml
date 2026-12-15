@@ -1,0 +1,31 @@
+title: "Antigravity"
+tagline: "Google's agent-first IDE, app and CLI: plans, artifacts, swarms and the browser agent."
+description: "Use Google Antigravity in the app, the IDE and the `agy` CLI. Plan and review with artifacts, customise with rules, skills, hooks and MCP, keep runs safe, and scale with Orchestrator, Boost, Swarm and workflows."
+order: 9
+colour: "#8a2f7a"
+ink: light
+outcomes:
+  - "Choose between the Antigravity App, IDE and CLI for a task"
+  - "Run the CLI in each execution mode, headless and in CI"
+  - "Review plans, artifacts and changes before they land"
+  - "Customise the agent with rules, skills, hooks, MCP and plugins"
+  - "Pick Orchestrator, Boost, Swarm or a workflow for a task"
+requirements:
+  - "A computer with Windows, macOS or Linux"
+  - "A Google account"
+starts:
+  - who: "I have never used Antigravity"
+    advice: "Take sections 0 to 2 in order."
+    section: 0
+  - who: "I come from Claude Code"
+    advice: "Read the migration section first."
+    section: 9
+stages:
+  - { title: "Core", note: "Take these in order.", from: 0, to: 2 }
+  - { title: "Extend", note: "In any order.", from: 3, to: 5 }
+  - { title: "Scale", note: "Patterns, remote work and the IDE.", from: 6, to: 9 }
+sources:
+  - { title: "Antigravity overview", url: "https://antigravity.google/docs/overview/" }
+  - { title: "Antigravity CLI", url: "https://antigravity.google/docs/cli/using/" }
+  - { title: "Hooks (Antigravity)", url: "https://antigravity.google/docs/hooks/" }
+  - { title: "Choosing an agent pattern (Antigravity)", url: "https://antigravity.google/docs/learn/choosing-an-agent-pattern/" }
