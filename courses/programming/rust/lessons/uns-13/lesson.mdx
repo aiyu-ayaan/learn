@@ -1,0 +1,182 @@
+---
+title: Calling C
+question: "How do you call a C library from Rust, pass strings safely, and avoid freeing memory on the wrong side?"
+description: "Call C from Rust with unsafe extern C, CString and CStr strings, and matching allocators."
+map:
+  - idea: "`unsafe extern \"C\"`"
+    points: ["Declares foreign functions with the C ABI", "Edition 2024 requires `unsafe` on the block"]
+  - idea: "Strings across FFI"
+    points: ["`CString` owns a NUL-terminated buffer for C", "`CStr::from_ptr` borrows a C string in Rust"]
+  - idea: "Matching allocators"
+    points: ["Whichever side allocates must free", "Never pass C `malloc` to `CString::from_raw`"]
+sources:
+  - { title: "Foreign Function Interface (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/ffi.html" }
+  - { title: "External blocks (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/external-blocks.html" }
+  - { title: "Struct std::ffi::CString", url: "https://doc.rust-lang.org/std/ffi/struct.CString.html" }
+  - { title: "Struct std::ffi::CStr", url: "https://doc.rust-lang.org/std/ffi/struct.CStr.html" }
+---
+import FfiBorder from './FfiBorder.svelte';
+
+## Problem
+
+Suppose you have a small C library `greet.c` that measures a string, builds a heap-allocated banner with `malloc`, and provides a matching `free_banner` function:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+size_t c_byte_len(const char *s) {
+    return strlen(s);
+}
+
+char *make_banner(const char *name) {
+    size_t n = strlen(name) + 8;
+    char *buf = malloc(n);
+    if (!buf) return NULL;
+    snprintf(buf, n, "Hello, %s", name);
+    return buf;
+}
+
+void free_banner(char *p) {
+    free(p);
+}
+```
+
+Compile it into a static archive with `gcc -c greet.c -o greet.o` and `ar rcs libgreet.a greet.o`. Now call all three functions from Rust (`rustc --edition 2024 main.rs -L . -l static=greet -o app`):
+
+```rust
+use std::ffi::{CStr, CString, c_char};
+
+unsafe extern "C" {
+    fn c_byte_len(s: *const c_char) -> usize;
+    fn make_banner(name: *const c_char) -> *mut c_char;
+    fn free_banner(p: *mut c_char);
+}
+
+fn main() {
+    let name = CString::new("Rust").expect("no interior NUL");
+    let len = unsafe { c_byte_len(name.as_ptr()) };
+    println!("c_byte_len = {len}");
+
+    let raw = unsafe { make_banner(name.as_ptr()) };
+    assert!(!raw.is_null());
+    let banner = unsafe { CStr::from_ptr(raw) }.to_string_lossy().into_owned();
+    unsafe { free_banner(raw) };
+    println!("banner = {banner}");
+}
+```
+
+Running `./app` prints:
+
+```text
+c_byte_len = 4
+banner = Hello, Rust
+```
+
+## Predict
+
+<Ask
+  ask="Why does main call free_banner(raw) instead of turning raw into a CString with CString::from_raw(raw) and letting Rust drop it?"
+  options={[
+    { text: 'Because CString::from_raw does not exist in std::ffi', why: 'CString::from_raw does exist, but its safety contract requires a pointer previously returned by CString::into_raw, not C malloc.' },
+    { text: 'Because C allocated raw with malloc, so C must free it; freeing it through Rust is undefined behaviour', right: true, why: 'Rust and C may use different global allocators. Memory allocated by C malloc must be freed by C free, and memory allocated by CString::into_raw must be reclaimed by CString::from_raw.' },
+    { text: 'Because CStr::from_ptr already freed raw after reading the bytes', why: 'CStr::from_ptr only borrows the buffer for reading and never frees anything.' },
+  ]}
+/>
+
+## Watch it run
+
+<FfiBorder client:visible />
+
+## The rule
+
+<Rule>
+Use an **`unsafe extern "C"`** block to declare foreign C functions under the C **ABI** (calling convention). Convert strings across the **FFI** (foreign function interface) with **`CString`** and **`CStr`**, and always free every heap buffer on the same side that allocated it.
+</Rule>
+
+## Strings and ownership at the border
+
+A Rust `String` or `&str` stores a pointer and a length, can contain `0` bytes inside it, and has no trailing `0` byte. A C string (`const char *`) has no length field: functions like `strlen` scan byte by byte until they hit a **NUL terminator** (`0x00`).
+
+`std::ffi` bridges the two representations:
+
+- **`CString`** owns a heap buffer ending with a single NUL byte and rejects any interior NUL byte. Borrow a raw pointer for C with `name.as_ptr()`, and keep `name` alive until C returns. Never write `CString::new("Rust").unwrap().as_ptr()` and store the pointer in a variable, because the temporary `CString` drops at the semicolon and leaves a dangling pointer.
+- **`CStr::from_ptr`** borrows a NUL-terminated C string returned from C. You promise the pointer is non-null, valid for reads up to and including the NUL byte, and stays unchanged for the borrow's lifetime. Calling `.to_string_lossy().into_owned()` copies the text into a regular Rust `String` before you ask C to free the original buffer.
+- **Edition 2024 `unsafe extern`**: As uns-03 introduced, Rust 2024 requires `unsafe` on every `extern` block because the compiler cannot check that your Rust signature matches the C symbol's real signature. Calling any item inside `unsafe extern "C"` also requires an `unsafe` block unless the item is explicitly marked `safe fn`.
+
+## Break it
+
+Try passing a Rust `&str` directly to `c_byte_len`:
+
+```rust
+use std::ffi::c_char;
+
+unsafe extern "C" {
+    fn c_byte_len(s: *const c_char) -> usize;
+}
+
+fn main() {
+    let name = "Rust";
+    let len = unsafe { c_byte_len(name) };
+    println!("{len}");
+}
+```
+
+Compiling with `rustc --edition 2024` fails with `error[E0308]`:
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:9:35
+  |
+9 |     let len = unsafe { c_byte_len(name) };
+  |                        ---------- ^^^^ expected `*const i8`, found `&str`
+  |                        |
+  |                        arguments to this function are incorrect
+  |
+  = note: expected raw pointer `*const i8`
+               found reference `&str`
+note: function defined here
+ --> main.rs:4:8
+  |
+4 |     fn c_byte_len(s: *const c_char) -> usize;
+  |        ^^^^^^^^^^ -
+```
+
+Read it as: `&str` is a fat pointer (`ptr` + `len`) with no NUL byte, while C expects a thin `*const c_char` (`*const i8` on `x86_64` Linux). Even calling `name.as_ptr().cast::<c_char>()` would still be unsound, because `"Rust"` has no trailing `\0` byte and `strlen` would read past the end of the literal. (For a static literal without heap allocation, Rust also offers C-string literals like `c"Rust"`, which have type `&'static CStr`.)
+
+## Change it
+
+Pass a string with an interior NUL byte to `CString::new` and inspect the bytes of a valid `CString`:
+
+```rust
+use std::ffi::CString;
+
+fn main() {
+    let bad = CString::new("Rust\0lang");
+    println!("{bad:?}");
+    let good = CString::new("Rust").unwrap();
+    println!("{:?}", good.as_bytes_with_nul());
+}
+```
+
+Run it:
+
+```text
+Err(NulError(4, [82, 117, 115, 116, 0, 108, 97, 110, 103]))
+[82, 117, 115, 116, 0]
+```
+
+`CString::new` catches the interior NUL at byte index `4` in safe Rust before the bytes ever cross into C, and appends `0` at the end of `"Rust"`.
+
+## Check
+
+<Ask
+  final
+  ask='You write `let p = CString::new("hi").unwrap().as_ptr();` and then pass `p` to a C function on the next line. What is wrong?'
+  options={[
+    { text: 'p is a dangling pointer because the temporary CString was dropped at the semicolon', right: true, why: 'as_ptr borrows the CString without keeping it alive. Bind the CString to a local variable so it lives past the C call.' },
+    { text: 'as_ptr omits the trailing NUL byte unless you call into_raw first', why: 'CString always stores the trailing NUL byte in its buffer, so as_ptr already points to a NUL-terminated string.' },
+    { text: 'CString::new returns a CStr, which cannot be passed to C', why: 'CString::new returns Result<CString, NulError>. The bug is lifetime: the temporary CString is freed before C reads p.' },
+  ]}
+/>
