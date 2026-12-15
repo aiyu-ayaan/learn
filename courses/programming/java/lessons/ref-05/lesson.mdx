@@ -1,0 +1,100 @@
+---
+title: Passing arguments
+question: If Java passes references, why does swap not work?
+description: Learn that Java passes every argument by value, even a reference, and why a method cannot swap two variables.
+map:
+  - idea: A call
+    points: ["Copies every argument into a parameter", "The parameter is a new slot"]
+  - idea: A reference argument
+    points: ["The reference is copied", "Both slots lead to one object"]
+  - idea: Changing the object
+    points: ["Through the parameter: the caller sees it", "`x[0] = 9`"]
+  - idea: Changing the parameter
+    points: ["`x = other`: the caller does not see it", "`final` stops it"]
+sources:
+  - { title: "Evaluate arguments (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.12.4.2" }
+  - { title: "Passing information to a method (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/java/javaOO/arguments.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A method can change the content of an array that you give it. So you write a method that swaps two arrays, and the caller sees no swap.
+
+```java
+static void swap(int[] x, int[] y) {
+    int[] t = x;
+    x = y;
+    y = t;
+}
+```
+
+## Predict
+
+<Ask
+  ask="After int[] a = {1}; int[] b = {2}; swap(a, b); what are a[0] and b[0]?"
+  options={[
+    { text: '2 and 1, because arrays are passed by reference', why: 'Java has no pass by reference. The method got copies of the references.' },
+    { text: '1 and 2', right: true, why: 'x and y are copies of a and b. The method swaps its own two slots, and the caller is not told.' },
+    { text: 'An error, because x and y are parameters', why: 'A parameter is an ordinary local variable. It can be assigned.' },
+  ]}
+/>
+
+## Watch it run
+
+The second version does not assign the parameters. It writes into the arrays instead.
+
+<Trace traces={traces} name="Two ways in a method" choose="Choose the method" focus={5} />
+
+## The rule
+
+<Rule>
+Java always passes by value: the call copies each argument into a new slot. For an object, the copy is a reference, so the method can change the object, but it cannot change which object the caller's variable leads to.
+</Rule>
+
+You may hear "primitives by value, objects by reference". It is not accurate. The slot of an object is passed by value too, and `x = y` proves it.
+
+## Break it
+
+A parameter can be declared `final`, so a method cannot assign it:
+
+```java
+static void f(final int n) { n = 1; }
+```
+
+```text
+Main.java:2: error: final parameter n may not be assigned
+static void f(final int n) { n = 1; }
+                             ^
+1 error
+```
+
+This catches the mistake of the swap method. Writing `x = y` would not compile, and you would look for another way.
+
+A lambda goes further. It may read a local variable only if the variable never changes (**effectively final**):
+
+```java
+int k = 0;
+Runnable r = () -> System.out.println(k);
+k = 2;
+```
+
+```text
+Main.java:3: error: local variables referenced from a lambda expression must be final or effectively final
+```
+
+## Change it
+
+In the first program, add `x[0] = 9;` as the first line of `swap`. Now it prints `9 2`: that write goes through the copy of the reference into the real array of `a`. The reassignments that follow still change nothing for the caller.
+
+## Check
+
+<Ask
+  final
+  ask="static void f(int[] x) { x = new int[]{5}; } Then int[] a = {1}; f(a); What is a[0]?"
+  options={[
+    { text: '5', why: 'x = new int[]{5} gives the parameter a new array. The variable a still leads to the old one.' },
+    { text: 'It depends on whether f returns', why: 'f returns nothing, and that does not matter. The caller never sees the new array.' },
+    { text: '1', right: true, why: 'The method replaced its own copy of the reference. The array of a was not touched.' },
+  ]}
+/>

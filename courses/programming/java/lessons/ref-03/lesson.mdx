@@ -1,0 +1,101 @@
+---
+title: "null"
+question: What does a variable hold when there is no object?
+description: See what null is in Java, where it comes from, and how to read the NullPointerException message that names it.
+map:
+  - idea: "`null`"
+    points: ["A reference that leads nowhere", "Only for reference slots"]
+  - idea: Where it comes from
+    points: ["A new array of objects is full of it", "A method may return it"]
+  - idea: "`NullPointerException`"
+    points: ["Following `null` with a dot or `[ ]`", "The message names the part that was `null`"]
+  - idea: Guarding
+    points: ["`s != null` before the call", "`\"x\".equals(s)` when `s` may be `null`"]
+sources:
+  - { title: "Initial values of variables (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.12.5" }
+  - { title: "JEP 358: Helpful NullPointerExceptions", url: "https://openjdk.org/jeps/358" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You ask a method for a name and call `length()` on the answer. The program stops. The slot did not hold a `String`. It held nothing.
+
+```java
+String s = null;
+System.out.println(s.length());
+```
+
+## Predict
+
+<Ask
+  ask="What does s.length() do when s is null?"
+  options={[
+    { text: 'Returns 0, because there are no letters', why: 'length() is a method of a String object. With null there is no object to run it.' },
+    { text: 'Returns 4, the length of the word "null"', why: '"null" is only how a null reference is printed. The slot holds no String.' },
+    { text: 'Throws a NullPointerException', right: true, why: 'The dot means: go to the object and ask it. There is no object, so Java stops with an exception.' },
+  ]}
+/>
+
+## Watch it run
+
+The first program also shows where `null` comes from without you writing it.
+
+<Trace traces={traces} name="Empty slots" choose="Choose the program" focus={0} />
+
+## The rule
+
+<Rule>
+`null` is a reference that leads to no object. Putting a dot or `[ ]` after it throws a `NullPointerException`. Compare with `== null` before you follow a reference that may be empty.
+</Rule>
+
+Every slot of a new array of objects, and every field of an object that you do not set, starts as `null`. Only reference slots can hold it. A primitive slot cannot, as the last lesson showed.
+
+## Break it
+
+Run the program from the Problem section:
+
+```text
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "String.length()" because "<local1>" is null
+	at Main.main(Main.java:3)
+```
+
+The message says what was tried (`String.length()`) and which part was `null`. The line number is the last line to read: line 3 of your file. The name `<local1>` is the first local variable, because this program ran with `java Main.java`, which does not keep variable names. Compiled with `javac -g`, the same program says `"s" is null`.
+
+The message can name an array item or a call too. The real messages for `names[1].length()` and `find("x").length()`:
+
+```text
+Cannot invoke "String.length()" because "<local1>[1]" is null
+Cannot invoke "String.length()" because the return value of "Main.find(String)" is null
+```
+
+These helpful messages are described in JEP 358.
+
+## Change it
+
+Change the first line of the second program to `String s = "hi";`. The test is true now, and the program prints `2`. Then go back to `null` and swap the test for `s == null`: the branches trade places.
+
+When `s` may be `null` and you compare it with a known text, put the known text first. This runs without an error:
+
+```java
+String name = null;
+System.out.println("ada".equals(name));
+```
+
+```text
+false
+```
+
+`name.equals("ada")` would throw instead.
+
+## Check
+
+<Ask
+  final
+  ask="String[] w = new String[3]; What does System.out.println(w[1].length()) do?"
+  options={[
+    { text: 'Throws a NullPointerException', right: true, why: 'new String[3] makes three slots that hold null. w[1] is null, and the dot follows it.' },
+    { text: 'Prints 0', why: 'A new array of Strings holds no Strings, only null in each slot.' },
+    { text: 'It does not compile', why: 'The types fit. The problem only shows when the line runs.' },
+  ]}
+/>

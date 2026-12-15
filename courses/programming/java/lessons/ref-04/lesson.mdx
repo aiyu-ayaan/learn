@@ -1,0 +1,105 @@
+---
+title: "== and equals"
+question: Two strings look the same. Why does == say false?
+description: Learn the difference between same object and same contents in Java, and when to write == or equals.
+map:
+  - idea: "`==`"
+    points: ["Same object, or same primitive value", "Never looks inside an object"]
+  - idea: "`equals`"
+    points: ["Asks the type if the contents match", "`String` and `List` compare contents"]
+  - idea: Not every type compares
+    points: ["`StringBuilder` and arrays keep the default", "The default `equals` is `==`"]
+  - idea: "`null`"
+    points: ["`a.equals(b)` fails when `a` is `null`", "`Objects.equals(a, b)` does not"]
+sources:
+  - { title: "Reference equality operators (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.21.3" }
+  - { title: "Object.equals (Java API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html#equals(java.lang.Object)" }
+  - { title: "String literals (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-3.html#jls-3.10.5" }
+---
+import Pairs from '../../../Pairs.svelte';
+
+## Problem
+
+You read a word from a file and compare it with a word you wrote in the program. The two look the same, and the test says no:
+
+```java
+String a = new String("hi");
+String b = new String("hi");
+System.out.println(a == b);
+```
+
+## Predict
+
+<Ask
+  ask="What does line 3 print?"
+  options={[
+    { text: 'true, because both have the letters hi', why: '== does not read letters. For two references it asks: is this the same object?' },
+    { text: 'false, because new makes two objects', right: true, why: 'Each new String(...) makes its own object. == finds two different objects.' },
+    { text: 'An error, because Strings cannot be compared with ==', why: 'It compiles. For references it checks identity.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a pair. Every row is a real result of a program on this computer.
+
+<Pairs client:visible pairs={[
+  { name: 'new String twice', same: false, rows: [['a == b', 'false'], ['a.equals(b)', 'true']], say: 'Two objects with the same letters. == says no, equals says yes.' },
+  { name: 'literal twice', same: true, rows: [['a == b', 'true'], ['a.equals(b)', 'true']], say: 'Both literals "hi" lead to one String that Java keeps for equal literals. This is why == sometimes seems to work on Strings.' },
+  { name: 'b = a', same: true, rows: [['a == b', 'true'], ['a.equals(b)', 'true']], say: 'One object with two names.' },
+  { name: 'two arrays {1, 2}', same: false, rows: [['p == q', 'false'], ['p.equals(q)', 'false'], ['Arrays.equals(p, q)', 'true']], say: 'An array does not compare its items in equals. Arrays.equals does.' },
+  { name: 'two StringBuilders', same: false, rows: [['s1 == s2', 'false'], ['s1.equals(s2)', 'false'], ['s1.toString().equals(s2.toString())', 'true']], say: 'StringBuilder keeps the default equals, which is the same as ==. Turn both into Strings to compare the letters.' },
+]} />
+
+## The rule
+
+<Rule>
+`==` asks: is it the same object? `equals` asks: do the contents match, as this type defines it? For text and other values, use `equals`. A type that does not define it gets the default, which is `==`.
+</Rule>
+
+With primitives, `==` compares the values: `5 == 5` is true. There is no `equals` on an `int`.
+
+## Break it
+
+`==` between types that can never share an object does not compile:
+
+```java
+String s = "hi";
+Integer n = 1;
+System.out.println(s == n);
+```
+
+```text
+Main.java:4: error: incomparable types: String and Integer
+```
+
+A different trap: `equals` follows its left side. When that side is `null`, it throws:
+
+```java
+String name = null;
+System.out.println("ada".equals(name));
+System.out.println(name.equals("ada"));
+```
+
+```text
+false
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "String.equals(Object)" because "<local1>" is null
+```
+
+Write the known value on the left, or use `Objects.equals(a, b)`, which accepts `null` on both sides.
+
+## Change it
+
+In the first program, write `String b = a;` after `String a = new String("hi");`. The test is true: there is one object. Then change line 1 to `String a = "hi";` and `String b = "hi";`. It is true again, but only because Java shares equal literals. Do not build code that depends on this.
+
+## Check
+
+<Ask
+  final
+  ask="You compare a line that the user typed with the word &quot;stop&quot;. Which test is right?"
+  options={[
+    { text: 'line == "stop"', code: true, why: 'The typed line is a new object. Even with the same letters, == says false.' },
+    { text: '"stop".equals(line)', code: true, right: true, why: 'It compares the letters, and it does not throw when line is null.' },
+    { text: 'line.equals("stop")', code: true, why: 'It compares the letters, but it throws a NullPointerException when line is null. The right answer avoids that.' },
+  ]}
+/>

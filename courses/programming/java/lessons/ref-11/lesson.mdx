@@ -1,0 +1,108 @@
+---
+title: Garbage collection
+question: Nobody calls free in Java. When does an object go away?
+description: Learn how Java frees objects that no variable can reach, why circles do not leak, and what young means.
+map:
+  - idea: Reachable
+    points: ["A variable leads to it, directly or through other objects", "Reachable objects stay"]
+  - idea: Unreachable
+    points: ["Nothing can lead to it", "The collector may free it, at a time it chooses"]
+  - idea: Circles
+    points: ["Two objects that refer to each other", "Freed when no variable leads to either"]
+  - idea: Generations
+    points: ["Most objects die young", "Young ones are collected often"]
+sources:
+  - { title: "Reachable objects (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-12.html#jls-12.6.1" }
+  - { title: "JEP 439: Generational ZGC", url: "https://openjdk.org/jeps/439" }
+---
+import Reach from '../../../Reach.svelte';
+
+## Problem
+
+A Java program makes millions of objects and never frees one by hand. It does not run out of memory. Who frees them, and how does it know that an object is no longer needed?
+
+## Predict
+
+<Ask
+  ask="Two objects refer to each other. No variable leads to either. What happens to them?"
+  options={[
+    { text: 'They stay for ever, because each one is still referred to', why: 'That is the problem of reference counting, which Java does not use. Java asks whether a variable can lead to the object.' },
+    { text: 'They can be freed, because nothing reachable leads to them', right: true, why: 'Java follows references from the variables that are in use. The circle is not found from there.' },
+    { text: 'They are freed at once, when the last variable stops leading to them', why: 'The collector runs when the JVM decides, not at the moment of the last reference.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch references off and on. The collector frees only what no variable can reach, and only when you run it.
+
+<Reach client:visible mode="reach" />
+
+## The rule
+
+<Rule>
+An object is **reachable** if a variable in use leads to it, directly or through other objects. The **garbage collector** may free any object that is not reachable, at a time that it chooses.
+</Rule>
+
+You do not free objects, and you cannot say when it happens. Setting a variable to `null` only removes one way to reach an object.
+
+## Young and old
+
+Most objects are needed for a short time only. The JEP for generational ZGC calls it the weak generational hypothesis: young objects tend to die young, while old objects tend to stick around. So generational collectors such as G1 keep new objects apart in a young generation and collect it often, because that frees a lot of memory for little work.
+
+You can watch this. This program makes two million small arrays, one after another, and keeps none:
+
+```java
+long keep = 0;
+for (int i = 0; i < 2_000_000; i++) { byte[] b = new byte[1024]; keep += b.length; }
+System.out.println(keep);
+```
+
+Run with `java -Xlog:gc`, it logs each collection. These are the real lines of one run on this computer. Your times and sizes will differ:
+
+```text
+[0.002s][info][gc] Using G1
+[0.441s][info][gc] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 25M->3M(504M) 2.236ms
+[0.456s][info][gc] GC(1) Pause Young (Normal) (G1 Evacuation Pause) 47M->3M(504M) 1.314ms
+```
+
+Each pause is a young collection. The numbers read: 25M before, 3M after, and 504M for the current size of the heap. Almost everything was garbage, and it was freed in a few milliseconds.
+
+## Break it
+
+`System.gc()` only asks for a collection, and `WeakReference` lets you see whether an object was freed. A weak reference does not make the object reachable:
+
+```java
+Object o = new Object();
+WeakReference<Object> w = new WeakReference<>(o);
+System.out.println(w.get() != null);
+System.gc();
+System.out.println(w.get() != null);
+o = null;
+System.gc();
+System.out.println(w.get() != null);
+```
+
+```text
+true
+true
+false
+```
+
+The second line is `true`: `o` still led to the object, so a collection could not free it. After `o = null`, the object was freed. The documentation says that `System.gc()` only suggests a collection, so use it to experiment and never in a program that has to be correct.
+
+## Change it
+
+In the simulator, switch on `Y refers to X`, then switch off `a refers to X`. X stays reachable through Y, because `b` leads to Y, and the collector frees nothing. Then switch off `b refers to Y` and run the collector: both go.
+
+## Check
+
+<Ask
+  final
+  ask="String s = new String(&quot;big&quot;); s = null; Which statement is true?"
+  options={[
+    { text: 'The String is freed on that line', why: 'The assignment removes the only way to reach it. The collector frees it later, when it runs.' },
+    { text: 'The String can be freed by a later collection', right: true, why: 'No variable can reach it now. The JVM decides when the memory is reused.' },
+    { text: 'The String stays until the program ends', why: 'An unreachable object may be freed at any collection. Nothing keeps it.' },
+  ]}
+/>

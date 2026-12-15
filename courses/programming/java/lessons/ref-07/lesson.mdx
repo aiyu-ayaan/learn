@@ -1,0 +1,81 @@
+---
+title: Boxing
+question: Why is 127 == 127 true and 128 == 128 false?
+description: Learn how Java boxes an int into an Integer, why == gives surprising answers, and how unboxing null fails.
+map:
+  - idea: Boxing
+    points: ["`int` into `Integer`, done by the compiler", "Needed by `List<Integer>`"]
+  - idea: The cache
+    points: ["-128 to 127 are shared objects", "Outside that range, expect new objects"]
+  - idea: "`==` on boxes"
+    points: ["Compares objects, not numbers", "Use `equals`"]
+  - idea: Unboxing
+    points: ["`Integer` into `int`", "`null` throws a `NullPointerException`"]
+sources:
+  - { title: "Boxing conversion (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-5.html#jls-5.1.7" }
+  - { title: "Integer.valueOf (Java API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Integer.html#valueOf(int)" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A list or a map cannot hold an `int`, only objects. So Java wraps the number in an `Integer`, and unwraps it later. You rarely see it, until a comparison goes wrong:
+
+```java
+Integer a = 127, b = 127;
+Integer c = 128, d = 128;
+System.out.println(a == b);
+System.out.println(c == d);
+```
+
+## Predict
+
+<Ask
+  ask="What do the last two lines print?"
+  options={[
+    { text: 'true and true', why: 'Both pairs hold equal numbers, but == on two Integers compares the objects.' },
+    { text: 'true and false', right: true, why: 'Boxing 127 gives a shared object, so a == b. Boxing 128 made two objects on this JVM, so c == d is false.' },
+    { text: 'false and false', why: 'Small numbers are shared. The language specification requires it for -128 to 127.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case. The results come from real runs.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+**Boxing** turns an `int` into an `Integer` object, and **unboxing** turns it back. Compare boxes with `equals`, never `==`. Unboxing `null` throws a `NullPointerException`.
+</Rule>
+
+The specification guarantees shared objects only for -128 to 127. `Integer.valueOf` "may cache other values", so a program must not depend on any answer outside the range.
+
+## Break it
+
+The last case is the common one: a map answers `null` for a missing key, and the assignment to an `int` unboxes it.
+
+```text
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "java.lang.Integer.intValue()" because the return value of "java.util.Map.get(Object)" is null
+```
+
+Store the answer in an `Integer` and test it, or use `m.getOrDefault("b", 0)`.
+
+## Change it
+
+In the first program, change both 128 to 100, then to -128, then to -129. The first two print `true`, and the last prints `false`. The edge of the cache is at -128 and 127.
+
+## Check
+
+<Ask
+  final
+  ask="Integer n = null; int m = n; Which line fails?"
+  options={[
+    { text: 'Line 1, because an Integer cannot be null', why: 'An Integer is an object type. null is allowed.' },
+    { text: 'Neither: m becomes 0', why: 'An int has no default conversion from null. There is no 0.' },
+    { text: 'Line 2, where n is unboxed', right: true, why: 'Unboxing calls n.intValue(), and n leads nowhere.' },
+  ]}
+/>

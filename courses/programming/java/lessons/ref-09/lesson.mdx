@@ -1,0 +1,125 @@
+---
+title: Copies
+question: You copied the array. Why did the original change?
+description: Tell shallow and deep copies apart in Java, and learn when a defensive copy protects your data.
+map:
+  - idea: Shallow copy
+    points: ["Copies one level", "`clone()`, `List.copyOf`, `new ArrayList<>(list)`"]
+  - idea: Deep copy
+    points: ["Copies every level that can change", "Written by hand for nested data"]
+  - idea: Defensive copy
+    points: ["Copy on the way in and out", "So a caller cannot change your data"]
+  - idea: A view is not a copy
+    points: ["`Collections.unmodifiableList` shows later changes", "`List.copyOf` does not"]
+sources:
+  - { title: "Arrays (dev.java)", url: "https://dev.java/learn/language-basics/arrays/" }
+  - { title: "Reference types and values (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.3" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+In the earlier lesson, `a.clone()` gave a separate array. Now the array holds arrays, and the clone is not separate enough:
+
+```java
+int[][] a = {{1}, {2}};
+int[][] b = a.clone();
+b[0][0] = 9;
+System.out.println(a[0][0]);
+```
+
+## Predict
+
+<Ask
+  ask="What does line 4 print?"
+  options={[
+    { text: '1, because b is a copy', why: 'b is a copy of the outer array only. Its slots lead to the same inner arrays as a.' },
+    { text: '9', right: true, why: 'clone copies one level. b[0] and a[0] are references to the same inner array.' },
+    { text: 'An error, because clone cannot copy a two-dimensional array', why: 'clone works. It just does not go deeper than the first level.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the shallow copy. Then choose the version that clones each row.
+
+<Trace traces={traces} name="One level or all" choose="Choose the copy" focus={3} />
+
+## The rule
+
+<Rule>
+A shallow copy copies the slots of one object, so the objects they lead to are shared. A deep copy also copies those objects. Copy as deep as the data can change.
+</Rule>
+
+An array of primitives, or of immutable objects such as Strings, is safe to copy shallowly. Nothing inside can change. An array of arrays, or a list of changeable objects, needs more.
+
+## Defensive copies
+
+A class or a method that keeps an array can give a caller the array itself. Then the caller changes your data:
+
+```java
+static int[] scores = {10, 20};
+static int[] leak() { return scores; }
+static int[] safe() { return scores.clone(); }
+
+leak()[0] = 99;
+System.out.println(scores[0]);
+safe()[1] = 99;
+System.out.println(scores[1]);
+```
+
+```text
+99
+20
+```
+
+`safe` is a **defensive copy**: it gives out a copy, so the original stays yours. Do the same for an array that you receive and store.
+
+For lists, the standard library has three ways, and they differ:
+
+```java
+List<String> names = new ArrayList<>(List.of("a"));
+List<String> view = Collections.unmodifiableList(names);
+List<String> copy = List.copyOf(names);
+names.add("b");
+System.out.println(view + " " + copy);
+```
+
+```text
+[a, b] [a]
+```
+
+The view cannot be changed through itself, but it shows every later change of `names`. `List.copyOf` takes a snapshot.
+
+## Break it
+
+A shallow copy is a different array, and it still shares its parts. Compare the outer arrays and the rows:
+
+```java
+int[][] a = {{1}, {2}};
+int[][] b = a.clone();
+b[0][0] = 9;
+System.out.println(a[0][0] + " " + (a[0] == b[0]) + " " + (a == b));
+```
+
+```text
+9 true false
+```
+
+`a == b` is `false`: the outer arrays are two objects. `a[0] == b[0]` is `true`: the rows are one object. There is no error message for this mistake, so look for it when you copy something that holds objects.
+
+## Change it
+
+Make `b` in the first program with `int[][] b = {a[0].clone(), a[1].clone()};`. The output is `1`. For a grid of any size you would write a loop over the rows.
+
+## Check
+
+<Ask
+  final
+  ask="A method receives a List of StringBuilder objects and stores List.copyOf(list). The caller then runs list.get(0).append(&quot;x&quot;). Does the stored list see it?"
+  options={[
+    { text: 'No, because List.copyOf makes a deep copy', why: 'It copies the list, not the StringBuilder objects in it.' },
+    { text: 'No, because the caller changed the list, not the copy', why: 'The caller changed an object that both lists lead to, not the list itself.' },
+    { text: 'Yes, because the copy is shallow', right: true, why: 'Both lists hold references to the same StringBuilder, and append changes that object.' },
+  ]}
+/>

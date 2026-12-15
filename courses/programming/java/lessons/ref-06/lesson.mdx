@@ -1,0 +1,140 @@
+---
+title: Strings are immutable
+question: You joined "!" to b. Why did a not change?
+description: See why no method can change a Java String, how the literal pool shares them, and when to use StringBuilder.
+map:
+  - idea: Immutable
+    points: ["No method changes a `String`", "Each change makes a new object"]
+  - idea: "`b = b + \"!\"`"
+    points: ["Makes a new `String`", "Moves `b`, not the old object"]
+  - idea: The pool
+    points: ["Equal literals share one object", "`new String(\"hi\")` does not"]
+  - idea: "`StringBuilder`"
+    points: ["Changes its own letters", "Use it to build text in a loop"]
+sources:
+  - { title: "Strings (dev.java)", url: "https://dev.java/learn/numbers-strings/strings/" }
+  - { title: "String.intern (Java API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html#intern()" }
+  - { title: "String literals (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-3.html#jls-3.10.5" }
+  - { title: "StringBuilder (Java API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/StringBuilder.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Two variables lead to one `String`. You add an exclamation mark through one of them:
+
+```java
+String a = "hi";
+String b = a;
+b = b + "!";
+System.out.println(a + " " + b);
+```
+
+With an array, a change through `b` showed in `a`. Does it here?
+
+## Predict
+
+<Ask
+  ask="What does line 4 print?"
+  options={[
+    { text: 'hi! hi!', why: 'That is what a shared, changeable object would give. A String cannot be changed.' },
+    { text: 'hi hi', why: 'b does change: it now leads to the new String.' },
+    { text: 'hi hi!', right: true, why: 'The + made a new String and b was moved to it. a still leads to the old one.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the String, then choose the `StringBuilder` and compare.
+
+<Trace traces={traces} name="Make new, or change" choose="Choose the type" focus={2} />
+
+## The rule
+
+<Rule>
+A `String` never changes. Every method that seems to change it returns a new `String`, and you must store the result. Use a `StringBuilder` when you build text step by step.
+</Rule>
+
+Because nothing can change a `String`, sharing one is safe. Java uses this: all equal literals in a program lead to one `String` in a shared **pool**.
+
+```java
+String a = "hi";
+String b = "hi";
+String c = new String("hi");
+System.out.println((a == b) + " " + (a == c) + " " + (a == c.intern()));
+```
+
+```text
+true false true
+```
+
+`a` and `b` lead to the pooled object. `new` makes another one, and `intern()` returns the pooled one. You do not need `intern` in normal code. Compare Strings with `equals`.
+
+## Joining in a loop
+
+`t += i` is `t = t + i`: one new String per round. A `StringBuilder` has one object that grows:
+
+```java
+String t = "";
+for (int i = 0; i < 3; i++) t += i;
+StringBuilder sb = new StringBuilder();
+for (int i = 0; i < 3; i++) sb.append(i);
+System.out.println(t + " " + sb.toString());
+```
+
+```text
+012 012
+```
+
+The result is the same. For 3 rounds it does not matter. For many rounds, the builder avoids a new object each time. This lesson did not measure how much that saves.
+
+## Break it
+
+You cannot write into a `String`:
+
+```java
+String s = "hi";
+s.charAt(0) = 'H';
+```
+
+```text
+Main.java:3: error: unexpected type
+s.charAt(0) = 'H';
+        ^
+  required: variable
+  found:    value
+```
+
+`charAt` gives you a copy of a letter, a value. It is not a place that you can assign to.
+
+The next mistake compiles and does nothing:
+
+```java
+String s = "hi";
+s.toUpperCase();
+System.out.println(s);
+System.out.println(s.toUpperCase());
+```
+
+```text
+hi
+HI
+```
+
+The first call made a new `String` and nobody kept it.
+
+## Change it
+
+In the second program, write `b = b.append("!");` in place of line 3. It prints the same, because `append` returns the object it changed, and `b` leads to it again. Then ask why `b = b + "!"` has to store its result.
+
+## Check
+
+<Ask
+  final
+  ask="String s = &quot;go&quot;; s.concat(&quot;!&quot;); What is s afterwards?"
+  options={[
+    { text: 'go!', why: 'concat does not change s. It returns a new String, and here nobody keeps it.' },
+    { text: 'go', right: true, why: 'A String cannot change. The new String "go!" was returned and thrown away.' },
+    { text: 'null', why: 'The variable still leads to its String. Nothing sets it to null.' },
+  ]}
+/>

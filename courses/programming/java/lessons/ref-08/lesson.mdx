@@ -1,0 +1,113 @@
+---
+title: Arrays
+question: What is inside a new array, and what does its length mean?
+description: See how Java arrays are objects with a fixed length and default values, and why a grid is an array of arrays.
+map:
+  - idea: An array is an object
+    points: ["Fixed length, set when made", "`nums.length` cannot be assigned"]
+  - idea: Default values
+    points: ["`0`, `0.0`, `false` for primitives", "`null` for references"]
+  - idea: Arrays of references
+    points: ["`new String[2]` makes no Strings", "Each slot holds `null` at first"]
+  - idea: "`int[][]`"
+    points: ["An array of references to arrays", "Rows can be shared or different"]
+sources:
+  - { title: "Arrays (dev.java)", url: "https://dev.java/learn/language-basics/arrays/" }
+  - { title: "Array creation (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-10.html#jls-10.3" }
+  - { title: "Initial values of variables (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.12.5" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You make an array of Strings and ask for the length of the first one. The program stops, although you never wrote `null`:
+
+```java
+String[] words = new String[2];
+```
+
+What is in `words`?
+
+## Predict
+
+<Ask
+  ask="After String[] words = new String[2]; what does words[0] hold?"
+  options={[
+    { text: 'An empty String', why: 'No String was made. An empty String would be an object, and nothing made one.' },
+    { text: 'null', right: true, why: 'The array has two reference slots. A new array sets every reference slot to null.' },
+    { text: 'Nothing: reading it is an error', why: 'Reading is fine and gives null. The error comes when you follow the null.' },
+  ]}
+/>
+
+## Watch it run
+
+The first program makes arrays of both kinds. The second shows what a grid is.
+
+<Trace traces={traces} name="Inside arrays" choose="Choose the program" focus={3} />
+
+## The rule
+
+<Rule>
+An array is an object with a fixed length. A new array fills its slots with the default of the item type: `0`, `0.0` or `false` for primitives, and `null` for references.
+</Rule>
+
+A two-dimensional array is an array of references to arrays. So rows may be different, and `new int[2][]` makes two `null` rows that you fill yourself:
+
+```java
+boolean[] b = new boolean[1];
+char[] c = new char[1];
+double[] d = new double[1];
+String[] s = new String[1];
+System.out.println(b[0] + " " + (int) c[0] + " " + d[0] + " " + s[0]);
+int[][] g = new int[2][];
+System.out.println(g[0]);
+```
+
+```text
+false 0 0.0 null
+null
+```
+
+## Break it
+
+The length is fixed, and every access is checked:
+
+```java
+int[] nums = new int[3];
+nums[3] = 1;
+```
+
+```text
+Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3
+	at Main.main(Main.java:3)
+```
+
+The valid places are 0 to 2. An array cannot grow, and `length` cannot be assigned:
+
+```java
+nums.length = 4;
+```
+
+```text
+Main.java:3: error: cannot assign a value to final variable length
+```
+
+To get more room, make a bigger array and copy the items. `ArrayList` does this for you, and a later lesson shows how.
+
+A negative size is an error as well: `new int[-1]` throws `java.lang.NegativeArraySizeException: -1`.
+
+## Change it
+
+In the second program, replace line 2 with `int[] row = new int[]{0, 0};`. Now `row` is a separate array, and the last line prints `0`.
+
+## Check
+
+<Ask
+  final
+  ask="int[][] g = new int[2][3]; What is g.length, and what is g[0].length?"
+  options={[
+    { text: '3 and 2', why: 'The first number in new int[2][3] is the number of rows. It is the length of g.' },
+    { text: '6 and 6', why: 'The array of rows has two slots. Each row is an array of its own, with three.' },
+    { text: '2 and 3', right: true, why: 'g is an array of 2 rows, and each row is an int[] with 3 slots.' },
+  ]}
+/>

@@ -1,0 +1,98 @@
+---
+title: Values and references
+question: "What does a variable hold: the thing, or a way to find it?"
+description: "Learn the two kinds of slot in Java: one holds a primitive value, the other a reference to an object."
+map:
+  - idea: A primitive slot
+    points: ["Holds the value itself", "`int`, `double`, `boolean` and the others"]
+  - idea: A reference slot
+    points: ["Holds a way to find an object", "Every other type, arrays included"]
+  - idea: Assignment
+    points: ["Always copies what the slot holds", "A number, or a reference"]
+  - idea: "`StringBuilder t = s`"
+    points: ["One object, two slots", "A change through one is seen through the other"]
+sources:
+  - { title: "Kinds of types and values (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.1" }
+  - { title: "Reference types and values (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.3" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Two programs look alike. Both copy a variable and then change the copy:
+
+```java
+int n = 4;
+int m = n;
+m = 9;
+```
+
+```java
+StringBuilder s = new StringBuilder("hi");
+StringBuilder t = s;
+t.append("!");
+```
+
+In the first, `n` stays 4. In the second, `s` changes too. What is different?
+
+## Predict
+
+<Ask
+  ask="After the second program, what does System.out.println(s) print?"
+  options={[
+    { text: 'hi', why: 'That would need a second StringBuilder. Line 2 does not make one.' },
+    { text: 'hi!', right: true, why: 'Line 2 copies the reference. s and t lead to the same object, and append changed it.' },
+    { text: 'An error, because t was copied from s', why: 'Copying a reference is a normal assignment. Nothing fails.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the ints first. Then choose the second version and look at the heap.
+
+<Trace traces={traces} name="Two kinds of slot" choose="Choose the program" focus={1} />
+
+## The rule
+
+<Rule>
+A variable is a slot. A primitive slot holds the value. A reference slot holds a reference to an object. Assignment copies what is in the slot.
+</Rule>
+
+## Which type has which slot
+
+Java has eight primitive types: `byte`, `short`, `int`, `long`, `float`, `double`, `char` and `boolean`. A variable of one of them holds the value. A variable of any other type, such as `String`, `StringBuilder` or `int[]`, holds a reference. The language specification calls the second group **reference types**.
+
+You never see the reference as a number. You can only copy it, compare it and follow it with a dot or with `[ ]`.
+
+## Break it
+
+A primitive slot always holds a value. It cannot be empty:
+
+```java
+int n = null;
+```
+
+```text
+Main.java:2: error: incompatible types: <null> cannot be converted to int
+int n = null;
+        ^
+1 error
+```
+
+`null` means "a reference that leads nowhere". Only a reference slot can hold it. The next lesson is about it.
+
+## Change it
+
+In the second program, write `t = new StringBuilder("yo");` in place of line 3. Now `s` still prints `hi`. You gave `t` a new reference, and the object of `s` was not touched.
+
+## Check
+
+<Ask
+  final
+  ask="int[] a = {1}; int[] b = a; int c = a[0]; c = 5; b[0] = 7; What is a[0]?"
+  options={[
+    { text: '1', why: 'c got a copy of the number 1, but b[0] = 7 changes the array itself.' },
+    { text: '7', right: true, why: 'a and b lead to one array, and b[0] = 7 wrote into it. c was only a copy of the old value.' },
+    { text: '5', why: 'c is a primitive slot. Changing c never changes the array.' },
+  ]}
+/>

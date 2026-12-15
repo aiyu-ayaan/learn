@@ -1,0 +1,91 @@
+---
+title: Stack and heap
+question: Which values live in a method call, and which outlive it?
+description: Learn where Java keeps locals and objects, why a returned array survives, and what StackOverflowError means.
+map:
+  - idea: The stack
+    points: ["One frame for each call", "Holds parameters and local variables"]
+  - idea: The heap
+    points: ["Holds every object and array", "Outlives the call that made it"]
+  - idea: A return
+    points: ["Takes the frame away", "A returned reference keeps its object"]
+  - idea: Recursion
+    points: ["Each call has its own frame and its own `n`", "No end: `StackOverflowError`"]
+sources:
+  - { title: "Java virtual machine stacks (Java Virtual Machine Specification)", url: "https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html#jvms-2.5.2" }
+  - { title: "Heap (Java Virtual Machine Specification)", url: "https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html#jvms-2.5.3" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A method makes an array and returns it. The method is over, and its variables are gone. Why is the array still there?
+
+```java
+static int[] make(int n) {
+    int[] r = new int[n];
+    r[0] = n;
+    return r;
+}
+```
+
+## Predict
+
+<Ask
+  ask="After int[] a = make(3); returns, where is the array?"
+  options={[
+    { text: 'Gone: it lived in the frame of make', why: 'Only the slots n and r lived in the frame. An array is an object, and objects are not stored in frames.' },
+    { text: 'In the frame of main, copied there', why: 'main got a copy of the reference. The array was not copied or moved.' },
+    { text: 'On the heap, where it was made', right: true, why: 'Every array and object is made on the heap. a received a reference to it.' },
+  ]}
+/>
+
+## Watch it run
+
+Watch the frames come and go in the first program. The second one shows several frames of one method.
+
+<Trace traces={traces} name="Frames and objects" choose="Choose the program" focus={4} />
+
+## The rule
+
+<Rule>
+Each call gets a **frame** on the **stack**, with its parameters and locals. Every object and array is made on the **heap**. A frame is taken away when its call returns, and an object stays as long as something leads to it.
+</Rule>
+
+This is how the Java Virtual Machine Specification describes it. A real JVM may do things differently when the result is the same. It may keep a local in a processor register, or avoid making an object that never leaves its method.
+
+Locals of a primitive type hold the number in the frame. Locals of a reference type hold the reference in the frame, and the object sits on the heap.
+
+## Break it
+
+Each call needs a frame, and the stack has a limit. A method that calls itself with no end:
+
+```java
+static void f() { f(); }
+```
+
+```text
+Exception in thread "main" java.lang.StackOverflowError
+	at Main.f(Main.java:2)
+	at Main.f(Main.java:2)
+	at Main.f(Main.java:2)
+	at Main.f(Main.java:2)
+```
+
+The trace has many more identical lines, and I cut it. The same line repeating tells you that a method calls itself without reaching an end. Look for the missing stopping case, like `n == 0` in the second program.
+
+## Change it
+
+In the second program, call `sum(3)` in place of `sum(2)`. It prints `6`, and the picture would hold one more frame. Each call has its own `n`: the `n` of one frame never changes when the next call sets its own.
+
+## Check
+
+<Ask
+  final
+  ask="Which of these is in a frame, and which on the heap? int[] a = new int[5];"
+  options={[
+    { text: 'The slot a and the five ints are both in the frame', why: 'The array is an object. Its ints are part of that object, on the heap.' },
+    { text: 'The slot a is on the heap, and the array is in the frame', why: 'It is the other way round: a local lives in the frame.' },
+    { text: 'The slot a is in the frame, and the array is on the heap', right: true, why: 'a is a local, so it is in the frame of the method. It holds a reference to the array on the heap.' },
+  ]}
+/>
