@@ -25,13 +25,15 @@ On 2026-12-15, with Python 3.14.6, Node 26.9.0, Go 1.22.2, g++ 13.3.0, Java 21 a
 | Check | Result |
 | --- | --- |
 | `pnpm test` | 20 pass, 0 fail |
-| `pnpm build` | 159 pages |
+| `pnpm build` | 240 pages |
 | `pnpm verify:traces` | no failure |
 | `pnpm exec astro check` | 0 errors |
 | Source links of the 35 newest lessons | 71 links, all open, all anchors found |
 | Chrome at 390 and 1440 pixels: `name-05` to `name-10`, `val-05` to `val-08`, Go `bas-04` to `bas-11` | no fault in 36 page checks |
+| Chrome at 390 and 1440 pixels: the 81 new lessons, C++ `bas-04` to `bas-12`, Java `bas-04` to `bas-11` | no fault in 196 page checks, every island hydrated |
+| Source links of the 81 new lessons | 196 links, all open, all anchors found |
 
-The Chrome check loads a page, presses every button, steps through the traces, gives every answer, and looks for sideways scroll, script errors and a completed lesson.
+The Chrome check scrolls each island into view and waits until it hydrates (a `client:visible` island below the first screen does not load otherwise), then presses every button, steps through the traces, gives every answer, and looks for sideways scroll, script errors and a completed lesson.
 
 ## The lessons added on 2026-12-15
 
@@ -68,6 +70,8 @@ A trace that shows a function call needs the whole program as its source. `tools
 
 ## Mistakes to avoid
 
+- A trace that points to an object with no cells crashes `layout()` at build time. Give an empty object one cell, as in Python `coll-05`.
+- Run checks of completion one page at a time: frames of the same site share `localStorage`.
 - In MDX, write `cases={cases}`. The short form `{cases}` fails.
 - In front matter, quote a value that contains `: ` or `#`.
 - Inside the options of `<Ask>`, do not use `\'`. Use double quotes.
