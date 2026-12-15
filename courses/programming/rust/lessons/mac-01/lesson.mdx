@@ -1,0 +1,152 @@
+---
+title: "What a macro does"
+question: "Why does println! need an exclamation mark when a normal function does not?"
+description: "How Rust macros expand tokens into code before type checking, and why they take any argument count."
+map:
+  - idea: Macro expansion
+    points: ["Runs at compile time, before type checking", "Rewrites input tokens into Rust code"]
+  - idea: Versus functions
+    points: ["Any number of arguments and mixed types", "Can generate items like fn or struct"]
+  - idea: Invocation delimiters
+    points: ["Calls use (), [] or {}", "Braces need no trailing semicolon"]
+  - idea: Errors in macros
+    points: ["Uncalled macro bodies are not type-checked", "Type errors report both body and call site"]
+sources:
+  - { title: "Macros (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-05-macros.html" }
+  - { title: "Macros (The Rust Reference)", url: "https://doc.rust-lang.org/reference/macros.html" }
+  - { title: "std::vec! (Standard library)", url: "https://doc.rust-lang.org/std/macro.vec.html" }
+---
+import ExpandPipeline from './ExpandPipeline.svelte';
+
+## Problem
+
+You have already called `println!("hi")`, `println!("{} + {} = {}", 1, 2, 3)` and `vec![10, 20, 30]`. Try to write a normal Rust function that accepts either one argument or five, mixes `i32`, `&str` and `bool` in the same call, and knows the exact source text of each argument.
+
+A normal function cannot do that. Its signature fixes the number of parameters and their types ahead of time, and it receives values at run time. This code does all three by using a **macro** instead:
+
+```rust
+macro_rules! say {
+    ($($x:expr),*) => {
+        $(println!("{} = {:?}", stringify!($x), $x);)*
+    };
+}
+
+fn main() {
+    let a = 2 + 3;
+    say!(a, "hi", true);
+}
+```
+
+Running it prints:
+
+```text
+a = 5
+"hi" = "hi"
+true = true
+```
+
+`say!` printed the variable name `a`, the literal `"hi"`, and `true` with three different types in one call.
+
+## Predict
+
+Now suppose `main` calls `say!(1 + 2, "ok");`.
+
+<Ask
+  ask='What does rustc do with say!(1 + 2, "ok") before checking types?'
+  options={[
+    { text: 'It compiles one generic function that accepts a variable-length list of arguments', why: 'Rust functions always have a fixed parameter count. Generics vary types, not how many arguments you pass.' },
+    { text: 'It expands the call into two println! expressions, then type-checks those', right: true, why: 'Macro expansion rewrites the call into ordinary Rust code first. Type checking runs on the expanded code.' },
+    { text: 'It runs say! at run time to loop over the arguments one by one', why: 'Macros do not exist in the compiled binary. Expansion finishes during compilation.' },
+  ]}
+/>
+
+## Watch it run
+
+<ExpandPipeline client:visible />
+
+## The rule
+
+<Rule>
+A macro runs at compile time during **macro expansion**, rewriting input **tokens** into Rust code before type checking. Because it produces source code instead of taking runtime values, a macro can accept any number of arguments, mix types, or generate whole items like functions.
+</Rule>
+
+## What the `!` tells you
+
+The `!` at the end of a name tells you that Rust will expand that call into other code before checking types. That difference explains three things you have seen across the course:
+
+- Variable argument counts: `println!` and `vec!` accept zero, one, or many inputs because the macro writes out a matching piece of code for each one.
+- Mixed types and source text: `say!(a, "hi", true)` expands to three separate `println!` statements, each with its own type, and the built-in `stringify!` macro turns tokens into a `&str` literal.
+- Generating items: a macro can expand to `fn`, `struct` or `impl` blocks, not only expressions. An uncalled macro body is not even type-checked until an invocation expands it.
+
+The Rust Reference notes that any macro invocation can use `()`, `[]` or `{}` around its tokens. By convention `vec![]` uses square brackets and `println!()` uses parentheses, while a macro invoked with `{}` as a statement needs no trailing semicolon.
+
+## Break it
+
+Define a macro that adds `1` to any expression, then call it with a string slice:
+
+```rust
+macro_rules! add_one {
+    ($x:expr) => {
+        $x + 1
+    };
+}
+
+fn main() {
+    let n = add_one!("two");
+    println!("{n}");
+}
+```
+
+`rustc` rejects it:
+
+```text
+error[E0369]: cannot add `{integer}` to `&str`
+ --> main.rs:3:12
+  |
+1 | macro_rules! add_one {
+2 |     ($x:expr) => {
+3 |         $x + 1
+  |            ^ - {integer}
+...
+8 |     let n = add_one!("two");
+  |             ---------------
+  |             |        |
+  |             |        &str
+  |             in this macro invocation
+```
+
+Read this in order: the macro expansion itself succeeded, turning `add_one!("two")` into `"two" + 1`. Then type checking ran on the expanded code and reported `E0369` at `$x + 1` on line 3, with a note linking back to the call on line 8. If you delete line 8 so `add_one!` is never called, the file compiles with only an `unused_macros` warning — proving that type checking happens after expansion, not when the macro is defined.
+
+## Change it
+
+Edit the first `say!` program to use square brackets with four arguments, and add a second call with curly braces and no semicolon:
+
+```rust
+fn main() {
+    let a = 2 + 3;
+    say![a, a * 2, "hi", true];
+    say! { a + 10 }
+}
+```
+
+Both delimiter styles invoke the same macro. Running the program prints all five lines:
+
+```text
+a = 5
+a * 2 = 10
+"hi" = "hi"
+true = true
+a + 10 = 15
+```
+
+## Check
+
+<Ask
+  final
+  ask='A macro expands to let n: i32 = "hello";. When does rustc report the type error?'
+  options={[
+    { text: 'After macro expansion, when type-checking an invocation of the macro', right: true, why: 'Macro bodies are not type-checked at definition time. Once a call expands the macro into code, the type checker catches the mismatch.' },
+    { text: 'As soon as rustc reads the macro_rules! definition, even if nothing calls it', why: 'rustc checks that the macro definition has valid macro syntax, not that the generated Rust code type-checks.' },
+    { text: 'When the compiled program runs and reaches that line', why: 'Rust checks types at compile time. Expanded code goes through the same static type checker as hand-written code.' },
+  ]}
+/>

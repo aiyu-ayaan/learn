@@ -1,0 +1,156 @@
+---
+title: "Fragments and repetition"
+question: "How does one macro match an identifier, a type, or a comma-separated list of any length?"
+description: "Rust macro fragment specifiers, repetition with *, + and ?, overloaded arms, and edition 2024 expr."
+map:
+  - idea: Metavariables
+    points: ["$name:kind captures one syntax fragment", "Common kinds: expr, ident, ty, pat, literal, tt"]
+  - idea: Repetition
+    points: ["$(...)sep* for 0+, + for 1+, ? for 0 or 1", "? cannot take a separator"]
+  - idea: Overloaded arms
+    points: ["Multiple arms accept distinct call shapes", "Each arm binds its own metavariables"]
+  - idea: Edition 2024 expr
+    points: [":expr now matches const { ... } and _", ":expr_2021 keeps the pre-2024 match"]
+sources:
+  - { title: "Metavariables (The Rust Reference)", url: "https://doc.rust-lang.org/reference/macros-by-example.html#metavariables" }
+  - { title: "Repetitions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/macros-by-example.html#repetitions" }
+  - { title: "Macro Fragment Specifiers (Rust 2024 Edition Guide)", url: "https://doc.rust-lang.org/edition-guide/rust-2024/macro-fragment-specifiers.html" }
+  - { title: "Designators (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/macros/designators.html" }
+  - { title: "Repeat (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/macros/repeat.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to write your own version of `vec!`. It needs to accept three different call shapes: empty brackets (`my_vec![]`), a value repeated `n` times (`my_vec![0; 4]`), and a comma-separated list of any length (`my_vec![10, 20, 30]`). Writing a separate arm for one element, two elements, three elements, and so on will never scale.
+
+Here is `my_vec!` written with three arms and a **repetition** pattern:
+
+```rust
+macro_rules! my_vec {
+    () => {
+        Vec::new()
+    };
+    ($elem:expr; $n:expr) => {{
+        let mut v = Vec::new();
+        for _ in 0..$n {
+            v.push($elem);
+        }
+        v
+    }};
+    ($($x:expr),+ $(,)?) => {{
+        let mut v = Vec::new();
+        $(v.push($x);)+
+        v
+    }};
+}
+```
+
+## Predict
+
+Look at the third arm: `($($x:expr),+ $(,)?)`. Now suppose you call `my_vec![10, 20, 30,]` with a trailing comma after `30`.
+
+<Ask
+  ask="What happens when you compile my_vec![10, 20, 30,]?"
+  options={[
+    { text: 'It compiles and builds [10, 20, 30], because $(,)? accepts zero or one trailing comma', right: true, why: '$($x:expr),+ matches 10, 20, 30 separated by commas, and $(,)? optionally absorbs the final comma.' },
+    { text: 'It fails to compile because the comma after 30 expects another expression', why: 'Without $(,)?, $($x:expr),+ would indeed expect another expression after the comma. Adding $(,)? allows an optional trailing comma.' },
+    { text: 'It builds a four-element Vec with a default value after 30', why: 'A trailing comma is matched and discarded by $(,)?; it does not bind $x or push an extra item.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a fragment or repetition case." result="Output or compiler error" />
+
+## The rule
+
+<Rule>
+A **metavariable** `$name:kind` uses a **fragment specifier** (`expr`, `ident`, `ty`, `pat`, `literal`, `path`, `stmt`, `block`, `item`, `meta`, `lifetime`, `vis`, `tt`) to capture a piece of Rust syntax. A repetition `$(...) sep op` matches zero or more (`*`), one or more (`+`), or zero or one (`?`, with no separator), and repeats the matching transcriber block once per match.
+</Rule>
+
+## Fragment specifiers, overloads and edition 2024
+
+Different syntax positions require different fragment specifiers:
+
+- `ident` matches an identifier, raw identifier, or keyword (not `_` or `$crate`) — needed for names in `fn $name()`, `const $name`, or struct fields.
+- `expr` matches an expression; `ty` matches a type; `literal` matches a literal (with optional leading `-`); `pat` matches a pattern (including top-level `|` since edition 2021); `stmt`, `block`, `item`, `path`, `meta`, `lifetime`, `vis` match their named grammar roles.
+- `tt` matches a single token tree: either one token or a balanced `(...)`, `[...]`, `{...}` group.
+
+Putting multiple arms with different shapes in one macro is called **overloading** — `my_vec!` overloads `()`, `($elem:expr; $n:expr)` and `($($x:expr),+ $(,)?)`. Notice also the double braces `{{ ... }}` on arms 2 and 3: the outer `{ ... }` are the transcriber delimiters, and the inner `{ ... }` create a Rust block expression that returns `v`.
+
+In edition 2024, `:expr` also matches inline `const { ... }` blocks and `_` expressions. Before edition 2024 it did not, so Rust added `:expr_2021` for backwards compatibility when a macro has both `($e:expr)` and `(const $e:expr)` arms (see the last case above).
+
+## Break it
+
+Match a repeated list `$($x:expr),*`, then use `$x` in the transcriber without wrapping it in a repetition:
+
+```rust
+macro_rules! show_all {
+    ($($x:expr),*) => {
+        println!("{}", $x);
+    };
+}
+
+fn main() {
+    show_all!(1, 2, 3);
+}
+```
+
+`rustc` refuses the macro definition itself:
+
+```text
+error: variable `x` is still repeating at this depth
+ --> main.rs:3:24
+  |
+3 |         println!("{}", $x);
+  |                        ^^
+```
+
+Read it as: `$x` was captured inside one level of `$(...)*`, so it holds a sequence of expressions, not a single expression. The Reference requires every metavariable in the transcriber to appear inside the same number and nesting of repetitions as in the matcher — here `$(println!("{}", $x);)*`.
+
+## Change it
+
+Write a `map!` macro that binds two metavariables (`$k` and `$v`) in one repetition and accepts an optional trailing comma:
+
+```rust
+use std::collections::HashMap;
+
+macro_rules! map {
+    ($($k:expr => $v:expr),* $(,)?) => {{
+        let mut m = HashMap::new();
+        $(m.insert($k, $v);)*
+        m
+    }};
+}
+
+fn main() {
+    let scores = map! {
+        "ada" => 10,
+        "lin" => 14,
+    };
+    println!("ada={} lin={}", scores["ada"], scores["lin"]);
+}
+```
+
+Running it prints:
+
+```text
+ada=10 lin=14
+```
+
+Both `$k` and `$v` repeat together inside `$(m.insert($k, $v);)*`, once for each `key => value` pair.
+
+## Check
+
+<Ask
+  final
+  ask="You want a macro arm that accepts a comma-separated list of at least one type, with an optional trailing comma. Which matcher matches that?"
+  code
+  options={[
+    { text: '($($t:ty),* $(,)?)', why: 'The * operator allows zero types, so an empty call would also match.' },
+    { text: '($($t:ty),+ ,?)', why: 'Optional repetition uses $(...)?, and ? cannot take a separator token before it.' },
+    { text: '($($t:ty),+ $(,)?)', right: true, why: '$($t:ty),+ requires one or more types separated by commas, and $(,)? allows zero or one trailing comma.' },
+  ]}
+/>

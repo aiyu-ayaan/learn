@@ -1,0 +1,157 @@
+---
+title: "macro_rules!"
+question: "How does macro_rules! decide which arm runs and what code it writes?"
+description: "Write declarative Rust macros with macro_rules! using ordered matchers, transcribers and tokens."
+map:
+  - idea: Rule structure
+    points: ["(matcher) => { transcriber };", "Delimiters can be (), [] or {}"]
+  - idea: Matching order
+    points: ["Arms are tried top to bottom", "First matching arm wins"]
+  - idea: Syntax, not values
+    points: ["Matches raw tokens without evaluating them", "1 - 1 is three tokens, not 0"]
+  - idea: AST grouping
+    points: ["Matched :expr keeps its expression grouping", "double!(1 + 2) gives 6, not 5"]
+sources:
+  - { title: "Macros (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-05-macros.html" }
+  - { title: "Macros by example (The Rust Reference)", url: "https://doc.rust-lang.org/reference/macros-by-example.html" }
+  - { title: "macro_rules! (Rust by Example)", url: "https://doc.rust-lang.org/rust-by-example/macros.html" }
+---
+import MatcherSim from './MatcherSim.svelte';
+
+## Problem
+
+You want a helper macro `tag!` that labels inputs by shape: an exact `0`, a labeled pair like `pair 3, 4`, or any other expression. In Rust you write a **declarative macro** (also called a macro by example) with `macro_rules!`.
+
+Its body looks like a `match` expression: each arm has a left-hand side and a right-hand side separated by `=>`:
+
+```rust
+macro_rules! tag {
+    (0) => { String::from("exact zero") };
+    (pair $a:expr, $b:expr) => { format!("pair ({}, {})", $a, $b) };
+    ($x:expr) => { format!("expr ({})", $x) };
+}
+
+fn main() {
+    let zero = 0;
+    println!("{}", tag!(0));
+    println!("{}", tag!(1 - 1));
+    println!("{}", tag!(zero));
+    println!("{}", tag!(pair 3, 4));
+}
+```
+
+## Predict
+
+Look at the first two calls in `main`: `tag!(0)` and `tag!(1 - 1)`. Both expressions have the numeric value `0` when the program runs.
+
+<Ask
+  ask="What do the first two println! lines print?"
+  options={[
+    { text: 'exact zero, then exact zero', why: '1 - 1 evaluates to 0 at run time, not during macro expansion. macro_rules! looks at tokens, not runtime values.' },
+    { text: 'A compile error, because both (0) and ($x:expr) match 0', why: 'Overlapping arms are allowed in macro_rules!. Rust tries arms from top to bottom and stops at the first match.' },
+    { text: 'exact zero, then expr (0)', right: true, why: 'tag!(0) matches the literal token 0 in arm 1. tag!(1 - 1) has three tokens (1, -, 1), skips arm 1 and arm 2, and matches ($x:expr) in arm 3.' },
+  ]}
+/>
+
+## Watch it run
+
+<MatcherSim client:visible />
+
+## The rule
+
+<Rule>
+A `macro_rules!` macro contains rules written as `(matcher) => { transcriber };`. Rust tests each **matcher** from top to bottom against the raw input tokens without evaluating them, and expands the **transcriber** of the first arm that matches all the tokens.
+</Rule>
+
+## How matchers and transcribers work
+
+Each rule has two halves:
+
+- The matcher on the left of `=>` is a pattern of literal tokens (such as `0`, `pair`, `,`) and capture placeholders (such as `$x:expr`, covered in the next lesson). A matcher must consume every token inside the macro call.
+- The transcriber on the right of `=>` is the template of Rust tokens that replaces the macro call. Inside the transcriber you write `$x` without `:expr`.
+
+Because arms are checked top to bottom, put more specific patterns (like `(0)` or `(pair $a:expr, $b:expr)`) above general catch-all patterns (like `($x:expr)`).
+
+Unlike C `#define` macros, Rust does not paste raw text blindly. Once `$x:expr` matches an expression, Rust keeps it as a grouped syntax node. Run this program to verify:
+
+```rust
+macro_rules! double {
+    ($x:expr) => {
+        $x * 2
+    };
+}
+
+fn main() {
+    println!("{}", double!(1 + 2));
+}
+```
+
+It prints `6`, not `5`: `$x` stayed grouped as `(1 + 2)` before multiplying by `2`.
+
+## Break it
+
+Call `tag!` with two comma-separated numbers and no `pair` keyword:
+
+```rust
+fn main() {
+    println!("{}", tag!(0, 1));
+}
+```
+
+`rustc` fails during macro expansion:
+
+```text
+error: no rules expected `,`
+ --> main.rs:8:26
+  |
+1 | macro_rules! tag {
+  | ---------------- when calling this macro
+...
+8 |     println!("{}", tag!(0, 1));
+  |                          ^ no rules expected this token in macro call
+  |
+note: while trying to match `0`
+ --> main.rs:2:6
+  |
+2 |     (0) => { String::from("exact zero") };
+  |      ^
+```
+
+Read this from the caret on line 8: `tag!(0, 1)` matched `0` in arm 1 and then hit `,`, which arm 1 did not expect. Arm 2 expected `pair`, and arm 3 matched `0` as `$x:expr` and also hit `,`. Because no arm consumed all three tokens (`0`, `,`, `1`), `rustc` points at the first unexpected token.
+
+## Change it
+
+Swap arm 1 and arm 3 in `tag!` so `($x:expr)` stands first:
+
+```rust
+macro_rules! tag {
+    ($x:expr) => { format!("expr ({})", $x) };
+    (0) => { String::from("exact zero") };
+}
+
+fn main() {
+    println!("{}", tag!(0));
+    println!("{}", tag!(1 - 1));
+}
+```
+
+Run it. Both lines now print the same thing:
+
+```text
+expr (0)
+expr (0)
+```
+
+Arm 2 is still legal syntax, and `rustc` does not complain about it, yet `tag!(0)` can never reach it because `($x:expr)` always matches first.
+
+## Check
+
+<Ask
+  final
+  ask="A macro defines ($x:expr) => { 1 }; above (42) => { 2 };. What does calling it with 42 expand to?"
+  options={[
+    { text: '1, because ($x:expr) comes first and matches 42', right: true, why: 'macro_rules! checks arms strictly from top to bottom. Since 42 is a valid expression, the first arm wins.' },
+    { text: '2, because (42) is a more specific match', why: 'Rust does not rank arms by specificity. Arm order decides which matcher wins.' },
+    { text: 'A compile error for overlapping macro rules', why: 'Overlapping arms are valid in macro_rules!; the earlier arm shadows the later one for inputs they both match.' },
+  ]}
+/>

@@ -1,0 +1,154 @@
+---
+title: "Hygiene, scope and export"
+question: "Why does a macro isolate local variables, yet fail to find its own helper function from another crate?"
+description: "Mixed-site macro hygiene, textual versus path-based scope, #[macro_export] and $crate resolution in Rust."
+map:
+  - idea: Mixed-site hygiene
+    points: ["Locals and labels resolve at the definition site", "Items like fn and struct resolve at the call site"]
+  - idea: Textual scope
+    points: ["Default scope follows source order top to bottom", "Calls above macro_rules! fail"]
+  - idea: Path-based scope
+    points: ["pub(crate) use m; exports inside a crate", "#[macro_export] exports at the crate root"]
+  - idea: The $crate variable
+    points: ["Always refers to the macro's defining crate", "Items referenced through $crate must still be pub"]
+sources:
+  - { title: "Hygiene (The Rust Reference)", url: "https://doc.rust-lang.org/reference/macros-by-example.html#hygiene" }
+  - { title: "Scoping, exporting, and importing (The Rust Reference)", url: "https://doc.rust-lang.org/reference/macros-by-example.html#scoping-exporting-and-importing" }
+  - { title: "The macro_export attribute (The Rust Reference)", url: "https://doc.rust-lang.org/reference/macros-by-example.html#the-macro_export-attribute" }
+---
+import HygieneScope from './HygieneScope.svelte';
+
+## Problem
+
+Suppose a macro introduces a temporary local variable named `x`, and the caller happens to have its own `x`:
+
+```rust
+macro_rules! bump {
+    ($val:expr) => {{
+        let x = 10;
+        $val + x
+    }};
+}
+
+fn main() {
+    let x = 1;
+    println!("{}", bump!(x));
+    println!("{}", x);
+}
+```
+
+In a text-substitution preprocessor, `let x = 10; x + x` would silently shadow the caller's `x` and produce `20`. What does Rust do?
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: "20 and 10, because let x = 10; inside the macro replaces the caller's x", why: "Rust macros are hygienic for local variables. The macro's x and the caller's x do not share the same binding." },
+    { text: "11 and 1, because the macro's x and the caller's x stay in separate contexts", right: true, why: "The $val token keeps the caller's context (where x is 1), while let x = 10; belongs to the macro's context. 1 + 10 is 11, and the caller's x remains 1." },
+    { text: "A compile error because x is declared twice in main", why: "Shadowing a local with let is legal in Rust anyway, and here the two x bindings do not even collide." },
+  ]}
+/>
+
+## Watch it run
+
+<HygieneScope client:visible />
+
+## The rule
+
+<Rule>
+Declarative macros have **mixed-site hygiene**: local variables and labels resolve where the macro is defined, while items (functions, types, modules) resolve where the macro is invoked. By default a macro has **textual scope** (visible only after its definition); `#[macro_export]` exports it at the crate root for **path-based scope**, and `$crate` names the defining crate from any call site.
+</Rule>
+
+## Hygiene, scoping and `$crate`
+
+Mixed-site hygiene prevents accidental local variable collisions without breaking calls to functions or types. A macro cannot silently read a caller's local `x` unless the caller passes `x` in as an argument, and a macro's own `let x = 10;` cannot hijack a caller's `x`.
+
+At the same time, items like functions and structs are looked up at the invocation site. That is convenient inside one module, yet it causes a trap as soon as you export a macro to another crate:
+
+- Textual scope is the default: a `macro_rules!` macro enters scope after its definition and stays visible until the enclosing block or module ends (including child modules declared below it). Calling it earlier in the file fails.
+- Path-based scope works like normal items. Inside one crate you can write `pub(crate) use my_macro;` inside a module to call it as `helpers::my_macro!()` from anywhere in the crate.
+- `#[macro_export]` exports a macro from your library crate and always places it at the crate root (even if you wrote `macro_rules!` inside a nested module).
+- `$crate` is a special metavariable that expands to the defining crate's path, whether the macro is invoked inside that crate or from a downstream crate. Because `$crate` always starts at the defining crate's root, include any submodule path too (such as `$crate::inner::foo()`). `$crate` does not relax privacy: every item it references must still be `pub`.
+
+## Break it
+
+Put `log_msg!` in a library crate `mylib` without `$crate::`:
+
+```rust
+// mylib/src/lib.rs
+pub fn format_tag(msg: &str) -> String {
+    format!("[mylib] {msg}")
+}
+
+#[macro_export]
+macro_rules! log_msg {
+    ($msg:expr) => {
+        format_tag($msg)
+    };
+}
+```
+
+Then invoke it from a separate binary crate `app` that depends on `mylib` but never imported `format_tag`:
+
+```rust
+// app/src/main.rs
+fn main() {
+    println!("{}", mylib::log_msg!("started"));
+}
+```
+
+Running `cargo run -p app` fails:
+
+```text
+error[E0425]: cannot find function `format_tag` in this scope
+ --> app/src/main.rs:2:20
+  |
+2 |     println!("{}", mylib::log_msg!("started"));
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^ not found in this scope
+  |
+  = note: this error originates in the macro `mylib::log_msg` (in Nightly builds, run with -Z macro-backtrace for more info)
+```
+
+Read it as: `format_tag` is a function (an item), so mixed-site hygiene looks it up at the invocation site in `app/src/main.rs`. Because `app` never imported `mylib::format_tag`, name resolution fails with `E0425`.
+
+## Change it
+
+Prefix the call inside `log_msg!` with `$crate::`:
+
+```rust
+#[macro_export]
+macro_rules! log_msg {
+    ($msg:expr) => {
+        $crate::format_tag($msg)
+    };
+}
+```
+
+Run `cargo run -p app` again. Now `app` needs no extra `use` statement, and prints:
+
+```text
+[mylib] started
+```
+
+Try removing `pub` from `fn format_tag` in `mylib/src/lib.rs` to check visibility too: `cargo run -p app` fails because `$crate` finds the item while Rust still enforces privacy from the call site:
+
+```text
+error[E0603]: function `format_tag` is private
+ --> app/src/main.rs:2:20
+  |
+2 |     println!("{}", mylib::log_msg!("started"));
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^ private function
+```
+
+## Check
+
+<Ask
+  final
+  ask="Crate alpha defines a #[macro_export] macro make_id! inside mod tools that expands to $crate::tools::format_id(). Crate beta calls alpha::make_id!() without importing tools. What must be true for beta to compile?"
+  options={[
+    { text: 'beta must add use alpha::tools::format_id; before calling make_id!()', why: '$crate::tools::format_id() is already a full path starting at alpha, so beta does not need to import it.' },
+    { text: 'format_id can remain private because $crate grants access to items inside alpha', why: 'The Rust Reference states that $crate has no effect on visibility; private helpers still trigger E0603 from another crate.' },
+    { text: "Both mod tools and fn format_id must be pub, and beta invokes alpha::make_id!() at alpha's crate root", right: true, why: "#[macro_export] places make_id! at the root of alpha, and $crate::tools::format_id() resolves only if the path is public to beta." },
+  ]}
+/>
