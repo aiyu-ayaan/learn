@@ -1,0 +1,160 @@
+---
+title: "while, break, continue"
+question: How do you repeat until something happens, and what does else on a loop mean?
+description: "Repeat code with a while loop, leave it with break, skip a round with continue, and use else on a Python loop."
+map:
+  - idea: while
+    points: ["Works out the test before every round", "Something in the block must change the test"]
+  - idea: break
+    points: ["Leaves the loop at once", "Only the nearest loop"]
+  - idea: continue
+    points: ["Skips to the next round", "The test or the next item comes next"]
+  - idea: else on a loop
+    points: ["Runs when the loop ended without `break`", "Good for \"found nothing\""]
+sources:
+  - { title: "break, continue and else on loops (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#break-and-continue-statements-and-else-clauses-on-loops" }
+  - { title: "The while statement (Python Language Reference)", url: "https://docs.python.org/3/reference/compound_stmts.html#the-while-statement" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You do not always know how many rounds you need. A countdown runs until it reaches zero. A search stops when it finds a match. `for` fits a known list. `while` fits "until this is false":
+
+```python
+n = 2
+while n > 0:
+    print(n)
+    n -= 1
+print('go')
+```
+
+## Predict
+
+<Ask
+  ask="What happens if the line n -= 1 is removed?"
+  options={[
+    { text: 'The loop runs once, then Python stops it', why: 'Python does not guard you. The test is always true, so the loop never ends.' },
+    { text: 'A SyntaxError, because a while loop must change its test', why: 'The program is valid. Python does not check that the block changes the test.' },
+    { text: 'The loop runs for ever, and prints 2 again and again', right: true, why: 'n stays 2, so n > 0 is always true. You stop such a program with Ctrl+C.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the countdown. Then choose the second version, where `break` leaves a `for` loop and the `else` block does not run.
+
+<Trace traces={traces} name="while, and break with else" choose="Change the loop" focus={1} />
+
+## The rule
+
+<Rule>
+`while test` works out the test before each round and stops when it is false. `break` leaves the loop. `continue` jumps to the next round. An `else` block on a loop runs only when the loop ended without `break`.
+</Rule>
+
+## continue
+
+`continue` ends this round, and the loop goes on with the next one:
+
+```python
+for n in [1, 2, 3, 4]:
+    if n % 2 == 0:
+        continue
+    print(n)
+```
+
+```text
+1
+3
+```
+
+## else on a loop
+
+Read `else` as "no break". The loop above searched for an odd number and found 7. If the list has no odd number, nothing calls `break`, and the `else` block runs:
+
+```python
+for n in [4, 6]:
+    if n % 2 == 1:
+        print('odd', n)
+        break
+else:
+    print('none')
+```
+
+```text
+none
+```
+
+This is the "found nothing" case without a flag variable. A `while` loop can have an `else` too, with the same meaning:
+
+```python
+n = 0
+while n < 3:
+    n += 1
+else:
+    print('done', n)
+```
+
+```text
+done 3
+```
+
+## A loop that waits for a break
+
+`while True` has a test that never fails. Only `break` ends it. Use it when the point to stop is in the middle of the block, such as after reading input:
+
+```python
+while True:
+    line = 'quit'
+    if line == 'quit':
+        break
+print('out')
+```
+
+```text
+out
+```
+
+## Break it
+
+Forget to change the test:
+
+```python
+n = 3
+while n > 0:
+    print(n)
+```
+
+```text
+3
+3
+3
+3
+...
+```
+
+The program never ends, and it prints without a stop. This is not an error, so Python raises nothing. Press Ctrl+C to stop it. We showed only the first lines. Always ask: what line makes this test false?
+
+## Change it
+
+Change `n > 0` to `n >= 0` in the countdown. It prints one more line, `0`, before `go`.
+
+## Check
+
+```python
+for n in [1, 2, 3]:
+    if n == 5:
+        break
+else:
+    print('no five')
+```
+
+<Ask
+  final
+  ask="What does this program print?"
+  options={[
+    { text: 'Nothing, because the loop did not find a five', why: 'The else block runs exactly when the loop did not break. Not finding a five is that case.' },
+    { text: 'no five', right: true, why: 'The condition n == 5 is never true, so break never runs. The loop ends normally and the else block runs.' },
+    { text: 'no five three times', why: 'The else block belongs to the whole loop. It runs once, after the last round.' },
+  ]}
+/>

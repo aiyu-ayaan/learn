@@ -1,0 +1,190 @@
+---
+title: "if, elif, else"
+question: Which of several branches runs, and how does Python know where a branch ends?
+description: "Choose code with if, elif and else in Python, see how indentation marks a block, and use a one-line choice."
+map:
+  - idea: Blocks
+    points: ["A colon opens a block", "The indented lines are the block", "Indentation is part of the syntax"]
+  - idea: Branches
+    points: ["`if`, then any number of `elif`, then `else`", "The first true test wins", "The rest are not looked at"]
+  - idea: Tests
+    points: ["Any value works as a test", "`0`, `''`, `[]` and `None` are false"]
+  - idea: One-line choice
+    points: ["`a if test else b`", "An expression, so it gives a value"]
+sources:
+  - { title: "if statements (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#if-statements" }
+  - { title: "The if statement (Python Language Reference)", url: "https://docs.python.org/3/reference/compound_stmts.html#the-if-statement" }
+  - { title: "Conditional expressions (Python Language Reference)", url: "https://docs.python.org/3/reference/expressions.html#conditional-expressions" }
+---
+
+## Problem
+
+A score of 85 must become a grade. A score from 90 up is an A, from 80 up a B, from 70 up a C, and anything lower is an F. You need code that picks one of four answers.
+
+```python
+score = 85
+if score >= 90:
+    grade = 'A'
+elif score >= 80:
+    grade = 'B'
+elif score >= 70:
+    grade = 'C'
+else:
+    grade = 'F'
+print(grade)
+```
+
+## Predict
+
+<Ask
+  ask="score = 85. Which tests does Python work out in the code above?"
+  options={[
+    { text: 'All three, then it picks the best grade', why: 'Python does not compare the answers. It stops at the first test that is true.' },
+    { text: 'score >= 90 and score >= 80, and then it stops', right: true, why: 'The first test is false, the second is true. Python runs the block of the second and skips the rest, so score >= 70 is never worked out.' },
+    { text: 'Only score >= 90, because 85 is not an A', why: 'A false test does not end the chain. Python goes on to the next elif.' },
+  ]}
+/>
+
+## Watch it run
+
+Here is the same program as a drawing. Each branch is a block. Lines marked "not looked at" are skipped.
+
+```text
+score = 85
+│
+├─ if score >= 90        false  ──┐ look at the next one
+├─ elif score >= 80      TRUE   ──┴─►  grade = 'B'
+│                                      │
+├─ elif score >= 70      not looked at │
+├─ else                  not looked at │
+│                                      │
+└──────────────────────────────────────┘
+print(grade)           runs for every score
+```
+
+The program printed `B`. A block is the lines that are indented under a line that ends with a colon. The first line that is not indented as far as the block ends the block.
+
+## The rule
+
+<Rule>
+`if`, `elif` and `else` run the block of the first true test, and no other. A block is the indented lines after a colon: the indentation is the syntax, not decoration.
+</Rule>
+
+## Order matters
+
+Because the first true test wins, the order of the tests is part of the answer. Put the narrow test after the wide one and it never runs:
+
+```python
+score = 95
+if score >= 70:
+    grade = 'C'
+elif score >= 90:
+    grade = 'A'
+print(grade)
+```
+
+```text
+C
+```
+
+95 is at least 70, so the first block runs. The test for 90 is not reached. Start with the strictest test.
+
+## Any value is a test
+
+A test does not have to be a comparison. Python asks every value whether it is true or false:
+
+```python
+for v in [0, '', [], None, 'a']:
+    if v:
+        print(repr(v), 'yes')
+    else:
+        print(repr(v), 'no')
+```
+
+```text
+0 no
+'' no
+[] no
+None no
+'a' yes
+```
+
+Zero, an empty text, an empty list and `None` are false. Almost everything else is true. Lesson `data-06` has the full list.
+
+## One line, one choice
+
+When both branches only give a value, write one expression:
+
+```python
+n = 7
+label = 'even' if n % 2 == 0 else 'odd'
+print(label)
+```
+
+```text
+odd
+```
+
+The test stands in the middle: `a if test else b` gives `a` when the test is true and `b` when it is false. Use it for a value. Use a normal `if` when a branch does more than one thing.
+
+## Break it
+
+Forget to indent the block:
+
+```python
+score = 85
+if score >= 80:
+print('pass')
+```
+
+```text
+  File "main.py", line 3
+    print('pass')
+    ^^^^^
+IndentationError: expected an indented block after 'if' statement on line 2
+```
+
+Python reads the colon, expects an indented line, and tells you which statement asked for it. Four spaces is the common choice. Do not mix tabs and spaces in one file.
+
+A name made inside an `if` is still a name of the whole function or file. If the branch does not run, the name does not exist:
+
+```python
+score = 55
+if score >= 80:
+    grade = 'B'
+print(grade)
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    print(grade)
+          ^^^^^
+NameError: name 'grade' is not defined
+```
+
+Give `grade` a value before the `if`, or finish the chain with an `else`.
+
+## Change it
+
+Change `score` to 90, then 70, then 69. You get `A`, `C` and `F`. Then remove the `else` branch and the 69 case: no name is made, and the last line fails as above.
+
+## Check
+
+```python
+x = 5
+if x > 3:
+    print('big')
+elif x > 1:
+    print('medium')
+```
+
+<Ask
+  final
+  ask="What does this program print?"
+  options={[
+    { text: "big, then medium", why: 'Only one block of an if / elif chain runs. After the first true test the rest are skipped.' },
+    { text: "medium", why: 'x > 1 is true, but the chain has already ended at x > 3, which comes first.' },
+    { text: "big", right: true, why: 'The first test, x > 3, is true, so its block runs. The elif is not looked at, even though it is also true.' },
+  ]}
+/>

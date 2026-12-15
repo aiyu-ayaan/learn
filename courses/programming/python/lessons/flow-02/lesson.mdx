@@ -1,0 +1,160 @@
+---
+title: "for and range"
+question: How do you do something with every item, and what is range?
+description: "Loop over lists, texts and dicts with for, count with range, and pair items with enumerate and zip in Python."
+map:
+  - idea: for
+    points: ["Takes items one at a time", "Each item gets the name in turn", "Works on any iterable"]
+  - idea: range
+    points: ["`range(stop)`, `range(start, stop, step)`", "Stop is not included", "Makes numbers one at a time"]
+  - idea: enumerate
+    points: ["Gives `(index, item)` pairs", "`start=1` changes the first number"]
+  - idea: zip
+    points: ["Walks two sequences together", "Stops at the shorter one"]
+sources:
+  - { title: "for statements (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#for-statements" }
+  - { title: "The range() function (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#the-range-function" }
+  - { title: "enumerate (Built-in Functions)", url: "https://docs.python.org/3/library/functions.html#enumerate" }
+  - { title: "zip (Built-in Functions)", url: "https://docs.python.org/3/library/functions.html#zip" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You have a list of prices and want their total. You also want to print a list of names with their numbers. You do not want to write `nums[0]`, `nums[1]` and so on.
+
+```python
+nums = [3, 5]
+total = 0
+for n in nums:
+    total += n
+print(total)
+```
+
+A `for` loop takes the items of something one at a time, and gives each one the name you chose.
+
+## Predict
+
+<Ask
+  ask="After the loop ends, what is n?"
+  options={[
+    { text: 'It does not exist: the name lives only inside the loop', why: 'A loop has no scope of its own in Python. The name stays after the loop.' },
+    { text: '5, the last item', right: true, why: 'n is an ordinary name. The loop ties it to each item in turn, and the last tie stays. (If the list had been empty, n would not exist at all.)' },
+    { text: '8, the total', why: 'n is the item, not the sum. The sum is in total.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the first program. Then choose the second one and watch `i` and `who` change together.
+
+<Trace traces={traces} name="Two loops" choose="Change the loop" focus={2} />
+
+## The rule
+
+<Rule>
+`for name in thing` runs its block once for every item of `thing`, tying `name` to the item each time. `thing` can be a list, a text, a dict, a `range` or anything else you can loop over.
+</Rule>
+
+## Anything you can loop over
+
+A text gives its letters. A dict gives its keys:
+
+```python
+for ch in 'hi':
+    print(ch)
+for key in {'a': 1, 'b': 2}:
+    print(key)
+for i, ch in enumerate('hi', start=1):
+    print(i, ch)
+```
+
+```text
+h
+i
+a
+b
+1 h
+2 i
+```
+
+## range counts
+
+When you need numbers and not items, use `range`. It gives numbers from the start up to, but not including, the stop:
+
+```python
+print(list(range(3)))
+print(list(range(2, 10, 3)))
+print(list(range(3, 0, -1)))
+print(list(range(0)))
+r = range(1_000_000)
+print(r, len(r))
+```
+
+```text
+[0, 1, 2]
+[2, 5, 8]
+[3, 2, 1]
+[]
+range(0, 1000000) 1000000
+```
+
+A `range` of a million numbers prints as three numbers, because it does not make a list. It works out each number when the loop asks for it. We wrapped it in `list` only to show the numbers.
+
+## enumerate and zip
+
+To go through a list and know the position, do not count by hand with `range(len(names))`. `enumerate` gives the pairs. To walk two sequences together, use `zip`:
+
+```python
+names = ['ada', 'bob', 'cy']
+ages = [36, 41]
+for who, age in zip(names, ages):
+    print(who, age)
+```
+
+```text
+ada 36
+bob 41
+```
+
+`zip` stops at the shorter sequence, so `'cy'` is dropped without a message. If that could hide a bug, call `zip(names, ages, strict=True)`: it raises a `ValueError` when the lengths differ.
+
+## Break it
+
+A number is not something you can loop over:
+
+```python
+for i in 5:
+    print(i)
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 1, in <module>
+    for i in 5:
+             ^
+TypeError: 'int' object is not iterable
+```
+
+**Iterable** means "can give its items one at a time". If you meant five rounds, write `for i in range(5)`.
+
+## Change it
+
+Change `zip(names, ages)` to `zip(names, ages, strict=True)` and run it. The two pairs print, then Python raises a `ValueError` because `names` has one more item than `ages`.
+
+## Check
+
+```python
+for i in range(1, 4):
+    print(i)
+```
+
+<Ask
+  final
+  ask="What does this program print?"
+  options={[
+    { text: '1 2 3 4, each on its own line', why: 'The stop number is not included. range(1, 4) stops before 4.' },
+    { text: '0 1 2 3, each on its own line', why: 'range(1, 4) starts at 1. It would start at 0 only with one argument.' },
+    { text: '1 2 3, each on its own line', right: true, why: 'range(1, 4) starts at 1 and stops before 4, like a slice.' },
+  ]}
+/>

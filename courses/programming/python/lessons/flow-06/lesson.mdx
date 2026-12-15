@@ -1,0 +1,136 @@
+---
+title: Changing a list while looping
+question: Why did the loop skip an item when you removed one?
+description: "See why removing items from a Python list inside a for loop skips some, and three safe ways to do it."
+map:
+  - idea: The hidden counter
+    points: ["A list loop keeps an index", "It moves forward by one each round"]
+  - idea: Why items are skipped
+    points: ["`remove` shifts the items left", "The next item moves behind the index"]
+  - idea: Safe ways
+    points: ["Loop over `nums.copy()`", "Build a new list with a comprehension", "Assign into `nums[:]`"]
+  - idea: Dicts
+    points: ["Changing the size while looping is a `RuntimeError`"]
+sources:
+  - { title: "for statements (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#for-statements" }
+  - { title: "The for statement (Python Language Reference)", url: "https://docs.python.org/3/reference/compound_stmts.html#the-for-statement" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You have a list with two 2s in it and you want them gone. You loop and remove each 2:
+
+```python
+nums = [1, 2, 2, 3]
+for n in nums:
+    if n == 2:
+        nums.remove(n)
+print(nums)
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: '[1, 3]', why: 'That is what you wanted. The loop does not do it, as you will see.' },
+    { text: '[1, 2, 3]', right: true, why: 'One 2 is removed. Then the other one slides into the place the loop has already passed, and it is skipped.' },
+    { text: 'An error, because the list changes while Python reads it', why: 'For a list, Python raises nothing. (A dict does raise an error. See Break it.)' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the first version and watch `index`. Then choose the second version, which loops over a copy.
+
+<Trace traces={traces} name="Remove while looping" choose="Change the loop" focus={0} />
+
+## The rule
+
+<Rule>
+A `for` loop over a list walks an index from 0 up. If you add or remove items before that index, the items move and the loop skips or repeats some. Loop over a copy, or build a new list.
+</Rule>
+
+## Three safe ways
+
+Loop over a copy, and change the original:
+
+```python
+nums = [1, 2, 2, 3]
+for n in nums.copy():
+    if n == 2:
+        nums.remove(n)
+print(nums)
+```
+
+```text
+[1, 3]
+```
+
+Or build a new list of what you want to keep. This is the shortest, and usually the clearest:
+
+```python
+nums = [1, 2, 2, 3]
+nums = [n for n in nums if n != 2]
+print(nums)
+```
+
+```text
+[1, 3]
+```
+
+The second one gives the name `nums` to a new list. If other names must see the change, assign into the whole list: `nums[:] = [n for n in nums if n != 2]`. That keeps the same list object (lesson `name-02`).
+
+## Break it
+
+A dict does not let you change its size while you loop over it:
+
+```python
+d = {'a': 1, 'b': 2}
+for k in d:
+    del d[k]
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 3, in <module>
+    for k in d:
+             ^
+RuntimeError: dictionary changed size during iteration
+```
+
+A list gives no such warning: it silently skips. Loop over `list(d)` or build a new dict.
+
+## Change it
+
+Change `nums.remove(n)` in the copy version to `print('removed', n, nums)` and look at what each round sees. Or try the first version with `[2, 1, 3]`: no two 2s are next to each other, so nothing is skipped, and the result is `[1, 3]`. A bug that shows only for some data is the hardest to find.
+
+## Check
+
+Three ways to remove every even number from `nums`:
+
+```python
+# A
+for n in nums:
+    if n % 2 == 0:
+        nums.remove(n)
+
+# B
+for i in range(len(nums)):
+    if nums[i] % 2 == 0:
+        nums.pop(i)
+
+# C
+nums = [n for n in nums if n % 2 != 0]
+```
+
+<Ask
+  final
+  ask="Which one works for any list of numbers?"
+  options={[
+    { text: 'A', why: 'Two even numbers side by side: the second one slides into the place the loop has passed, and stays.' },
+    { text: 'B', why: 'range(len(nums)) is worked out once, with the old length. After a pop, the loop reaches an index that no longer exists (IndexError), and it skips items as well.' },
+    { text: 'C', right: true, why: 'It never changes the list that it reads. It makes a new list of the odd numbers.' },
+  ]}
+/>

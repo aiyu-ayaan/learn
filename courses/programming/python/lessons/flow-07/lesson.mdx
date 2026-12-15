@@ -1,0 +1,190 @@
+---
+title: "Project: receipt totals"
+question: Can you turn lines of text into a tidy receipt with a total?
+description: "Build a Python receipt printer: split lines, convert to numbers, loop, skip bad lines, format columns."
+map:
+  - idea: Parse
+    points: ["`split()` cuts a line into words", "`int` and `Decimal` turn words into numbers"]
+  - idea: Loop and total
+    points: ["`for line in text.splitlines()`", "`total += cost`"]
+  - idea: Bad lines
+    points: ["Test first, then `continue`", "`isdigit()` for a whole number"]
+  - idea: Format
+    points: ["`{name:<10}` left, `{cost:>7.2f}` right", "Money in `Decimal`"]
+sources:
+  - { title: "str.split (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#str.split" }
+  - { title: "Format Specification Mini-Language", url: "https://docs.python.org/3/library/string.html#format-specification-mini-language" }
+  - { title: "decimal (Python Standard Library)", url: "https://docs.python.org/3/library/decimal.html" }
+---
+
+## Problem
+
+A shop writes each sale as one line: a name, a number, and a price. You must read the lines, skip the lines that are wrong, and print a receipt with a total.
+
+```text
+coffee 2 3.50
+bagel 1 2.25
+tea x 1.80
+cake 1
+milk 1 1.20
+```
+
+The receipt you want:
+
+```text
+coffee      2 x   3.50 =    7.00
+bagel       1 x   2.25 =    2.25
+skipped: tea x 1.80
+skipped: cake 1
+milk        1 x   1.20 =    1.20
+--------------------------------
+total                      10.45
+```
+
+You use `split`, a `for` loop, `continue`, and f-strings. Money is kept in `Decimal`, because floats cannot hold 0.1 exactly (lesson `data-02`).
+
+## Step 1: one line
+
+`split()` with no argument cuts a line at every run of spaces. Give the three parts names. They are all texts, so turn the number and the price into numbers:
+
+```python
+from decimal import Decimal
+
+line = 'coffee 2 3.50'
+name, qty, price = line.split()
+print(name, qty, price)
+cost = int(qty) * Decimal(price)
+print(cost)
+```
+
+```text
+coffee 2 3.50
+7.00
+```
+
+Write the price as a text: `Decimal('3.50')` keeps both decimals, and `Decimal(3.50)` would start from a float. Forget `int` and you get a different error:
+
+```text
+TypeError: can't multiply sequence by non-int of type 'decimal.Decimal'
+```
+
+A text times a number repeats the text. Python cannot do that with a `Decimal`.
+
+## Step 2: loop and total
+
+Keep the receipt in one text. `splitlines()` gives the lines, and `total` collects the costs:
+
+```python
+from decimal import Decimal
+
+RECEIPT = """\
+coffee 2 3.50
+bagel 1 2.25
+milk 1 1.20
+"""
+
+total = Decimal('0')
+for line in RECEIPT.splitlines():
+    name, qty, price = line.split()
+    total += int(qty) * Decimal(price)
+print(total)
+```
+
+```text
+10.45
+```
+
+The backslash after the opening quotes stops the text from starting with an empty line.
+
+## Step 3: skip bad lines
+
+Add the two bad lines, `tea x 1.80` and `cake 1`, to the text. The first one stops the program:
+
+```text
+ValueError: invalid literal for int() with base 10: 'x'
+```
+
+`'x'` is not a number. And if that line were fixed, `cake 1` would fail on the unpacking line:
+
+```text
+ValueError: not enough values to unpack (expected 3, got 2)
+```
+
+Test before you unpack. A line is good when it has three parts and the second is made of digits. If not, say so and `continue`:
+
+```python
+for line in RECEIPT.splitlines():
+    parts = line.split()
+    if len(parts) != 3 or not parts[1].isdigit():
+        print('skipped:', line)
+        continue
+    name, qty, price = parts
+    total += int(qty) * Decimal(price)
+```
+
+```text
+skipped: tea x 1.80
+skipped: cake 1
+10.45
+```
+
+`isdigit()` is false for `'x'`, for `''` and for `'-1'`. That is good here: a quantity is a whole number from 0 up. The `or` stops at the first true part, so `parts[1]` is only read when there are three parts (lesson `data-06`). The price is not tested: a price like `abc` would still fail. Try it, and decide what the program should do.
+
+## Step 4: format the receipt
+
+A format such as `{name:<10}` fills a field of 10 characters with the text on the left. `{qty:>3}` puts it on the right. `{cost:>7.2f}` is 7 wide, right, with two decimals. The whole program:
+
+```python
+from decimal import Decimal
+
+RECEIPT = """\
+coffee 2 3.50
+bagel 1 2.25
+tea x 1.80
+cake 1
+milk 1 1.20
+"""
+
+total = Decimal('0')
+for line in RECEIPT.splitlines():
+    parts = line.split()
+    if len(parts) != 3 or not parts[1].isdigit():
+        print('skipped:', line)
+        continue
+    name, qty, price = parts
+    cost = int(qty) * Decimal(price)
+    total += cost
+    print(f'{name:<10}{qty:>3} x {price:>6} = {cost:>7.2f}')
+print('-' * 32)
+print(f'{"total":<10}{total:>22.2f}')
+```
+
+```text
+coffee      2 x   3.50 =    7.00
+bagel       1 x   2.25 =    2.25
+skipped: tea x 1.80
+skipped: cake 1
+milk        1 x   1.20 =    1.20
+--------------------------------
+total                      10.45
+```
+
+A line is 32 characters wide: 10 + 3 + 3 + 6 + 3 + 7. That is why the rule has 32 dashes and the total has a field of 10 + 22.
+
+## Go further
+
+- Count the good lines and the skipped lines, and print both at the end.
+- Read the lines from a file with `open('receipt.txt')` and `for line in file`.
+- Skip a price that is not a number. You will need `try` and `except` for that: they come later in the course.
+
+## Check
+
+<Ask
+  final
+  ask="In step 3, why does the program test len(parts) != 3 before parts[1].isdigit()?"
+  options={[
+    { text: 'To make the program faster', why: 'The saving is tiny. The reason is correctness.' },
+    { text: 'Because isdigit needs three parts to work', why: 'isdigit works on any text. It does not know about the other parts.' },
+    { text: 'Because or stops at a true test, so parts[1] is not read for a line with one word', right: true, why: 'For a line with one word, parts has one item and parts[1] would raise an IndexError. When the length test is true, or does not look at the second test.' },
+  ]}
+/>

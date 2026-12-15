@@ -1,0 +1,138 @@
+---
+title: "match and patterns"
+question: How do you choose by the shape of a value, not only by its size?
+description: "Use Python match and case to test literals, sequences, dicts and classes, name the parts, and add guards."
+map:
+  - idea: Literals
+    points: ["`case 'go':`", "`|` joins choices", "`_` matches anything"]
+  - idea: Shapes
+    points: ["`[x, y]`, `[first, *rest]`", "`{'kind': k}`", "`Point(x=0, y=y)`"]
+  - idea: Names in a pattern
+    points: ["A plain name captures the value", "A dotted name compares with it"]
+  - idea: Guards
+    points: ["`case pattern if test:`", "Both must hold"]
+sources:
+  - { title: "match statements (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#match-statements" }
+  - { title: "The match statement (Python Language Reference)", url: "https://docs.python.org/3/reference/compound_stmts.html#the-match-statement" }
+  - { title: "PEP 636: Structural pattern matching tutorial", url: "https://peps.python.org/pep-0636/" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A command comes in as a text, a pair, or an object. A long `if` chain with `isinstance` and `len` checks is hard to read. `match` states the shapes you accept, and gives names to their parts in the same line.
+
+```python
+def reply(cmd):
+    match cmd:
+        case 'go':
+            return 'going'
+        case 'stop' | 'halt':
+            return 'stopping'
+        case _:
+            return 'unknown'
+```
+
+## Predict
+
+```python
+def shape(p):
+    match p:
+        case [x, y]:
+            return 'two'
+        case [first, *rest]:
+            return f'{first} and {len(rest)} more'
+```
+
+<Ask
+  ask="What does shape(['a', 'b', 'c']) return?"
+  options={[
+    { text: "'two'", why: 'The pattern [x, y] needs exactly two items. This list has three.' },
+    { text: "'a and 2 more'", right: true, why: 'The first pattern fails on length. The second takes a as first and puts the other two in rest.' },
+    { text: 'None, because no case matches', why: '[first, *rest] matches any sequence with at least one item.' },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14. Choose one and read the result.
+
+<Cases client:visible cases={cases} label="Choose a match." result="Output" />
+
+## The rule
+
+<Rule>
+`match` compares a value with each `case` pattern from the top, and runs the first that fits. A pattern checks the shape, and a plain name in it captures that part of the value.
+</Rule>
+
+## Plain names capture
+
+This is the main trap. In a pattern, a name alone is not a value to compare with. It is a new name that takes whatever is there. So a constant must be written with a dot (`Color.RED`), or the code must use a literal. A capture matches everything, so a case after it can never run:
+
+```python
+def f(c):
+    match c:
+        case x:
+            return 'matched ' + str(x)
+        case 'a':
+            return 'never'
+```
+
+## Break it
+
+Run the code above:
+
+```text
+  File "main.py", line 3
+    case x:
+         ^
+SyntaxError: name capture 'x' makes remaining patterns unreachable
+```
+
+Python refuses the code, because `case 'a'` could never be reached. Use `_` as the last case, and give a different shape to each earlier case.
+
+## Change it
+
+Put a case that is more specific before a general one, and see that the order decides:
+
+```python
+def shape(p):
+    match p:
+        case []:
+            return 'empty'
+        case [1, *rest]:
+            return f'starts with 1, rest {rest}'
+        case [x, y]:
+            return f'two: {x} {y}'
+print(shape([1, 2]), '|', shape([5, 6]))
+```
+
+```text
+starts with 1, rest [2] | two: 5 6
+```
+
+`[1, 2]` fits two patterns. The first one in the file wins. Swap the last two cases and `[1, 2]` gives `two: 1 2`.
+
+## Check
+
+```python
+def f(v):
+    match v:
+        case 0:
+            return 'zero'
+        case int() if v > 0:
+            return 'positive'
+        case int():
+            return 'negative'
+```
+
+<Ask
+  final
+  ask="What does f(-3) return?"
+  options={[
+    { text: "'zero'", why: 'The pattern 0 matches only a value equal to 0.' },
+    { text: "'positive'", why: 'int() matches, but the guard v > 0 is false for -3, so Python goes on.' },
+    { text: "'negative'", right: true, why: 'The first case does not match. The second pattern fits, but its guard is false. The third matches any int.' },
+  ]}
+/>
