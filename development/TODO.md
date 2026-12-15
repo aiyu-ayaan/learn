@@ -1,6 +1,6 @@
 # TODO
 
-Status on 2026-12-15: development is paused. 145 of 803 lessons are written. See [docs/07-status.md](docs/07-status.md) for what was checked and how to go on. Documents: [docs/README.md](docs/README.md).
+Status on 2026-12-15: development is paused. 226 of 803 lessons are written. See [docs/07-status.md](docs/07-status.md) for what was checked and how to go on. Documents: [docs/README.md](docs/README.md).
 
 ## Decisions needed from you
 
@@ -99,12 +99,12 @@ Phase 4 can start any time after phase 2.
 
 Each has a full outline, a cover and a complete section 1.
 
-- [ ] Python (112 lessons): section 1 (`name-01` to `name-10`) written
-- [ ] JavaScript (110): section 1 (`val-01` to `val-08`) written
-- [ ] Go (107): section 1 (`bas-01` to `bas-11`) and `mem-07` written
-- [ ] C++ (113): section 1 (`bas-01` to `bas-12`) and `cls-04` written
-- [ ] Java (121): section 1 (`bas-01` to `bas-11`) and `ref-02` written
-- [ ] Check C++ `bas-04` to `bas-12` and Java `bas-04` to `bas-11` in a browser at 390 and 1440 pixels
+- [ ] Python (112 lessons): sections 1 to 4 written (33)
+- [ ] JavaScript (110): sections 1 to 3 written (23)
+- [ ] Go (107): sections 1 and 2 written (24)
+- [ ] C++ (113): sections 1 and 2, and `cls-04` written (24)
+- [ ] Java (121): sections 1 to 3 written (32)
+- [x] Check C++ `bas-04` to `bas-12` and Java `bas-04` to `bas-11` in a browser at 390 and 1440 pixels
 - [ ] Compare each outline with its official documentation, as was done for Rust in [docs/05-coverage.md](docs/05-coverage.md)
 
 ## Phase 4: Accounts

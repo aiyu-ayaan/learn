@@ -7,14 +7,14 @@ Development was paused on 2026-12-15. This page says what exists, what was check
 | Course | Written | Planned | Complete | Level target (37.5%) |
 | --- | --- | --- | --- | --- |
 | Rust | 90 | 240 | sections 0 to 6 | reached |
-| Python | 10 | 112 | section 1 | 42 |
-| JavaScript | 8 | 110 | section 1 | 41 |
-| Go | 12 | 107 | section 1, and `mem-07` | 40 |
-| C++ | 13 | 113 | section 1, and `cls-04` | 42 |
-| Java | 12 | 121 | section 1, and `ref-02` | 45 |
-| **All** | **145** | **803** | | |
+| Python | 33 | 112 | sections 1 to 4 | 42 |
+| JavaScript | 23 | 110 | sections 1 to 3 | 41 |
+| Go | 24 | 107 | sections 1 and 2 | 40 |
+| C++ | 24 | 113 | sections 1 and 2, and `cls-04` | 42 |
+| Java | 32 | 121 | sections 1 to 3 | 45 |
+| **All** | **226** | **803** | | |
 
-The goal before the pause was to bring the other five courses to the same share as Rust. That needs about 155 more lessons. Sections 7 to 19 of Rust are another 150.
+The goal is to bring the other five courses to the same share as Rust. On 2026-12-15, 81 lessons were added toward it; 74 are still missing: Python 9, JavaScript 18, Go 16, C++ 18, Java 13. The lists are in issues #17 to #21. Sections 7 to 19 of Rust are another 150.
 
 Section 0 of the other five courses is not written. For Java and C++ it needs newer tools than this computer has: Java 25 for `IO.println`, GCC 14 for `std::println`.
 
@@ -33,10 +33,17 @@ On 2026-12-15, with Python 3.14.6, Node 26.9.0, Go 1.22.2, g++ 13.3.0, Java 21 a
 
 The Chrome check loads a page, presses every button, steps through the traces, gives every answer, and looks for sideways scroll, script errors and a completed lesson.
 
+## The lessons added on 2026-12-15
+
+81 lessons: Python `data-01` to `data-07`, `flow-01` to `flow-07`, `coll-01` to `coll-09`; JavaScript `type-01` to `type-09`, `flow-01` to `flow-06`; Go `mem-01` to `mem-13`; C++ `mem-01` to `mem-11`; Java `ref-01` to `ref-11`, `cls-01` to `cls-10`.
+
+Writer agents wrote them from the create-course skill and ran every program. A reviewer then re-ran the `cases.ts` results of the Python and JavaScript lessons, re-ran a sample of the Go, C++ and Java programs, and replaced the writers' file names in errors with `main.py`, `Main.java` and `main.cpp` after running the programs under those names. The Chrome check ran on all 81, and on C++ `bas-04` to `bas-12` and Java `bas-04` to `bas-11`: 196 page checks at 390 and 1440 pixels, no fault. Clips (visual code C) were left out.
+
+New simulators in lesson folders: Python `coll-01/ListGrow`, `coll-04/DictSlots`; Go `mem-06/Growth`, `mem-10/Buffer`, `mem-13/Ring`. `DictSlots` and `Ring` were looked at by eye.
+
 ## What was not checked
 
-- **C++ `bas-04` to `bas-12` and Java `bas-04` to `bas-11` were not opened in a browser.** The run was stopped. They build, and their traces are verified.
-- Nobody has looked at the new drawings by eye: `Pairs`, `Reach`, `Floats`, `Units`, and the C++ and Java simulators `Deduce`, `Flags`, `Cast` and `Circuit`. The automatic check does not judge their look.
+- Nobody has looked at these drawings by eye: `ListGrow`, `Growth`, `Buffer`, `Pairs`, `Reach`, `Floats`, `Units`, and the C++ and Java simulators `Deduce`, `Flags`, `Cast` and `Circuit`. The automatic check does not judge their look.
 - The older Rust lessons were not all rerun after the last changes to `global.css` (long inline code now wraps).
 - No learner has tested a lesson yet.
 - The other five outlines were not compared with their official documentation, as was done for Rust in [05-coverage.md](05-coverage.md).
@@ -71,5 +78,5 @@ A trace that shows a function call needs the whole program as its source. `tools
 
 1. Check the C++ and Java lessons named above in a browser at both widths: `pnpm build`, then `pnpm exec astro preview`.
 2. Push `master` when you want it on GitHub. Local `master` is ahead of `origin/master`. Then close issues #13 to #16 as their checks are complete.
-3. Write section 2 of each of the five courses, then 3, 4 and 5, until they reach the target. The rows are in each `outline.md`. Follow the [create-course skill](../../.claude/skills/create-course/SKILL.md).
+3. Write the lessons still listed in issues #17 to #21, until each course reaches the target. The rows are in each `outline.md`. Follow the [create-course skill](../../.claude/skills/create-course/SKILL.md).
 4. Open decisions and later phases are in [TODO.md](../TODO.md).
