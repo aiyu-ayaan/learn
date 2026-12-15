@@ -1,0 +1,115 @@
+---
+title: Elision
+question: first_word returns a &str without any 'a. Why is that allowed?
+description: "Rust lifetime elision: the three rules that fill in lifetimes for you, and the signatures where you must still write them."
+map:
+  - idea: Elision
+    points: ["The compiler fills in common lifetimes", "From three fixed rules"]
+  - idea: "Rule 1"
+    points: ["Each input reference gets its own lifetime"]
+  - idea: "Rule 2"
+    points: ["Exactly one input lifetime: the output gets it"]
+  - idea: "Rule 3"
+    points: ["`&self` or `&mut self`: the output gets that one"]
+  - idea: Otherwise
+    points: ["Write them yourself", "Error `E0106`"]
+sources:
+  - { title: "Lifetime elision (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html#lifetime-elision" }
+  - { title: "Lifetime elision (The Rust Reference)", url: "https://doc.rust-lang.org/reference/lifetime-elision.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In section 3 you wrote functions like this, with no lifetimes at all:
+
+```rust
+fn first_word(text: &str) -> &str {
+    text.split(' ').next().unwrap_or("")
+}
+```
+
+The result borrows from `text`. In the last lesson, `longer` needed `'a` for the same kind of signature. Why is `first_word` fine?
+
+## Predict
+
+<Ask
+  ask="Which signature compiles without written lifetimes?"
+  code
+  options={[
+    { text: 'fn longer(a: &str, b: &str) -> &str', why: 'Two input references, and no self. The compiler cannot know which one the result borrows from.' },
+    { text: 'fn get(list: &[String], i: usize) -> &String', right: true, why: 'There is one input reference, list. The result can only borrow from it, so rule 2 fills it in.' },
+    { text: 'fn make() -> &str', why: 'There is no input to borrow from at all. No rule can give the output a lifetime.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a signature, and see the rules fill it in." result="Result" />
+
+## The rule
+
+<Rule>
+**Elision** fills in lifetimes by three rules. If the output still has none, you must write it.
+</Rule>
+
+## The three rules
+
+The compiler goes through them in order:
+
+1. Each reference in the inputs gets its own lifetime: `'a`, `'b`, and so on.
+2. If there is exactly one input lifetime, every output reference gets it.
+3. If one of the inputs is `&self` or `&mut self`, every output reference gets the lifetime of `self`.
+
+The rules do not look at the body. They are a short way of writing the common cases, chosen because they are what most functions mean. When a rule guesses wrong, the body does not match the signature, and the compiler reports that.
+
+## Break it
+
+Rule 3 assumes a method returns a part of `self`. Return the other argument instead:
+
+```rust
+impl Book {
+    fn label(&self, prefix: &str) -> &str {
+        prefix
+    }
+}
+```
+
+```text
+error: lifetime may not live long enough
+ --> main.rs:4:9
+  |
+3 |     fn label(&self, prefix: &str) -> &str {
+  |              -              - let's call the lifetime of this reference `'1`
+  |              |
+  |              let's call the lifetime of this reference `'2`
+4 |         prefix
+  |         ^^^^^^ method was supposed to return data with lifetime `'2` but it is returning data with lifetime `'1`
+```
+
+The compiler names the hidden lifetimes `'1` and `'2` to talk about them. By rule 3, the output got `'2`, the one of `self`. The body returns `prefix`, which has `'1`.
+
+## Change it
+
+Follow the help, and write the lifetimes that rule 3 got wrong:
+
+```rust
+fn label<'a>(&self, prefix: &'a str) -> &'a str {
+    prefix
+}
+```
+
+Now the output is tied to `prefix`, and it compiles. Write lifetimes only where the rules do not say what you mean.
+
+## Check
+
+<Ask
+  final
+  ask="fn trim_all(&self, extra: &str) -> &str. Which lifetime does the output get by elision?"
+  options={[
+    { text: "The lifetime of extra", why: 'Rule 2 needs exactly one input lifetime. There are two here, so rule 3 decides.' },
+    { text: 'None; it does not compile without annotations', why: 'Rule 3 applies, because there is &self. The output gets a lifetime.' },
+    { text: 'The lifetime of self', right: true, why: 'Rule 3: with &self among the inputs, every output reference gets the lifetime of self.' },
+  ]}
+/>

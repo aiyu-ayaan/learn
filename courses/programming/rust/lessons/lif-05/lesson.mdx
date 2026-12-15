@@ -1,0 +1,97 @@
+---
+title: "'static"
+question: "Does 'static mean a value lives forever?"
+description: "What 'static means in Rust: a &'static reference valid for the whole program, and the T: 'static bound for types that own their data."
+map:
+  - idea: "`&'static T`"
+    points: ["Valid until the program ends", "Literals, `static` items"]
+  - idea: "`T: 'static`"
+    points: ["`T` holds no borrow that could end", "`String`, `i32`, `Vec<u8>` meet it"]
+  - idea: Not the same
+    points: ["An owned value meets `T: 'static`", "And is still dropped as usual"]
+  - idea: "The help suggests `'static`"
+    points: ["Usually the wrong fix", "Own the value instead"]
+sources:
+  - { title: "The static lifetime (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html#the-static-lifetime" }
+  - { title: "Static items (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/static-items.html" }
+  - { title: "Trait and lifetime bounds (The Rust Reference)", url: "https://doc.rust-lang.org/reference/trait-bounds.html#lifetime-bounds" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`'static` shows up in two places that look alike and mean different things:
+
+```rust
+let s: &'static str = "a literal";
+
+fn keep<T: Debug + 'static>(value: T) -> Box<dyn Debug> { /* ... */ }
+```
+
+The first is a reference type. The second is a bound on a type parameter, and you will meet it often: `std::thread::spawn` has it, and so does `Box<dyn Error>` by default. Mixing up the two leads to wrong fixes.
+
+## Predict
+
+<Ask
+  ask={"keep has the bound T: 'static. Can you call keep(String::from(\"x\"))?"}
+  options={[
+    { text: 'No: a String is freed when it is dropped, so it does not live forever', why: "That is the common mix-up. As a bound, 'static does not ask how long a value lives. It asks whether it holds a borrow that could end." },
+    { text: "Yes: a String owns its letters and borrows nothing", right: true, why: "T: 'static means T contains no reference shorter than 'static. A String has none, so it meets the bound, and keep may hold it as long as it likes." },
+    { text: 'Only if the String is a literal', why: 'String::from copies the literal into a new String on the heap. What matters is that the String owns its data.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a use of 'static." result="Result" />
+
+## The rule
+
+<Rule>
+`&'static T` is a reference valid until the program ends. `T: 'static` says only that `T` holds no borrow that could end before then.
+</Rule>
+
+## Two meanings
+
+**`&'static T`**: the data behind the reference stays at its address for the rest of the run. String literals and `static` items are like that, because they are part of the program file. `Box::leak` can make one at run time by never freeing a value, which is rarely what you want.
+
+**`T: 'static`**: whoever holds a `T` may keep it as long as they like, because nothing inside it can become invalid. That is true of every type that owns its data: `String`, `Vec<u8>`, `i32`, and `&'static str` too. A function asks for it when it stores the value somewhere with no end in sight: in a new thread, a global list, a `Box<dyn Trait>` kept for later.
+
+A value that meets `T: 'static` is still dropped as usual. `keep(String::from("owned text"))` moves the `String` into a box, and the box frees it when it is dropped.
+
+## Break it
+
+Choose "T: 'static, borrowed" under [Watch it run](#watch-it-run). The full error:
+
+```text
+error[E0597]: `name` does not live long enough
+ --> main.rs:7:21
+  |
+6 |     let name = String::from("local");
+  |         ---- binding `name` declared here
+7 |     let kept = keep(&name);
+  |                -----^^^^^-
+  |                |    |
+  |                |    borrowed value does not live long enough
+  |                argument requires that `name` is borrowed for `'static`
+```
+
+"Borrowed for `'static`" comes from the bound: `T` is `&String` here, a borrow of a local.
+
+## Change it
+
+Pass the value instead of a reference: `keep(name)`, or `keep(name.clone())` if you need `name` afterwards. Both meet the bound. When the compiler suggests adding `'static` to a reference in your own code, think twice: the usual fix is to own the value, not to make the borrow last forever.
+
+## Check
+
+<Ask
+  final
+  ask={"Which of these types meets the bound T: 'static?"}
+  code
+  options={[
+    { text: "Vec<String>", right: true, why: "A Vec<String> owns its Strings, and each String owns its letters. Nothing inside it is borrowed." },
+    { text: "&'a str, where 'a is a borrow of a local", why: 'It holds a borrow that ends when the local is dropped.' },
+    { text: "Highlight<'a>, from the last lesson, borrowing a local text", why: "It holds a &'a str into the local text, which could end." },
+  ]}
+/>

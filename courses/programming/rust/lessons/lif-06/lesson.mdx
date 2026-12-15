@@ -1,0 +1,113 @@
+---
+title: Lifetime bounds
+question: A generic T goes into a Box<dyn Debug>. Why does the compiler say T may not live long enough?
+description: "Rust lifetime bounds: T: 'a, the default lifetime of trait objects like Box<dyn Trait>, and the bounds the compiler implies."
+map:
+  - idea: "`T: 'a`"
+    points: ["Every borrow inside `T` lasts at least `'a`"]
+  - idea: Trait objects have a lifetime
+    points: ["`Box<dyn Debug>` is `+ 'static`", "`&'a dyn Debug` is `+ 'a`"]
+  - idea: Choose it yourself
+    points: ["`Box<dyn Debug + 'a>`", "Then the box may borrow"]
+  - idea: Implied bounds
+    points: ["`&'a T` implies `T: 'a`", "No need to write it"]
+sources:
+  - { title: "Lifetime bounds (The Rust Reference)", url: "https://doc.rust-lang.org/reference/trait-bounds.html#lifetime-bounds" }
+  - { title: "Default trait object lifetime bounds (The Rust Reference)", url: "https://doc.rust-lang.org/reference/lifetime-elision.html#default-trait-object-lifetimes" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+This function puts any printable value into a box:
+
+```rust
+fn boxed<T: Debug>(value: T) -> Box<dyn Debug> {
+    Box::new(value)
+}
+```
+
+```text
+error[E0310]: the parameter type `T` may not live long enough
+ --> main.rs:3:5
+  |
+2 | fn boxed<T: Debug>(value: T) -> Box<dyn Debug> {
+  |                                     --------- this `dyn Trait` has an implicit `'static` lifetime bound
+3 |     Box::new(value)
+  |     ^^^^^^^^^^^^^^^
+  |     |
+  |     the parameter type `T` must be valid for the static lifetime...
+```
+
+Nothing in the code mentions `'static`. The label says where it came from: `dyn Debug` has a lifetime that you did not write.
+
+## Predict
+
+<Ask
+  ask="What does Box<dyn Debug> mean, written out in full?"
+  options={[
+    { text: "Box<dyn Debug + 'static>", right: true, why: "A boxed trait object defaults to 'static: the hidden value may not borrow anything that could end." },
+    { text: 'Box<dyn Debug> has no lifetime, only a type', why: 'Every trait object has a lifetime bound, because the hidden type might hold references. When you leave it out, a default is used.' },
+    { text: "Box<dyn Debug + 'a>, where 'a is chosen at each call", why: "That is what you write to allow borrows. Without it, the default for a Box is 'static." },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a type." result="Prints" />
+
+## The rule
+
+<Rule>
+`T: 'a` means every borrow inside `T` lasts at least `'a`. A trait object always has such a bound: `'static` in a `Box`, the reference's lifetime behind a `&'a`.
+</Rule>
+
+## Why a trait object needs one
+
+`dyn Debug` hides the real type. That type might hold references, and once it is hidden, the compiler cannot see them anymore. So the trait object type itself must say how long those references are good for: `dyn Debug + 'a`. When you leave it out:
+
+- `Box<dyn Trait>` means `Box<dyn Trait + 'static>`.
+- `&'a dyn Trait` means `&'a (dyn Trait + 'a)`.
+
+The `'static` default for boxes is why `Box<dyn Error>` and `std::thread::spawn` refuse values that borrow locals.
+
+## Implied bounds
+
+`T: 'a` is often needed but rarely written. A type `&'a T` only makes sense if `T` lives for `'a`, so the compiler adds the bound itself wherever such a type appears:
+
+```rust
+struct Holder<'a, T> {
+    item: &'a T,
+}
+```
+
+Old code may still write `struct Holder<'a, T: 'a>`. Since the 2018 edition it is no longer needed.
+
+## Break it
+
+Follow the help in the error at the top: `T: Debug + 'static`. That compiles, but now `boxed(&name)` fails for a local `name`, as in the last lesson. The help gives the fix that always compiles, not the one you want.
+
+## Change it
+
+Write the lifetime yourself:
+
+```rust
+fn boxed<'a, T: Debug + 'a>(value: T) -> Box<dyn Debug + 'a> {
+    Box::new(value)
+}
+```
+
+`boxed(&name)` now works and prints `"Ada"`. The box carries `'a`, so the compiler keeps it from outliving `name`.
+
+## Check
+
+<Ask
+  final
+  ask="A function returns Box<dyn Iterator<Item = &'a str> + 'a>. Why the + 'a at the end?"
+  options={[
+    { text: 'To make the iterator live until the end of the program', why: "That would be + 'static. + 'a allows a shorter life." },
+    { text: "So the hidden iterator may borrow data that lives only for 'a", right: true, why: "Without it, the box would default to 'static, and an iterator over borrowed text would not fit." },
+    { text: 'It is required syntax for every Box<dyn ...>', why: "It can be left out, and then the default 'static is used." },
+  ]}
+/>

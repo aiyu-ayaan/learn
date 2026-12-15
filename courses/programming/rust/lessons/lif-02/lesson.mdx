@@ -1,0 +1,112 @@
+---
+title: Annotating functions
+question: A function returns one of two references. Which one must stay alive?
+description: "Rust lifetime annotations in function signatures: what 'a means, how it links inputs to the output, and how callers are checked."
+map:
+  - idea: The question
+    points: ["The result borrows from which input?", "The compiler checks callers by the signature only"]
+  - idea: "`'a`"
+    points: ["A name for a lifetime", "`&'a str`: a reference valid for `'a`"]
+  - idea: Same name, linked
+    points: ["`a: &'a str, b: &'a str) -> &'a str`", "The result lives no longer than both"]
+  - idea: Annotations change nothing at run time
+    points: ["They describe, they do not extend"]
+sources:
+  - { title: "Lifetime annotations in function signatures (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html#lifetime-annotations-in-function-signatures" }
+  - { title: "Lifetime parameters (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/generics.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`longer` returns the longer of two texts:
+
+```rust
+fn longer(a: &str, b: &str) -> &str {
+    if a.len() >= b.len() { a } else { b }
+}
+```
+
+```text
+error[E0106]: missing lifetime specifier
+ --> main.rs:1:32
+  |
+1 | fn longer(a: &str, b: &str) -> &str {
+  |              ----     ----     ^ expected named lifetime parameter
+  |
+  = help: this function's return type contains a borrowed value, but the signature does not say whether it is borrowed from `a` or `b`
+```
+
+The help says it exactly. A caller must keep the borrowed text alive while it uses the result. But which text? It depends on the lengths, which are only known when the program runs. The compiler checks each call by looking at the signature alone, never at the body, so the signature has to say it.
+
+## Predict
+
+```rust
+fn longer<'a>(a: &'a str, b: &'a str) -> &'a str {
+    if a.len() >= b.len() { a } else { b }
+}
+```
+
+<Ask
+  ask="What does the 'a on all three references promise?"
+  options={[
+    { text: 'That a and b live exactly as long as each other', why: "'a does not force equal lives. The compiler picks 'a as the region where both are valid: the shorter of the two." },
+    { text: 'That the result stays valid as long as both a and b do', right: true, why: "The result has lifetime 'a, and 'a fits inside both inputs. So the caller may use the result only while both are alive." },
+    { text: 'That a and b are kept alive until the result is used', why: 'Annotations never keep anything alive. They only describe the borrows, so the compiler can check them.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose where the result is used." result="Result" />
+
+## The rule
+
+<Rule>
+`'a` names a lifetime. Giving inputs and the output the same `'a` says: the result is valid only while all those inputs are.
+</Rule>
+
+## Reading the syntax
+
+`<'a>` declares a **lifetime parameter**, like `<T>` declares a type. `&'a str` is "a reference to a `str`, valid for the region `'a`". At each call, the compiler picks the region for `'a`: the largest one in which both arguments are valid. Then it checks that every use of the result lies inside it.
+
+The names are free to choose. `'a`, `'b` and so on are the custom. They begin with an apostrophe so they cannot be mistaken for types.
+
+Annotations do not change how long anything lives. The texts are dropped where they always were. The annotation only tells the compiler which borrows are connected, so it can check each call without reading the body.
+
+## Break it
+
+Choose "Use outside" under [Watch it run](#watch-it-run). The full error:
+
+```text
+error[E0597]: `two` does not live long enough
+  --> main.rs:9:31
+   |
+ 8 |         let two = String::from("fig");
+   |             --- binding `two` declared here
+ 9 |         result = longer(&one, &two);
+   |                               ^^^^ borrowed value does not live long enough
+10 |     }
+   |     - `two` dropped here while still borrowed
+11 |     println!("{result}");
+   |                ------ borrow later used here
+```
+
+You can see that the result is `apple`, from `one`. The compiler does not look: the signature allows `b`, and that is enough to refuse.
+
+## Change it
+
+Choose "Only from a". `first` returns `a` every time, so its signature can say so with two lifetimes: `-> &'a str`, and `b: &'b str`. The result is no longer tied to `b`, and the same calling code compiles and prints `apple`. A signature should tie the result only to the inputs it really borrows from.
+
+## Check
+
+<Ask
+  final
+  ask="fn pick<'a>(x: &'a str, y: &str) -> &'a str. The caller drops y's String right after the call, and then prints the result. Does it compile?"
+  options={[
+    { text: "Yes: the result is tied to x only", right: true, why: "y has no 'a, so the result does not borrow from it. Only x must stay alive while the result is used." },
+    { text: 'No: every input must outlive the result', why: "Only the inputs that share the result's lifetime must. y has its own." },
+    { text: "Yes, because annotations keep x and y alive", why: 'Annotations keep nothing alive. It compiles because the result is not tied to y.' },
+  ]}
+/>

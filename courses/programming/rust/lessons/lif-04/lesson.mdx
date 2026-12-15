@@ -1,0 +1,139 @@
+---
+title: Lifetimes in structs and methods
+question: A struct holds a reference. What stops the struct from outliving what it points at?
+description: "Rust structs that hold references: struct Highlight<'a>, impl<'a> blocks, methods that return &'a, and when to own instead."
+map:
+  - idea: A field that borrows
+    points: ["`struct Highlight<'a> { part: &'a str }`", "The struct lives no longer than `'a`"]
+  - idea: Methods
+    points: ["`impl<'a> Highlight<'a>`", "Return `&'a str` to outlive the struct"]
+  - idea: Borrow or own
+    points: ["`&'a str`: no copy, tied to the text", "`String`: a copy, free to live on its own"]
+sources:
+  - { title: "Lifetime annotations in struct definitions (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html#lifetime-annotations-in-struct-definitions" }
+  - { title: "Lifetime annotations in method definitions (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html#lifetime-annotations-in-method-definitions" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A text editor keeps highlights: parts of a long text that the user marked. Copying each part into its own `String` wastes memory when the text is large. A highlight could hold a slice of the text instead:
+
+```rust
+struct Highlight {
+    part: &str,
+}
+```
+
+```text
+error[E0106]: missing lifetime specifier
+ --> main.rs:2:11
+  |
+2 |     part: &str,
+  |           ^ expected named lifetime parameter
+```
+
+A function's references end when the function returns. A struct can be stored, returned, put in a `Vec`. Its reference may live far from the line where it was made, so the type itself must carry the lifetime.
+
+## Predict
+
+```rust
+struct Highlight<'a> {
+    part: &'a str,
+}
+```
+
+<Ask
+  ask="A Highlight points into text. text is dropped while h is still used later. What happens?"
+  options={[
+    { text: 'h keeps the letters alive until it is dropped', why: 'A reference never keeps anything alive. Only the owner, text, decides when the letters are freed.' },
+    { text: 'The program prints garbage, or crashes', why: 'Rust never lets that run. The compiler checks the lifetime before the program exists.' },
+    { text: 'It does not compile: text does not live long enough', right: true, why: "Highlight<'a> may live no longer than 'a, and 'a must fit inside the life of text." },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="A struct that borrows" choose="Change the field" focus={3} />
+
+## The rule
+
+<Rule>
+A struct that holds a reference needs a lifetime parameter: `struct Highlight<'a>`. A value of it may live no longer than the data it borrows.
+</Rule>
+
+## Methods
+
+The `impl` block declares the lifetime too, as with a type parameter:
+
+```rust
+impl<'a> Highlight<'a> {
+    fn word(&self) -> &'a str {
+        self.part.split(' ').next().unwrap()
+    }
+}
+```
+
+The return type says `&'a str`, not `&str`. By elision, `&str` would get the lifetime of `&self`: the word would be tied to the highlight. With `'a`, it is tied to the text. The word may then outlive the highlight:
+
+```rust
+let text = String::from("Call me. Now");
+let w;
+{
+    let h = Highlight { part: &text };
+    w = h.word();
+}
+println!("{w}");
+```
+
+```text
+Call
+```
+
+`h` is gone at the inner brace, `text` is not, and `w` borrows from `text`.
+
+## Break it
+
+Drop the text while the highlight is still used:
+
+```rust
+let h;
+{
+    let text = String::from("Call me. Now");
+    h = Highlight { part: text.split('.').next().unwrap() };
+}
+println!("{}", h.part);
+```
+
+```text
+error[E0597]: `text` does not live long enough
+  --> main.rs:8:31
+   |
+ 7 |         let text = String::from("Call me. Now");
+   |             ---- binding `text` declared here
+ 8 |         h = Highlight { part: text.split('.').next().unwrap() };
+   |                               ^^^^ borrowed value does not live long enough
+ 9 |     }
+   |     - `text` dropped here while still borrowed
+10 |     println!("{}", h.part);
+   |                    ------ borrow later used here
+```
+
+The same three marks as in the first lesson: the borrow, the drop, and the later use.
+
+## Change it
+
+Choose `part: String` under [Watch it run](#watch-it-run). `to_string` copies the 7 letters, and `Highlight` needs no lifetime at all. The struct is now free to outlive the text, at the cost of a copy. A good default: structs own their data. Borrow in a struct when the copy is costly, and the struct is used for a short time, while the data is surely alive.
+
+## Check
+
+<Ask
+  final
+  ask="Which struct definition compiles?"
+  code
+  options={[
+    { text: 'struct Name { first: &str }', why: 'A reference in a struct needs a named lifetime. This is error E0106.' },
+    { text: "struct Name<'a> { first: &'a str }", right: true, why: "The lifetime is declared after the name, and used in the field. Name<'a> lives no longer than 'a." },
+    { text: "struct Name { first: &'a str }", why: "'a is used but never declared. It must appear in <'a> after the struct name." },
+  ]}
+/>

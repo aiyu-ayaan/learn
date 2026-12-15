@@ -1,0 +1,102 @@
+---
+title: What a lifetime is
+question: How long does a borrow last?
+description: "What a Rust lifetime is: the region of code where a reference must stay valid, from its creation to its last use."
+map:
+  - idea: A lifetime is a region
+    points: ["The lines where a reference must stay valid", "Not a length of time"]
+  - idea: Where it ends
+    points: ["At the last use of the reference", "Not at the closing brace"]
+  - idea: Two checks
+    points: ["It must fit inside the life of the owner", "No conflicting borrow inside it"]
+  - idea: Errors
+    points: ["`E0597`: does not live long enough", "`E0502`: borrowed in two ways"]
+sources:
+  - { title: "Validating references with lifetimes (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html" }
+  - { title: "The borrow checker (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html#the-borrow-checker" }
+---
+import Regions from './Regions.svelte';
+
+## Problem
+
+A reference holds an address. In section 3, you saw that it must never outlive the value it points at, and that a shared and a mutable borrow cannot overlap. "Outlive" and "overlap" need something to measure: a span of the program in which the reference counts as alive.
+
+That span has a name, and the rest of this section is about it.
+
+## Predict
+
+```rust
+fn main() {
+    let mut list = vec![1, 2, 3];
+    let first = &list[0];
+    println!("{first}");
+    list.push(4);
+    println!("{list:?}");
+}
+```
+
+`first` is a shared borrow of `list`, and `push` needs a mutable one. `first` is still in scope on line 5.
+
+<Ask
+  ask="Does this program compile?"
+  options={[
+    { text: 'No: first is in scope until the closing brace, so the borrows overlap', why: 'The scope of the name does not decide it. The borrow ends where first is used for the last time.' },
+    { text: 'Yes: first is not used after line 4, so its borrow has ended', right: true, why: 'The region of the borrow runs from line 3 to line 4. push on line 5 comes after it, and the program prints 1 and [1, 2, 3, 4].' },
+    { text: 'Yes, but it reads freed memory when push moves the list', why: 'Rust never allows that. If first were used after push, the program would not compile.' },
+  ]}
+/>
+
+## Watch it run
+
+<Regions client:visible />
+
+## The rule
+
+<Rule>
+The **lifetime** of a reference is the region of code where it must stay valid: from where it is made to where it is used for the last time.
+</Rule>
+
+## A region, not a time
+
+A lifetime is not measured in seconds. It is a set of places in the program text. The compiler works it out from the code alone, before the program ever runs. It then checks two things:
+
+1. The region fits inside the life of the owner. Otherwise the reference could point at freed memory: error `E0597`.
+2. No other borrow inside the region conflicts with it. A mutable borrow must be the only one: error `E0502` and its relatives.
+
+The part of the compiler that does this is the **borrow checker**. Since the region ends at the last use, it often ends well before the closing brace. That is why the first program is fine.
+
+## Break it
+
+Choose "Outlives the owner" under [Watch it run](#watch-it-run):
+
+```text
+error[E0597]: `x` does not live long enough
+ --> main.rs:5:13
+  |
+4 |         let x = 5;
+  |             - binding `x` declared here
+5 |         r = &x;
+  |             ^^ borrowed value does not live long enough
+6 |     }
+  |     - `x` dropped here while still borrowed
+7 |     println!("{r}");
+  |                - borrow later used here
+```
+
+The error marks all three places that matter: where the borrow starts, where the owner is dropped, and the later use that stretches the region past it. Read every lifetime error this way.
+
+## Change it
+
+Choose "Push, then use". Only lines 4 and 5 swapped places, and now the use of `first` comes after `push`. The region grows to line 5, so it covers the `push`. A `Vec` may move its numbers to a larger allocation on `push`, and `first` would then point at freed memory. The error stops that from happening.
+
+## Check
+
+<Ask
+  final
+  ask="Where does the lifetime of a reference end?"
+  options={[
+    { text: 'At the closing brace of the block where it was declared', why: 'That is where the variable goes out of scope. The borrow can end much earlier, at its last use.' },
+    { text: 'When the program frees the value it points at', why: 'It must end before that. A reference that lasted until the free could be used after it.' },
+    { text: 'At the last place where the reference is used', right: true, why: 'The region runs from where the reference is made to its last use. The compiler works it out from the code.' },
+  ]}
+/>

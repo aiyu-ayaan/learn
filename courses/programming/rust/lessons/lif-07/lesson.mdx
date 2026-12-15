@@ -1,0 +1,116 @@
+---
+title: Subtyping and variance
+question: "Why may a &'static str go where a shorter-lived &str is expected, but not always?"
+description: "Rust subtyping and variance for lifetimes: why &'static T fits where &'a T is asked for, and why &mut T is invariant."
+map:
+  - idea: Subtyping
+    points: ["Longer-lived fits where shorter is asked", "`&'static str` is a subtype of `&'a str`"]
+  - idea: Covariant
+    points: ["`&'a T`, `Box<T>`, `Vec<T>`", "The subtyping passes through"]
+  - idea: Invariant
+    points: ["`&mut T`, `Cell<T>`", "No change allowed"]
+  - idea: Why
+    points: ["Through `&mut` you can write", "A short borrow would end up in a long slot"]
+sources:
+  - { title: "Subtyping and variance (The Rust Reference)", url: "https://doc.rust-lang.org/reference/subtyping.html" }
+  - { title: "Subtyping and variance (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/subtyping.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`shorter` wants two references with the same lifetime `'a`:
+
+```rust
+fn shorter<'a>(a: &'a str, b: &'a str) -> &'a str { /* ... */ }
+```
+
+You call it with a literal, which is `&'static str`, and a borrow of a local `String`. The two lifetimes differ, yet the call compiles. Something lets the long one count as a short one. And something else stops that in a different case.
+
+## Predict
+
+```rust
+fn replace<T>(slot: &mut T, value: T) { *slot = value; }
+
+let mut label: &'static str = "fixed";
+{
+    let temp = String::from("temporary");
+    replace(&mut label, &temp);
+}
+println!("{label}");
+```
+
+<Ask
+  ask="Does this compile?"
+  options={[
+    { text: "Yes: a 'static reference may always be used as a shorter one", why: "That works for reading through &'a T. Here the reference sits behind a &mut, and the function writes into it." },
+    { text: 'No: label would end up pointing at temp, which is freed', right: true, why: "label promises 'static. replace would put &temp into it, and temp is gone at the brace. Behind &mut, Rust allows no change of lifetime." },
+    { text: 'Yes, and it prints temporary', why: 'It would print freed memory if it compiled. That is exactly what the rule prevents.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a case." result="Result" />
+
+## The rule
+
+<Rule>
+A longer lifetime can stand in for a shorter one. This carries through `&T`, `Box<T>` and `Vec<T>`, but not through `&mut T`.
+</Rule>
+
+## Subtyping
+
+`'static` outlives every other lifetime, so `&'static str` can do everything a `&'a str` can, and more. That makes it a **subtype**: wherever `&'a str` is asked for, `&'static str` is accepted. In Rust, subtyping exists only for lifetimes.
+
+## Variance
+
+How does subtyping pass through a larger type? That is its **variance**:
+
+| Type | Variance in `T` or `'a` | Meaning |
+| --- | --- | --- |
+| `&'a T`, `Box<T>`, `Vec<T>` | covariant | the subtyping passes through |
+| `&'a mut T`, `Cell<T>` | invariant in `T` | `T` must match exactly |
+| `fn(T)` | contravariant in `T` | turned around |
+
+The reason for invariance is writing. Through `&mut &'static str`, a function may store a new `&str` into the slot. If the slot could shrink to `&mut &'a str`, the function could store a short-lived reference into a place that everyone else still treats as `'static`.
+
+You rarely need this table. It explains errors like the one below, which otherwise look wrong.
+
+## Break it
+
+Choose "Behind &mut" under [Watch it run](#watch-it-run). The full error:
+
+```text
+error[E0597]: `temp` does not live long enough
+ --> main.rs:8:29
+  |
+5 |     let mut label: &'static str = "fixed";
+  |                    ------------ type annotation requires that `temp` is borrowed for `'static`
+6 |     {
+7 |         let temp = String::from("temporary");
+  |             ---- binding `temp` declared here
+8 |         replace(&mut label, &temp);
+  |                             ^^^^^ borrowed value does not live long enough
+9 |     }
+  |     - `temp` dropped here while still borrowed
+```
+
+The first label is the clue: the annotation `&'static str` is what demands `'static` from `temp`. `T` in `replace` must be exactly `&'static str`, so `&temp` must be too.
+
+## Change it
+
+Choose "Same, both short". The annotation is gone, `temp` is made first, and `label` is `&str` with a lifetime that fits `temp`. It prints `temporary`. When a variance error appears, look for a lifetime that was fixed too early, often by an annotation or a struct field, and let it be inferred.
+
+## Check
+
+<Ask
+  final
+  ask={"fn add<'a>(v: &mut Vec<&'a str>, s: &'a str) pushes s into v. You call add(&mut v, &t), where v is a Vec<&'static str> and t is a local String. Does it compile?"}
+  options={[
+    { text: "Yes: 'static outlives 'a, so the Vec fits", why: "That holds for reading. Behind &mut, 'a must be exactly 'static, so &t would have to be 'static too." },
+    { text: 'No: behind &mut, the element type must match exactly, so t would need to live for the whole program', right: true, why: "&mut T is invariant. 'a becomes 'static, and the compiler reports that t does not live long enough." },
+    { text: 'Yes, but the Vec then holds a reference to freed memory', why: 'Rust never lets that compile. Invariance is what prevents it.' },
+  ]}
+/>

@@ -84,3 +84,16 @@ A trace that shows a function call needs the whole program as its source. `tools
 2. Push `master` when you want it on GitHub. Local `master` is ahead of `origin/master`. Then close issues #13 to #16 as their checks are complete.
 3. Write the lessons still listed in issues #17 to #21, until each course reaches the target. The rows are in each `outline.md`. Follow the [create-course skill](../../.claude/skills/create-course/SKILL.md).
 4. Open decisions and later phases are in [TODO.md](../TODO.md).
+
+## Handover, 2026-12-15 (afternoon): Rust sections 7 to 9
+
+Power cut during the work. State:
+
+- Done and checked: section 7 `err-01` to `err-08` (commit 8e66f6e, issue #22) and section 8 `gen-01` to `gen-19` (commit 0b9826d, issue #23). Every program ran with rustc 1.100.1; `pnpm test`, `pnpm verify:traces rust` and `pnpm build` passed; every page passed an in-browser check at 390 and 1440 (islands hydrate, one right answer per question, the last one completes, no sideways scroll).
+- Written, NOT yet checked (issue #24): `lif-01` to `lif-07`. Their programs were run, but build, trace check and the browser check were not run after writing them.
+- Not written: `lif-08` (higher-ranked bounds; programs were run: a fixed `'a` gives E0597 on `f(&text)`, `for<'a> Fn(&'a str) -> usize` works) and `lif-09`.
+- New: a trace may set `panics: true` (src/lib/trace.ts); tools/verify-traces.mjs then expects exit code 101 and compares stdout only. Used by `err-01`.
+- New simulators: `err-04/Chain`, `gen-02/Copies`, `lif-01/Regions`. Not yet looked at by eye: `Copies`, `Regions`.
+- Also: the View all mind map is now a left-to-right CSS tree (commit 20057aa).
+
+Next: write `lif-08` and `lif-09`, run the three checks, check `lif-*` in the browser, commit with `Refs #24`.

@@ -1,0 +1,9 @@
+// The rules applied by hand, as the Reference states them. The results were checked with rustc 1.100.1.
+import type { Case } from '../../../Cases.svelte';
+
+export const cases: Case[] = [
+  { name: 'first_word', code: "written:  fn first_word(text: &str) -> &str\nrule 1:   fn first_word<'a>(text: &'a str) -> &str\nrule 2:   fn first_word<'a>(text: &'a str) -> &'a str", mark: ["-> &'a str"], title: 'Complete after rule 2', result: 'compiles: first_word("hello world") gives hello', say: 'One input reference, so the output can only borrow from it. Rule 2 gives the output the same lifetime.' },
+  { name: 'label', code: "written:  fn label(&self, prefix: &str) -> &str\nrule 1:   fn label<'a, 'b>(&'a self, prefix: &'b str) -> &str\nrule 2:   two inputs, does not apply\nrule 3:   fn label<'a, 'b>(&'a self, prefix: &'b str) -> &'a str", mark: ["-> &'a str"], title: 'Complete after rule 3', result: 'compiles: b.label("book:") gives Dune', say: 'A method with &self: rule 3 gives the output the lifetime of self. Most methods return a part of self, so this is usually right.' },
+  { name: 'longer', code: "written:  fn longer(a: &str, b: &str) -> &str\nrule 1:   fn longer<'a, 'b>(a: &'a str, b: &'b str) -> &str\nrule 2:   two inputs, does not apply\nrule 3:   no self, does not apply", mark: ['-> &str'], title: 'Output still unknown', result: 'error[E0106]: missing lifetime specifier', say: "No rule gives the output a lifetime, so you must write it, as in the last lesson." },
+  { name: 'make', code: "written:  fn make() -> &str\nrule 1:   no input references\nrule 2:   does not apply\nrule 3:   does not apply", mark: ['-> &str'], title: 'Nothing to borrow from', result: 'error[E0106]: missing lifetime specifier', say: 'There is no input to borrow from. The help suggests returning a String, an owned value, instead.' },
+];

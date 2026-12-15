@@ -1,0 +1,9 @@
+// Results from real runs with rustc 1.100.1. Errors are cut to their first lines.
+import type { Case } from '../../../Cases.svelte';
+
+export const cases: Case[] = [
+  { name: "&'static where &'a fits", code: "fn shorter<'a>(a: &'a str, b: &'a str) -> &'a str { /* ... */ }\n\nlet fixed: &'static str = \"constant\";\nlet local = String::from(\"tmp\");\nshorter(fixed, &local)", mark: ['fixed'], title: "Covariant: &'a T", result: 'tmp', say: "A reference that is valid for longer is fine where a shorter one is asked for. &'static str is a subtype of &'a str." },
+  { name: 'Inside a Vec', code: "let list: Vec<&'static str> = vec![\"a\", \"b\"];\nlet view: &Vec<&str> = &list;", mark: ['&Vec<&str>'], title: 'Covariant: Vec<T>', result: '2', say: "Vec<&'static str> can be used as Vec<&'a str>. Reading a longer-lived text where a shorter one is expected is always safe." },
+  { name: 'Behind &mut', code: "fn replace<T>(slot: &mut T, value: T) { *slot = value; }\n\nlet mut label: &'static str = \"fixed\";\n{\n    let temp = String::from(\"temporary\");\n    replace(&mut label, &temp);\n}\nprintln!(\"{label}\");", mark: ['&mut label'], title: 'Invariant: &mut T', result: 'error[E0597]: `temp` does not live long enough', say: "If &mut &'static str could shrink to &mut &'a str, replace could write a short-lived &temp into label, which promises 'static. So behind &mut, the lifetime may not change." },
+  { name: 'Same, both short', code: "fn replace<T>(slot: &mut T, value: T) { *slot = value; }\n\nlet temp = String::from(\"temporary\");\nlet mut label: &str = \"fixed\";\nreplace(&mut label, &temp);\nprintln!(\"{label}\");", mark: ['let mut label: &str'], title: 'Fine: label is not promised to be \'static', result: 'temporary', say: "Without the 'static annotation, label gets a lifetime that fits temp. Nothing is changed behind the &mut, so nothing breaks." },
+];
