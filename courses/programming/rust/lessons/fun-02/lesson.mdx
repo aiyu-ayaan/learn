@@ -1,0 +1,100 @@
+---
+title: What a closure captures
+question: "Does a closure borrow your variable, or take it?"
+description: "How Rust closures capture variables: by shared reference, by mutable reference or by move, seen in memory."
+map:
+  - idea: "The body decides"
+    points: ["Reads: `&`", "Changes: `&mut`", "Takes ownership: by value"]
+  - idea: "Borrow rules still hold"
+    points: ["A `&mut` capture blocks other use", "Until the last call"]
+  - idea: "`move`"
+    points: ["Captures by value", "The variable is moved into the closure"]
+  - idea: "Sizes"
+    points: ["Borrowing a `String`: 8 bytes", "Owning it: 24 bytes"]
+sources:
+  - { title: "Capturing references or moving ownership (The Rust book)", url: "https://doc.rust-lang.org/book/ch13-01-closures.html#capturing-references-or-moving-ownership" }
+  - { title: "Capture modes (The Rust Reference)", url: "https://doc.rust-lang.org/reference/types/closure.html#capture-modes" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Three closures use the variable around them in three ways:
+
+```rust
+let show = || println!("{s}");     // reads s
+let mut add = || list.push(2);     // changes list
+let own = move || println!("{s}"); // takes s
+```
+
+After each line, can you still use the variable?
+
+## Predict
+
+<Ask
+  ask={'After let show = || println!("{s}"); can main still print s?'}
+  options={[
+    { text: 'No: s moved into the closure', why: 'A closure moves a variable only when the body needs ownership, or when you write move. This body only reads s.' },
+    { text: 'Yes: the closure holds a shared reference to s', right: true, why: 'The body reads s, so the closure borrows it. Shared borrows allow other readers.' },
+    { text: 'Yes: the closure made a copy of the String', why: 'Closures never clone by themselves. A copy would cost a heap allocation.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Three ways to capture" choose="Choose a closure" focus={1} />
+
+## The rule
+
+<Rule>
+A closure captures each variable in the least powerful way its body needs: a shared reference to read, a mutable reference to change, the value itself to take ownership. `move` makes it take the value.
+</Rule>
+
+## The borrow rules still apply
+
+A capture is a borrow made when the closure is created, and it lasts until the last call. So the usual rules hold. A closure with a `&mut` capture is a writer: while it can still be called, nothing else may read the variable. And the closure variable itself must be `let mut`, because calling it changes something.
+
+`move` is needed when the closure must outlive the variable: when you return it from a function, or hand it to a new thread. For a `Copy` value such as an `i32`, `move` copies it, and the original stays usable.
+
+## Break it
+
+Read `list` between making `add` and calling it:
+
+```rust
+let mut list = vec![1];
+let mut add = || list.push(2);
+println!("{list:?}");
+add();
+```
+
+```text
+error[E0502]: cannot borrow `list` as immutable because it is also borrowed as mutable
+ --> main.rs:4:16
+  |
+3 |     let mut add = || list.push(2);
+  |                   -- ---- first borrow occurs due to use of `list` in closure
+  |                   |
+  |                   mutable borrow occurs here
+4 |     println!("{list:?}");
+  |                ^^^^ immutable borrow occurs here
+5 |     add();
+  |     --- mutable borrow later used here
+```
+
+The mutable borrow starts at the closure, not at the call, and the last call on line 5 keeps it alive.
+
+## Change it
+
+In "By move", add `println!("{s}");` after the calls. The compiler stops with E0382, "borrow of moved value: `s`", and points to the closure: "value moved into closure here". Its help suggests cloning `s` into a new variable before the closure, so the closure owns the copy.
+
+## Check
+
+<Ask
+  final
+  ask="let mut count = 0; let mut inc = || count += 1; Which capture does inc use?"
+  options={[
+    { text: 'A copy of count, because i32 is Copy', why: 'Without move, the closure does not copy. It borrows count, so the change is seen by main.' },
+    { text: 'A shared reference to count', why: 'A shared reference cannot change count. The body assigns to it.' },
+    { text: 'A mutable reference to count', right: true, why: 'The body changes count and needs no ownership, so a mutable reference is the least it needs.' },
+  ]}
+/>

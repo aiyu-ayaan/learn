@@ -1,0 +1,82 @@
+---
+title: Loops and iterators compared
+question: "Is an iterator chain slower than a hand-written loop?"
+description: "Rust iterators against loops, measured: optimised machine code of a for loop, a map and sum chain, indexing."
+map:
+  - idea: "Zero-cost abstraction"
+    points: ["Adapters and closures are inlined", "What remains is a plain loop"]
+  - idea: "Measured here"
+    points: ["Loop and chain: vectorised, no bounds check", "Not identical instructions"]
+  - idea: "Indexing"
+    points: ["`v[i]` may keep a bounds check", "When the compiler cannot prove `i` fits"]
+  - idea: "Choose by clarity"
+    points: ["Then measure the real program"]
+sources:
+  - { title: "Comparing performance: loops vs. iterators (The Rust book)", url: "https://doc.rust-lang.org/book/ch13-04-performance.html" }
+  - { title: "Optimization level (The rustc book)", url: "https://doc.rust-lang.org/rustc/codegen-options/index.html#opt-level" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+An iterator chain makes an iterator, wraps it in `map`, passes a closure, and calls `sum`. A loop does the arithmetic directly. It is natural to expect the chain to cost more.
+
+```rust
+v.iter().map(|x| x * x).sum()
+```
+
+## Predict
+
+<Ask
+  ask="Compiled with optimisations, how does v.iter().map(|x| x * x).sum() compare with a for loop that adds x * x?"
+  options={[
+    { text: 'Slower: it calls the closure through a pointer for each item', why: 'Each closure has its own type, so the call is known at compile time and gets inlined. No pointer is followed.' },
+    { text: 'Faster: iterators use special instructions loops cannot', why: 'In this measurement both used the same vector instructions. The loop is an iterator underneath, too.' },
+    { text: 'About the same: both become a vectorised loop with no bounds checks', right: true, why: 'In the measurement below, both use instructions that handle four numbers at once, and neither checks bounds. The instructions differ only in layout.' },
+  ]}
+/>
+
+## Watch it run
+
+These are measurements of four functions, compiled with `rustc -C opt-level=3 --crate-type lib --emit asm` and rustc 1.100.1 on x86-64.
+
+<Cases client:visible cases={cases} label="Choose a function." result="Machine code" />
+
+## The rule
+
+<Rule>
+After optimisation, an iterator chain compiles to the same kind of loop you would write by hand. Iterators also cannot run past the end, so they need no bounds checks.
+</Rule>
+
+## What the measurement shows, and what it does not
+
+The Rust book calls iterators a **zero-cost abstraction**: using them adds no run-time cost over the code you would write yourself. The four functions above show where that comes from. The closure has its own type, so the compiler knows which code each call runs, and inlines it. `Iter`, `Map` and `sum` are small generic functions, and they are inlined too. What is left is a loop.
+
+The measurement shows the code of these functions, on one compiler and one processor. It does not say that every chain matches every loop. A long chain may stop the optimiser from inlining, and a loop may be written in a way it understands better. When speed matters, write the clear version first, then measure the program you ship.
+
+## Break it
+
+Choose "index to n". The bounds check comes back:
+
+```text
+callq *_RNvNtCsiNekjdl96nZ_4core9panicking18panic_bounds_check@GOTPCREL(%rip)
+```
+
+This line of machine code calls the function that panics with "index out of bounds". The compiler kept it because nothing proves `n <= v.len()`.
+
+## Change it
+
+Rewrite `by_index_plus` as `v.iter().take(n).map(|x| x * x).sum()`. It cannot read past the end, whatever `n` is: `take(n)` stops at `n` items or at the end of the slice, whichever comes first. Measured the same way, it compiled to 51 instructions, still vectorised, with no call to `panic_bounds_check`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does v.iter().map(|x| x * x).sum() need no bounds check?"
+  options={[
+    { text: 'Because release builds turn bounds checks off', why: 'Rust keeps bounds checks in release builds. by_index_plus still had one at opt-level 3.' },
+    { text: 'Because the iterator walks from the start pointer to the end pointer, so it never forms an index that could be too large', right: true, why: 'Iter holds a pointer and an end. It stops at the end, so there is nothing to check.' },
+    { text: 'Because sum checks the length once at the start', why: 'sum only calls next until None. The safety comes from how Iter is built.' },
+  ]}
+/>

@@ -1,0 +1,92 @@
+---
+title: Consumers
+question: "How do you get a single answer, or a new collection, out of an iterator?"
+description: "Rust iterator consumers: sum, fold, count, max, any, all, find, and collect into a Vec, String, map or Result."
+map:
+  - idea: "A consumer"
+    points: ["Calls `next` until `None`", "Returns one value"]
+  - idea: "Reducing"
+    points: ["`sum`, `product`, `count`, `max`", "`fold` is the general form"]
+  - idea: "Stopping early"
+    points: ["`any`, `all`, `find`, `position`"]
+  - idea: "`collect`"
+    points: ["The annotated type decides", "`Result<Vec<_>, _>` stops at the first `Err`"]
+sources:
+  - { title: "Methods that consume the iterator (The Rust book)", url: "https://doc.rust-lang.org/book/ch13-02-iterators.html#methods-that-consume-the-iterator" }
+  - { title: "Iterator::collect", url: "https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.collect" }
+  - { title: "Iterator::fold", url: "https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.fold" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A chain of adapters does nothing on its own. At the end you want an answer: a total, a yes or no, a `Vec`, a map. The method that pulls the items and builds that answer is a **consumer**.
+
+```rust
+let v = vec![3, 1, 4, 1, 5];
+let total: i32 = v.iter().sum();
+```
+
+## Predict
+
+<Ask
+  ask={'What does ["1", "2", "x"].iter().map(|s| s.parse::<i32>()).collect::<Result<Vec<i32>, _>>() give?'}
+  options={[
+    { text: 'Ok([1, 2]), skipping the bad one', why: 'Nothing is skipped silently. Collecting into a Result reports a failure.' },
+    { text: 'A Vec of three Results', why: 'That is what you get with Vec<Result<i32, _>>. The annotation asks for one Result around a Vec.' },
+    { text: 'Err with the error from "x"', right: true, why: 'Collecting into Result<Vec<_>, _> gives Ok only if every item is Ok. Otherwise it returns the first Err.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a consumer. Unless shown, v is vec![3, 1, 4, 1, 5]." result="Result" />
+
+## The rule
+
+<Rule>
+A consumer calls `next` until it has its answer, and returns it. `collect` builds whatever type you name, so name it with an annotation or a turbofish.
+</Rule>
+
+## Two families
+
+Some consumers reduce the items to one value: `sum`, `product`, `count`, `max`, `min`, `fold`. They visit every item. Others answer a question and stop as soon as they know: `any`, `all`, `find`, `position`. On an endless iterator, only the second kind can finish.
+
+`collect` is a consumer whose result type is chosen by you. The same chain can become a `Vec`, a `String`, a `HashSet` or a `HashMap`. Either annotate the variable, `let v: Vec<_> = ...`, or use the turbofish, `.collect::<Vec<_>>()`. The `_` lets the compiler fill in the item type.
+
+## Break it
+
+Leave out the type of the sum:
+
+```rust
+let total = v.iter().sum();
+```
+
+```text
+error[E0283]: type annotations needed
+ --> main.rs:3:9
+  |
+3 |     let total = v.iter().sum();
+  |         ^^^^^            --- type must be known at this point
+  |
+  = note: the type must implement `Sum<&i32>`
+```
+
+`sum` can produce several types from `&i32` items, so the compiler will not guess. Write `let total: i32`, or `sum::<i32>()`.
+
+## Change it
+
+Replace `sum` with `fold(0, |acc, x| acc + x)`. The result is the same, `14`, and no annotation is needed: the start value `0` and the closure fix the type.
+
+## Check
+
+<Ask
+  final
+  ask="(1..).any(|x| x * x > 50) runs on an endless iterator. What happens?"
+  options={[
+    { text: 'It returns true after checking 8', right: true, why: 'any stops at the first item that passes. 8 * 8 = 64 is the first square above 50.' },
+    { text: 'It never ends, because the iterator is endless', why: 'That is true of sum or count. any stops as soon as it knows the answer.' },
+    { text: 'It does not compile: (1..) has no end', why: 'An endless range is a valid iterator. Whether a consumer finishes depends on the consumer.' },
+  ]}
+/>

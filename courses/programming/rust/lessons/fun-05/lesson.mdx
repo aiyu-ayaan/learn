@@ -1,0 +1,129 @@
+---
+title: Iterators are lazy
+question: "When does the closure you pass to map run?"
+description: "Rust iterators are lazy: next() does one step, adapters like map do nothing until a consumer pulls the items."
+map:
+  - idea: "`Iterator`"
+    points: ["One method: `next`", "`Some(item)`, then `None`"]
+  - idea: "`v.iter()`"
+    points: ["Two pointers, 16 bytes", "Copies no items"]
+  - idea: "Lazy"
+    points: ["`map` only wraps the iterator", "Work happens on `next`"]
+  - idea: "Consumers"
+    points: ["`sum`, `collect`, `for` call `next`", "Without one, nothing runs"]
+sources:
+  - { title: "Processing a series of items with iterators (The Rust book)", url: "https://doc.rust-lang.org/book/ch13-02-iterators.html" }
+  - { title: "Module std::iter: laziness", url: "https://doc.rust-lang.org/std/iter/index.html#laziness" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+This program makes an iterator with `map`, then takes one item:
+
+```rust
+let v = vec![1, 2, 3];
+let mut it = v.iter().map(|x| {
+    println!("map {x}");
+    x * 10
+});
+println!("made");
+let a = it.next();
+println!("{a:?}");
+```
+
+## Predict
+
+<Ask
+  ask="What does the program print first?"
+  options={[
+    { text: 'map 1, map 2, map 3, then made', why: 'That is how map works in languages where it builds a new list right away. In Rust, map builds nothing.' },
+    { text: 'made, then map 1, then Some(10)', right: true, why: 'map only wraps the iterator. The closure runs when next() asks for an item, and only for that one item.' },
+    { text: 'made, then map 1, map 2, map 3', why: 'next() asks for one item, so the closure runs once. Items 2 and 3 are never mapped.' },
+  ]}
+/>
+
+The real output:
+
+```text
+made
+map 1
+Some(10)
+```
+
+## Watch it run
+
+Here is the iterator without `map`, so you can see what it is made of.
+
+<Trace traces={traces} name="Calling next" />
+
+## The rule
+
+<Rule>
+An **iterator** does work only when `next()` is called. Adapters such as `map` wrap an iterator and run nothing; a consumer such as `sum`, `collect` or a `for` loop calls `next()` until it gets `None`.
+</Rule>
+
+## A pull, not a push
+
+The `Iterator` trait has one required method:
+
+```rust
+fn next(&mut self) -> Option<Self::Item>;
+```
+
+`v.iter()` copies no items. It holds two pointers into the `Vec`, 16 bytes in all. `map` makes a new iterator that holds the old one and the closure. When someone calls `next` on it, it calls `next` on the inner one, applies the closure to that single item, and returns it.
+
+The consumer drives everything. With `sum`, the closure runs once per item, in order:
+
+```rust
+let total: i32 = v.iter().map(|x| { println!("map {x}"); x * 10 }).sum();
+```
+
+```text
+map 1
+map 2
+map 3
+60
+```
+
+Laziness lets an iterator be endless. `(1..)` counts up forever, and this stops after the first match:
+
+```rust
+let first = (1..).map(|x| x * x).filter(|x| x % 3 == 0).next(); // Some(9)
+```
+
+## Break it
+
+Use `map` for its side effect, and consume nothing:
+
+```rust
+v.iter().map(|x| println!("{x}"));
+```
+
+It compiles with two warnings, and prints nothing:
+
+```text
+warning: unused `Map` that must be used
+ --> main.rs:3:5
+  |
+3 |     v.iter().map(|x| println!("{x}"));
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: iterators are lazy and do nothing unless consumed
+```
+
+## Change it
+
+Follow the help of the other warning, and write `for_each` instead of `map`. `for_each` is a consumer, so the program prints `1`, `2` and `3`. A `for` loop does the same, and is the usual choice for side effects.
+
+## Check
+
+<Ask
+  final
+  ask={"let it = v.iter().filter(|x| { println!(\"test\"); **x > 1 }); with v = [1, 2, 3], and nothing else uses it. How many times is test printed?"}
+  options={[
+    { text: '3 times, once per item', why: 'That would need a consumer to pull the items. Nothing calls next on it.' },
+    { text: '2 times, for the items that pass', why: 'The closure would run for every item it tests, passing or not. Here it runs for none.' },
+    { text: '0 times', right: true, why: 'filter only wraps the iterator. With no consumer, the closure never runs.' },
+  ]}
+/>

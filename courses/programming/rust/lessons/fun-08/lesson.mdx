@@ -1,0 +1,121 @@
+---
+title: IntoIterator
+question: "Why does for x in v use up v, and for x in &v does not?"
+description: "Rust IntoIterator and for loops: iter, iter_mut and into_iter, and which one for x in v, &v and &mut v calls."
+map:
+  - idea: "`for` calls `into_iter`"
+    points: ["On whatever follows `in`"]
+  - idea: "`&v`"
+    points: ["Same as `v.iter()`", "Items are `&T`; `v` stays"]
+  - idea: "`&mut v`"
+    points: ["Same as `v.iter_mut()`", "Items are `&mut T`"]
+  - idea: "`v`"
+    points: ["`v.into_iter()`: `v` moves", "Items are `T`; the loop frees the block"]
+sources:
+  - { title: "The Iterator trait and the next method (The Rust book)", url: "https://doc.rust-lang.org/book/ch13-02-iterators.html#the-iterator-trait-and-the-next-method" }
+  - { title: "Trait std::iter::IntoIterator", url: "https://doc.rust-lang.org/std/iter/trait.IntoIterator.html" }
+  - { title: "Iterator loops (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/loop-expr.html#iterator-loops" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+The same loop, written two ways:
+
+```rust
+for x in &v { println!("{x}"); }
+for x in v  { println!("{x}"); }
+```
+
+Both print the items. After the second one, `v` is gone.
+
+## Predict
+
+<Ask
+  ask="In for x in v, where v is a Vec<i32>, what type is x?"
+  options={[
+    { text: '&i32, a reference into v', why: 'That is the type for for x in &v. Without the &, the loop takes v and hands out the items themselves.' },
+    { text: 'i32, each item moved out of the Vec', right: true, why: 'The loop calls v.into_iter(), which owns the Vec and gives its items away by value.' },
+    { text: 'usize, the index', why: 'A for loop over a collection gives items, not positions. enumerate adds positions.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Two for loops" choose="Choose a loop" focus={1} />
+
+## The rule
+
+<Rule>
+`for x in c` calls `c.into_iter()`. For a `Vec`, `&v` gives `&T` and keeps `v`, `&mut v` gives `&mut T`, and `v` moves the `Vec` into the loop and gives each `T`.
+</Rule>
+
+## Three ways in
+
+A type implements **`IntoIterator`** when it can be turned into an iterator. A `Vec<T>` does it three times:
+
+| Write | Same as | Items | Afterwards |
+| --- | --- | --- | --- |
+| `for x in &v` | `v.iter()` | `&T` | `v` unchanged |
+| `for x in &mut v` | `v.iter_mut()` | `&mut T` | `v` changed in place |
+| `for x in v` | `v.into_iter()` | `T` | `v` moved, block freed |
+
+```rust
+let mut v = vec![String::from("a"), String::from("b")];
+for s in &mut v {
+    s.push('!');
+}
+for s in v {
+    print!("{s} "); // a! b!
+}
+```
+
+Take ownership when you want to keep the items somewhere else, for example in another collection. Otherwise borrow.
+
+## Break it
+
+Use `v` after the loop that took it:
+
+```rust
+let v = vec![String::from("a"), String::from("b")];
+for s in v {
+    print!("{s} ");
+}
+println!("{}", v.len());
+```
+
+```text
+error[E0382]: borrow of moved value: `v`
+ --> main.rs:6:20
+  |
+2 |     let v = vec![String::from("a"), String::from("b")];
+  |         - move occurs because `v` has type `Vec<String>`, which does not implement the `Copy` trait
+3 |     for s in v {
+  |              - `v` moved due to this implicit call to `.into_iter()`
+...
+6 |     println!("{}", v.len());
+  |                    ^ value borrowed here after move
+...
+help: consider iterating over a slice of the `Vec<String>`'s content to avoid moving into the `for` loop
+  |
+3 |     for s in &v {
+  |              +
+```
+
+The message names the hidden call: "this implicit call to `.into_iter()`".
+
+## Change it
+
+Apply the help: write `for s in &v`. Now `s` is a `&String`, the loop prints `a b `, and the last line prints `2`.
+
+## Check
+
+<Ask
+  final
+  ask="for n in &mut v { *n *= 2; } with v = vec![1, 2, 3]. What is v afterwards?"
+  options={[
+    { text: '[1, 2, 3]: the loop changed copies', why: 'With &mut v, n is a mutable reference into v, not a copy. *n writes into the Vec.' },
+    { text: 'Moved: it cannot be used', why: 'Only for n in v moves the Vec. &mut v borrows it for the loop.' },
+    { text: '[2, 4, 6]', right: true, why: '&mut v calls iter_mut, which gives a &mut i32 to each item. *n *= 2 doubles them in place.' },
+  ]}
+/>

@@ -1,0 +1,14 @@
+// Results from real runs with rustc 1.100.1, with let v = vec![3, 1, 4, 1, 5];. Errors are cut to their first lines.
+import type { Case } from '../../../Cases.svelte';
+
+export const cases: Case[] = [
+  { name: 'sum', code: 'let sum: i32 = v.iter().sum();', mark: ['sum()'], title: 'Add them up', result: '14', say: 'sum needs to know its result type. Here the annotation on sum gives it.' },
+  { name: 'fold', code: 'let product = v.iter().fold(1, |acc, x| acc * x);', mark: ['fold(1, |acc, x| acc * x)'], title: 'Carry a value along', result: '60', say: 'fold starts with 1 and calls the closure once per item, with the value so far. sum and product are special cases of fold.' },
+  { name: 'count, max', code: 'let count = v.iter().filter(|x| **x == 1).count();\nlet max = v.iter().max();', mark: ['count()', 'max()'], title: 'Counting and extremes', result: '2\nSome(5)', say: 'max returns an Option, because an empty iterator has no largest item.' },
+  { name: 'any, all', code: 'let any = v.iter().any(|x| *x > 4);\nlet all = v.iter().all(|x| *x > 0);', mark: ['any', 'all'], title: 'Questions with a yes or no', result: 'true\ntrue', say: 'any stops at the first true, and all at the first false. They may not visit every item.' },
+  { name: 'find, position', code: 'let found = v.iter().find(|x| **x > 3);\nlet at = v.iter().position(|x| *x == 4);', mark: ['find', 'position'], title: 'The first match', result: 'Some(4)\nSome(2)', say: 'find gives the first item that passes, position its index. Both stop there.' },
+  { name: 'collect String', code: 'let text: String = ["a", "b", "c"]\n    .iter()\n    .map(|s| s.to_uppercase())\n    .collect();', mark: ['String', 'collect()'], title: 'The type decides', result: 'ABC', say: 'collect can build many types. The annotation chooses String, so the pieces are joined.' },
+  { name: 'collect HashMap', code: 'let map: HashMap<&str, usize> = ["one", "three"]\n    .iter()\n    .map(|w| (*w, w.len()))\n    .collect();\nmap["three"]', mark: ['HashMap<&str, usize>'], title: 'Pairs become entries', result: '5', say: 'An iterator of (key, value) pairs collects into a map.' },
+  { name: 'collect Result', code: 'let parsed: Result<Vec<i32>, _> = ["1", "2", "x"]\n    .iter()\n    .map(|s| s.parse::<i32>())\n    .collect();', mark: ['Result<Vec<i32>, _>'], title: 'Stop at the first error', result: 'Err(ParseIntError { kind: InvalidDigit })', say: 'Collecting Results into a Result gives Ok with all values, or the first Err. "x" fails, so the whole result is that error.' },
+  { name: 'Empty', code: 'let v: Vec<i32> = vec![];\nlet sum: i32 = v.iter().sum();\nlet max = v.iter().max();\nlet product: i32 = v.iter().product();', mark: ['vec![]'], title: 'No items at all', result: '0\nNone\n1', say: 'The sum of nothing is 0 and the product 1. There is no largest item, so max is None.' },
+];

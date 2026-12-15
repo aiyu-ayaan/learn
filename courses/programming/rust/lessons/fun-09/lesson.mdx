@@ -1,0 +1,164 @@
+---
+title: Writing an iterator
+question: "What does your own type need to work with map, filter, sum and a for loop?"
+description: "Implement Iterator for your own Rust type: type Item and next, free adapters, rev, len, peekable and fuse."
+map:
+  - idea: "Two items to write"
+    points: ["`type Item`", "`fn next(&mut self) -> Option<Self::Item>`"]
+  - idea: "The rest is free"
+    points: ["`map`, `filter`, `sum`, `for`", "Default methods built on `next`"]
+  - idea: "Extra traits"
+    points: ["`DoubleEndedIterator`: `next_back`", "`ExactSizeIterator`: `len`"]
+  - idea: "Adapters for any iterator"
+    points: ["`peekable`: look without taking", "`fuse`: `None` stays `None`"]
+sources:
+  - { title: "Creating our own iterators: the Iterator trait (The Rust book)", url: "https://doc.rust-lang.org/book/ch13-02-iterators.html#the-iterator-trait-and-the-next-method" }
+  - { title: "Implementing Iterator (std::iter)", url: "https://doc.rust-lang.org/std/iter/index.html#implementing-iterator" }
+  - { title: "Iterator::fuse", url: "https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.fuse" }
+---
+
+## Problem
+
+You have a countdown, 3, 2, 1, and you want to use it like any other iterator: in a `for` loop, with `filter`, with `sum`. You do not want to write those yourself.
+
+## Predict
+
+<Ask
+  ask="To use filter and sum on your own type, which methods must you write?"
+  options={[
+    { text: 'next, filter and sum', why: 'filter and sum are default methods of the Iterator trait. They are written once, in terms of next.' },
+    { text: 'Only next, plus the type Item', right: true, why: 'Iterator has one required method. All its other methods have default bodies that call next.' },
+    { text: 'next and len', why: 'len belongs to ExactSizeIterator, an extra trait. Iterator itself does not need it.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Implement `Iterator` by naming `type Item` and writing `next`; every adapter and consumer then works on your type, because they are default methods built on `next`.
+</Rule>
+
+## A countdown
+
+```rust
+struct Countdown {
+    left: u32,
+}
+
+impl Iterator for Countdown {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        if self.left == 0 {
+            return None;
+        }
+        self.left -= 1;
+        Some(self.left + 1)
+    }
+}
+
+let all: Vec<u32> = Countdown { left: 3 }.collect();
+let even: Vec<u32> = Countdown { left: 6 }.filter(|n| n % 2 == 0).collect();
+let sum: u32 = Countdown { left: 4 }.sum();
+println!("{all:?} {even:?} {sum}");
+```
+
+```text
+[3, 2, 1] [6, 4, 2] 10
+```
+
+`next` takes `&mut self`, because it moves the iterator on. The state lives in your struct: here one number.
+
+## More than forward
+
+Some iterators can do more, and say so with extra traits:
+
+- **`DoubleEndedIterator`** adds `next_back`, which takes from the other end. `rev` needs it.
+- **`ExactSizeIterator`** adds `len`, for iterators that know how many items are left.
+
+`Vec`'s iterator has both:
+
+```rust
+let v = vec![1, 2, 3];
+let mut ends = v.iter();
+println!("{:?} {:?} {}", ends.next(), ends.next_back(), ends.len());
+// Some(1) Some(3) 1
+```
+
+Two adapters change how any iterator behaves. `peekable` lets you look at the next item without taking it:
+
+```rust
+let mut it = [1, 2, 3].iter().peekable();
+while let Some(x) = it.next() {
+    match it.peek() {
+        Some(next) => print!("{x}<{next} "),
+        None => println!("{x} last"),
+    }
+}
+// 1<2 2<3 3 last
+```
+
+`fuse` makes sure that once `next` returns `None`, it keeps returning `None`. The `Iterator` trait does not promise that. This iterator flips between `Some` and `None`:
+
+```rust
+struct Flip { on: bool }
+
+impl Iterator for Flip {
+    type Item = u8;
+    fn next(&mut self) -> Option<u8> {
+        self.on = !self.on;
+        if self.on { Some(1) } else { None }
+    }
+}
+
+let mut a = Flip { on: false };
+println!("{:?} {:?} {:?}", a.next(), a.next(), a.next());
+let mut b = Flip { on: false }.fuse();
+println!("{:?} {:?} {:?}", b.next(), b.next(), b.next());
+```
+
+```text
+Some(1) None Some(1)
+Some(1) None None
+```
+
+## Break it
+
+Leave out `type Item`:
+
+```rust
+impl Iterator for Countdown {
+    fn next(&mut self) -> Option<u32> {
+        None
+    }
+}
+```
+
+```text
+error[E0046]: not all trait items implemented, missing: `Item`
+ --> main.rs:5:1
+  |
+5 | impl Iterator for Countdown {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing `Item` in implementation
+  |
+  = help: implement the missing item: `type Item = /* Type */;`
+```
+
+`Item` is an associated type. Every adapter refers to it, so the trait cannot work without it.
+
+## Change it
+
+Return `Some(self.left)` after the subtraction, instead of `Some(self.left + 1)`. Now `Countdown { left: 3 }` gives `[2, 1, 0]`: the order of "change the state" and "return the item" decides where the count starts.
+
+## Check
+
+<Ask
+  final
+  ask="Your iterator implements only Iterator. Which call does not compile on it?"
+  code
+  options={[
+    { text: 'it.rev()', right: true, why: 'rev needs DoubleEndedIterator, so it can take items from the back. Your type does not have next_back.' },
+    { text: 'it.skip(1).take(2)', why: 'Both are default methods of Iterator, built on next.' },
+    { text: 'it.peekable()', why: 'peekable works on every iterator. It stores the item it peeked at.' },
+  ]}
+/>

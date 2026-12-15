@@ -1,0 +1,118 @@
+---
+title: Closures
+question: "A function with no name that can read your variables: what is it made of?"
+description: "Rust closures: the |x| syntax, type inference, reading variables from the scope, and closures as arguments."
+map:
+  - idea: "Syntax"
+    points: ["`|x| x + 1`", "Types and braces are optional"]
+  - idea: "Inference"
+    points: ["Types come from the first use", "Then they are fixed"]
+  - idea: "Capturing"
+    points: ["The closure value holds what it uses", "Here: the address of `base`, 8 bytes"]
+  - idea: "As an argument"
+    points: ["`impl Fn(i32) -> i32`", "Write the closure where it is used"]
+sources:
+  - { title: "Closures (The Rust book)", url: "https://doc.rust-lang.org/book/ch13-01-closures.html" }
+  - { title: "Closure expressions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/closure-expr.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to add `base` to several numbers, and `base` is a local variable. A function cannot see it:
+
+```rust
+let base = 10;
+fn add(x: i32) -> i32 { x + base } // error[E0434]: can't capture dynamic environment in a fn item
+```
+
+A **closure** is a function without a name that can use the variables around it:
+
+```rust
+let base = 10;
+let add = |x: i32| x + base;
+```
+
+## Predict
+
+<Ask
+  ask="add is a variable. What is stored in it?"
+  options={[
+    { text: 'The machine code of x + base', why: "The code is compiled once, like a function's. The variable does not carry code." },
+    { text: 'The address of base: 8 bytes', right: true, why: 'add stores what it needs from the scope. It only reads base, so it keeps the address of base. size_of_val(&add) printed 8.' },
+    { text: 'Nothing: a closure takes no memory', why: 'A closure that uses nothing from its scope takes 0 bytes. This one uses base, so it has to hold something.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="A closure call" />
+
+## The rule
+
+<Rule>
+A closure is a value that holds what it uses from its scope, and a body that is compiled once. Calling it runs the body with those captured values.
+</Rule>
+
+## Writing a closure
+
+The parameters stand between bars. The types and the braces are optional when the body is one expression. These four lines do the same thing:
+
+```rust
+fn  add_one   (x: i32) -> i32 { x + 1 }
+let add_one_v1 = |x: i32| -> i32 { x + 1 };
+let add_one_v2 = |x| { x + 1 };
+let add_one_v3 = |x| x + 1;
+```
+
+A closure is most useful as an argument. The parameter type says what the function will call:
+
+```rust
+fn apply(f: impl Fn(i32) -> i32, value: i32) -> i32 {
+    f(value)
+}
+
+let base = 10;
+println!("{}", apply(|x| x + base, 1));  // 11
+println!("{}", apply(|x| x * 2, 21));    // 42
+```
+
+## Break it
+
+Leave out the types and call the closure with two kinds of value:
+
+```rust
+let same = |x| x;
+let n = same(5);
+let s = same("hi");
+```
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:4:18
+  |
+4 |     let s = same("hi");
+  |             ---- ^^^^ expected integer, found `&str`
+  |             |
+  |             arguments to this function are incorrect
+  |
+note: expected because the closure was earlier called with an argument of type `{integer}`
+```
+
+The compiler infers the types of a closure from its first use, and then they are fixed. A closure is not generic.
+
+## Change it
+
+After the line that makes `add`, add a new variable with the same name: `let base = 100;`, and print it too: `println!("{a} {b} {base}");`. Predict, then run it: `11 15 100`. The closure holds the address of the first `base`. The new `base` is another variable at another address.
+
+## Check
+
+<Ask
+  final
+  ask={"let same = |x| x; is called first as same(1.5). What happens at same(2)?"}
+  options={[
+    { text: 'It compiles and returns 2', why: 'That would need the closure to be generic. Its parameter type was fixed to a float by the first call.' },
+    { text: 'It returns 2.0, because 2 is converted', why: 'Rust converts no numbers by itself. 2 is an integer literal.' },
+    { text: 'The compiler reports mismatched types: expected a float, found an integer', right: true, why: 'The first call fixes x as a float. An integer literal cannot be a float, so the compiler stops with E0308.' },
+  ]}
+/>

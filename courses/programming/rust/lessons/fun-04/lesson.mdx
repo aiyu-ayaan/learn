@@ -1,0 +1,101 @@
+---
+title: Function items and pointers
+question: "What type does the name of a function have, and how do you return a closure?"
+description: "Rust function items, fn pointers, returning closures with impl Fn or Box<dyn Fn>, and composing functions."
+map:
+  - idea: "Function item"
+    points: ["Each function has its own type", "0 bytes"]
+  - idea: "`fn` pointer"
+    points: ["`fn(i32) -> i32`, 8 bytes", "Closures that capture nothing fit"]
+  - idea: "Returning a closure"
+    points: ["`impl Fn`: one type, hidden", "`Box<dyn Fn>`: any of several"]
+  - idea: "Each closure, its own type"
+    points: ["Even two identical ones", "`if` and `else` cannot return two"]
+sources:
+  - { title: "Function pointers and returning closures (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-04-advanced-functions-and-closures.html" }
+  - { title: "Function item types (The Rust Reference)", url: "https://doc.rust-lang.org/reference/types/function-item.html" }
+  - { title: "Function pointer types (The Rust Reference)", url: "https://doc.rust-lang.org/reference/types/function-pointer.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You can pass a named function where a closure is expected:
+
+```rust
+let lens = ["ab", "c"].map(str::len); // [2, 1]
+```
+
+So a function is a value too. But what is stored when you write `let item = double;`, and how does a function hand back a closure it made?
+
+## Predict
+
+<Ask
+  ask="fn double(x: i32) -> i32. let item = double; How many bytes does item take?"
+  options={[
+    { text: '0', right: true, why: 'Each function has its own type. The type already says which code runs, so the value holds nothing. size_of_val printed 0.' },
+    { text: '8, the address of the code', why: 'That is the size of a fn pointer, fn(i32) -> i32. item has the function item type, which is smaller.' },
+    { text: 'As many as the machine code of double', why: 'Code is never copied into a variable. It stays in the program file.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a way to store or return a function." result="Result" />
+
+## The rule
+
+<Rule>
+Every function and every closure has its own type. `fn(...)` pointers hold any function or non-capturing closure with that signature; to return a closure, use `impl Fn` for one type and `Box<dyn Fn>` for several.
+</Rule>
+
+## Three kinds of callable value
+
+A **function item** is the type of one named function. It takes 0 bytes, and a call through it can be inlined.
+
+A **function pointer**, `fn(i32) -> i32`, is an address of code. It takes 8 bytes. Any function with that signature fits, and so does a closure that captures nothing. Use it for tables of functions, or to call C code.
+
+A closure that captures something has fields, so it is neither. You return it with `impl Fn(i32) -> i32`, which names no type and costs nothing, or with `Box<dyn Fn(i32) -> i32>`, which puts it on the heap and calls it through a vtable. The closure usually needs `move`, because what it captured ends with the function.
+
+## Break it
+
+Return one of two capturing closures with `impl Fn`:
+
+```rust
+fn pick(double: bool, n: i32) -> impl Fn(i32) -> i32 {
+    if double {
+        move |x| x * n
+    } else {
+        move |x| x + n
+    }
+}
+```
+
+```text
+error[E0308]: `if` and `else` have incompatible types
+...
+  = note: expected closure `{closure@main.rs:3:9: 3:17}`
+             found closure `{closure@main.rs:5:9: 5:17}`
+  = note: no two closures, even if identical, have the same type
+  = help: consider boxing your closure and/or using it as a trait object
+```
+
+`impl Fn` stands for one hidden type. These are two. The help names the fix: `Box<dyn Fn(i32) -> i32>`, as in the case `Return Box<dyn Fn>`.
+
+## Change it
+
+Remove `n` from both closures, so they capture nothing: `|x| x * 2` and `|x| x + 1`. Now the same `impl Fn` version compiles, and `pick(true)(5)` prints `10`. Both closures turn into the same fn pointer type, and a fn pointer implements `Fn`.
+
+## Check
+
+<Ask
+  final
+  ask="Which value can be stored in a Vec<fn(&str) -> usize>?"
+  code
+  options={[
+    { text: "|s: &str| s.len() + extra, where extra is a local", why: 'It captures extra, so it has a field. A fn pointer has room only for an address of code.' },
+    { text: 'str::len', right: true, why: 'A named function with the right signature becomes a fn pointer.' },
+    { text: "Box::new(|s: &str| s.len())", why: 'That is a Box, a pointer to a heap value. It fits a Vec<Box<dyn Fn(&str) -> usize>>, not a Vec of fn pointers.' },
+  ]}
+/>

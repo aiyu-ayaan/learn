@@ -1,0 +1,102 @@
+---
+title: "Fn, FnMut and FnOnce"
+question: "How does a function say what it will do with the closure you give it?"
+description: "Rust closure traits Fn, FnMut and FnOnce: which one is inferred, and which one a parameter should ask for."
+map:
+  - idea: "`Fn`"
+    points: ["Only reads", "Call it any number of times"]
+  - idea: "`FnMut`"
+    points: ["Changes what it captured", "Needs a mutable binding to call"]
+  - idea: "`FnOnce`"
+    points: ["Moves out what it captured", "Can be called once"]
+  - idea: "Inferred from the body"
+    points: ["Not from `move`", "Every `Fn` is also `FnMut` and `FnOnce`"]
+  - idea: "Choosing a bound"
+    points: ["Ask for the least you need", "`FnOnce` accepts the most closures"]
+sources:
+  - { title: "Moving captured values out of closures and the Fn traits (The Rust book)", url: "https://doc.rust-lang.org/book/ch13-01-closures.html#moving-captured-values-out-of-closures-and-the-fn-traits" }
+  - { title: "Closure types (The Rust Reference)", url: "https://doc.rust-lang.org/reference/types/closure.html" }
+  - { title: "std::ops::FnOnce", url: "https://doc.rust-lang.org/std/ops/trait.FnOnce.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+This closure hands back the `String` it captured:
+
+```rust
+let name = String::from("Ada");
+let give = || name;
+```
+
+Calling it moves `name` out. The function that receives `give` needs to know that it may call it only once. Another function may need to call its closure a hundred times. Each one says so in its parameter type.
+
+## Predict
+
+<Ask
+  ask="give is || name. What happens on the second call, give()?"
+  options={[
+    { text: 'It returns an empty String', why: 'Rust leaves nothing behind after a move. There is no value to return a second time.' },
+    { text: 'It returns a copy of "Ada"', why: 'A String is never copied without clone. The first call moved it out.' },
+    { text: 'The program does not compile', right: true, why: 'The first call consumes give, because its body moves name out. The compiler reports E0382, use of moved value.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a closure and the bound it meets." result="Result" />
+
+## The rule
+
+<Rule>
+The compiler gives each closure the traits its body allows: `Fn` if it only reads, `FnMut` if it changes what it captured, `FnOnce` if it moves something out. A parameter asks for the least it needs.
+</Rule>
+
+## Three promises
+
+The three are **closure traits**. Each one is a promise of how the closure will be called:
+
+| Trait | The caller may | Body of the closure |
+| --- | --- | --- |
+| `FnOnce` | call it once | anything, including moving captured values out |
+| `FnMut` | call it many times, one at a time | changes captured values |
+| `Fn` | call it many times, also at the same time | only reads |
+
+Every `Fn` closure is also `FnMut`, and every `FnMut` closure is also `FnOnce`. So a function that asks for `FnOnce` accepts every closure, and one that asks for `Fn` accepts the fewest. `Option::unwrap_or_else` asks for `FnOnce`, because it calls its closure at most once. `sort_by_key` asks for `FnMut`, because it calls it many times.
+
+`move` changes how a closure captures, not which traits it has. `move || println!("{s}")` owns `s`, and is still `Fn`, because its body only reads.
+
+## Break it
+
+Choose "FnMut as Fn". The error names the fix on the other side, in the signature of `twice`:
+
+```text
+error[E0594]: cannot assign to `count`, as it is a captured variable in a `Fn` closure
+ --> main.rs:8:14
+  |
+1 | fn twice(f: impl Fn()) {
+  |             --------- change this to accept `FnMut` instead of `Fn`
+...
+8 |     twice(|| count += 1);
+  |     ----- -- ^^^^^^^^^^ cannot assign
+  |     |     |
+  |     |     in this closure
+  |     expects `Fn` instead of `FnMut`
+```
+
+## Change it
+
+Call an `FnMut` closure from a binding without `mut`: `let add = || count += 1; add();`. The compiler reports E0596, "cannot borrow `add` as mutable", and suggests `let mut add`. A call that changes captured state changes the closure, so the binding must allow it.
+
+## Check
+
+<Ask
+  final
+  ask="You write fn retry(f: ...) that calls f up to three times, one call after the other. Which bound accepts the most closures that still work?"
+  options={[
+    { text: 'impl FnOnce()', why: 'retry may call f more than once, and an FnOnce closure may be called only once.' },
+    { text: 'impl FnMut()', right: true, why: 'retry calls f several times, one after the other. FnMut allows that, and accepts both Fn and FnMut closures.' },
+    { text: 'impl Fn()', why: 'It works, but refuses closures that count or log into a captured variable, which retry has no reason to refuse.' },
+  ]}
+/>

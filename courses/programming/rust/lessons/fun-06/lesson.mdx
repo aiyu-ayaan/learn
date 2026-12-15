@@ -1,0 +1,95 @@
+---
+title: Adapters
+question: "How do you transform, filter and combine items without writing a loop?"
+description: "Rust iterator adapters with real output: map, filter, zip, flat_map, windows, enumerate, skip, take and chain."
+map:
+  - idea: "An adapter"
+    points: ["Takes an iterator, returns an iterator", "Runs when the result is consumed"]
+  - idea: "Change and select"
+    points: ["`map`, `filter`", "`take`, `skip`, `take_while`"]
+  - idea: "Combine"
+    points: ["`zip`, `chain`, `flat_map`", "`enumerate` adds positions"]
+  - idea: "References"
+    points: ["`iter()` gives `&T`", "`filter` gives `&&T`; `copied` gives `T`"]
+sources:
+  - { title: "Methods that produce other iterators (The Rust book)", url: "https://doc.rust-lang.org/book/ch13-02-iterators.html#methods-that-produce-other-iterators" }
+  - { title: "Trait std::iter::Iterator", url: "https://doc.rust-lang.org/std/iter/trait.Iterator.html" }
+  - { title: "slice::windows", url: "https://doc.rust-lang.org/std/primitive.slice.html#method.windows" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want the squares of the even numbers in a list. With a loop, you make a `Vec`, write an `if`, and push. With **adapters**, each step is one method:
+
+```rust
+let v = vec![1, 2, 3, 4];
+let squares: Vec<i32> = v.iter().filter(|x| **x % 2 == 0).map(|x| x * x).collect();
+// [4, 16]
+```
+
+## Predict
+
+<Ask
+  ask="v.iter().map(|x| x * x).take_while(|x| *x < 10), with v = [1, 2, 3, 4]. Which items come out?"
+  options={[
+    { text: '[1, 4, 9]', right: true, why: 'The squares are 1, 4, 9, 16. take_while stops at the first one that fails, 16, and never looks further.' },
+    { text: '[1, 2, 3]', why: 'take_while tests the items it receives, and map has already squared them.' },
+    { text: '[1, 4, 9, 16]', why: '16 is not less than 10, so take_while stops there and leaves it out.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose an adapter. v is vec![1, 2, 3, 4]." result="Collected into a Vec" />
+
+## The rule
+
+<Rule>
+An adapter takes an iterator and returns a new one; you chain them, and a consumer at the end runs the chain one item at a time.
+</Rule>
+
+## Reading a chain
+
+Read a chain from left to right, as the path of one item. In `v.iter().filter(...).map(...)`, the item `2` leaves `iter` as `&2`, passes the test in `filter`, and becomes `4` in `map`. Then the next item starts.
+
+Watch the reference types. `iter()` yields `&i32`. `filter` passes its closure a reference to each item, so there the closure sees `&&i32`. `copied()` or `cloned()` turns references into values when you want them.
+
+## Break it
+
+Forget that `filter` gives you a reference to a reference:
+
+```rust
+let b: Vec<&i32> = v.iter().filter(|x| x % 2 == 0).collect();
+```
+
+```text
+error[E0369]: cannot calculate the remainder of `&&{integer}` divided by `{integer}`
+ --> main.rs:3:46
+  |
+3 |     let b: Vec<&i32> = v.iter().filter(|x| x % 2 == 0).collect();
+  |                                            - ^ - {integer}
+  |                                            |
+  |                                            &&{integer}
+  |
+help: `%` can be used on `&{integer}` if you dereference the left-hand side
+```
+
+The type `&&{integer}` in the message is the fix: dereference until you reach the number, `**x`, or take the pattern apart in the parameter, `|&&x| x % 2 == 0`.
+
+## Change it
+
+In the Problem, swap the two adapters: `.map(|x| x * x).filter(|x| *x % 2 == 0)`. The result is still `[4, 16]`, because the square of an even number is even. Now `map` runs for all four items instead of two.
+
+## Check
+
+<Ask
+  final
+  ask={"What does [10, 20, 30].iter().enumerate().filter(|(i, _)| *i != 1).map(|(_, x)| x) collect into?"}
+  options={[
+    { text: '[20, 30]', why: 'The filter drops the pair with position 1, which is 20, not the first item.' },
+    { text: '[10, 30]', right: true, why: 'enumerate gives (0, 10), (1, 20), (2, 30). The filter drops position 1, and map keeps the values.' },
+    { text: '[0, 2]', why: 'map takes the second part of each pair, the value, not the position.' },
+  ]}
+/>
