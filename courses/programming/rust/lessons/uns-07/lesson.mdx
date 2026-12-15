@@ -1,0 +1,145 @@
+---
+title: Uninitialised memory
+question: "How do you reserve space for values you will fill later without reading uninitialised bytes?"
+description: "Uninitialised memory in Rust: MaybeUninit, assume_init, heap leaks, and compiler drop flags."
+map:
+  - idea: "`MaybeUninit<T>`"
+    points: ["Reserves `size_of::<T>()` uninitialised bytes", "Never runs `T::drop` automatically", "Converts to `T` with `unsafe { assume_init() }`"]
+  - idea: "Why `unsafe` is needed"
+    points: ["Reading uninitialised bytes as `T` is UB", "Forgetting to drop an initialised slot leaks"]
+  - idea: "Drop flags"
+    points: ["Compiler-managed stack flag for conditional init", "Drops a normal variable only if it was initialised", "Removed when the compiler knows statically"]
+sources:
+  - { title: "Union std::mem::MaybeUninit", url: "https://doc.rust-lang.org/std/mem/union.MaybeUninit.html" }
+  - { title: "Unchecked Uninitialized Memory (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/unchecked-uninit.html" }
+  - { title: "Drop Flags (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/drop-flags.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Suppose you need space for a `String` (or an array of them) that you will fill in later, without allocating dummy placeholder values first. Safe Rust refuses to let you index into an uninitialised array to fill it one slot at a time, so the standard library provides **`MaybeUninit<T>`**:
+
+```rust
+use std::mem::MaybeUninit;
+
+fn main() {
+    let mut slot: MaybeUninit<String> = MaybeUninit::uninit();
+    slot.write(String::from("hi"));
+    let s = unsafe { slot.assume_init() };
+    println!("{s}");
+}
+```
+
+`MaybeUninit::uninit()` reserves 24 bytes on the stack—the exact size of `String` (`size_of::<MaybeUninit<String>>() == 24`)—and tells the compiler those bytes might not hold a valid `String` yet.
+
+## Predict
+
+<Ask
+  ask="You run slot.write(String::from(&quot;hi&quot;)), then delete line 6 (let s = unsafe { slot.assume_init() };) and let main end. What happens to the heap bytes for &quot;hi&quot;?"
+  options={[
+    { text: 'They are freed when slot goes out of scope', why: 'MaybeUninit<T> does not know whether its bytes are initialised, so it never runs T::drop.' },
+    { text: 'Compile error because slot was never converted to String', why: 'Dropping a MaybeUninit<T> is valid in safe Rust even after calling write.' },
+    { text: 'They leak, because MaybeUninit<String> never runs String::drop', right: true, why: 'MaybeUninit has no drop flag and skips T::drop. Unless you call assume_init or assume_init_drop, the heap buffer stays allocated.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through all three variants. Compare `MaybeUninit` (which carries no tag) with a conditionally initialised normal variable (which gets a hidden drop flag from the compiler).
+
+<Trace traces={traces} name="MaybeUninit and drop flags" choose="Choose a variant" focus={1} />
+
+## The rule
+
+<Rule>
+`MaybeUninit<T>` reserves uninitialised bytes for a `T` without adding a tag and without running `T::drop`; you must promise every byte is initialised before calling `unsafe { assume_init() }`. For ordinary variables that are initialised only on some paths, the compiler inserts a hidden **drop flag** on the stack so destructors run only when a value is present.
+</Rule>
+
+## Filling an array and how drop flags differ
+
+The most common use of `MaybeUninit<T>` is building an array of non-`Copy` values element by element without creating throwaway defaults:
+
+```rust
+use std::mem::MaybeUninit;
+
+fn main() {
+    let mut slots: [MaybeUninit<String>; 3] = [const { MaybeUninit::uninit() }; 3];
+    for (i, slot) in slots.iter_mut().enumerate() {
+        slot.write(format!("item-{i}"));
+    }
+    let items: [String; 3] = slots.map(|s| unsafe { s.assume_init() });
+    println!("{items:?}");
+}
+```
+
+```text
+["item-0", "item-1", "item-2"]
+```
+
+Notice the trade-off between `MaybeUninit` and ordinary variables:
+
+- `MaybeUninit<T>` adds zero bytes of overhead (`size_of::<MaybeUninit<String>>() == 24`, `size_of::<MaybeUninit<i32>>() == 4`). Because it does not track state, calling `assume_init()` before writing is undefined behaviour, and dropping an initialised `MaybeUninit<String>` without taking ownership leaks its heap buffer (nightly Miri reports `error: memory leaked` on the second trace above).
+- Drop flags work automatically on normal variables such as `let msg: String; if ready { msg = ...; }`. As the Rustonomicon explains, the compiler stores a hidden boolean flag on the stack—never inside the type itself—and flips it on initialisation or move. When the variable leaves scope, the destructor runs only if the flag is true.
+
+## Break it
+
+Remove `unsafe { ... }` around `slot.assume_init()` in the Problem program:
+
+```rust
+use std::mem::MaybeUninit;
+
+fn main() {
+    let mut slot: MaybeUninit<String> = MaybeUninit::uninit();
+    slot.write(String::from("hi"));
+    let s = slot.assume_init();
+    println!("{s}");
+}
+```
+
+```text
+error[E0133]: call to unsafe function `MaybeUninit::<T>::assume_init` is unsafe and requires unsafe block
+ --> main.rs:6:13
+  |
+6 |     let s = slot.assume_init();
+  |             ^^^^^^^^^^^^^^^^^^ call to unsafe function
+  |
+  = note: consult the function's documentation for information on how to avoid undefined behavior
+```
+
+The compiler refuses because it has no drop flag on `slot`: it cannot verify that `slot.write(...)` actually ran on every path before line 6.
+
+If you instead skip `MaybeUninit` and try to fill a plain `[String; 3]` one slot at a time (`let items: [String; 3]; items[0] = String::from("a");`), the compiler stops you earlier with `E0381` (`used binding 'items' isn't initialized`): safe Rust tracks whole bindings, not individual runtime array indices.
+
+## Change it
+
+Start from the leaking second trace (`without drop (leaks)`) and add `unsafe { slot.assume_init_drop(); }` after `println!("written");`:
+
+```rust
+use std::mem::MaybeUninit;
+
+fn main() {
+    let mut slot: MaybeUninit<String> = MaybeUninit::uninit();
+    slot.write(String::from("hi"));
+    println!("written");
+    unsafe { slot.assume_init_drop(); }
+}
+```
+
+```text
+written
+```
+
+The output is still `written`, and under `cargo +nightly miri run` (nightly only) the leak error disappears because `assume_init_drop` runs `String`'s destructor in place.
+
+## Check
+
+<Ask
+  final
+  ask="You fill a [MaybeUninit<String>; 3] in a loop, and your code panics after writing slots 0 and 1 (leaving slot 2 uninitialised). Without a custom drop guard, what happens to slots 0 and 1 during unwinding?"
+  options={[
+    { text: 'Their heap buffers leak, because MaybeUninit<String> does not drop its contents', right: true, why: 'MaybeUninit never calls String::drop on unwind. You need a drop guard that tracks how many slots were initialised and calls assume_init_drop on those slots (covered in uns-10).' },
+    { text: 'The compiler uses drop flags to drop slots 0 and 1 and skip slot 2', why: 'Drop flags track whole local bindings of normal types, not individual slots inside MaybeUninit.' },
+    { text: 'Unwinding immediately causes undefined behaviour by dropping slot 2', why: 'MaybeUninit skips T::drop completely, so slot 2 is not dropped; the problem is leaking slots 0 and 1, not dropping slot 2.' },
+  ]}
+/>

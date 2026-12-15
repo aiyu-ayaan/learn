@@ -1,0 +1,168 @@
+---
+title: Global mutable state
+question: "Why does Rust 2024 reject references to static mut, and what replaces it safely?"
+description: "Global mutable state in Rust: Rust 2024 static_mut_refs errors, AtomicUsize, Mutex, OnceLock, and LazyLock."
+map:
+  - idea: "`static` items"
+    points: ["Fixed address for the whole program", "Never dropped at exit; must be `Sync`"]
+  - idea: "Why `static mut` breaks"
+    points: ["Rust 2024 denies `&` and `&mut` (`static_mut_refs`)", "Even `println!(\"{COUNTER}\")` takes `&COUNTER`", "Global aliasing and thread data races"]
+  - idea: "Safe replacements"
+    points: ["`AtomicUsize` for lock-free counters", "`Mutex<T>` for arbitrary mutable data", "`OnceLock` and `LazyLock` for one-time runtime init"]
+sources:
+  - { title: "Disallow references to static mut (Rust 2024 Edition Guide)", url: "https://doc.rust-lang.org/edition-guide/rust-2024/static-mut-references.html" }
+  - { title: "Static items (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/static-items.html" }
+  - { title: "Struct std::sync::OnceLock", url: "https://doc.rust-lang.org/std/sync/struct.OnceLock.html" }
+  - { title: "Struct std::sync::LazyLock", url: "https://doc.rust-lang.org/std/sync/struct.LazyLock.html" }
+---
+import GlobalState from './GlobalState.svelte';
+
+## Problem
+
+You want a global counter that any function in your program can increment and print, without passing a `&mut usize` parameter everywhere. A **`static`** item reserves one fixed memory slot for the entire lifetime of the program (and is never dropped at exit). Reaching for **`static mut`** looks tempting:
+
+```rust
+static mut COUNTER: usize = 0;
+
+fn main() {
+    unsafe {
+        COUNTER += 1;
+        println!("{COUNTER}");
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="You compile that 8-line program with rustc 1.100.1 in Rust 2024 edition. What happens?"
+  options={[
+    { text: 'It compiles and prints 1, because both lines are inside an unsafe block', why: 'In Rust 2024, the static_mut_refs lint is deny by default, so taking a reference to a static mut fails to compile even inside unsafe.' },
+    { text: 'Compile error on println!("{COUNTER}"), because it implicitly creates a shared reference to a static mut', right: true, why: 'Format macros borrow their arguments, turning {COUNTER} into &COUNTER. Rust 2024 denies references to static mut by default.' },
+    { text: 'Compile error on COUNTER += 1, because static mut syntax was removed in Rust 2024', why: 'static mut still exists in Rust 2024 (for FFI and raw pointers); what became deny-by-default is creating & or &mut references to it.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare `static mut` with the four safe standard-library replacements. Every snippet and output below comes from `rustc 1.100.1` in edition 2024.
+
+<GlobalState client:visible />
+
+## The rule
+
+<Rule>
+A `static` lives at one fixed address for the whole program and must be `Sync`. Because upholding Rust's aliasing rules globally across threads and re-entrant calls is error-prone, Rust 2024 denies references to `static mut` (`static_mut_refs`); use **`Atomic*`**, **`Mutex`**, **`OnceLock`**, or **`LazyLock`** in a plain `static` instead.
+</Rule>
+
+## Choosing the right safe replacement
+
+All four safe tools live in an immutable `static` (no `mut`, no `unsafe`) and use interior mutability backed by `Sync`:
+
+```rust
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex, OnceLock};
+
+static HITS: AtomicUsize = AtomicUsize::new(0);
+static LOG: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+static PORT: OnceLock<u16> = OnceLock::new();
+static GREETING: LazyLock<String> = LazyLock::new(|| {
+    format!("ready on {}", PORT.get().copied().unwrap_or(80))
+});
+
+fn main() {
+    let n = HITS.fetch_add(1, Ordering::Relaxed) + 1;
+    LOG.lock().unwrap().push("start");
+    PORT.set(8080).unwrap();
+    println!("hits={n} log={:?} greeting={}", LOG.lock().unwrap(), *GREETING);
+}
+```
+
+```text
+hits=1 log=["start"] greeting=ready on 8080
+```
+
+Pick the narrowest tool that fits:
+
+- `AtomicUsize` (and `AtomicBool`, `AtomicI64`, and so on) for lock-free numbers and flags.
+- `Mutex<T>` (or `RwLock<T>`) when you need to mutate a collection or struct whose initial value is a `const` expression like `Vec::new()`.
+- `OnceLock<T>` when the value is computed once at run time from caller input (such as command-line arguments or a config file) and then read forever.
+- `LazyLock<T>` when the value is computed once lazily on first read using a closure, with no separate `.set(...)` step.
+
+If FFI genuinely forces a `static mut`, Rust 2024 tells you to use raw pointers (`&raw mut COUNTER` and `&raw const COUNTER`) instead of `&` or `&mut`—and you still carry full responsibility for preventing data races and aliasing UB.
+
+## Break it
+
+Compiling the Problem program in Rust 2024 produces the `static_mut_refs` error:
+
+```text
+error: creating a shared reference to mutable static
+ --> main.rs:6:20
+  |
+6 |         println!("{COUNTER}");
+  |                    ^^^^^^^ shared reference to mutable static
+  |
+  = note: shared references to mutable statics are dangerous; it's undefined behavior if the static is mutated or if a mutable reference is created for it while the shared reference lives
+  = help: use a type that relies on "interior mutability" instead; to read more on this, visit <https://doc.rust-lang.org/reference/interior-mutability.html>
+  = note: for more information, see <https://doc.rust-lang.org/edition-guide/rust-2024/static-mut-references.html>
+  = note: `#[deny(static_mut_refs)]` (part of `#[deny(rust_2024_compatibility)]`) on by default
+```
+
+Trying a single-threaded interior-mutability type like `Cell<usize>` inside a plain `static` fails differently—with `E0277` because `static` requires `Sync`:
+
+```rust
+use std::cell::Cell;
+
+static COUNT: Cell<usize> = Cell::new(0);
+
+fn main() {
+    COUNT.set(1);
+}
+```
+
+```text
+error[E0277]: `Cell<usize>` cannot be shared between threads safely
+ --> main.rs:3:15
+  |
+3 | static COUNT: Cell<usize> = Cell::new(0);
+  |               ^^^^^^^^^^^ `Cell<usize>` cannot be shared between threads safely
+  |
+  = help: the trait `Sync` is not implemented for `Cell<usize>`
+  = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicUsize` instead
+  = note: shared static variables must have a type that implements `Sync`
+```
+
+Read that last note: because any thread can reach a `static`, its type must implement `Sync` (for per-thread state without `Sync`, use `thread_local!` from con-12).
+
+## Change it
+
+Replace `static mut COUNTER: usize` in the Problem program with `AtomicUsize` and remove the `unsafe` block completely:
+
+```rust
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn main() {
+    COUNTER.fetch_add(1, Ordering::Relaxed);
+    println!("{}", COUNTER.load(Ordering::Relaxed));
+}
+```
+
+```text
+1
+```
+
+It compiles with zero warnings and zero `unsafe`, and stays free of data races even if you later spawn threads.
+
+## Check
+
+<Ask
+  final
+  ask="Your program reads a database URL from an environment variable once on startup, then shares &str across many worker threads for the rest of the run. Which static type fits best?"
+  options={[
+    { text: 'static mut DB_URL: Option<String> = None;', why: 'Taking references to static mut is denied in Rust 2024, and reading it from multiple threads requires manual synchronisation.' },
+    { text: 'static DB_URL: Cell<String> = Cell::new(String::new());', why: 'Cell<String> is not Sync, so the compiler rejects it in a static with E0277.' },
+    { text: 'static DB_URL: OnceLock<String> = OnceLock::new(); (or LazyLock<String>)', right: true, why: 'OnceLock (written once during startup) and LazyLock (computed on first use) are both Sync, require no unsafe, and hand out lock-free &String references afterwards.' },
+  ]}
+/>
