@@ -1,0 +1,153 @@
+---
+import Page from '../layouts/Page.astro';
+import { getCourses } from '../lib/courses';
+
+const courses = (await getCourses()).map((course) => {
+  const sections = course.sections.map((section) => {
+    const ready = section.lessons.filter((lesson) => course.ready.has(lesson.id)).length;
+    return {
+      section,
+      ready,
+      total: section.lessons.length,
+      complete: ready === section.lessons.length,
+      percent: Math.round(ready / section.lessons.length * 100),
+    };
+  });
+  return {
+    course,
+    sections,
+    complete: sections.filter((section) => section.complete).length,
+    readyLessons: sections.reduce((count, section) => count + section.ready, 0),
+    plannedLessons: sections.reduce((count, section) => count + section.total, 0),
+    percent: Math.round(sections.filter((section) => section.complete).length / sections.length * 100),
+  };
+});
+
+const completeSections = courses.reduce((count, course) => count + course.complete, 0);
+const totalSections = courses.reduce((count, course) => count + course.sections.length, 0);
+const readyLessons = courses.reduce((count, course) => count + course.readyLessons, 0);
+const plannedLessons = courses.reduce((count, course) => count + course.plannedLessons, 0);
+const overallPercent = Math.round(completeSections / totalSections * 100);
+const courseCircumference = 2 * Math.PI * 29;
+const sectionCircumference = 2 * Math.PI * 25;
+const offset = (percent: number, circumference: number) => circumference * (1 - percent / 100);
+---
+<Page
+  title="Project completion"
+  description="See course and section completion as lessons become ready to read."
+>
+  <div class="wrap">
+    <header class="intro">
+      <p class="eyebrow">Course development</p>
+      <h1>Project completion</h1>
+      <p>A section is complete when every lesson in its outline is ready to read. Open a course to see the sections still in progress.</p>
+    </header>
+
+    <section class="overall" aria-labelledby="overall-heading">
+      <div>
+        <p class="eyebrow">All courses</p>
+        <h2 id="overall-heading">{completeSections} of {totalSections} sections complete</h2>
+        <p>{readyLessons} of {plannedLessons} lesson pages ready across {courses.length} courses.</p>
+      </div>
+      <svg class="overall-ring" viewBox="0 0 72 72" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={overallPercent} aria-valuetext={`${completeSections} of ${totalSections} sections complete`} aria-label={`Overall course completion: ${overallPercent}%`}>
+        <circle class="ring-track" cx="36" cy="36" r="29" aria-hidden="true" />
+        <circle class="ring-value" cx="36" cy="36" r="29" stroke-dasharray={courseCircumference} stroke-dashoffset={offset(overallPercent, courseCircumference)} transform="rotate(-90 36 36)" aria-hidden="true" />
+        <text x="36" y="36" text-anchor="middle" dominant-baseline="middle" aria-hidden="true">{overallPercent}%</text>
+      </svg>
+    </section>
+
+    <section class="courses" aria-labelledby="courses-heading">
+      <h2 id="courses-heading">Course sections</h2>
+      <div class="course-list">
+        {courses.map(({ course, sections, complete, readyLessons, plannedLessons: coursePlanned, percent }) => (
+          <article class="course">
+            <details>
+              <summary>
+                <span class="chevron" aria-hidden="true"></span>
+                <span class="course-copy">
+                  <span class="course-name">{course.data.title}</span>
+                  <span class="course-count">{complete} of {sections.length} sections complete</span>
+                  <span class="course-count">{readyLessons} of {coursePlanned} lesson pages ready</span>
+                </span>
+                <svg class="course-ring" viewBox="0 0 72 72" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent} aria-valuetext={`${complete} of ${sections.length} sections complete`} aria-label={`${course.data.title} completion: ${percent}%`}>
+                  <circle class="ring-track" cx="36" cy="36" r="29" aria-hidden="true" />
+                  <circle class="ring-value" cx="36" cy="36" r="29" stroke-dasharray={courseCircumference} stroke-dashoffset={offset(percent, courseCircumference)} transform="rotate(-90 36 36)" aria-hidden="true" />
+                  <text x="36" y="36" text-anchor="middle" dominant-baseline="middle" aria-hidden="true">{percent}%</text>
+                </svg>
+              </summary>
+              <ol class="section-list">
+                {sections.map(({ section, ready, total, complete: sectionComplete, percent: sectionPercent }) => (
+                  <li>
+                    <svg class="section-ring" viewBox="0 0 64 64" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={sectionPercent} aria-valuetext={`${ready} of ${total} lessons ready`} aria-label={`${section.number}. ${section.title}: ${sectionPercent}% complete`}>
+                      <circle class="ring-track" cx="32" cy="32" r="25" aria-hidden="true" />
+                      <circle class="ring-value" cx="32" cy="32" r="25" stroke-dasharray={sectionCircumference} stroke-dashoffset={offset(sectionPercent, sectionCircumference)} transform="rotate(-90 32 32)" aria-hidden="true" />
+                      <text x="32" y="32" text-anchor="middle" dominant-baseline="middle" aria-hidden="true">{sectionPercent}%</text>
+                    </svg>
+                    <div class="section-copy">
+                      <h3>{section.number}. {section.title}</h3>
+                      <p>{ready} of {total} lessons ready</p>
+                    </div>
+                    <span class:list={['section-state', { complete: sectionComplete }]}>
+                      {sectionComplete ? 'Complete' : `${total - ready} ${total - ready === 1 ? 'lesson' : 'lessons'} to go`}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          </article>
+        ))}
+      </div>
+    </section>
+  </div>
+</Page>
+
+<style>
+  .intro { padding-block: clamp(2rem, 5vw, 4rem) 2rem; }
+  .eyebrow { color: var(--soft); font-size: 0.95rem; font-weight: 600; }
+  h1 { margin-top: 0.4rem; }
+  .intro > p:last-child { margin-top: 0.8rem; }
+  .overall { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 1.25rem clamp(1rem, 3vw, 1.75rem); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  .overall h2 { margin-top: 0.3rem; font-size: clamp(1.35rem, 1.1rem + 1vw, 2rem); }
+  .overall p:last-child { margin-top: 0.4rem; color: var(--soft); }
+  .overall-ring, .course-ring, .section-ring { flex: 0 0 auto; overflow: visible; }
+  .overall-ring { width: 6rem; height: 6rem; }
+  .course-ring { width: 4.5rem; height: 4.5rem; }
+  .section-ring { width: 3.25rem; height: 3.25rem; }
+  .ring-track, .ring-value { fill: none; stroke-width: 6; }
+  .section-ring .ring-track, .section-ring .ring-value { stroke-width: 5; }
+  .ring-track { stroke: var(--raised); }
+  .ring-value { stroke: var(--good); stroke-linecap: round; }
+  svg text { fill: var(--ink); font: 700 0.75rem var(--text); }
+  .overall-ring text { font-size: 0.9rem; }
+  .courses { margin-top: clamp(2.5rem, 6vw, 4rem); }
+  .courses > h2 { margin-bottom: 1.25rem; }
+  .course-list { display: grid; gap: 0.9rem; }
+  .course { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: clip; }
+  summary { display: flex; align-items: center; gap: 0.85rem; min-height: 6.25rem; padding: 0.85rem 1.25rem; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  .chevron { width: 0.55rem; height: 0.55rem; flex: 0 0 auto; border-right: 2px solid var(--soft); border-bottom: 2px solid var(--soft); rotate: -45deg; transition: rotate 0.18s; }
+  details[open] > summary .chevron { rotate: 45deg; }
+  summary:hover .course-name { text-decoration: underline; text-underline-offset: 0.2em; }
+  .course-copy { display: grid; gap: 0.15rem; min-width: 0; }
+  .course-name { font-size: 1.2rem; font-weight: 700; }
+  .course-count { color: var(--soft); font-size: 0.92rem; }
+  .course-ring { margin-left: auto; }
+  .section-list { list-style: none; margin: 0; padding: 0; }
+  .section-list li { display: flex; align-items: center; gap: 0.85rem; min-height: 4.75rem; padding: 0.65rem 1.25rem; border-top: 1px solid var(--line); }
+  .section-copy { min-width: 0; }
+  .section-copy h3 { font-size: 1.05rem; }
+  .section-copy p { margin-top: 0.1rem; color: var(--soft); font-size: 0.92rem; }
+  .section-state { margin-left: auto; color: var(--soft); font-size: 0.9rem; text-align: right; white-space: nowrap; }
+  .section-state.complete { color: var(--good); font-weight: 650; }
+  @media (max-width: 40rem) {
+    .overall { align-items: flex-start; }
+    .overall-ring { width: 5rem; height: 5rem; }
+    summary { gap: 0.6rem; padding-inline: 0.9rem; }
+    .course-ring { width: 3.75rem; height: 3.75rem; }
+    .section-list li { gap: 0.6rem; padding-inline: 0.75rem; }
+    .section-ring { width: 2.8rem; height: 2.8rem; }
+    .section-copy h3 { font-size: 1rem; }
+    .section-copy p, .section-state { font-size: 0.85rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }
+</style>
