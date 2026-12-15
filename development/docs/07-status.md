@@ -96,4 +96,8 @@ Power cut during the work. State:
 - New simulators: `err-04/Chain`, `gen-02/Copies`, `lif-01/Regions`. Not yet looked at by eye: `Copies`, `Regions`.
 - Also: the View all mind map is now a left-to-right CSS tree (commit 20057aa).
 
-Next: write `lif-08` and `lif-09`, run the three checks, check `lif-*` in the browser, commit with `Refs #24`.
+Update, same evening: `lif-08` and `lif-09` written; section 9 is checked. `pnpm test`, `pnpm lint:lessons`, `pnpm verify:traces rust` and `pnpm build` (276 pages) pass, and `lif-01` to `lif-09` passed the browser check at 390 and 1440. `Regions` was looked at by eye.
+
+New guardrail: `pnpm lint:lessons [course]` (tools/lint-lessons.mjs) checks description length and uniqueness, one right answer per `<Ask>`, one `<Ask final>`, a `why` on every option, outline rows, the `{cases}` short form and forbidden words. It fixed 34 long descriptions and 15 forbidden words across all courses. Its 159 warnings (no "real run" line in old `cases.ts`, right answer always in one place) are left for later.
+
+Browser check tip: the Chrome window ignores resizing here, so lessons are loaded in an iframe of 390 or 1440 pixels on a same-origin page. An `astro-island` has `display: contents`, so scroll to its first child to make a `client:visible` island hydrate.

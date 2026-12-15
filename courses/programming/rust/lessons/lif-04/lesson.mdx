@@ -1,7 +1,7 @@
 ---
 title: Lifetimes in structs and methods
 question: A struct holds a reference. What stops the struct from outliving what it points at?
-description: "Rust structs that hold references: struct Highlight<'a>, impl<'a> blocks, methods that return &'a, and when to own instead."
+description: "Rust structs that hold references: struct Highlight<'a>, impl<'a>, methods returning &'a, or own instead."
 map:
   - idea: A field that borrows
     points: ["`struct Highlight<'a> { part: &'a str }`", "The struct lives no longer than `'a`"]

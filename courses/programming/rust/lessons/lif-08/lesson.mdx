@@ -1,0 +1,111 @@
+---
+title: Higher-ranked bounds
+question: "Who picks the lifetime of a borrow passed to a closure?"
+description: "Higher-ranked trait bounds in Rust: what for<'a> Fn(&'a str) means, and why a fixed 'a on a closure fails."
+map:
+  - idea: "A lifetime parameter"
+    points: ["The caller picks it", "It lasts at least as long as the call"]
+  - idea: "`for<'a>`"
+    points: ["The bound holds for every `'a`", "The function picks the borrow"]
+  - idea: "Elided in `Fn(&str)`"
+    points: ["Means `for<'a> Fn(&'a str)`", "The usual way to write it"]
+  - idea: "Closures"
+    points: ["Passed straight to the function, they take the bound's shape", "Stored in a `let` first, they may not"]
+sources:
+  - { title: "Higher-ranked trait bounds (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/hrtb.html" }
+  - { title: "Higher-ranked trait bounds (The Rust Reference)", url: "https://doc.rust-lang.org/reference/trait-bounds.html#higher-ranked-trait-bounds" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`apply` makes a `String`, and hands a borrow of it to a function from its caller:
+
+```rust
+fn apply<'a, F: Fn(&'a str) -> usize>(f: F) -> usize {
+    let text = String::from("hello");
+    f(&text)
+}
+```
+
+You want to say "f takes a `&str`", and you wrote a lifetime for it, as in the last lessons. The compiler refuses.
+
+## Predict
+
+<Ask
+  ask={"Why does the compiler refuse f(&text) when the bound is F: Fn(&'a str) and 'a is a parameter of apply?"}
+  options={[
+    { text: 'A closure may not take a reference', why: 'Closures take references all the time. The problem is which lifetime the reference must have.' },
+    { text: "The caller of apply chooses 'a, and text does not live that long", right: true, why: "Every lifetime parameter is chosen by the caller and outlives the call. text is dropped inside apply, so &text cannot last for 'a." },
+    { text: 'f could keep the reference after apply returns', why: 'f returns a usize, so it cannot hand the reference back. The error comes from the length the bound demands, not from what f does.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a way to write the bound." result="Result" />
+
+## The rule
+
+<Rule>
+`for<'a> Fn(&'a str)` means: for every lifetime `'a`, `F` takes a `&'a str`. Then the function, not its caller, decides how long the borrow lasts.
+</Rule>
+
+## Two places to put `'a`
+
+A **higher-ranked bound** puts the lifetime inside the bound with `for<'a>`. Read it as "for all `'a`".
+
+- `fn apply<'a, F: Fn(&'a str)>`: one lifetime, fixed by the caller. Every borrow passed to `f` must last that long.
+- `fn apply<F: for<'a> Fn(&'a str)>`: `f` must accept a borrow of any length. `apply` may pass it a borrow of a local that ends a line later.
+
+You rarely write `for` yourself. An elided lifetime in `Fn(&str)` already means `for<'a> Fn(&'a str)`. You write it out in two cases: when the lifetime appears in two places and the elision rules do not connect them the way you want, and when the bound is not on `Fn`, as in `where for<'a> &'a T: IntoIterator`.
+
+## Break it
+
+A closure stored in a `let` is not checked against any bound, and the compiler guesses its lifetimes:
+
+```rust
+let first = |s: &str| -> &str { &s[..1] };
+```
+
+```text
+error: lifetime may not live long enough
+ --> main.rs:2:37
+  |
+2 |     let first = |s: &str| -> &str { &s[..1] };
+  |                     -        -      ^^^^^^^ returning this value requires that `'1` must outlive `'2`
+  |                     |        |
+  |                     |        let's call the lifetime of this reference `'2`
+  |                     let's call the lifetime of this reference `'1`
+```
+
+The two `&str` got two unrelated lifetimes, `'1` and `'2`. A closure does not use the elision rules of functions. Writing `for<'a> |s: &'a str|` would fix it, but that form is not stable yet.
+
+## Change it
+
+Write `first` as a function, `fn first(s: &str) -> &str`, where elision ties the two together. Or pass the closure straight to a function whose bound is `for<'a> Fn(&'a str) -> &'a str`:
+
+```rust
+fn keep<F: for<'a> Fn(&'a str) -> &'a str>(f: F) -> String {
+    let text = String::from("hello");
+    f(&text).to_string()
+}
+
+keep(|s: &str| &s[..1])
+```
+
+This prints `h`. The closure takes the shape of the bound it is passed to.
+
+## Check
+
+<Ask
+  final
+  ask={"Which bound lets a function pass f a borrow of its own local String?"}
+  code
+  options={[
+    { text: "fn run<'a, F: Fn(&'a str)>(f: F)", why: "'a is chosen by the caller of run and outlives the call. A local of run does not live that long." },
+    { text: "fn run<F: Fn(&'static str)>(f: F)", why: "f would only accept borrows valid for the whole program. A local String is not." },
+    { text: "fn run<F: for<'a> Fn(&'a str)>(f: F)", right: true, why: "f must accept a borrow of any length, so run may pass it one that ends inside run." },
+  ]}
+/>

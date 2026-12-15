@@ -1,7 +1,7 @@
 ---
 title: Lifetime bounds
 question: A generic T goes into a Box<dyn Debug>. Why does the compiler say T may not live long enough?
-description: "Rust lifetime bounds: T: 'a, the default lifetime of trait objects like Box<dyn Trait>, and the bounds the compiler implies."
+description: "Rust lifetime bounds: T: 'a, the default lifetime of Box<dyn Trait>, and bounds the compiler implies."
 map:
   - idea: "`T: 'a`"
     points: ["Every borrow inside `T` lasts at least `'a`"]

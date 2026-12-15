@@ -1,7 +1,7 @@
 ---
 title: Subtyping and variance
 question: "Why may a &'static str go where a shorter-lived &str is expected, but not always?"
-description: "Rust subtyping and variance for lifetimes: why &'static T fits where &'a T is asked for, and why &mut T is invariant."
+description: "Rust variance for lifetimes: why &'static T fits where &'a T is asked, and why &mut T is invariant."
 map:
   - idea: Subtyping
     points: ["Longer-lived fits where shorter is asked", "`&'static str` is a subtype of `&'a str`"]

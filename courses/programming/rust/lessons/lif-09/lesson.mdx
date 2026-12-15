@@ -1,0 +1,99 @@
+---
+title: Limits of the borrow checker
+question: "Is every program the borrow checker refuses really wrong?"
+description: "Where Rust's borrow checker refuses correct code: conditional borrows, self-reference, unbounded lifetimes."
+map:
+  - idea: "The checker is careful"
+    points: ["It refuses some correct programs", "It never accepts a wrong one in safe code"]
+  - idea: "Return or insert"
+    points: ["A borrow returned on one path stays alive on all", "Use the Entry API or look up twice"]
+  - idea: "Self-reference"
+    points: ["A field cannot borrow another field", "Store an index or a range instead"]
+  - idea: "Unbounded lifetimes"
+    points: ["Made from a raw pointer in `unsafe`", "Tied to no input, so nothing checks them"]
+sources:
+  - { title: "Limits of lifetimes (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/lifetime-mismatch.html" }
+  - { title: "Unbounded lifetimes (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/unbounded-lifetimes.html" }
+  - { title: "Entry API: HashMap::entry", url: "https://doc.rust-lang.org/std/collections/struct.HashMap.html#method.entry" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+This function returns the value for a key, and first inserts an empty one when the key is missing:
+
+```rust
+fn get_default<'m>(map: &'m mut HashMap<String, String>, key: &str) -> &'m String {
+    if let Some(value) = map.get(key) {
+        return value;
+    }
+    map.insert(key.to_string(), String::new());
+    map.get(key).unwrap()
+}
+```
+
+Follow it by hand. When the key is found, it returns, and nothing else runs. When the key is missing, the borrow from `get` is no longer used. It never reads freed memory.
+
+## Predict
+
+<Ask
+  ask="Does the compiler accept get_default?"
+  options={[
+    { text: 'Yes: no path uses the borrow after insert', why: 'That is true, and a person can see it. The checker reasons about the borrow in a simpler way, described below.' },
+    { text: 'No: it reports E0502, a shared borrow and a mutable borrow at once', right: true, why: "One path returns the borrow, so it must last for 'm. The checker then treats it as alive on the other path too, where insert needs map mutably." },
+    { text: 'No: the return type needs a different lifetime', why: "&'m String is right: the value is borrowed from map. The signature is fine." },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a program." result="Result" />
+
+## The rule
+
+<Rule>
+The borrow checker refuses some correct programs, but in safe code it never accepts a wrong one. When it refuses correct code, change the shape of the code rather than force it.
+</Rule>
+
+## Three limits
+
+**A borrow returned on one path.** When a function may return a borrow, the borrow must last for the whole output lifetime, and the current checker applies that to every path through the function. A newer checker, Polonius, accepts this code; until it is the default, use a form with one path: `map.entry(key.to_string()).or_default()`, or test with `contains_key` and then call `get` once at the end.
+
+**Self-reference.** A struct cannot hold a `String` and a `&str` into that same `String`. Moving the struct would move the `String`, and nothing would update the reference. Store a position (`Range<usize>`) and make the slice in a method, or keep the text outside and borrow it.
+
+**Unbounded lifetimes.** In `unsafe` code, turning a raw pointer into a reference makes a lifetime that is tied to no input. The caller can then choose one longer than the data. Nothing checks it: the program compiles, and its behaviour is undefined. Tie the output to an input, as in `fn get<'a>(owner: &'a Owner) -> &'a i32`.
+
+## Break it
+
+Choose "Self-reference" under [Watch it run](#watch-it-run). The compiler gives two errors for one line:
+
+```text
+error[E0515]: cannot return value referencing function parameter `text`
+ --> main.rs:8:5
+  |
+7 |     let first = text.split(' ').next().unwrap();
+  |                 ---- `text` is borrowed here
+8 |     Parsed { text, first }
+  |     ^^^^^^^^^^^^^^^^^^^^^^ returns a value referencing data owned by the current function
+
+error[E0505]: cannot move out of `text` because it is borrowed
+```
+
+Read them together: `first` borrows `text`, and the same line moves `text` into the struct. A borrow and a move of the same value cannot meet.
+
+## Change it
+
+Replace `first: &'a str` with `first: std::ops::Range<usize>`, store `0..end`, and add a method that returns `&self.text[self.first.clone()]`. Choose "Store a range" to see that it prints `hello`. The struct has no lifetime parameter any more.
+
+## Check
+
+<Ask
+  final
+  ask="A correct program is refused by the borrow checker. What is the best first move?"
+  options={[
+    { text: 'Convert the references to raw pointers in an unsafe block', why: 'That makes unbounded lifetimes, which nothing checks. Bugs then become undefined behaviour instead of errors.' },
+    { text: 'Add more lifetime annotations until it compiles', why: 'Annotations describe relations. They cannot make the checker split paths or allow a field to borrow its neighbour.' },
+    { text: 'Change the shape: one path, an index instead of a reference, or a library method such as entry', right: true, why: 'Each limit has a known safe shape. The code stays checked, and usually gets simpler.' },
+  ]}
+/>
