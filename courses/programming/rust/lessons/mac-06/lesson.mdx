@@ -15,7 +15,7 @@ sources:
   - { title: "Crate proc_macro", url: "https://doc.rust-lang.org/proc_macro/index.html" }
   - { title: "Crate syn", url: "https://docs.rs/syn/latest/syn/" }
   - { title: "Crate quote", url: "https://docs.rs/quote/latest/quote/" }
-  - { title: "Crate proc-macro2", url: "https://docs.rs/proc-macro2/latest/proc-macro2/" }
+  - { title: "Crate proc-macro2", url: "https://docs.rs/proc-macro2/latest/proc_macro2/" }
 ---
 import ProcMacroFlow from './ProcMacroFlow.svelte';
 
@@ -100,7 +100,7 @@ type: Sensor
 
 Three crates work together inside almost every procedural macro:
 
-- `proc_macro` ships with Rust itself. Its `TokenStream` is the stable interface between `rustc` and your macro function. Because it talks to the live compiler, `proc_macro::TokenStream` cannot be constructed in a normal program or unit test — doing so panics with `procedural macro API is used outside of a procedural macro`.
+- `proc_macro` ships with Rust itself. Its `TokenStream` is the stable interface between `rustc` and your macro function. Because it talks to the live compiler, `proc_macro::TokenStream` cannot parse or build tokens (such as `from_str`) in a normal program or unit test — doing so panics with `procedural macro API is used outside of a procedural macro`.
 - `proc-macro2` wraps `proc_macro` with its own `proc_macro2::TokenStream` that also works outside the compiler. Move your expansion logic into a helper that takes and returns `proc_macro2::TokenStream`, convert at the boundary with `.into()`, and you can unit-test the helper with `cargo test`.
 - `syn` parses a token stream into typed Rust syntax nodes such as `DeriveInput` (for `struct`, `enum`, and `union`), while `quote!` turns Rust-like syntax with `#variable` interpolation back into a `proc_macro2::TokenStream`.
 
@@ -183,7 +183,7 @@ You can also split the expansion body into a private `fn expand_type_name(ast: &
   final
   ask="You want to write unit tests in cargo test for a helper function that transforms tokens inside your proc-macro crate. Which token stream type should that helper use?"
   options={[
-    { text: 'proc_macro::TokenStream, because that is what rustc passes to every proc macro', why: 'proc_macro::TokenStream talks directly to the live compiler bridge and panics when constructed inside a normal cargo test binary.' },
+    { text: 'proc_macro::TokenStream, because that is what rustc passes to every proc macro', why: 'proc_macro::TokenStream talks directly to the live compiler bridge and panics when parsing or building tokens inside a normal cargo test binary.' },
     { text: 'String, because syn can only parse plain Rust source strings in unit tests', why: 'syn::parse2 parses proc_macro2::TokenStream directly, preserving spans and avoiding fragile string formatting.' },
     { text: 'Vec<char>, so the helper can scan characters one by one without dependencies', why: 'Procedural macros work on lexical tokens (identifiers, punctuation, literals, and delimited groups), not raw characters.' },
     { text: 'proc_macro2::TokenStream, converting with .into() at the proc-macro entry point', right: true, why: 'proc_macro2 works both inside a procedural macro and in regular cargo test binaries, while .into() converts between proc_macro and proc_macro2 at the boundary.' },
