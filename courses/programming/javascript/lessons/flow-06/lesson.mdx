@@ -1,0 +1,154 @@
+---
+title: "Project: quiz game"
+question: Can you build a small program that keeps a score, loops, and survives bad input?
+description: "Build a JavaScript quiz from data: loop over questions, keep a score, handle bad answers, rate the result."
+map:
+  - idea: State
+    points: ["One object holds the score", "A loop changes it"]
+  - idea: Loops
+    points: ["`for...of` with `entries()`", "Index and item together"]
+  - idea: Errors
+    points: ["`throw` for a bad answer", "`catch` inside the loop"]
+  - idea: Choices
+    points: ["`if` for the result of a round", "`switch` for the rating"]
+sources:
+  - { title: "Array.prototype.entries (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/entries" }
+  - { title: "Number.isInteger (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/isInteger" }
+  - { title: "RangeError (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RangeError" }
+---
+
+## Problem
+
+Build a quiz that runs in Node. It has a list of questions, and for each question a list of choices and the number of the right one. A second list holds the answers of a player. The program must give a score, tell which answers were wrong, and not fall over when an answer is not a choice at all.
+
+The player is a list, so that you can run the program again and again without typing. Reading from the keyboard is a later lesson. Everything else is the same.
+
+Work in four steps. Run each step before you go on, and compare your output with the text under it.
+
+## Checkpoint 1: the data
+
+Write the questions as an array of objects. Then take one apart and print it. Use destructuring for the object, and `for...of` with `entries()` for the choices, so that you get the number of each choice with it.
+
+```js
+const questions = [
+  { text: 'Which keyword makes a constant?', choices: ['var', 'const', 'let'], answer: 1 },
+  { text: 'What does typeof null give?', choices: ['null', 'undefined', 'object'], answer: 2 },
+  { text: 'What is 0 ?? 5?', choices: ['0', '5'], answer: 0 },
+  { text: 'What does [] ? 1 : 2 give?', choices: ['1', '2'], answer: 0 },
+];
+
+const { text, choices } = questions[1];
+console.log(text);
+for (const [i, choice] of choices.entries()) {
+  console.log(`${i}: ${choice}`);
+}
+```
+
+```text
+What does typeof null give?
+0: null
+1: undefined
+2: object
+```
+
+## Checkpoint 2: check one answer
+
+Write `check(question, given)`. It returns `true` for the right answer and `false` for a wrong one. An answer that is not a whole number, or not the number of a choice, is not wrong but nonsense. For that, `throw` a `RangeError`.
+
+```js
+function check({ choices, answer }, given) {
+  if (!Number.isInteger(given) || given < 0 || given >= choices.length) {
+    throw new RangeError(`answer ${given} is not a choice`);
+  }
+  return given === answer;
+}
+
+console.log(check(questions[0], 1), check(questions[0], 2));
+try {
+  check(questions[0], 'two');
+} catch (e) {
+  console.log(e.name, e.message);
+}
+```
+
+```text
+true false
+RangeError answer two is not a choice
+```
+
+## Checkpoint 3: play all rounds
+
+Write `play(questions, picks)`. It keeps its state in one object: the score, the numbers of the wrong questions, and how many answers were skipped. It loops over the questions, and a `try` inside the loop turns a `throw` into a skip. The loop goes on with the next question.
+
+```js
+const picks = [1, 0, 'two', 0];
+
+function play(questions, picks) {
+  const state = { score: 0, wrong: [], skipped: 0 };
+  for (const [i, q] of questions.entries()) {
+    try {
+      if (check(q, picks[i])) state.score++;
+      else state.wrong.push(i + 1);
+    } catch (e) {
+      state.skipped++;
+    }
+  }
+  return state;
+}
+
+console.log(play(questions, picks));
+```
+
+```text
+{ score: 2, wrong: [ 2 ], skipped: 1 }
+```
+
+Question 1 and question 4 are right. Question 2 is wrong, and the answer `'two'` to question 3 is skipped. Check by hand that these numbers add up to 4.
+
+## Checkpoint 4: report and rate
+
+Print the result, and rate it with a `switch`: all right is `perfect`, none right is `try again`, and anything else is `good` from half of the questions up, and `keep going` below.
+
+```js
+function grade(score, total) {
+  switch (score) {
+    case total:
+      return 'perfect';
+    case 0:
+      return 'try again';
+    default:
+      return score >= total / 2 ? 'good' : 'keep going';
+  }
+}
+
+const { score, wrong, skipped } = play(questions, picks);
+console.log(`Score: ${score} of ${questions.length}`);
+console.log(`Wrong: ${wrong.length ? wrong.join(', ') : 'none'}`);
+console.log(`Skipped: ${skipped}`);
+console.log(grade(score, questions.length));
+```
+
+```text
+Score: 2 of 4
+Wrong: 2
+Skipped: 1
+good
+```
+
+The four parts of the program are the four ideas of this section: the data is an array of objects, `play` is a loop with a state, `check` and the `try` handle the bad input, and `grade` chooses. Try these changes on your own:
+
+- Change `picks` to `[1, 2, 0, 0]`. The score should be 4 of 4, and the rating `perfect`.
+- Add a fifth question, and give no fifth answer. What does `check` get for `picks[4]`, and what does it do?
+- Make `grade` say `perfect` when `total` is 0. Does it already?
+
+## Check
+
+<Ask
+  final
+  ask="In play, the try block is inside the for loop. What happens if you move the whole for loop into one try block?"
+  options={[
+    { text: 'The same: every bad answer is skipped', why: 'The catch would be outside the loop. The first throw would leave the loop, and the later questions would not run.' },
+    { text: 'The first bad answer ends the loop, and the questions after it are not asked', right: true, why: 'A throw leaves the loop and goes to the catch after it. The loop does not come back.' },
+    { text: 'The program stops with an error', why: 'The catch still takes the error, so the program goes on after the loop. Only the loop is cut short.' },
+  ]}
+/>

@@ -1,0 +1,12 @@
+import type { Case } from '../../../Cases.svelte';
+
+export const cases: Case[] = [
+  { name: 'Object', code: "const user = { name: 'Ana', age: 30 };\nconst { name, age } = user;\nconsole.log(name, age);", mark: ['{ name, age }'], result: 'Ana 30', say: 'The names between the braces are looked up as keys of the object. The order does not matter.' },
+  { name: 'Array', code: "const [first, second] = ['a', 'b', 'c'];\nconsole.log(first, second);\nconst [, , third] = ['a', 'b', 'c'];\nconsole.log(third);", mark: ['[first, second]', '[, , third]'], result: 'a b\nc', say: 'An array pattern goes by position. Leave a gap with a comma to skip an item. The extra c is ignored.' },
+  { name: 'Rename', code: "const { name: userName, city = 'unknown' } = { name: 'Ana' };\nconsole.log(userName, city);", mark: ['name: userName', "city = 'unknown'"], result: 'Ana unknown', say: 'name: userName reads the key name into a variable userName. city is missing, so it takes its default.' },
+  { name: 'Default', code: 'const { a = 1, b = 2, c = 3 } = { a: undefined, b: null, c: 0 };\nconsole.log(a, b, c);', mark: ['a = 1', 'b = 2', 'c = 3'], result: '1 null 0', say: 'A default is used only for undefined. null and 0 are real values, so they stay.' },
+  { name: 'Rest', code: 'const [head, ...tail] = [1, 2, 3, 4];\nconsole.log(head, tail);\nconst { x, ...others } = { x: 1, y: 2, z: 3 };\nconsole.log(x, others);', mark: ['...tail', '...others'], result: '1 [ 2, 3, 4 ]\n1 { y: 2, z: 3 }', say: '... collects what is left into a new array, or a new object. It must stand last.' },
+  { name: 'Swap', code: 'let a = 1;\nlet b = 2;\n[a, b] = [b, a];\nconsole.log(a, b);', mark: ['[a, b] = [b, a]'], result: '2 1', say: 'The right side is made first, as an array of 2 and 1. Then it is taken apart into a and b.' },
+  { name: 'Nested', code: "const { address: { city } } = { address: { city: 'Rome' } };\nconsole.log(city);\nconst [[p, q], r] = [[1, 2], 3];\nconsole.log(p, q, r);", mark: ['{ address: { city } }', '[[p, q], r]'], result: 'Rome\n1 2 3', say: 'A pattern may hold another pattern. Only city, p, q and r become variables. address does not.' },
+  { name: 'Null', code: "const { name } = null;", mark: ['{ name }'], result: "TypeError: Cannot destructure property 'name' of 'null' as it is null.", say: 'null and undefined have no keys. A default does not help here, because it is for the keys, not for the whole value.' },
+];

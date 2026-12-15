@@ -1,0 +1,207 @@
+---
+title: try, catch and finally
+question: What happens to the rest of your code when something throws?
+description: "Throw and catch errors in JavaScript, see which functions end when an error unwinds, and when finally runs."
+map:
+  - idea: "`throw`"
+    points: ["Stops the code at once", "Any value; use an `Error`"]
+  - idea: "`catch`"
+    points: ["Takes the error", "The program goes on after it"]
+  - idea: Unwinding
+    points: ["Frames end, one by one", "Until a `catch` is found"]
+  - idea: "`finally`"
+    points: ["Runs in every case", "A `return` in it wins"]
+sources:
+  - { title: "try...catch (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/try...catch" }
+  - { title: "throw (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/throw" }
+  - { title: "Error (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A function reads some data and fails. The code that called it has more to do: close a file, tell the user, or try again. Without a way to say "something went wrong, jump out", every function would return a code, and every caller would have to check it.
+
+## Predict
+
+```js
+function inner() {
+  throw new Error('boom');
+}
+function outer() {
+  try {
+    inner();
+    console.log('not reached');
+  } finally {
+    console.log('cleanup');
+  }
+}
+try {
+  outer();
+} catch (e) {
+  console.log('caught', e.message);
+}
+```
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: 'caught boom', why: 'The error does reach the catch. But outer has a finally, and it runs on the way.' },
+    { text: 'not reached, cleanup, caught boom', why: 'The throw leaves inner at once, and the line after inner() never runs.' },
+    { text: 'cleanup, caught boom', right: true, why: 'The error leaves inner and outer. finally runs while it leaves outer. Then the try at the bottom catches it.' },
+  ]}
+/>
+
+## Watch it run
+
+The second program is the one from the question.
+
+<Trace traces={traces} name="Throw, catch and unwind" choose="Which program?" focus={1} />
+
+## The rule
+
+<Rule>
+`throw` stops the code and leaves function after function, until it finds a `catch`. A `finally` block runs in every case, also while an error leaves.
+</Rule>
+
+This leaving, one frame after the other, is **unwinding**. The code between the `throw` and the `catch` does not run, apart from `finally` blocks.
+
+## What you can throw
+
+You can throw any value. Throw an `Error`, because it also records where it was made, in `e.stack`. The engine throws its own errors too, such as `TypeError`. You can tell them apart with `name` or `instanceof`:
+
+```js
+try {
+  throw 'just text';
+} catch (e) {
+  console.log(typeof e, e);
+}
+try {
+  null.x;
+} catch (e) {
+  console.log(e.name, e.message);
+  console.log(e instanceof TypeError, e instanceof Error);
+}
+try {
+  JSON.parse('{bad');
+} catch {
+  console.log('no variable needed');
+}
+```
+
+```text
+string just text
+TypeError Cannot read properties of null (reading 'x')
+true true
+no variable needed
+```
+
+If you do not need the error, write `catch` without the name.
+
+## finally and return
+
+`finally` runs even when the `try` block ends with a `return`. If `finally` has its own `return`, that one wins:
+
+```js
+function f() {
+  try {
+    return 'try';
+  } finally {
+    console.log('finally runs');
+  }
+}
+console.log(f());
+function g() {
+  try {
+    return 'try';
+  } finally {
+    return 'finally';
+  }
+}
+console.log(g());
+```
+
+```text
+finally runs
+try
+finally
+```
+
+A `return` inside `finally` also hides an error that was on its way: a function that throws in `try` and returns in `finally` gives the value and no error. Do not write one.
+
+## Break it
+
+If nobody catches an error, the program stops, and the lines after the call never run:
+
+```js
+function risky() {
+  throw new Error('boom');
+}
+console.log('start');
+risky();
+console.log('never');
+```
+
+```text
+start
+main.mjs:2
+  throw new Error('boom');
+        ^
+
+Error: boom
+```
+
+Now a catch that is too early. A `try` only covers the code that runs inside it, while it runs. A function that runs later is outside:
+
+```js
+try {
+  setTimeout(() => {
+    throw new Error('late');
+  }, 0);
+} catch (e) {
+  console.log('caught', e.message);
+}
+console.log('done');
+```
+
+```text
+done
+main.mjs:3
+    throw new Error('late');
+    ^
+
+Error: late
+```
+
+The `try` block finished at once, after it had asked for a timer. The timer ran later, when no `try` was around it. Errors in code that runs later need their own handling, which the section on asynchronous code shows.
+
+## Change it
+
+Catch an error and throw a new one that remembers the first. The `cause` option keeps it:
+
+```js
+try {
+  throw new Error('first');
+} catch (e) {
+  throw new Error('second', { cause: e });
+}
+```
+
+```text
+Error: second
+  [cause]: Error: first
+```
+
+Node prints both errors. The full output also shows the stack of each one, and the lines of it are cut here.
+
+## Check
+
+<Ask
+  final
+  ask="function f() { try { return 'try'; } finally { return 'finally'; } }  What does f() give?"
+  options={[
+    { text: "'try', because return ended the function", why: 'The return in try waits until finally has run. Then the return in finally replaces it.' },
+    { text: "'finally'", right: true, why: 'finally always runs. Its own return replaces the one from try.' },
+    { text: 'undefined', why: 'Both blocks return a value, and the second one is what the call gives.' },
+  ]}
+/>

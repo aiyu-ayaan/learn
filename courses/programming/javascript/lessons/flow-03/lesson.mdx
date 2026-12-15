@@ -1,0 +1,193 @@
+---
+title: for...of and for...in
+question: Does the loop give you the values, or the keys?
+description: "Loop over arrays, texts, maps and objects in JavaScript: for...of gives the values, for...in the keys."
+map:
+  - idea: "`for...of`"
+    points: ["Gives the values", "Needs an iterable: array, text, `Map`, `Set`"]
+  - idea: "`for...in`"
+    points: ["Gives the keys, as texts", "Includes inherited keys"]
+  - idea: Objects
+    points: ["Not iterable", "`Object.entries(obj)`"]
+  - idea: "`const x`"
+    points: ["A new variable each round", "Cannot be assigned"]
+sources:
+  - { title: "for...of (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/for...of" }
+  - { title: "for...in (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/for...in" }
+  - { title: "Object.entries (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/entries" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You have a list and you want to do something with each item. The two loops look alike, and they differ by one word. You write `in` where you meant `of`, and your program prints `0` and `1` where it should print `a` and `b`.
+
+## Predict
+
+```js
+const list = ['a', 'b'];
+for (const k in list) {
+  console.log(k, typeof k);
+}
+```
+
+<Ask
+  ask="What does the first line of output say?"
+  options={[
+    { text: '0 number', why: 'The key looks like a number, but a key is always a text. Even the index of an array.' },
+    { text: 'a string', why: 'for...in gives the keys. The value a is what for...of gives.' },
+    { text: '0 string', right: true, why: 'for...in gives keys, and keys are texts. The index 0 arrives as the text "0".' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Values and keys" choose="Which loop?" />
+
+## The rule
+
+<Rule>
+`for (const x of things)` gives each **value** of an iterable. `for (const k in object)` gives each enumerable **key** of an object, as a text.
+</Rule>
+
+`for...in` skips keys that are symbols, and keys that are not enumerable. Most keys you write yourself are enumerable.
+
+## for...of on lists, texts and maps
+
+`for...of` works on anything **iterable**: arrays, texts, `Map` and `Set`. A text gives its code points, so an emoji is one item. A `Map` gives `[key, value]` pairs, which you can unpack at once:
+
+```js
+console.log([...'hi😀'].length, 'hi😀'.length);
+for (const ch of 'hi😀') console.log(ch);
+const m = new Map([['a', 1], ['b', 2]]);
+for (const [k, v] of m) console.log(k, v);
+```
+
+```text
+3 4
+h
+i
+😀
+a 1
+b 2
+```
+
+The first line shows that the text has 3 code points and a length of 4: the emoji takes two units. The emoji takes two units of length.
+
+You can use `break` and `continue` in `for...of`, as in other loops.
+
+## for...in on objects
+
+A plain object is not iterable, but it has keys. `for...in` walks them. To get the values as well, `Object.entries` gives a list of `[key, value]` pairs, and `for...of` can walk that:
+
+```js
+const user = { name: 'Ana', age: 30 };
+for (const key in user) {
+  console.log(key, user[key]);
+}
+for (const [key, value] of Object.entries(user)) {
+  console.log(key, value);
+}
+```
+
+```text
+name Ana
+age 30
+name Ana
+age 30
+```
+
+Prefer the second form. `for...in` also visits keys that the object inherits, and it is not made for arrays:
+
+```js
+const base = { inherited: 1 };
+const obj = Object.create(base);
+obj.own = 2;
+for (const k in obj) console.log(k);
+console.log(Object.keys(obj));
+```
+
+```text
+own
+inherited
+[ 'own' ]
+```
+
+The order of keys follows a rule too: keys that are whole numbers, such as `1` and `2`, come first, from small to large, and then the other keys in the order in which they were added.
+
+```js
+const mixed = { b: 1, 2: 'x', a: 2, 1: 'y' };
+for (const k in mixed) console.log(k);
+```
+
+```text
+1
+2
+b
+a
+```
+
+## Break it
+
+Use `for...of` on a plain object:
+
+```js
+const obj = { name: 'Ana' };
+for (const x of obj) {
+  console.log(x);
+}
+```
+
+```text
+TypeError: obj is not iterable
+```
+
+An object without an iterator cannot be used by `for...of`. Use `Object.keys`, `Object.values` or `Object.entries` first.
+
+Now try to change the loop variable:
+
+```js
+const arr = [1, 2, 3];
+for (const x of arr) {
+  x = x * 2;
+}
+```
+
+```text
+TypeError: Assignment to constant variable.
+```
+
+Each round makes a new `x`, and `const` makes it fixed for that round. Write `let x` if you want to change it. The array is not changed either way.
+
+## Change it
+
+Add a key to an array, then loop with both forms:
+
+```js
+const list = ['a', 'b'];
+list.extra = 'oops';
+for (const k in list) console.log(k);
+for (const x of list) console.log(x);
+```
+
+```text
+0
+1
+extra
+a
+b
+```
+
+`for...in` also finds the extra key. `for...of` follows only the items of the array. This is the reason to use `for...of` for lists.
+
+## Check
+
+<Ask
+  final
+  ask="Which line prints every value of the array nums, each on its own line?"
+  options={[
+    { text: 'for (const n in nums) console.log(n);', code: true, why: 'This prints the keys: 0, 1, 2.' },
+    { text: 'for (const n of nums) console.log(n);', code: true, right: true, why: 'for...of gives the values of an iterable.' },
+    { text: 'for (const n of Object.keys(nums)) console.log(n);', code: true, why: 'Object.keys gives the keys again, as texts.' },
+  ]}
+/>

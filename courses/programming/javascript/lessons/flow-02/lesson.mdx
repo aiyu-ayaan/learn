@@ -1,0 +1,171 @@
+---
+title: Loops
+question: How do you repeat code, and how do you leave early?
+description: "Repeat code in JavaScript with for, while and do...while, skip with continue, and leave nested loops."
+map:
+  - idea: "`for`"
+    points: ["Start; test; step", "A new `let i` each round"]
+  - idea: "`while`"
+    points: ["Test first", "`do...while`: body first"]
+  - idea: "`break` and `continue`"
+    points: ["`break` ends the loop", "`continue` starts the next round"]
+  - idea: Labels
+    points: ["Name the outer loop", "`break outer` leaves both"]
+sources:
+  - { title: "for (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/for" }
+  - { title: "while (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/while" }
+  - { title: "break (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/break" }
+  - { title: "continue (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/continue" }
+  - { title: "Labeled statement (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/label" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You add up the numbers 1, 2 and 3. You could write `1 + 2 + 3`. For the numbers up to a million, you need the same line to run again and again, and a way to say when to stop.
+
+## Predict
+
+```js
+let sum = 0;
+for (let i = 1; i <= 3; i++) {
+  sum += i;
+}
+console.log(sum);
+```
+
+<Ask
+  ask="How often does the test i <= 3 run?"
+  options={[
+    { text: '3 times', why: 'The body runs 3 times. The test runs once more, to find out that it is time to stop.' },
+    { text: '4 times', right: true, why: 'It is true for 1, 2 and 3, and false for 4. The last, false test ends the loop.' },
+    { text: 'Only once, before the loop', why: 'The test runs before every round, not just the first.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose the second program to see `continue` and `break`.
+
+<Trace traces={traces} name="Two loops" choose="Which loop?" />
+
+## The rule
+
+<Rule>
+A `for` loop has three parts: a start, a test before each round, and a step after each round. `break` ends the loop. `continue` skips the rest of this round and goes to the step.
+</Rule>
+
+Look at what the loop does with `i`. It makes the variable once, tests it, runs the body, then runs `i++`, and tests again.
+
+## while and do...while
+
+When you do not count, write only the test. A `while` loop tests first, so its body may never run. A `do...while` loop runs the body first, and tests after it.
+
+```js
+let n = 3;
+while (n > 0) {
+  n--;
+}
+console.log(n);
+let m = 10;
+do {
+  m++;
+} while (m < 5);
+console.log(m);
+```
+
+```text
+0
+11
+```
+
+`m` starts at 10, and the test `m < 5` is false from the beginning. The body ran once anyway.
+
+## A new i in each round
+
+With `let`, each round of a `for` loop gets its own `i`. A function made in the body keeps the `i` of its round. With the old `var`, there is one `i` for the whole loop.
+
+```js
+const withLet = [];
+for (let i = 0; i < 3; i++) withLet.push(() => i);
+console.log(withLet.map((f) => f()));
+const withVar = [];
+for (var j = 0; j < 3; j++) withVar.push(() => j);
+console.log(withVar.map((f) => f()));
+```
+
+```text
+[ 0, 1, 2 ]
+[ 3, 3, 3 ]
+```
+
+All three functions with `var` see the same `j`, and it is 3 when they run. Use `let`.
+
+## Leave two loops at once
+
+`break` leaves only the loop that it is in. To leave an outer loop, give it a **label**, a name and a colon, and write the name after `break` or `continue`.
+
+```js
+outer: for (let row = 1; row <= 3; row++) {
+  for (let col = 1; col <= 3; col++) {
+    if (col === 2) continue outer;
+    if (row === 3) break outer;
+    console.log(row, col);
+  }
+}
+```
+
+```text
+1 1
+2 1
+```
+
+`continue outer` starts the next row, so `col` never reaches 3. When `row` is 3, `break outer` ends both loops at once.
+
+## Break it
+
+Use `break` inside a function that you give to `forEach`:
+
+```js
+const list = [1, 2, 3];
+list.forEach((x) => {
+  if (x === 2) break;
+});
+```
+
+```text
+SyntaxError: Illegal break statement
+```
+
+A `break` can only leave a loop that stands in the same function. The function you pass to `forEach` is a new function, so there is nothing to leave. Use a `for...of` loop when you need `break`.
+
+Another fault is a variable that you use after the loop. With `let`, `i` exists only inside:
+
+```js
+for (let i = 0; i < 3; i++) {
+  console.log(i);
+}
+console.log(i);
+```
+
+```text
+ReferenceError: i is not defined
+```
+
+## Change it
+
+In the first program of the trace, change `i++` to `i += 2`. Now `i` is 1 and 3, and then 5 fails the test, so the sum is 4.
+
+A loop whose test never becomes false does not stop: `while (k < 3) { console.log(k); }` prints 0 again and again, because nothing changes `k`. Press Ctrl+C to stop a program in a terminal.
+
+## Check
+
+<Ask
+  final
+  ask="let i = 0; while (i < 3) { i++; if (i === 2) continue; console.log(i); }  What does it print?"
+  options={[
+    { text: '1 and 2 and 3', why: 'When i is 2, continue skips the console.log line.' },
+    { text: '0 and 1', why: 'i++ runs first, so the first value that can print is 1.' },
+    { text: '1 and 3', right: true, why: 'Round two reaches continue and skips the print. The other two rounds print.' },
+  ]}
+/>

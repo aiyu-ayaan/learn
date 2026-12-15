@@ -1,0 +1,139 @@
+---
+title: Destructuring
+question: How do you take an object or an array apart in one line?
+description: "Pull values out of JavaScript objects and arrays with destructuring: rename, defaults, rest, swap and nesting."
+map:
+  - idea: Object pattern
+    points: ["`{ name, age } = user`", "By key; `name: other` renames"]
+  - idea: Array pattern
+    points: ["`[a, b] = list`", "By position; a comma skips"]
+  - idea: Defaults
+    points: ["`= value` after the name", "Only for `undefined`"]
+  - idea: Rest
+    points: ["`...others` collects the rest", "Stands last"]
+sources:
+  - { title: "Destructuring (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Destructuring" }
+  - { title: "Rest parameters and spread syntax (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Functions#rest_parameters" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A function gets a user and needs two of its fields. You write `user.name` and `user.age` again and again, and the code is long:
+
+```js
+const name = user.name;
+const age = user.age;
+```
+
+There is a shorter way, and it also works for arrays, for parameters, and for swapping two variables.
+
+## Predict
+
+```js
+const { a = 1, b = 2, c = 3 } = { a: undefined, b: null, c: 0 };
+console.log(a, b, c);
+```
+
+<Ask
+  ask="What does this print?"
+  options={[
+    { text: '1 2 3', why: 'That would need every value to be missing. Only a is undefined here. null and 0 are values.' },
+    { text: '1 null 0', right: true, why: 'A default is used only when the value is undefined. null and 0 are kept.' },
+    { text: '1 2 0', why: 'null is not undefined, so b keeps null. Defaults are not like ||.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Which pattern shall run?" result="Output" />
+
+## The rule
+
+<Rule>
+A pattern on the left of `=` has the shape of the value on the right. An object pattern finds values by key, and an array pattern by position. `= value` in a pattern is used only when the value is `undefined`.
+</Rule>
+
+Destructuring does not change what it takes apart. It makes new variables with the values, or with references to the same objects.
+
+## In parameters
+
+A pattern may stand where a parameter is. Then the function takes an object and uses its keys:
+
+```js
+function show({ name, age = 0 } = {}) {
+  console.log(name, age);
+}
+show();
+show({ name: 'Ana' });
+```
+
+```text
+undefined 0
+Ana 0
+```
+
+The `= {}` after the pattern is a default for the whole parameter. Without it, `show()` has nothing to take apart, and the call fails, as in the next part.
+
+## Break it
+
+Take apart something that has no keys or no items:
+
+```js
+const { name } = null;
+```
+
+```text
+TypeError: Cannot destructure property 'name' of 'null' as it is null.
+```
+
+```js
+const [a, b] = {};
+```
+
+```text
+TypeError: {} is not iterable
+```
+
+An object pattern needs a value that can have keys, so not `null` and not `undefined`. An array pattern needs something that can be walked with `for...of`, and a plain object cannot. Without the `= {}` above, `show()` ends with the first kind of error.
+
+## Change it
+
+Try a pattern in an assignment, not a declaration. The braces then need round brackets, or JavaScript reads them as a block:
+
+```js
+let name;
+({ name } = { name: 'Ana' });
+console.log(name);
+```
+
+```text
+Ana
+```
+
+Any iterable works with an array pattern, a text too, and a missing item is `undefined`:
+
+```js
+const [x, y] = 'hi';
+console.log(x, y);
+const [m, n, o] = [1, 2];
+console.log(o);
+```
+
+```text
+h i
+undefined
+```
+
+## Check
+
+<Ask
+  final
+  ask="let a = 1; let b = 2; Which line swaps the two values?"
+  options={[
+    { text: '[a, b] = [b, a];', code: true, right: true, why: 'The array on the right is made first, with 2 and 1. Then it is taken apart into a and b.' },
+    { text: 'a = b; b = a;', code: true, why: 'After the first line both variables hold 2. The old value of a is gone.' },
+    { text: '{ a, b } = { b, a };', code: true, why: 'This is not a swap. JavaScript reads the braces as a block, and then fails on the = after it.' },
+  ]}
+/>

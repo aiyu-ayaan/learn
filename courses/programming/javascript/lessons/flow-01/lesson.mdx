@@ -1,0 +1,220 @@
+---
+title: if, ternary and switch
+question: Which lines of a program run, and which are skipped?
+description: "Choose in JavaScript with if, the ternary operator and switch, and see why a missing break runs the next case."
+map:
+  - idea: "`if` and `else`"
+    points: ["One test, truthy or falsy", "Braces mark the body"]
+  - idea: Early return
+    points: ["Handle the odd case first", "Fewer `else` branches"]
+  - idea: "`? :`"
+    points: ["An expression with a value", "For a short choice"]
+  - idea: "`switch`"
+    points: ["Compares with `===`", "No `break`: falls through"]
+sources:
+  - { title: "if...else (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/if...else" }
+  - { title: "switch (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/switch" }
+  - { title: "Conditional (ternary) operator (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Conditional_operator" }
+---
+
+## Problem
+
+A function turns a number of points into a letter. The first rule that fits must win, and the rest must not run. How do you say "only this one"?
+
+```js
+function grade(score) {
+  if (score >= 90) {
+    return 'A';
+  } else if (score >= 80) {
+    return 'B';
+  }
+  return 'C';
+}
+console.log(grade(95), grade(85), grade(10));
+```
+
+```text
+A B C
+```
+
+## Predict
+
+```js
+function name(day) {
+  switch (day) {
+    case 1:
+      console.log('Monday');
+    case 2:
+      console.log('Tuesday');
+      break;
+    case 3:
+      console.log('Wednesday');
+  }
+}
+name(1);
+```
+
+<Ask
+  ask="What does name(1) print?"
+  options={[
+    { text: 'Monday', why: 'That is what most people expect. But case 1 has no break, so the program does not leave the switch there.' },
+    { text: 'Monday and Tuesday', right: true, why: 'The program jumps to case 1 and then runs on, line after line, until a break. This is called fall-through.' },
+    { text: 'Monday, Tuesday and Wednesday', why: 'The break after Tuesday leaves the switch.' },
+  ]}
+/>
+
+## Watch it run
+
+Follow `name(1)`. The `switch` finds the first `case` that matches. After that, it is only a list of lines. The other `case` labels are not tests any more.
+
+```text
+switch (day)         day is 1, so jump to case 1
+case 1:              console.log('Monday')      prints Monday
+case 2:              console.log('Tuesday')     prints Tuesday (no break above)
+                     break                      leave the switch
+case 3:              never reached
+```
+
+With `name(2)` you start one line lower, and with `name(3)` only Wednesday prints.
+
+## The rule
+
+<Rule>
+`if` runs its body when the test is truthy. `switch` jumps to the first `case` whose value is `===` the input, and then runs on until a `break`, a `return` or the end.
+</Rule>
+
+## Early return
+
+A `return` ends the function at once. So a function does not need `else` after it. Test the special cases first, and let the normal case run last. The grade function above does exactly this: after `return 'A'`, nothing else in the function can run.
+
+## The ternary operator
+
+`test ? a : b` is an expression: it has a value. Use it where you need a value and the choice is short.
+
+```js
+const n = 5;
+console.log(n % 2 === 0 ? 'even' : 'odd');
+```
+
+```text
+odd
+```
+
+An `if` is a statement. It has no value, so you cannot write `const x = if (...)`.
+
+## Stack cases, or give a reason
+
+Several `case` labels in a row share one body. This is fall-through used on purpose:
+
+```js
+function size(n) {
+  switch (n) {
+    case 1:
+    case 2:
+      return 'small';
+    default:
+      return 'big';
+  }
+}
+console.log(size(1), size(2), size(9));
+console.log(size('1'));
+```
+
+```text
+small small big
+big
+```
+
+The last line shows `===`: the text `'1'` is not the number `1`, so it reaches `default`.
+
+A `switch` can also test conditions. Write `switch (true)` and put a test in each `case`. The first one that is `true` wins:
+
+```js
+switch (true) {
+  case 5 > 10:
+    console.log('big');
+    break;
+  case 5 > 1:
+    console.log('medium');
+    break;
+  default:
+    console.log('small');
+}
+```
+
+```text
+medium
+```
+
+For that, a chain of `if` and `else if` says the same thing more plainly.
+
+## Break it
+
+Forget the braces. Without them, an `if` owns only the next statement:
+
+```js
+const age = 20;
+if (age > 18)
+  console.log('adult');
+  console.log('always');
+```
+
+```text
+adult
+always
+```
+
+Here `age` is 20, so both lines print. With `age = 10` the first line is skipped, and `always` still prints, because it is not in the `if`. The indentation lies. Always write the braces.
+
+Also try the first program of this lesson without `break` in `case 2`. There is no error. The program just runs the next lines. That is why a missing `break` is hard to find.
+
+## Change it
+
+Two `case` blocks that each declare `const x = ...` fail, because the whole `switch` body is one scope:
+
+```js
+switch (1) {
+  case 1:
+    const x = 'one';
+    break;
+  case 2:
+    const x = 'two';
+}
+```
+
+```text
+SyntaxError: Identifier 'x' has already been declared
+```
+
+Put braces around the body of each `case`, as in `case 1: { const x = 'one'; break; }`, and each `x` has its own scope.
+
+Now move `default` to the top of a `switch`. It still runs only when no `case` matches. But if it has no `break`, it falls through into the next `case`, in the order that you wrote them. With `f(5)`:
+
+```js
+function f(n) {
+  switch (n) {
+    default:
+      console.log('default');
+    case 1:
+      console.log('one');
+  }
+}
+f(5);
+```
+
+```text
+default
+one
+```
+
+## Check
+
+<Ask
+  final
+  ask="Which statement makes a function return 'small' for 1 and for 2, and 'big' otherwise?"
+  options={[
+    { text: "case 1, 2: return 'small'; default: return 'big';", code: true, why: 'The comma operator calculates both numbers and gives the last one. So this is case 2, and 1 reaches default.' },
+    { text: "case 1 || 2: return 'small'; default: return 'big';", code: true, why: '1 || 2 is calculated first and gives 1. So case 2 never matches.' },
+    { text: "case 1: case 2: return 'small'; default: return 'big';", code: true, right: true, why: 'Two labels in a row share one body. Case 1 falls through to the return in case 2.' },
+  ]}
+/>
