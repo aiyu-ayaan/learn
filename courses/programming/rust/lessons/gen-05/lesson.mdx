@@ -43,8 +43,8 @@ impl<T: PartialOrd + Display> Pair<T> {
   ask="Vec<i32> cannot be printed with {}. Can you make a Pair<Vec<i32>>?"
   options={[
     { text: 'No, the bounds forbid that Pair', why: 'The bounds are on the impl block, not on the struct. The struct Pair<T> accepts any T.' },
-    { text: 'Yes, and show_larger prints the Vec with {:?} instead', why: 'Rust never switches to another trait by itself. The method just does not exist for that Pair.' },
-    { text: 'Yes, but it has no show_larger method', right: true, why: 'The methods of that impl block exist only for a T that meets its bounds. Other Pairs simply lack them.' },
+    { text: 'Yes, and show_larger prints the Vec with {:?} instead', why: 'Rust never switches to another trait by itself. The method does not exist for that Pair.' },
+    { text: 'Yes, but it has no show_larger method', right: true, why: 'The methods of that impl block exist only for a T that meets its bounds. Other Pairs lack them.' },
   ]}
 />
 

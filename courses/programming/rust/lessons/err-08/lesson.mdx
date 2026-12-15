@@ -1,7 +1,7 @@
 ---
 title: Errors in applications
 question: An error reaches main. What should the person who ran the program see?
-description: "Report errors in a Rust program: main returning Result, exit codes with ExitCode, and the thiserror and anyhow crates."
+description: "Errors in a Rust program: main returning Result, exit codes with ExitCode, thiserror and anyhow."
 map:
   - idea: "`main` can return `Result`"
     points: ["`?` works in `main`", "An `Err` prints `Error: ...` and exits with 1"]
@@ -145,7 +145,7 @@ Add a crate with `cargo add thiserror` or `cargo add anyhow`. Section 5 showed h
 
 ## Break it
 
-A `String` seems like an easy error type for `main`. But `?` cannot turn an `io::Error` into one:
+A `String` seems like a handy error type for `main`. But `?` cannot turn an `io::Error` into one:
 
 ```rust
 use std::fs;

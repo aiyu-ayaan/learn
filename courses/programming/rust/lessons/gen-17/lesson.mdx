@@ -1,7 +1,7 @@
 ---
 title: Phantom types and typestate
 question: A post must be reviewed before it is published. Can the compiler check the order?
-description: "Encode states in Rust types with PhantomData and the typestate pattern, so calling methods in the wrong order fails to compile."
+description: "Typestate in Rust with PhantomData: calling methods in the wrong order fails to compile."
 map:
   - idea: A state in the type
     points: ["`Post<Draft>`, `Post<Reviewed>`", "Different types, same data"]

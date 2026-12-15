@@ -35,7 +35,7 @@ System.out.println(a[0][0]);
   options={[
     { text: '1, because b is a copy', why: 'b is a copy of the outer array only. Its slots lead to the same inner arrays as a.' },
     { text: '9', right: true, why: 'clone copies one level. b[0] and a[0] are references to the same inner array.' },
-    { text: 'An error, because clone cannot copy a two-dimensional array', why: 'clone works. It just does not go deeper than the first level.' },
+    { text: 'An error, because clone cannot copy a two-dimensional array', why: 'clone works. It does not go deeper than the first level.' },
   ]}
 />
 

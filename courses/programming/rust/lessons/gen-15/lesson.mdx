@@ -1,7 +1,7 @@
 ---
 title: Naming the exact method
 question: Two traits give a type a method with the same name. Which one does p.shoot() call?
-description: "Call the right method in Rust when names clash: inherent methods first, Trait::method(&x), and <Type as Trait>::function()."
+description: "Call the right Rust method when names clash: Trait::method(&x) and <Type as Trait>::function()."
 map:
   - idea: Same name, several places
     points: ["The type itself", "Each trait it implements"]

@@ -7,7 +7,8 @@
     "build": "astro check && astro build",
     "preview": "astro preview",
     "test": "node --test \"src/lib/*.test.ts\" \"courses/**/*.test.ts\"",
-    "verify:traces": "node tools/verify-traces.mjs"
+    "verify:traces": "node tools/verify-traces.mjs",
+    "lint:lessons": "node tools/lint-lessons.mjs"
   },
   "dependencies": {
     "@astrojs/mdx": "^8.2.0",

@@ -40,7 +40,7 @@ print('z' in g)
   options={[
     { text: 'False', why: 'That is how a plain dict or get() would behave. A defaultdict stores what its factory makes when you read a missing key.' },
     { text: 'KeyError', why: 'A defaultdict does not raise KeyError for a missing key. It calls list() and returns the new list.' },
-    { text: 'True', right: true, why: 'Reading g[\'z\'] made an empty list and stored it under the key. So the key is in g now.' },
+    { text: 'True', right: true, why: 'Reading g["z"] made an empty list and stored it under the key. So the key is in g now.' },
   ]}
 />
 

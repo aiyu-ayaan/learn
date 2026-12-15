@@ -1,7 +1,7 @@
 ---
 title: The ? operator
 question: Every call can fail. Must every call get its own match?
-description: "How Rust's ? operator takes the value out of an Ok or returns the Err early, with a memory trace of both paths."
+description: "How Rust's ? operator unwraps an Ok or returns the Err early, with a memory trace of both paths."
 map:
   - idea: "`?` after a `Result`"
     points: ["`Ok(v)`: gives `v`", "`Err(e)`: returns `Err(e)` at once"]

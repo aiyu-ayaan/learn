@@ -1,7 +1,7 @@
 ---
 title: Wrapping and converting errors
 question: One function calls two others with different error types. What does it return?
-description: "Combine Rust error types: From conversions with ?, an enum that wraps each cause, source(), and Box<dyn Error>."
+description: "Combine Rust error types: From with ?, an enum that wraps each cause, source(), and Box<dyn Error>."
 map:
   - idea: The problem
     points: ["`?` needs one error type", "`io::Error` and `ParseIntError` differ"]

@@ -55,7 +55,7 @@ fn wash() {}
   options={[
     { text: 'No, a module does not see the names outside', right: true, why: 'Each module has its own names. cook has to write crate::wash().' },
     { text: 'Yes, inner code sees outer names', why: 'That is so for blocks in a function. A module is a border.' },
-    { text: 'No, wash must stand above the module', why: 'The order in a file plays no part. The name is simply not known inside.' },
+    { text: 'No, wash must stand above the module', why: 'The order in a file plays no part. The name is not known inside.' },
   ]}
 />
 

@@ -130,6 +130,52 @@ Make a clip only for a story that a trace cannot show. Use the `hyperframes` ski
 - `npx hyperframes check` must pass. Look at frames before you finish.
 - Put `<name>.mp4` (under 3 MB) and a poster `<name>.webp` in `public/clips/`.
 
+## Guardrails
+
+These rules hold for every agent and every model. They exist because each one was broken once, and a learner would have been taught something false. When a rule here and your own judgement disagree, follow the rule and say why in your report.
+
+### Evidence before text
+
+1. **Run first, write second.** Before you write a lesson, put every program it shows in a scratch folder and run it with the current stable version (`rustc --version`, `go version` and so on). Write the version in the first line of `cases.ts` or `traces.ts`: `// Results from real runs with rustc 1.100.1.` `pnpm lint:lessons` warns when the line is missing.
+2. **Paste, never retype.** Output and errors are copied from the terminal. You may cut lines and shorten a path to `main.rs`. You may not reword a message, fix its spacing or merge two runs.
+3. **The program decides.** When a run surprises you, change the lesson, not the output. A surprise is often the best `Predict` question.
+4. **Undefined behaviour proves nothing.** When a program has undefined behaviour or a data race, show its output only with a sentence that says the output is not reliable.
+5. **Every claim has a source.** Each rule, version, edition change or number comes from a page in `sources`, or from a run. Open each link once. If you cannot find a source, leave the claim out.
+6. **Unstable is not taught as stable.** Run nightly-only syntax on stable to see the refusal before you mention it, and say it is unstable.
+
+### Questions that teach
+
+- An `<Ask>` tests the one idea of the lesson. It cannot be answered from the wording alone.
+- Each wrong option is a belief a real learner holds. Its `why` names the belief and corrects it. "Wrong" is never a `why`.
+- The right option is not always the longest, and not always in the same place: vary it across the lesson and the section.
+- The `final` question differs from `Predict`. It checks transfer: a new case, the same rule.
+- Check every `why` against the program you ran.
+
+### Scope and order
+
+- One lesson is one idea. If you need a second `## The rule`, you have two lessons: add a row to the outline with the next free ID.
+- Never rename, renumber or reuse a lesson ID or a course folder.
+- Follow the outline order. Use only ideas taught in earlier lessons, or name the lesson that teaches them.
+- Reuse shared parts (`Cases.svelte`, `Ints.svelte`, `memory.ts`) before you write a new component.
+
+### Before you call a lesson done
+
+Read the page as a learner who knows only the earlier lessons, and answer each point with yes:
+
+- [ ] Problem: does it show a situation before any definition?
+- [ ] Predict: could a learner get it wrong for a reason the `why` explains?
+- [ ] Is each new term in **bold** once, and then always the same word?
+- [ ] Does every code block, output and error match a run you made?
+- [ ] Break it: is the error real and complete enough to read, and does the text say how to read it?
+- [ ] Change it: does the text say what you will see after the edit, and did you run that edit?
+- [ ] Does the mind map use only words from the lesson?
+- [ ] Do `pnpm test`, `pnpm lint:lessons <course>`, `pnpm verify:traces <course>` and `pnpm build` pass? Read the end of the build log.
+- [ ] Did you look at the page at 390 and 1440 pixels?
+
+### Stopping half way
+
+If you stop before every check passes, commit with `wip(<course>): ...` and say in the message which checks did not run. Add a dated handover to `development/docs/07-status.md`: what is done and checked, what is written and not checked, and the next step. Never call unchecked work done.
+
 ## Writing
 
 - Short sentences, common words, active voice. Speak to "you".
@@ -144,6 +190,7 @@ Make a clip only for a story that a trace cannot show. Use the `hyperframes` ski
 
 ```sh
 pnpm test
+pnpm lint:lessons <course>
 pnpm verify:traces <course>
 pnpm build
 pnpm dev

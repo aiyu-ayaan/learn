@@ -1,7 +1,7 @@
 ---
 title: Monomorphisation
 question: A generic function runs with three types. How many functions are in the program?
-description: "How Rust compiles generics: monomorphisation makes one copy of a generic function per type, so calls cost nothing extra."
+description: "How Rust compiles generics: monomorphisation makes one copy per type, so a call costs nothing extra."
 map:
   - idea: One source, many copies
     points: ["One copy for each concrete type", "`show::<i32>`, `show::<f64>`"]
