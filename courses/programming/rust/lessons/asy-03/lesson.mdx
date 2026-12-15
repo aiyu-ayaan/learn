@@ -1,0 +1,185 @@
+---
+title: "The Future trait"
+question: "What method does a runtime actually call to advance an async operation?"
+description: "Implement std::future::Future by hand and see how poll, Poll::Pending, Poll::Ready and Context work."
+map:
+  - idea: "Future trait"
+    points: ["Associated type Output", "fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>)"]
+  - idea: "Poll enum"
+    points: ["Poll::Pending means not ready yet", "Poll::Ready(val) delivers the final value"]
+  - idea: "Completion contract"
+    points: ["poll runs one step and returns", "Never poll again after Poll::Ready"]
+sources:
+  - { title: "Trait std::future::Future", url: "https://doc.rust-lang.org/std/future/trait.Future.html" }
+  - { title: "Enum std::task::Poll", url: "https://doc.rust-lang.org/std/task/enum.Poll.html" }
+  - { title: "Struct std::task::Context", url: "https://doc.rust-lang.org/std/task/struct.Context.html" }
+  - { title: "A Closer Look at the Traits for Async (The Rust Book)", url: "https://doc.rust-lang.org/book/ch17-05-traits-for-async.html" }
+---
+import PollSim from './PollSim.svelte';
+
+## Problem
+
+Under the hood, `async` and `.await` build values that implement one small trait in `std::future`: **`Future`**. Here is a hand-written future that counts down from `remaining` to `0`, driven directly in `main` without any external crate:
+
+```rust
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+
+struct Countdown {
+    remaining: u8,
+}
+
+impl Future for Countdown {
+    type Output = &'static str;
+
+    fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+        if self.remaining == 0 {
+            Poll::Ready("done")
+        } else {
+            self.remaining -= 1;
+            Poll::Pending
+        }
+    }
+}
+
+fn main() {
+    let mut fut = Countdown { remaining: 2 };
+    let mut cx = Context::from_waker(Waker::noop());
+    for i in 1..=3 {
+        let res = Pin::new(&mut fut).poll(&mut cx);
+        println!("poll {i}: {res:?} (remaining = {})", fut.remaining);
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="On the first loop iteration (i = 1), what does poll return and what is fut.remaining afterward?"
+  options={[
+    { text: 'Ready("done") and remaining = 0, because poll loops until the future finishes', why: 'poll never loops on its own. Each call does one non-blocking check and returns immediately.' },
+    { text: 'Pending and remaining = 2, because Pending leaves the struct unchanged', why: 'poll runs the else branch, subtracts 1 from self.remaining, and then returns Poll::Pending.' },
+    { text: 'Pending and remaining = 1', right: true, why: 'remaining starts at 2, which is not 0, so poll decrements it to 1 and returns Poll::Pending. It takes two more polls to reach Ready("done").' },
+  ]}
+/>
+
+## Watch it run
+
+<PollSim client:visible />
+
+## The rule
+
+<Rule>
+The `Future` trait has one associated type (`Output`) and one method, **`poll`**, returning **`Poll::Pending`** when the value is not ready yet or **`Poll::Ready(val)`** when the future finishes. Once `poll` returns `Poll::Ready`, the caller must not poll that future again.
+</Rule>
+
+## Reading the trait signature
+
+Here is the full definition in `std::future::Future`:
+
+```rust
+pub trait Future {
+    type Output;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output>;
+}
+```
+
+Three pieces appear in that single signature:
+
+- `type Output;` names the value produced when the future completes (an associated type, from `gen-06`).
+- `self: Pin<&mut Self>` pins the future at a fixed memory address before polling (`asy-06` explains why self-referential futures need this). Because `Countdown` contains only a `u8`, `Pin::new(&mut fut)` works directly.
+- `cx: &mut Context<'_>` carries a `Waker` so a real async operation can tell the executor when to poll again (`asy-05`). Here `Waker::noop()` creates a dummy waker for manual stepping.
+
+In a real run with `rustc 1.100.1`, the `Countdown` program prints:
+
+```text
+poll 1: Pending (remaining = 1)
+poll 2: Pending (remaining = 0)
+poll 3: Ready("done") (remaining = 0)
+```
+
+What happens if you break the completion contract and poll an `async fn` future a second time after `Poll::Ready`? Running two polls on `pin!(forty_two())` prints `first: Ready(42)` and then panics:
+
+```text
+first: Ready(42)
+
+thread 'main' panicked at main.rs:5:29:
+`async fn` resumed after completion
+```
+
+## Break it
+
+Write `&mut self` instead of `self: Pin<&mut Self>` in the `impl Future` block:
+
+```rust
+use std::future::Future;
+use std::task::{Context, Poll};
+
+struct Countdown {
+    remaining: u8,
+}
+
+impl Future for Countdown {
+    type Output = &'static str;
+
+    fn poll(&mut self, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+        if self.remaining == 0 {
+            Poll::Ready("done")
+        } else {
+            self.remaining -= 1;
+            Poll::Pending
+        }
+    }
+}
+
+fn main() {}
+```
+
+```text
+error[E0053]: method `poll` has an incompatible type for trait
+  --> main.rs:11:13
+   |
+11 |     fn poll(&mut self, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+   |             ^^^^^^^^^ expected `Pin<&mut Countdown>`, found `&mut Countdown`
+   |
+   = note: expected signature `fn(Pin<&mut Countdown>, &mut Context<'_>) -> Poll<_>`
+              found signature `fn(&mut Countdown, &mut Context<'_>) -> Poll<_>`
+help: change the self-receiver type to match the trait
+   |
+11 -     fn poll(&mut self, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+11 +     fn poll(self: Pin<&mut Countdown>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+```
+
+Read it as: the `Future` trait fixes the receiver to `Pin<&mut Self>`, not plain `&mut self`. Even if your type is safe to move, its `poll` signature must match the trait.
+
+## Change it
+
+Fix the receiver to `mut self: Pin<&mut Self>`, set `remaining: 0`, and call `poll` once:
+
+```rust
+fn main() {
+    let mut fut = Countdown { remaining: 0 };
+    let mut cx = Context::from_waker(Waker::noop());
+    println!("poll 1: {:?}", Pin::new(&mut fut).poll(&mut cx));
+}
+```
+
+A future that already has its answer can complete on its very first poll without ever returning `Poll::Pending`:
+
+```text
+poll 1: Ready("done")
+```
+
+## Check
+
+<Ask
+  final
+  ask="You implement Future for a struct that checks whether a byte has arrived from a socket. When poll runs, no byte has arrived yet. What should poll do?"
+  options={[
+    { text: 'Return Poll::Pending without blocking the thread (after arranging a wakeup)', right: true, why: 'poll must return quickly so the runtime can poll other tasks while waiting for the byte.' },
+    { text: 'Loop inside poll calling read until a byte arrives, then return Poll::Ready', why: 'Spinning or blocking inside poll freezes the runtime thread and prevents every other task on that thread from running.' },
+    { text: 'Return Poll::Ready(None) until the byte is ready, so the executor polls it again', why: 'Poll::Ready tells the executor the future is finished forever. Polling it again would violate the Future contract.' },
+  ]}
+/>

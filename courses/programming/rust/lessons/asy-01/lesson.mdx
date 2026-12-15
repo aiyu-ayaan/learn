@@ -1,0 +1,150 @@
+---
+title: "Why async"
+question: "How can one thread finish four 80-millisecond waits in 81 milliseconds?"
+description: "Distinguish concurrency from parallelism in Rust, and see why async fits many waiting I/O tasks."
+map:
+  - idea: "Concurrency vs parallelism"
+    points: ["Concurrency overlaps tasks by switching", "Parallelism runs work at the same instant on cores"]
+  - idea: "Why async"
+    points: ["Many waits share one or a few OS threads", "Blocking sleep stalls the whole OS thread"]
+  - idea: "When to pick threads"
+    points: ["CPU-heavy loops need OS threads or Rayon", "Async needs a runtime to drive tasks"]
+sources:
+  - { title: "Fundamentals of Asynchronous Programming (The Rust Book)", url: "https://doc.rust-lang.org/book/ch17-00-async-await.html" }
+  - { title: "A Closer Look at the Traits for Async (The Rust Book)", url: "https://doc.rust-lang.org/book/ch17-05-traits-for-async.html" }
+  - { title: "Futures, Tasks, and Threads (The Rust Book)", url: "https://doc.rust-lang.org/book/ch17-06-futures-tasks-threads.html" }
+  - { title: "Hello Tokio (Tokio Tutorial)", url: "https://tokio.rs/tokio/tutorial/hello-tokio" }
+---
+import WaitSim from './WaitSim.svelte';
+
+## Problem
+
+A server handles network sockets, timers, and database queries. Most of each request's lifetime is spent waiting for bytes from the outside world rather than running CPU instructions.
+
+Run four 80 ms waits on a single-threaded Tokio runtime (`tokio 1.54.2`), checking each task's OS thread ID (`std::thread::current().id()`):
+
+```rust
+use std::thread;
+use std::time::{Duration, Instant};
+use tokio::time::sleep;
+
+async fn wait_task(name: &str, ms: u64) {
+    let before = thread::current().id();
+    sleep(Duration::from_millis(ms)).await;
+    let after = thread::current().id();
+    println!("{name} finished on same thread: {}", before == after);
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let start = Instant::now();
+    let a = tokio::spawn(wait_task("task A", 80));
+    let b = tokio::spawn(wait_task("task B", 80));
+    let c = tokio::spawn(wait_task("task C", 80));
+    let d = tokio::spawn(wait_task("task D", 80));
+    for h in [a, b, c, d] {
+        h.await.unwrap();
+    }
+    println!("total: {} ms", start.elapsed().as_millis());
+}
+```
+
+## Predict
+
+<Ask
+  ask="The runtime is configured with current_thread, so only one OS thread runs all four 80 ms tasks. Roughly how long does main take?"
+  options={[
+    { text: 'About 320 ms: one OS thread must finish task A before starting task B', why: 'That happens with blocking std::thread::sleep. Async sleep yields control back to the runtime so the same thread starts B, C and D while A is waiting.' },
+    { text: 'About 81 ms: one OS thread starts all four waits and switches while they wait', right: true, why: 'In our run, all four tasks ran on the same OS thread and finished in 81 ms total. Overlapping waits on one thread is concurrency without parallelism.' },
+    { text: 'About 20 ms: async splits an 80 ms sleep across four CPU cores', why: 'No single sleep finishes faster than 80 ms, and current_thread uses only one OS thread.' },
+  ]}
+/>
+
+## Watch it run
+
+<WaitSim client:visible />
+
+## The rule
+
+<Rule>
+**Concurrency** means making progress on multiple tasks by switching between them; **parallelism** means running work at the same instant on multiple CPU cores. **Async** programming shines when a program has many concurrent waits (network I/O, timers) because one OS thread can keep thousands of waiting tasks alive without blocking.
+</Rule>
+
+## Measuring the three models
+
+In a real run on Linux with `rustc 1.100.1` and `tokio 1.54.2`, four 80 ms waits measured:
+
+```text
+sequential (1 thread): 320 ms
+4 OS threads: 80 ms, unique threads = 4
+4 async tasks (current_thread): 81 ms, unique threads = 1
+```
+
+And the program from `Problem` printed:
+
+```text
+task A finished on same thread: true
+task B finished on same thread: true
+task C finished on same thread: true
+task D finished on same thread: true
+total: 81 ms
+```
+
+Why not use OS threads (`con-01`) for everything? OS threads are great for **CPU-bound** work — hashing, image encoding, or parallel loops (as with Rayon in `con-13`) — because the OS runs them in parallel across cores. When a server holds thousands of mostly-idle connections (**I/O-bound** work), giving every connection its own OS thread allocates a full thread stack and asks the kernel to schedule thousands of sleeping threads. Async tasks are small values in memory managed in user space by a **runtime**, so a handful of OS threads can juggle huge numbers of waits.
+
+## Break it
+
+Try making `main` an `async fn` without a runtime attribute:
+
+```rust
+async fn main() {
+    println!("hello");
+}
+```
+
+```text
+error[E0752]: `main` function is not allowed to be `async`
+ --> main.rs:1:1
+  |
+1 | async fn main() {
+  | ^^^^^^^^^^^^^^^ `main` function is not allowed to be `async`
+```
+
+Read it as: Rust's standard library defines async syntax (`async`, `.await`) and the `Future` trait, not an async runtime. The OS enters a normal synchronous `fn main()`. Attributes like `#[tokio::main]` rewrite `main` into a normal `fn main()` that creates a runtime and drives your async block to completion.
+
+## Change it
+
+Add `#[tokio::main(flavor = "current_thread")]` and run two 80 ms async sleeps concurrently:
+
+```rust
+use std::time::{Duration, Instant};
+use tokio::time::sleep;
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let start = Instant::now();
+    let a = tokio::spawn(sleep(Duration::from_millis(80)));
+    let b = tokio::spawn(sleep(Duration::from_millis(80)));
+    a.await.unwrap();
+    b.await.unwrap();
+    println!("2 async tasks: {} ms", start.elapsed().as_millis());
+}
+```
+
+With `tokio 1.54.2`, it compiles and finishes in roughly one sleep interval:
+
+```text
+2 async tasks: 81 ms
+```
+
+## Check
+
+<Ask
+  final
+  ask="You are writing a program that multiplies huge matrices with no disk or network waits, and you want to use all 8 CPU cores. Which approach fits better?"
+  options={[
+    { text: 'OS threads or a data-parallel library like Rayon, because CPU-bound work needs parallelism across cores', right: true, why: 'Async saves time when tasks spend time waiting on I/O or timers. Pure CPU work never yields to wait, so OS threads across cores give real speedup.' },
+    { text: 'Async tasks on a single current_thread runtime, because async makes any loop run faster', why: 'A single-threaded async runtime cannot run CPU loops in parallel. Switching tasks without waiting adds overhead rather than speed.' },
+    { text: 'Async tasks, because Rust OS threads cannot run in parallel', why: 'Rust OS threads (std::thread) are real operating-system threads that the kernel schedules in parallel across CPU cores.' },
+  ]}
+/>

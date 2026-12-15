@@ -1,0 +1,181 @@
+---
+title: "The state machine"
+question: "Where do local variables live when an async function pauses at .await?"
+description: "See how rustc compiles an async fn into a state-machine enum and why variables across .await grow its size."
+map:
+  - idea: "Generated state machine"
+    points: ["Compiler turns async fn into an anonymous enum", "Each .await point is a variant boundary"]
+  - idea: "Future size in memory"
+    points: ["Locals held across .await live inside the enum", "Dropping a big value before .await shrinks it"]
+  - idea: "Unique opaque types"
+    points: ["Each async fn has its own distinct Future type", "Use Box::pin(dyn Future) to store different ones"]
+sources:
+  - { title: "Under the Hood: Executing Futures and Tasks (Async Book)", url: "https://rust-lang.github.io/async-book/02_execution/01_chapter.html" }
+  - { title: "A Closer Look at the Traits for Async (The Rust Book)", url: "https://doc.rust-lang.org/book/ch17-05-traits-for-async.html" }
+  - { title: "Await expressions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/await-expr.html" }
+  - { title: "Trait std::future::Future", url: "https://doc.rust-lang.org/std/future/trait.Future.html" }
+---
+import StateMachineSim from './StateMachineSim.svelte';
+
+## Problem
+
+When a normal function returns, its stack frame is popped and every local variable vanishes. Yet an `async fn` can pause at `.await`, return `Poll::Pending` to the caller, and resume later with its local variables intact.
+
+Compare the memory size of two futures built from nearly identical `async` functions (`YieldOnce` returns `Pending` on poll 1 and `Ready(())` on poll 2):
+
+```rust
+use std::mem::size_of_val;
+
+async fn drop_before_await() -> usize {
+    let sum = {
+        let buf = [1u8; 1024];
+        buf.iter().map(|&b| b as usize).sum::<usize>()
+    };
+    YieldOnce(false).await;
+    sum
+}
+
+async fn hold_across_await() -> usize {
+    let buf = [1u8; 1024];
+    YieldOnce(false).await;
+    buf.iter().map(|&b| b as usize).sum()
+}
+
+fn main() {
+    let f1 = drop_before_await();
+    let f2 = hold_across_await();
+    println!("drop_before_await future: {} bytes", size_of_val(&f1));
+    println!("hold_across_await future: {} bytes", size_of_val(&f2));
+}
+```
+
+## Predict
+
+<Ask
+  ask="How do the byte sizes of f1 (drop_before_await) and f2 (hold_across_await) compare?"
+  options={[
+    { text: 'f1 is tiny (around 16 bytes), while f2 is over 1,024 bytes', right: true, why: 'In drop_before_await, buf is dropped before .await, so the future only stores sum (8 bytes) and the inner future. In hold_across_await, buf must survive the pause, so all 1,024 bytes sit inside the future.' },
+    { text: 'Both are over 1,024 bytes, because every local inside an async fn is stored in the future', why: 'rustc only stores locals that are still live across an .await point. Dropping buf in an inner block before .await keeps it out of the future.' },
+    { text: 'Both are 8 bytes, because an async fn allocates all locals on the heap automatically', why: 'Rust async functions do not allocate on the heap by themselves. The compiler packs the state machine into a single value whose size equals its largest variant.' },
+  ]}
+/>
+
+## Watch it run
+
+<StateMachineSim client:visible />
+
+## The rule
+
+<Rule>
+The compiler transforms every `async fn` and `async` block into an anonymous **state machine** — like an enum with one variant per `.await` point. Any variable that stays live across an `.await` becomes a field of that enum, so its size adds to the size of the future.
+</Rule>
+
+## What the compiler actually generates
+
+Running the `size_of_val` program with `rustc 1.100.1` prints:
+
+```text
+drop_before_await future: 16 bytes
+hold_across_await future: 1026 bytes
+```
+
+Like any Rust enum (`typ-05`), a future takes as much memory as its tag plus its largest variant. Nothing is heap-allocated unless you put the future inside a `Box` or spawn it as a task.
+
+When `add_two` has two `.await` points:
+
+```rust
+async fn add_two() -> i32 {
+    let a = StepVal { ready: false, val: 10 }.await;
+    let b = StepVal { ready: false, val: 32 }.await;
+    a + b
+}
+```
+
+Polling it three times with `Waker::noop()` prints:
+
+```text
+poll 1: Pending
+poll 2: Pending
+poll 3: Ready(42)
+```
+
+Conceptually, `rustc` builds an enum with states `Start`, `WaitFirst(StepVal)`, `WaitSecond { a: i32, fut: StepVal }`, and `Done`. Notice that `a` only appears in `WaitSecond` because `a` is computed at the first `.await` and read after the second `.await`. Once `a + b` finishes, the enum moves to `Done`.
+
+## Break it
+
+Because every `async fn` compiles to its own anonymous state-machine type, try placing two different `async fn` futures into one array:
+
+```rust
+async fn first() -> i32 {
+    1
+}
+
+async fn second() -> i32 {
+    2
+}
+
+fn main() {
+    let both = [first(), second()];
+    let _ = both;
+}
+```
+
+```text
+error[E0308]: mismatched types
+  --> main.rs:10:26
+   |
+10 |     let both = [first(), second()];
+   |                          ^^^^^^^^ expected future, found a different future
+   |
+   = note: distinct uses of `impl Trait` result in different opaque types
+```
+
+Read it as: even though `first` and `second` have the exact same signature (`async fn() -> i32`), the compiler generates a separate unnamed state-machine type for each function. An array requires all elements to share one concrete type.
+
+## Change it
+
+Erase the concrete state-machine types behind a pinned trait object (`Pin<Box<dyn Future<Output = i32>>>`, combining `Box` from `ptr-01` and `dyn` from `gen-08`):
+
+```rust
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Waker};
+
+async fn first() -> i32 {
+    1
+}
+
+async fn second() -> i32 {
+    2
+}
+
+fn main() {
+    let mut both: [Pin<Box<dyn Future<Output = i32>>>; 2] = [
+        Box::pin(first()),
+        Box::pin(second()),
+    ];
+    let mut cx = Context::from_waker(Waker::noop());
+    for fut in &mut both {
+        println!("{:?}", fut.as_mut().poll(&mut cx));
+    }
+}
+```
+
+Both elements now share one type, and polling each prints:
+
+```text
+Ready(1)
+Ready(2)
+```
+
+## Check
+
+<Ask
+  final
+  ask="An async function reads a 4 KiB stack array, computes a u32 checksum, awaits a network reply, and returns the checksum. How do you keep the 4 KiB array out of the future's state machine?"
+  options={[
+    { text: 'Mark the array mut, so the compiler keeps it on the thread stack instead', why: 'Mutability does not change liveness. Any variable used or dropped after .await must still be stored inside the future.' },
+    { text: 'Wrap the array creation and checksum calculation in an inner { ... } block before the .await', right: true, why: 'Dropping the array before the .await means it is no longer live across the suspension point, so the compiler leaves it out of the state machine.' },
+    { text: 'Nothing can shrink it: every local declared before .await is always stored in the future', why: 'rustc performs liveness analysis and only keeps variables whose values or destructors are still needed across the .await.' },
+  ]}
+/>
