@@ -1,0 +1,128 @@
+---
+title: Compute once
+question: "How do you fill in a value the first time it is needed, and never again?"
+description: "Rust OnceCell and LazyCell: set once, compute on first use, and LazyLock for a static shared by threads."
+map:
+  - idea: "`OnceCell<T>`"
+    points: ["Empty, then set once", "`get_or_init` runs the closure only when empty"]
+  - idea: "`LazyCell<T>`"
+    points: ["Holds the closure", "Runs it on the first deref"]
+  - idea: "Threads"
+    points: ["Both cells: one thread", "`OnceLock`, `LazyLock` for statics"]
+sources:
+  - { title: "Struct std::cell::OnceCell", url: "https://doc.rust-lang.org/std/cell/struct.OnceCell.html" }
+  - { title: "Struct std::cell::LazyCell", url: "https://doc.rust-lang.org/std/cell/struct.LazyCell.html" }
+  - { title: "Struct std::sync::LazyLock", url: "https://doc.rust-lang.org/std/sync/struct.LazyLock.html" }
+---
+
+## Problem
+
+Some values are expensive and may never be needed: a parsed configuration, a table of words, a compiled pattern. Computing them up front wastes time. Computing them on every use wastes more. You want: compute on the first use, keep the result, and hand out `&T` from then on, through a shared reference.
+
+## Predict
+
+<Ask
+  ask="cell is an empty OnceCell<String>. cell.get_or_init(|| ...) is called twice, with two different closures. How many closures run?"
+  options={[
+    { text: 'Both: each call computes its value', why: 'Then the cell would change after it was set, and earlier references to its value would see it change.' },
+    { text: 'Only the first', right: true, why: 'The first call finds the cell empty, runs its closure and stores the result. The second finds a value, and returns it without running anything.' },
+    { text: 'None until the value is printed', why: 'That is how LazyCell works. get_or_init runs its closure right away if the cell is empty.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A **`OnceCell`** starts empty and can be set once; `get_or_init` computes the value on the first call only. A **`LazyCell`** stores the closure itself, and runs it the first time the value is used.
+</Rule>
+
+## OnceCell
+
+```rust
+use std::cell::OnceCell;
+
+let cell: OnceCell<String> = OnceCell::new();
+println!("{:?}", cell.get());
+let v = cell.get_or_init(|| {
+    println!("computing");
+    String::from("ready")
+});
+println!("{v}");
+let again = cell.get_or_init(|| String::from("other"));
+println!("{again} {:?}", cell.set(String::from("x")));
+```
+
+```text
+None
+computing
+ready
+ready Err("x")
+```
+
+`set` on a full cell does not overwrite. It hands your value back in an `Err`. Once a value is in, it never changes, so `get` can return a plain `&T` through a shared reference, without the run-time counting of `RefCell`.
+
+## LazyCell
+
+When the recipe is known where the value is declared, `LazyCell` keeps it with the value:
+
+```rust
+use std::cell::LazyCell;
+
+let lazy = LazyCell::new(|| {
+    println!("lazy computing");
+    40 + 2
+});
+println!("made");
+println!("{} {}", *lazy, *lazy);
+```
+
+```text
+made
+lazy computing
+42 42
+```
+
+The closure runs at the first `*lazy`, once.
+
+## Statics and threads
+
+Both cells are for one thread. A `static` can be reached from every thread, so it needs the thread-safe versions, `OnceLock` and `LazyLock` from `std::sync`:
+
+```rust
+use std::sync::LazyLock;
+
+static WORDS: LazyLock<Vec<&str>> = LazyLock::new(|| "a b c".split(' ').collect());
+// println!("{:?}", *WORDS) prints ["a", "b", "c"]
+```
+
+## Break it
+
+Use `LazyCell` for the static instead:
+
+```rust
+static WORDS: LazyCell<Vec<&str>> = LazyCell::new(|| "a b c".split(' ').collect());
+```
+
+```text
+error[E0277]: `UnsafeCell<cell::lazy::State<Vec<&'static str>, fn() -> Vec<&'static str>>>` cannot be shared between threads safely
+...
+  = note: shared static variables must have a type that implements `Sync`
+```
+
+Read the last line first. Two threads could reach `WORDS` at the same time and both run the closure; `LazyCell` has no lock to prevent it.
+
+## Change it
+
+Replace `LazyCell` with `LazyLock`, and `std::cell` with `std::sync`. The program compiles, and prints `["a", "b", "c"]`.
+
+## Check
+
+<Ask
+  final
+  ask="A struct field should hold a value computed the first time a method taking &self needs it. The program has one thread. Which type fits?"
+  options={[
+    { text: 'LazyLock<T>', why: 'It works, but pays for a lock that one thread does not need.' },
+    { text: 'Option<T>', why: 'Filling an Option needs &mut self. The method takes only &self.' },
+    { text: 'OnceCell<T>', right: true, why: 'get_or_init fills it through &self, on the first call, and then returns &T.' },
+  ]}
+/>

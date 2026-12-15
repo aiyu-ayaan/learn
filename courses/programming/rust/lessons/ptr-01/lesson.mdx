@@ -1,0 +1,97 @@
+---
+title: Box
+question: "How do you put a single value on the heap, and why would you?"
+description: "Rust Box<T>: one value on the heap with one owner, freed on drop, and the way to build recursive types."
+map:
+  - idea: "`Box<T>`"
+    points: ["A pointer on the stack, 8 bytes", "The value on the heap"]
+  - idea: "One owner"
+    points: ["Moves like any value", "Frees the heap value on drop"]
+  - idea: "Recursive types"
+    points: ["A type cannot contain itself", "It can contain a `Box` of itself"]
+  - idea: "Large values"
+    points: ["Moving a `Box` copies 8 bytes", "Not the whole value"]
+sources:
+  - { title: "Using Box<T> to point to data on the heap (The Rust book)", url: "https://doc.rust-lang.org/book/ch15-01-box.html" }
+  - { title: "Struct std::boxed::Box", url: "https://doc.rust-lang.org/std/boxed/struct.Box.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want a list in which each item holds the rest of the list:
+
+```rust
+enum List {
+    Cons(i32, List),
+    Nil,
+}
+```
+
+The compiler refuses this before you write a single line of `main`.
+
+## Predict
+
+<Ask
+  ask="Why can List not contain a List directly?"
+  options={[
+    { text: 'Rust does not allow recursion', why: 'Recursive functions are fine, and so are recursive types, with a pointer in between.' },
+    { text: 'Its size would be infinite: a List would contain a List, which contains a List, and so on', right: true, why: 'The compiler must know the size of every type. A List inside a List has no end, so it asks for indirection: a pointer of fixed size.' },
+    { text: 'Nil has no value, so the size is unknown', why: 'Nil is the small variant. The problem is the Cons variant, which would hold a whole List.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Box" choose="Choose a program" focus={0} />
+
+## The rule
+
+<Rule>
+A **`Box<T>`** is a pointer that owns one value on the heap. It is 8 bytes whatever `T` is, and dropping it frees the value.
+</Rule>
+
+## When to box
+
+A `Box` has the same ownership as the value it holds: one owner, moved by assignment, dropped at the end of its scope. Only the place changes. Three reasons to want that:
+
+- **Recursive types.** `Cons(i32, Box<List>)` has a known size: the number, plus 8 bytes of pointer. Measured: `size_of::<List>()` is 16.
+- **Large values that move.** `let c = b;` with `b: Box<[u8; 1000]>` copies the 8-byte pointer, not the thousand bytes.
+- **Trait objects.** `Box<dyn Trait>` holds a value whose type is known only at run time, as in [Trait objects](/rust/gen-08).
+
+## Break it
+
+The first version of `List`:
+
+```text
+error[E0072]: recursive type `List` has infinite size
+ --> main.rs:1:1
+  |
+1 | enum List {
+  | ^^^^^^^^^
+2 |     Cons(i32, List),
+  |               ---- recursive without indirection
+  |
+help: insert some indirection (e.g., a `Box`, `Rc`, or `&`) to break the cycle
+  |
+2 |     Cons(i32, Box<List>),
+  |               ++++    +
+```
+
+**Indirection** means: store a pointer to the value instead of the value. The help names three kinds of pointer; `Box` is the one that owns.
+
+## Change it
+
+Print the sizes: `println!("{} {}", size_of::<List>(), size_of::<Box<List>>());`. The output is `16 8`. However long the list gets, each `List` stays 16 bytes, because the rest of the list is behind a pointer.
+
+## Check
+
+<Ask
+  final
+  ask="let a = Box::new([0u8; 1000]); let b = a; How many bytes are copied by the second line?"
+  options={[
+    { text: '8', right: true, why: 'A Box is one pointer. Moving it copies the 8 bytes of the pointer, and a stays unusable.' },
+    { text: '1000', why: 'The array stays on the heap. Only the Box, the pointer, moves.' },
+    { text: '1008', why: 'Nothing on the heap is copied by a move.' },
+  ]}
+/>

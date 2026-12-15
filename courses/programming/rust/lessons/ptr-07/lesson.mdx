@@ -1,0 +1,75 @@
+---
+title: Cycles and Weak
+question: "Can memory leak in safe Rust?"
+description: "Rust Rc cycles leak memory; Weak<T>, Rc::downgrade and upgrade break them, as in the parent links of a tree."
+map:
+  - idea: "A cycle"
+    points: ["`a` owns `b`, `b` owns `a`", "Counts never reach 0: a leak"]
+  - idea: "A leak is safe"
+    points: ["No invalid read", "But memory and drops are lost"]
+  - idea: "`Weak<T>`"
+    points: ["`Rc::downgrade`", "Points without owning"]
+  - idea: "`upgrade`"
+    points: ["`Some(Rc)` while an owner exists", "`None` after"]
+  - idea: "Trees"
+    points: ["`Rc` to children", "`Weak` to the parent"]
+sources:
+  - { title: "Reference cycles can leak memory (The Rust book)", url: "https://doc.rust-lang.org/book/ch15-06-reference-cycles.html" }
+  - { title: "Struct std::rc::Weak", url: "https://doc.rust-lang.org/std/rc/struct.Weak.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Two nodes point to each other with `Rc`, and each has a `Drop` that prints. At the end of `main`, both variables go out of scope.
+
+## Predict
+
+<Ask
+  ask="a holds an Rc to b, and b holds an Rc to a. After main ends, which drops print?"
+  options={[
+    { text: 'drop b, then drop a', why: 'That needs each strong count to reach 0. The other node still owns each one.' },
+    { text: 'None', right: true, why: 'Dropping the variables brings each count from 2 to 1. The cycle keeps both alive, so drop never runs.' },
+    { text: 'The program does not compile: Rust forbids cycles', why: 'Rust cannot see a cycle made at run time. It compiles and runs, and leaks.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a program." result="Output" />
+
+## The rule
+
+<Rule>
+`Rc` values that own each other in a cycle are never dropped. Break the cycle with **`Weak<T>`**: a pointer that does not own, made by `Rc::downgrade` and checked with `upgrade`.
+</Rule>
+
+## Strong and weak
+
+Each `Rc` block has two counters. The **strong** count is the number of owners; when it reaches 0, the value is dropped. The **weak** count is the number of `Weak` pointers; they keep the block of memory, but not the value. That is why `upgrade` returns an `Option`: the value may already be gone.
+
+A **memory leak** is memory that is never freed. Rust's safety promise does not cover leaks: a leak never lets the program read invalid memory, so it is allowed, and `std::mem::forget` even makes one on purpose. But a leaked value also never runs its `drop`, so files stay open and buffers are not written.
+
+The usual rule for a tree: ownership goes down, `Weak` goes up. A parent owns its children; a child knows its parent, but does not keep it alive.
+
+## Break it
+
+Choose "Rc cycle". The last line is `end of main`, and no `drop` follows. The counts printed, `a: 2, b: 2`, explain it: dropping the two variables brings them to 1, not to 0.
+
+## Change it
+
+Choose "Weak back". The `next` links are now `Weak`. The counts are `1 strong 1 weak`, and when `main` ends, `drop b` and `drop a` both print.
+
+## Check
+
+<Ask
+  final
+  ask="In a tree, a child needs to reach its parent. Which type should the parent field have?"
+  code
+  options={[
+    { text: 'Weak<Node>', right: true, why: 'The child can reach the parent with upgrade, without keeping it alive. Ownership stays one-way.' },
+    { text: 'Rc<Node>', why: 'Parent owns child and child owns parent: a cycle that never drops.' },
+    { text: 'Box<Node>', why: 'A Box owns its value. The parent already has an owner.' },
+  ]}
+/>

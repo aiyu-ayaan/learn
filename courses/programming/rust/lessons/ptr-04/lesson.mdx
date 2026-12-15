@@ -1,0 +1,107 @@
+---
+title: Rc
+question: "What if a value needs more than one owner?"
+description: "Rust Rc<T>: shared ownership by reference counting, Rc::clone, strong_count, and why Rc is read only."
+map:
+  - idea: "`Rc<T>`"
+    points: ["Value and a counter on the heap", "Each `Rc` is a pointer, 8 bytes"]
+  - idea: "`Rc::clone`"
+    points: ["Copies the pointer", "Adds 1 to the count"]
+  - idea: "Drop"
+    points: ["Subtracts 1", "At 0 the value is dropped"]
+  - idea: "Limits"
+    points: ["Read only: no `DerefMut`", "One thread: not `Send`"]
+sources:
+  - { title: "Rc<T>, the reference counted smart pointer (The Rust book)", url: "https://doc.rust-lang.org/book/ch15-04-rc.html" }
+  - { title: "Module std::rc", url: "https://doc.rust-lang.org/std/rc/index.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Two lists share the same tail:
+
+```text
+a: 1 ─┐
+      ├─> 10 ─> Nil
+b: 2 ─┘
+```
+
+With `Box`, the tail has one owner. If `a` owned it, dropping `a` would free it while `b` still points there. Neither list can be the owner, and the tail must live as long as either one.
+
+## Predict
+
+<Ask
+  ask="a is an Rc<String>. let b = Rc::clone(&a); What does that copy?"
+  options={[
+    { text: 'The String and its letters', why: 'That would be String::clone. Rc::clone does not touch the value.' },
+    { text: 'Nothing: b is a reference to a', why: 'b is an Rc of its own, an owner, not a borrow of a. It stays valid after a is dropped.' },
+    { text: 'The 8-byte pointer, and the count goes up by 1', right: true, why: 'Every Rc points to one heap block holding the value and a counter. Cloning adds an owner, and costs an addition.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Reference counting" />
+
+## The rule
+
+<Rule>
+An **`Rc<T>`** shares one value among several owners. `Rc::clone` adds 1 to a counter, dropping an `Rc` subtracts 1, and the value is dropped when the count reaches 0.
+</Rule>
+
+## Sharing a tail
+
+```rust
+use std::rc::Rc;
+
+enum List {
+    Cons(i32, Rc<List>),
+    Nil,
+}
+
+let tail = Rc::new(Cons(10, Rc::new(Nil)));
+let a = Cons(1, Rc::clone(&tail));
+let b = Cons(2, Rc::clone(&tail));
+// Rc::strong_count(&tail) is 3: tail, a and b
+```
+
+Write `Rc::clone(&a)` rather than `a.clone()`. Both do the same, but the long form tells the reader that this is the cheap kind of clone.
+
+Two limits come with sharing. An `Rc` gives only shared access: with several owners, none may change the value, so `Rc` implements `Deref` but not `DerefMut`. And its counter is a plain number, not safe to change from two threads at once, so the compiler refuses to send an `Rc` to another thread. The thread-safe version is `Arc`.
+
+## Break it
+
+Change the shared `String`:
+
+```rust
+let a = Rc::new(String::from("hi"));
+let b = Rc::clone(&a);
+b.push('!');
+```
+
+```text
+error[E0596]: cannot borrow data in an `Rc` as mutable
+ --> main.rs:6:5
+  |
+6 |     b.push('!');
+  |     ^ cannot borrow as mutable
+  |
+  = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `Rc<String>`
+```
+
+## Change it
+
+Move `b` into a thread: `std::thread::spawn(move || println!("{b}"))`. The compiler reports E0277, "`Rc<String>` cannot be sent between threads safely". [Cell and RefCell](/rust/ptr-05) solve the first limit; `Arc` solves the second.
+
+## Check
+
+<Ask
+  final
+  ask="let a = Rc::new(5); let b = Rc::clone(&a); let c = Rc::clone(&b); drop(a); What is Rc::strong_count(&c)?"
+  options={[
+    { text: '2', right: true, why: 'Three owners were made, and one was dropped. b and c remain.' },
+    { text: '1, because c was cloned from b, not from a', why: 'All clones share one counter, whichever Rc they were cloned from.' },
+    { text: '3: the count only goes up', why: 'Dropping an Rc subtracts 1. That is how the value knows when to go.' },
+  ]}
+/>

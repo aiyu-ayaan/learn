@@ -1,0 +1,85 @@
+---
+title: Cell and RefCell
+question: "How can a method that takes &self still change something?"
+description: "Rust interior mutability: Cell get and set, RefCell borrow and borrow_mut, borrow rules checked at run time."
+map:
+  - idea: "Interior mutability"
+    points: ["Change through a shared reference", "Inside a cell type"]
+  - idea: "`Cell<T>`"
+    points: ["`get` copies out, `set` copies in", "No reference to the inside, no check"]
+  - idea: "`RefCell<T>`"
+    points: ["`borrow`, `borrow_mut`", "Counts borrows while running"]
+  - idea: "Same rules, later check"
+    points: ["Two writers: panic", "`try_borrow_mut` returns `Err`"]
+sources:
+  - { title: "RefCell<T> and the interior mutability pattern (The Rust book)", url: "https://doc.rust-lang.org/book/ch15-05-interior-mutability.html" }
+  - { title: "Module std::cell", url: "https://doc.rust-lang.org/std/cell/index.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A cache, a counter of calls, a value shared through `Rc`: in each case the code holds only a shared reference, `&self` or `&T`, and still needs to change one part. The borrow checker forbids that:
+
+```rust
+fn hit(&self) {
+    self.hits += 1; // error[E0594]
+}
+```
+
+## Predict
+
+<Ask
+  ask="A RefCell<Vec<i32>> is borrowed mutably twice at the same time, and the program compiles. What happens when it runs?"
+  options={[
+    { text: 'Both borrows work, and the Vec may get corrupted', why: 'RefCell keeps the borrow rules. It never lets two writers in.' },
+    { text: 'The second borrow_mut panics: RefCell already borrowed', right: true, why: 'RefCell counts its live borrows. The second request breaks the rule, so it panics instead of handing out a second &mut.' },
+    { text: 'The second borrow_mut waits until the first one ends', why: 'Waiting is what a Mutex does across threads. On one thread, waiting would never end, so RefCell panics.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a way to change a value behind &self." result="Result" />
+
+## The rule
+
+<Rule>
+**Interior mutability** lets you change a value through a shared reference. `Cell` does it by copying values in and out; `RefCell` hands out references and enforces the borrow rules at run time, panicking when they are broken.
+</Rule>
+
+## Which cell
+
+`Cell<T>` suits small `Copy` values such as counters and flags. It costs nothing, because no reference to its inside ever exists. `replace` and `take` work for other types too.
+
+`RefCell<T>` suits values you need to borrow, such as a `Vec` or a `String`. Each `borrow()` and `borrow_mut()` returns a guard; the guard's `drop` ends the borrow. The cost is a counter and a check on every borrow, and the risk is a panic that the compiler could have caught.
+
+Both are for one thread only. Across threads, the same ideas are `Mutex`, `RwLock` and atomics.
+
+## Break it
+
+Choose "Two writers". The program compiles, and stops when it runs:
+
+```text
+thread 'main' (141681) panicked at main.rs:6:23:
+RefCell already borrowed
+```
+
+The number in brackets is the id of the thread, and changes from run to run. The place, line 6, is the second `borrow_mut`.
+
+## Change it
+
+Add `drop(first);` before the second `borrow_mut`. The first guard ends its borrow when it is dropped, and the second request succeeds. Or keep each borrow inside one expression, as in `list.borrow_mut().push(2);`, where the guard is dropped at the semicolon.
+
+## Check
+
+<Ask
+  final
+  ask="A struct has a field clicks: u32 that a method taking &self must increase. Which type fits clicks best?"
+  options={[
+    { text: 'Cell<u32>', right: true, why: 'get and set copy the number in and out. No reference to the inside exists, so there is nothing to check.' },
+    { text: 'RefCell<u32>', why: 'It works, but it counts borrows and can panic. A u32 is Copy, so the simpler cell is enough.' },
+    { text: 'Rc<u32>', why: 'Rc shares ownership and gives read-only access. It does not allow changing the number.' },
+  ]}
+/>

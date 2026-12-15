@@ -1,0 +1,104 @@
+---
+title: Cow
+question: "How do you return borrowed text when nothing changed, and new text when something did?"
+description: "Rust Cow<str>: clone on write, returning Cow::Borrowed when nothing changes and Cow::Owned when it does."
+map:
+  - idea: "`Cow<'a, B>`"
+    points: ["`Borrowed(&'a B)` or `Owned`", "24 bytes for `Cow<str>`"]
+  - idea: "Clone only when needed"
+    points: ["Unchanged input: no copy", "Changed: one new `String`"]
+  - idea: "Using it"
+    points: ["Derefs to `&str`", "`to_mut`, `into_owned`"]
+sources:
+  - { title: "Enum std::borrow::Cow", url: "https://doc.rust-lang.org/std/borrow/enum.Cow.html" }
+  - { title: "Trait std::borrow::ToOwned", url: "https://doc.rust-lang.org/std/borrow/trait.ToOwned.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+`tidy` replaces spaces with underscores. Most inputs have no space. If it returns `String`, every call copies the text, even when it changes nothing. If it returns `&str`, it cannot return the changed text, which is new.
+
+## Predict
+
+<Ask
+  ask={'tidy returns Cow<str>. For the input "hi", which has no space, how many new heap blocks does the call make?'}
+  options={[
+    { text: '0', right: true, why: 'tidy returns Cow::Borrowed(input), a slice of the String of the caller. Nothing is copied.' },
+    { text: '1, the Cow itself', why: 'A Cow is a value on the stack, 24 bytes. It is not put on the heap.' },
+    { text: '1, a copy of "hi"', why: 'That is what returning a String would cost. Cow copies only on the path that changes the text.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Borrowed or owned" choose="Choose an input" focus={2} />
+
+## The rule
+
+<Rule>
+A **`Cow`** ("clone on write") holds either a borrow or an owned value. Return `Cow::Borrowed` when the input is fine as it is, and `Cow::Owned` when you had to build something new.
+</Rule>
+
+## Working with a Cow
+
+```rust
+use std::borrow::Cow;
+
+fn tidy(input: &str) -> Cow<'_, str> {
+    if input.contains(' ') {
+        Cow::Owned(input.replace(' ', "_"))
+    } else {
+        Cow::Borrowed(input)
+    }
+}
+```
+
+The caller rarely cares which variant it got. A `Cow<str>` derefs to `&str`, so it prints, compares and passes to `&str` parameters. Two methods turn it into something owned:
+
+- `to_mut()` gives a `&mut String`, copying first if the `Cow` was borrowed.
+- `into_owned()` gives the `String`, copying only if needed.
+
+```rust
+let text = String::from("hi");
+let mut c: Cow<str> = Cow::Borrowed(&text);
+c.to_mut().push('!');
+println!("{c} {text}"); // hi! hi
+```
+
+`text` is unchanged: `to_mut` copied it before the change.
+
+## Break it
+
+A `Cow::Borrowed` keeps the borrow. Drop the source while the `Cow` is in use:
+
+```rust
+let out;
+{
+    let text = String::from("hi");
+    out = tidy(&text);
+}
+println!("{out}");
+```
+
+```text
+error[E0597]: `text` does not live long enough
+```
+
+The `'_` in `Cow<'_, str>` ties the result to the input, exactly as `&str` would. When the result must outlive the input, call `into_owned()`.
+
+## Change it
+
+In the trace program, change the text to `"a b c"`. One `replace` handles both spaces, and the program prints `a_b_c`. One new block is made, whatever the number of spaces.
+
+## Check
+
+<Ask
+  final
+  ask="fn escape(s: &str) -> Cow<str> returns Cow::Owned only when s contains '<'. 1000 calls, 3 inputs contain '<'. How many Strings are built?"
+  options={[
+    { text: '1000', why: 'That is the cost of returning String every time. Cow builds one only when it changes the text.' },
+    { text: '0', why: 'The 3 inputs with a < are changed, and changed text needs a new String.' },
+    { text: '3', right: true, why: 'The other 997 calls return a borrow of their input.' },
+  ]}
+/>

@@ -1,0 +1,90 @@
+---
+title: Deref
+question: "Why can you pass a &Box<String> where a &str is expected?"
+description: "Rust Deref and DerefMut: how *x works on smart pointers, deref coercion from &String to &str, method lookup."
+map:
+  - idea: "`Deref`"
+    points: ["`fn deref(&self) -> &Target`", "`*x` becomes `*(x.deref())`"]
+  - idea: "Deref coercion"
+    points: ["`&MyBox<String>` to `&String` to `&str`", "Done by the compiler, at compile time"]
+  - idea: "Method calls"
+    points: ["The dot follows `deref` to find a method"]
+  - idea: "`DerefMut`"
+    points: ["Same for `&mut`", "`Rc` has no `DerefMut`"]
+sources:
+  - { title: "Treating smart pointers like regular references with Deref (The Rust book)", url: "https://doc.rust-lang.org/book/ch15-02-deref.html" }
+  - { title: "Trait std::ops::Deref", url: "https://doc.rust-lang.org/std/ops/trait.Deref.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A `Box<i32>` is a struct, not a reference. Yet `*b + 1` works on it, and a `&Box<String>` can be passed to a function that takes `&str`. Your own wrapper type cannot do that yet:
+
+```rust
+struct MyBox<T>(T);
+
+let x = MyBox(5);
+println!("{}", *x);
+```
+
+## Predict
+
+<Ask
+  ask="What does MyBox need so that *x works?"
+  options={[
+    { text: 'To derive Copy', why: 'Copy allows duplicating the value. It does not tell the compiler how to look inside.' },
+    { text: 'An impl of the Deref trait, with a deref method that returns &T', right: true, why: 'For a type that is not a reference, *x means *(x.deref()). Deref supplies that method.' },
+    { text: 'Nothing: * works on every struct with one field', why: 'The compiler reports E0614, cannot be dereferenced. A field alone is not enough.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a use of Deref." result="Result" />
+
+## The rule
+
+<Rule>
+`Deref` lets a type act like a reference: `*x` calls `deref`, and the compiler inserts as many `deref` calls as needed to turn `&Wrapper` into the `&T` a function or method wants.
+</Rule>
+
+## Deref coercion
+
+**Deref coercion** happens when the type you pass is a reference to a type that implements `Deref`, and the expected type is reached by following `deref` some number of times. It is decided at compile time, so it costs nothing at run time.
+
+It is why `&String` works as `&str`, `&Vec<T>` as `&[T]`, and `&Box<T>` as `&T`. The dot does the same search when it looks for a method: `m.len()` finds `String::len` behind `MyBox`.
+
+**`DerefMut`** is the same for mutable references. `Box` and `Vec` implement it. `Rc` does not, because many owners share its value, as the [next lessons](/rust/ptr-04) show.
+
+Implement `Deref` only for types that really are a kind of pointer to their inside. Using it to imitate inheritance makes method calls hard to follow.
+
+## Break it
+
+Choose "No Deref":
+
+```text
+error[E0614]: type `MyBox<{integer}>` cannot be dereferenced
+ --> main.rs:5:20
+  |
+5 |     println!("{}", *x);
+  |                    ^^ can't be dereferenced
+```
+
+## Change it
+
+Choose "By hand" and compare it with "Coercion". Both print `Hello, Rust!`. Delete the `impl Deref` block: both stop compiling, because both relied on `deref`, one written by you, one inserted by the compiler.
+
+## Check
+
+<Ask
+  final
+  ask="fn count(items: &[i32]) -> usize. Which call compiles because of deref coercion?"
+  code
+  options={[
+    { text: 'count(&vec![1, 2, 3])', right: true, why: 'Vec<i32> implements Deref with Target = [i32], so &Vec<i32> becomes &[i32].' },
+    { text: 'count(vec![1, 2, 3])', why: 'Coercion works on references. A Vec by value is not turned into a reference.' },
+    { text: 'count(&[1, 2, 3])', why: 'This compiles, but by unsizing an array reference, not by Deref. Arrays do not implement Deref.' },
+  ]}
+/>

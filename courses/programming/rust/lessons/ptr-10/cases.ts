@@ -1,0 +1,12 @@
+// Results from real runs with rustc 1.100.1 on x86-64. Errors are cut to their first lines.
+import type { Case } from '../../../Cases.svelte';
+
+export const cases: Case[] = [
+  { name: 'Thin', code: 'size_of::<&i32>()\nsize_of::<String>()', mark: ['&i32'], title: 'A sized type behind the pointer', result: '8\n24', say: 'i32 has a size known to the compiler, so a reference to it is only an address.' },
+  { name: 'Slices', code: 'size_of::<&[i32]>()\nsize_of::<&str>()\nsize_of::<Box<str>>()', mark: ['[i32]', 'str>'], title: 'Address plus length', result: '16\n16\n16', say: '[i32] and str have no fixed length. Every pointer to them carries the length next to the address: a fat pointer.' },
+  { name: 'Trait objects', code: 'size_of::<&dyn Display>()\nsize_of::<Box<dyn Display>>()', mark: ['dyn Display'], title: 'Address plus vtable', result: '16\n16', say: 'dyn Display has no fixed size either. Its pointers carry a second word: the address of the vtable, which holds the size and the methods.' },
+  { name: 'A str on the stack', code: 'let s: str = *"hello";', mark: ['let s: str'], title: 'No size, no local', result: "error[E0277]: the size for values of type `str` cannot be known at compilation time\n  = note: all local variables must have a statically known size", say: 'The stack frame is laid out at compile time. A local of unknown size cannot be placed in it.' },
+  { name: 'T: Sized', code: 'fn show<T: Debug>(x: &T) {\n    println!("{x:?}");\n}\n\nshow("hi");', mark: ['T: Debug'], title: 'The hidden bound', result: "error[E0277]: the size for values of type `str` cannot be known at compilation time\nhelp: consider relaxing the implicit `Sized` restriction", say: 'Every type parameter has an implicit Sized bound. Here T would be str, which is not Sized.' },
+  { name: '?Sized', code: 'fn show<T: Debug + ?Sized>(x: &T) {\n    println!("{x:?}");\n}\n\nshow("hi");\nshow(&[1, 2][..]);', mark: ['?Sized'], title: 'Allow unsized types', result: '"hi"\n[1, 2]', say: '?Sized removes the implicit bound. That is fine here, because x is behind a reference, which is always sized.' },
+  { name: 'Box<str>', code: 'let b: Box<str> = "hello".into();\nlet s: &str = &b;\nprintln!("{} {}", b.len(), s);', mark: ['Box<str>'], title: 'An owned str', result: '5 hello', say: 'Box<str> owns its letters, like String, but has no capacity: 16 bytes instead of 24. Use it for text that will never grow.' },
+];

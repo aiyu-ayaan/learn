@@ -1,0 +1,109 @@
+---
+title: Drop and RAII
+question: "How does a value clean up after itself, and can you make it do so early?"
+description: "Rust Drop and RAII: when drop runs, dropping early with std::mem::drop, why x.drop() is refused, DropGuard."
+map:
+  - idea: "`Drop`"
+    points: ["`fn drop(&mut self)`", "Runs when the owner goes out of scope"]
+  - idea: "Order"
+    points: ["Reverse order of creation", "Inner blocks first"]
+  - idea: "Early"
+    points: ["`drop(x)` moves `x` away", "`x.drop()` is refused, E0040"]
+  - idea: "RAII"
+    points: ["A value owns a resource", "Its drop releases it"]
+  - idea: "`DropGuard`"
+    points: ["Runs a closure on drop", "`dismiss` cancels it"]
+sources:
+  - { title: "Running code on cleanup with the Drop trait (The Rust book)", url: "https://doc.rust-lang.org/book/ch15-03-drop.html" }
+  - { title: "Destructors (The Rust Reference)", url: "https://doc.rust-lang.org/reference/destructors.html" }
+  - { title: "Struct std::mem::DropGuard", url: "https://doc.rust-lang.org/std/mem/struct.DropGuard.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A file must be closed, a lock released, a temporary folder removed, even when a function returns early or a `?` leaves it. Calling `close()` on every path is easy to forget. Rust ties clean-up to the owner instead.
+
+## Predict
+
+<Ask
+  ask="a and b are made in that order at the start of main. Neither is dropped by hand. Which drop runs first at the end of main?"
+  options={[
+    { text: "a's, because it was made first", why: 'Values are dropped in the reverse order of their creation, like plates taken off a stack.' },
+    { text: "b's", right: true, why: 'Locals are dropped in reverse order of declaration. b was declared last, so it goes first.' },
+    { text: 'Neither: memory is freed when the process ends', why: 'Rust runs drop at the end of the scope. The trace below prints it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="When drop runs" />
+
+## The rule
+
+<Rule>
+When an owner goes out of scope, Rust calls its `drop` method, in reverse order of creation. To drop a value early, pass it to `drop(x)`.
+</Rule>
+
+## RAII
+
+**RAII** means: a value acquires a resource when it is made, and releases it in `drop`. `Box` frees heap memory, `File` closes the file, a `MutexGuard` unlocks. Because the compiler inserts the call at every exit from the scope, including `return`, `?` and panics that unwind, the resource cannot be forgotten.
+
+`std::mem::drop` is an ordinary function with an empty body. It takes the value by move, so the value's scope ends inside it.
+
+For a one-off clean-up, `std::mem::DropGuard` runs a closure when it is dropped, and `DropGuard::dismiss` cancels it:
+
+```rust
+use std::mem::DropGuard;
+
+let mut log = Vec::new();
+{
+    let mut guard = DropGuard::new(&mut log, |log| log.push("cleaned up"));
+    guard.push("working");
+}
+println!("{log:?}");
+```
+
+```text
+["working", "cleaned up"]
+```
+
+## Break it
+
+Call the method directly:
+
+```rust
+let a = Noisy("a");
+a.drop();
+```
+
+```text
+error[E0040]: explicit use of destructor method
+ --> main.rs:7:7
+  |
+7 |     a.drop();
+  |       ^^^^ explicit destructor calls not allowed
+  |
+help: consider using `drop` function
+  |
+7 -     a.drop();
+7 +     drop(a);
+```
+
+If `a.drop()` were allowed, `a` would still be in scope afterwards, and Rust would drop it a second time at the closing brace. `drop(a)` moves it, so that cannot happen.
+
+## Change it
+
+Add `println!("{}", a.0);` after `drop(a)`. The compiler reports E0382, "borrow of moved value: `a`": after the move into `drop`, `a` cannot be used.
+
+## Check
+
+<Ask
+  final
+  ask="Inside a function, let guard = lock(); is followed by return early, before the end. When is the lock released?"
+  options={[
+    { text: 'Never: the function did not reach its last line', why: 'The compiler inserts the drop on every way out of the scope, including return.' },
+    { text: 'When the program ends', why: 'guard is a local of the function. Its scope ends when the function returns.' },
+    { text: 'At the return, when guard goes out of scope', right: true, why: 'Returning ends the scope of every local, so guard is dropped there, and its drop releases the lock.' },
+  ]}
+/>

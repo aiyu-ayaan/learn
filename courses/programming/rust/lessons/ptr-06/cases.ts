@@ -1,0 +1,11 @@
+// Results from real runs with rustc 1.100.1. The panic is cut to its first lines.
+import type { Case } from '../../../Cases.svelte';
+
+const head = 'use std::cell::RefCell;\nuse std::rc::Rc;\n\n';
+
+export const cases: Case[] = [
+  { name: 'Two owners write', code: `${head}let shared = Rc::new(RefCell::new(vec![1]));\nlet a = Rc::clone(&shared);\nlet b = Rc::clone(&shared);\na.borrow_mut().push(2);\nb.borrow_mut().push(3);\nprintln!("{:?} {}", shared.borrow(), Rc::strong_count(&shared));`, mark: ['Rc::new(RefCell::new(vec![1]))', 'borrow_mut()'], title: 'Shared and changeable', result: '[1, 2, 3] 3', say: 'Rc gives three owners of one RefCell. Each owner may borrow_mut it, one at a time, and the changes are seen by all.' },
+  { name: 'A shared account', code: `${head}#[derive(Debug)]\nstruct Account {\n    balance: i32,\n}\n\nlet acct = Rc::new(RefCell::new(Account { balance: 10 }));\nlet alice = Rc::clone(&acct);\nlet bob = Rc::clone(&acct);\nalice.borrow_mut().balance += 5;\nbob.borrow_mut().balance -= 3;\nprintln!("{:?}", acct.borrow());`, mark: ['balance += 5', 'balance -= 3'], title: 'One value, several holders', result: 'Account { balance: 12 }', say: 'alice and bob hold the same account. 10 + 5 - 3 is 12, whichever handle you read it through.' },
+  { name: 'Borrow across a loop', code: `${head}let shared = Rc::new(RefCell::new(vec![1]));\nlet a = Rc::clone(&shared);\nfor x in a.borrow().iter() {\n    shared.borrow_mut().push(*x);\n}`, mark: ['a.borrow().iter()', 'shared.borrow_mut()'], title: 'A reader still alive', result: "thread 'main' panicked at main.rs:8:16:\nRefCell already borrowed", say: 'The guard from a.borrow() lives for the whole loop. Inside it, borrow_mut on the same RefCell, reached through another Rc, panics. The compiler cannot see that a and shared are one value.' },
+  { name: 'Copy first', code: `${head}let shared = Rc::new(RefCell::new(vec![1]));\nlet a = Rc::clone(&shared);\nlet copy: Vec<i32> = a.borrow().clone();\nfor x in copy {\n    shared.borrow_mut().push(x);\n}\nprintln!("{:?}", shared.borrow());`, mark: ['a.borrow().clone()'], title: 'End the borrow before writing', result: '[1, 1]', say: 'The reading borrow ends at the semicolon after clone. The loop then works on the copy, and each borrow_mut is alone.' },
+];

@@ -1,0 +1,191 @@
+---
+title: "Project: linked list, three ways"
+question: "Which pointer should a linked list use?"
+description: "Build a linked list in Rust three ways: Box with take, a shared tail with Rc, and indices into a Vec."
+map:
+  - idea: "`Box`"
+    points: ["One owner per node", "`take()` to move out of `&mut`"]
+  - idea: "`Rc`"
+    points: ["Lists can share a tail", "Read only"]
+  - idea: "Indices in a `Vec`"
+    points: ["Nodes in one `Vec`", "`next` is a number, not a pointer"]
+  - idea: "Choosing"
+    points: ["Follow the ownership", "Not the drawing"]
+sources:
+  - { title: "Using Box<T> to point to data on the heap (The Rust book)", url: "https://doc.rust-lang.org/book/ch15-01-box.html" }
+  - { title: "Option::take", url: "https://doc.rust-lang.org/std/option/enum.Option.html#method.take" }
+  - { title: "Learning Rust With Entirely Too Many Linked Lists", url: "https://rust-unofficial.github.io/too-many-lists/" }
+---
+
+## Problem
+
+A **linked list** is a chain of nodes; each holds a value and the way to the next node. In many languages you draw it, and every arrow is a pointer. In Rust, each arrow must also say who owns what. You will build the same list three times, and see what each kind of pointer costs. Every program below was run with rustc 1.100.1.
+
+## Step 1: a stack with Box
+
+Each node owns the next one. The list owns the first node.
+
+```rust
+struct Node {
+    value: i32,
+    next: Option<Box<Node>>,
+}
+
+struct List {
+    head: Option<Box<Node>>,
+}
+```
+
+To push, the new node must take over the old head. A first try:
+
+```rust
+fn push(&mut self, value: i32) {
+    self.head = Some(Box::new(Node { value, next: self.head }));
+}
+```
+
+```text
+error[E0507]: cannot move out of `self.head` which is behind a mutable reference
+```
+
+`self` is borrowed, not owned. Moving `self.head` out would leave a hole in the list for a moment, and the compiler does not allow holes. `Option::take` moves the value out and leaves `None` in its place:
+
+```rust
+fn push(&mut self, value: i32) {
+    let old = self.head.take();
+    self.head = Some(Box::new(Node { value, next: old }));
+}
+
+fn pop(&mut self) -> Option<i32> {
+    self.head.take().map(|node| {
+        self.head = node.next;
+        node.value
+    })
+}
+```
+
+## Step 2: walk it
+
+Walking needs no ownership, only a reference that moves from node to node:
+
+```rust
+fn sum(&self) -> i32 {
+    let mut total = 0;
+    let mut at = &self.head;
+    while let Some(node) = at {
+        total += node.value;
+        at = &node.next;
+    }
+    total
+}
+```
+
+Push 1, 2 and 3, then print the sum, two pops and the sum again:
+
+```text
+6
+Some(3) Some(2)
+1
+```
+
+The last pushed is the first popped: this list is a stack.
+
+## Step 3: share a tail with Rc
+
+Two lists that end the same way can share their tail, if the tail has several owners:
+
+```rust
+use std::rc::Rc;
+
+enum List {
+    Cons(i32, Rc<List>),
+    Nil,
+}
+
+use List::{Cons, Nil};
+
+fn sum(list: &List) -> i32 {
+    match list {
+        Cons(value, next) => value + sum(next),
+        Nil => 0,
+    }
+}
+
+let tail = Rc::new(Cons(10, Rc::new(Nil)));
+let a = Cons(1, Rc::clone(&tail));
+let b = Cons(2, Rc::clone(&tail));
+println!("{} {} {}", sum(&a), sum(&b), Rc::strong_count(&tail));
+```
+
+```text
+11 12 3
+```
+
+The price: through an `Rc`, nobody may change the nodes. Making them changeable needs `RefCell`, and a list that links both ways needs `Weak` to avoid a cycle.
+
+## Step 4: indices in a Vec
+
+Put every node in one `Vec`, and let `next` be a position in it:
+
+```rust
+struct Node {
+    value: i32,
+    next: Option<usize>,
+}
+
+struct List {
+    nodes: Vec<Node>,
+    head: Option<usize>,
+}
+
+impl List {
+    fn push(&mut self, value: i32) {
+        self.nodes.push(Node { value, next: self.head });
+        self.head = Some(self.nodes.len() - 1);
+    }
+
+    fn values(&self) -> Vec<i32> {
+        let mut out = Vec::new();
+        let mut at = self.head;
+        while let Some(i) = at {
+            out.push(self.nodes[i].value);
+            at = self.nodes[i].next;
+        }
+        out
+    }
+}
+```
+
+Push 1, 2 and 3, print, then skip the middle node with one assignment, `list.nodes[2].next = Some(0);`, and print again:
+
+```text
+[3, 2, 1]
+[3, 1]
+```
+
+The `Vec` owns every node, so the borrow checker has one owner to track, and links can point anywhere, even backwards. The price moves elsewhere: a wrong index is a bug the compiler cannot see, and the skipped node still takes room in the `Vec`.
+
+## Step 5: compare
+
+| | Owner of a node | Share nodes | Change through a link | Freed |
+| --- | --- | --- | --- | --- |
+| `Box` | the node before it | no | yes, with `&mut` | when its owner drops |
+| `Rc` | every list that reaches it | yes | only with `RefCell` | when the count reaches 0 |
+| indices | the `Vec` | yes | yes | when the `Vec` drops |
+
+## Go further
+
+- Add `peek(&self) -> Option<&i32>` to the `Box` list. `self.head.as_ref().map(|node| &node.value)` borrows without taking.
+- Write `impl Drop for List` in the `Box` version that pops nodes in a loop. Without it, a very long list is dropped by recursion, one call per node.
+
+## Check
+
+<Ask
+  final
+  ask="A program keeps a graph where nodes point to each other in all directions and change often. Which version is the simplest fit?"
+  options={[
+    { text: 'Box: each node owns its neighbours', why: 'A node with several incoming links would need several owners. Box allows one.' },
+    { text: 'Indices into one Vec', right: true, why: 'The Vec owns every node, so links in any direction are plain numbers, and nodes can be changed through &mut of the Vec.' },
+    { text: 'Rc between all nodes', why: 'Links in all directions make cycles, which leak with Rc, and changing nodes needs RefCell on top.' },
+  ]}
+/>

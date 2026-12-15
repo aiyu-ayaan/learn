@@ -1,0 +1,78 @@
+---
+title: Shared and mutable
+question: "How do several owners change the same value?"
+description: "Rust Rc<RefCell<T>>: several owners that can all change one value, and the run-time borrow panics to avoid."
+map:
+  - idea: "`Rc<RefCell<T>>`"
+    points: ["`Rc`: several owners", "`RefCell`: change through `&`"]
+  - idea: "Using it"
+    points: ["`x.borrow_mut().push(..)`", "Every owner sees the change"]
+  - idea: "The risk"
+    points: ["Two handles, one `RefCell`", "A long borrow plus a write panics"]
+  - idea: "Keep borrows short"
+    points: ["Copy what you need, then write"]
+sources:
+  - { title: "Allowing multiple owners of mutable data with Rc<T> and RefCell<T> (The Rust book)", url: "https://doc.rust-lang.org/book/ch15-05-interior-mutability.html#allowing-multiple-owners-of-mutable-data-with-rct-and-refcellt" }
+  - { title: "Shared mutability in Rust (std::cell)", url: "https://doc.rust-lang.org/std/cell/index.html#when-to-choose-interior-mutability" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`Rc` gives a value several owners, but none of them may change it. `RefCell` allows change through a shared reference, but has one owner. A graph, an account held by two people, a list that several parts of a program append to: each needs both at once.
+
+## Predict
+
+<Ask
+  ask="a and b are two Rc clones of one Rc<RefCell<Vec<i32>>>. a.borrow_mut().push(2); then b.borrow_mut().push(3); What does the Vec hold, starting from [1]?"
+  options={[
+    { text: '[1, 3]: b has its own copy', why: 'Rc::clone copies the pointer, not the Vec. a and b reach the same RefCell.' },
+    { text: 'It panics: two borrow_mut on one RefCell', why: 'Each borrow_mut guard is dropped at the end of its statement. The two borrows never overlap.' },
+    { text: '[1, 2, 3]', right: true, why: 'Both handles point to one RefCell. Each push borrows it alone, briefly, and both changes land in the same Vec.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a program." result="Result" />
+
+## The rule
+
+<Rule>
+`Rc<RefCell<T>>` combines several owners with change through a shared reference. Keep each borrow short: the compiler cannot see that two handles reach one `RefCell`, so an overlap panics at run time.
+</Rule>
+
+## A trade
+
+This combination moves two checks from the compiler to the running program: when the value is freed (the count in `Rc`), and whether a borrow is allowed (the count in `RefCell`). That is a real cost. The compiler can no longer prove the program correct, and some mistakes become panics that appear only on certain paths.
+
+Use it when ownership really is shared and changeable, as in graphs or observers. If one owner would do, prefer plain ownership and `&mut`. If the data could live in one `Vec`, indices are often simpler, as the [project](/rust/ptr-11) shows.
+
+## Break it
+
+Choose "Borrow across a loop":
+
+```text
+thread 'main' (142256) panicked at main.rs:8:16:
+RefCell already borrowed
+```
+
+The reading guard from `a.borrow()` lives until the end of the `for` loop. `shared.borrow_mut()` on line 8 asks for a writer while that reader is alive.
+
+## Change it
+
+Choose "Copy first". `a.borrow().clone()` copies the items and ends the borrow at the semicolon. The loop then writes freely, and prints `[1, 1]`.
+
+## Check
+
+<Ask
+  final
+  ask="A tree where children are shared by several parents and are changed later. Which type fits a child?"
+  code
+  options={[
+    { text: 'Rc<RefCell<Node>>', right: true, why: 'Rc gives several owners, and RefCell allows changes through them, one borrow at a time.' },
+    { text: 'Box<Node>', why: 'A Box has one owner. Several parents cannot own the same child.' },
+    { text: 'Rc<Node>', why: 'Several parents can own it, but nobody can change it later.' },
+  ]}
+/>

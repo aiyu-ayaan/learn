@@ -1,0 +1,97 @@
+---
+title: Unsized types
+question: "Why is &str 16 bytes while &i32 is 8?"
+description: "Rust dynamically sized types: str, [T], dyn Trait, fat pointers, the implicit Sized bound, ?Sized, Box<str>."
+map:
+  - idea: "Unsized types"
+    points: ["`str`, `[T]`, `dyn Trait`", "Size known only at run time"]
+  - idea: "Always behind a pointer"
+    points: ["`&`, `Box`, `Rc`", "No unsized locals"]
+  - idea: "Fat pointers"
+    points: ["Address plus length: 16 bytes", "Or address plus vtable"]
+  - idea: "`Sized`"
+    points: ["Implicit on every type parameter", "`?Sized` removes it"]
+sources:
+  - { title: "Dynamically sized types and the Sized trait (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-03-advanced-types.html#dynamically-sized-types-and-the-sized-trait" }
+  - { title: "Dynamically sized types (The Rust Reference)", url: "https://doc.rust-lang.org/reference/dynamically-sized-types.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Measured on x86-64:
+
+```text
+size_of::<&i32>()  8
+size_of::<&str>()  16
+```
+
+Both are references. Why does one need twice the room?
+
+## Predict
+
+<Ask
+  ask="What are the extra 8 bytes of a &str?"
+  options={[
+    { text: 'The capacity, as in a String', why: 'A &str cannot grow, so it has no capacity. String is 24 bytes because it has one.' },
+    { text: 'A reference count', why: 'Only Rc and Arc count owners. A &str is a borrow.' },
+    { text: 'The length of the text', right: true, why: 'The type str does not say how long the text is. So every pointer to a str carries the length next to the address.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a type or a program." result="Result" />
+
+## The rule
+
+<Rule>
+`str`, `[T]` and `dyn Trait` are **dynamically sized types**: their size is known only at run time. They live behind a pointer that carries the missing information: a length, or the address of a vtable.
+</Rule>
+
+## Sized and unsized
+
+Most types are **`Sized`**: the compiler knows how many bytes a value takes. `i32` is 4, `String` is 24. A **dynamically sized type** (DST) does not have one size: one `str` is 2 bytes, another a megabyte.
+
+The compiler must lay out every local and every argument, so a DST can never be a local or a by-value parameter. It always sits behind a pointer. That pointer is a **fat pointer**: twice the usual size, with a second word that says how big the value is: a length for `str` and `[T]`, a vtable address for `dyn Trait` (see [Trait objects](/rust/gen-08)). `&`, `&mut`, `Box`, `Rc` and `Arc` all become fat in this way.
+
+Every type parameter has an implicit `T: Sized` bound, because generic code usually stores `T` by value. Write `T: ?Sized` to allow DSTs, when `T` only ever appears behind a pointer.
+
+## Break it
+
+Choose "T: Sized". The compiler names the hidden bound and the fix:
+
+```text
+error[E0277]: the size for values of type `str` cannot be known at compilation time
+ --> main.rs:6:10
+  |
+6 |     show("hi");
+  |     ---- ^^^^ doesn't have a size known at compile-time
+  |     |
+  |     required by a bound introduced by this call
+  |
+  = help: the trait `Sized` is not implemented for `str`
+note: required by an implicit `Sized` bound in `show`
+...
+help: consider relaxing the implicit `Sized` restriction
+  |
+1 | fn show<T: std::fmt::Debug + ?Sized>(x: &T) {
+  |                            ++++++++
+```
+
+## Change it
+
+Choose "?Sized". The same `show` now accepts `"hi"`, a `str`, and `&[1, 2][..]`, a `[i32]`.
+
+## Check
+
+<Ask
+  final
+  ask="How many bytes is a &[u8] that points to 1000 bytes, on x86-64?"
+  options={[
+    { text: '16', right: true, why: 'Address and length, 8 bytes each, whatever the length is.' },
+    { text: '1000', why: 'The bytes stay where they are. The reference only points to them.' },
+    { text: '8', why: 'That is a thin pointer. [u8] is unsized, so the reference also carries the length.' },
+  ]}
+/>
