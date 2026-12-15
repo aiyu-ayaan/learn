@@ -1,0 +1,152 @@
+---
+title: How a list grows
+question: A list adds items one at a time. Why is append cheap, and insert at the front not?
+description: "See how a Python list keeps spare slots, why append is cheap, and why insert(0, x) moves every item."
+map:
+  - idea: A list holds references
+    points: ["Each slot is a reference to an object", "Copying a list copies references"]
+  - idea: Spare slots
+    points: ["The list owns more slots than `len`", "`append` uses a spare one"]
+  - idea: Growing
+    points: ["When full, it asks for a bigger block", "The extra room grows with the size"]
+  - idea: Insert at the front
+    points: ["Every reference moves one slot", "The cost grows with the length"]
+sources:
+  - { title: "More on lists (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/datastructures.html#more-on-lists" }
+  - { title: "How are lists implemented in CPython? (Python FAQ)", url: "https://docs.python.org/3/faq/design.html#how-are-lists-implemented-in-cpython" }
+  - { title: "Time complexity of operations on built-in types", url: "https://docs.python.org/3/builtins/time-complexity.html#list" }
+  - { title: "listobject.c, list_resize (CPython source)", url: "https://github.com/python/cpython/blob/main/Objects/listobject.c" }
+---
+import ListGrow from './ListGrow.svelte';
+
+## Problem
+
+A program reads a million lines and adds each one to a list. If the list had to build a new, bigger block of memory for every single `append`, this would be very slow. It is not slow. Something else is going on.
+
+The picture of a list is **a block of slots, and each slot holds a reference to an object**. The list also keeps more slots than it uses. Those are its **spare slots**.
+
+## Predict
+
+We append five numbers to an empty list, and print the size of the list in bytes after each step. `sys.getsizeof` gives the size of the list itself, without the objects it refers to.
+
+```python
+import sys
+
+a = []
+print(sys.getsizeof(a))
+for i in range(5):
+    a.append(i)
+    print(sys.getsizeof(a))
+```
+
+<Ask
+  ask="Which numbers does this print?"
+  options={[
+    { text: 'The size grows by 8 bytes on every append', why: 'That would mean a new block for every append. Python does not do that.' },
+    { text: 'It stays the same on every line', why: 'The first line is an empty list. The list has to own some room to hold anything.' },
+    { text: 'It jumps on the first append, stays, and jumps again on the fifth', right: true, why: 'The first append asks for room for 4 items. The fifth item does not fit, so the list asks again.' },
+  ]}
+/>
+
+## Watch it run
+
+This is the output we got with Python 3.14.6:
+
+```text
+56
+88
+88
+88
+88
+120
+```
+
+Now try it yourself. Press `append` and watch the spare slots, then press `insert at 0`.
+
+<ListGrow client:visible />
+
+The growth rule in the picture is the one in the CPython source, in the function `list_resize`. We checked it against `sys.getsizeof` for the first 79 appends, and the slots agree. This is a detail of CPython 3.14. Another version, or another Python, can use another rule.
+
+## The rule
+
+<Rule>
+A list owns more slots than it uses. `append` fills a spare slot, and only when none is free does the list ask for a bigger block, with extra room for the next appends.
+</Rule>
+
+## Each slot is a reference
+
+The bytes in the output grow by 32 for every 4 slots. So one slot is 8 bytes. That is the size of a reference on this machine, not of an object. The items themselves live elsewhere.
+
+```python
+x = [0]
+a = []
+a.append(x)
+a.append(x)
+x.append(1)
+print(a)
+print(a[0] is a[1])
+```
+
+```text
+[[0, 1], [0, 1]]
+True
+```
+
+Both slots refer to the one list `x`. A change through `x` shows in both. You met this in lesson `name-02`.
+
+## Append and insert
+
+`a.append(x)` fills the next spare slot. `a.insert(0, x)` has to make the first slot free, so it moves every reference one place to the right.
+
+```python
+import timeit
+
+n = 100_000
+append = timeit.timeit('a.append(0)', setup=f'a = [0] * {n}', number=1000)
+insert = timeit.timeit('a.insert(0, 0)', setup=f'a = [0] * {n}', number=1000)
+print(f'append:    {append * 1000:.3f} ms for 1000 calls')
+print(f'insert(0): {insert * 1000:.3f} ms for 1000 calls')
+```
+
+```text
+append:    0.030 ms for 1000 calls
+insert(0): 23.509 ms for 1000 calls
+```
+
+This is one run on one computer. Your numbers will differ. The shape is what matters. The documentation lists `append` as amortized O(1), and `insert` as O(n - k): the closer to the front, the more items move. If you need to add at both ends, the documentation points to `collections.deque` (lesson `coll-07`).
+
+## Break it
+
+The spare slots are not part of the list. You cannot reach them.
+
+```python
+a = [10, 20, 30]
+a.append(40)
+print(a[4])
+```
+
+```text
+Traceback (most recent call last):
+  File "p3.py", line 3, in <module>
+    print(a[4])
+          ~^^^
+IndexError: list index out of range
+```
+
+After the append the list has four items, with indexes 0 to 3. The list may own room for more, but `len(a)` is 4, and only that counts.
+
+## Change it
+
+In the picture, press `append` until the slot count changes, and write down the lengths where it happens. The numbers are 1, 5, 9, 17, 25. Then press `Start again` and press `insert at 0` the same number of times. The slots change at the same lengths, because `insert` asks for room the same way. But now the line under the picture says how many references moved each time.
+
+## Check
+
+<Ask
+  final
+  ask="A list has 4 items and 8 slots. You call a.append(x). What happens?"
+  options={[
+    { text: 'The list builds a new block of 5 slots and copies everything', why: 'The list has spare slots. It does not need a new block.' },
+    { text: 'The list stores the reference in a spare slot, and len(a) becomes 5', right: true, why: 'Four slots are used and four are spare. The fifth item goes into the next spare slot. Nothing else moves.' },
+    { text: 'The list moves every reference one place to the right', why: 'That is what insert(0, x) does. append writes at the end.' },
+  ]}
+/>

@@ -1,0 +1,131 @@
+---
+title: Working with dicts
+question: How do you read a key that may be missing, and combine two dicts?
+description: "Use Python dict get, setdefault, update and the | operator, and see why keys() is a live view, not a list."
+map:
+  - idea: Missing keys
+    points: ["`d[k]` raises `KeyError`", "`d.get(k, default)` does not", "`setdefault` stores the default"]
+  - idea: Merging
+    points: ["`a | b` is a new dict", "`a.update(b)` changes `a`", "The right side wins"]
+  - idea: Views
+    points: ["`keys()`, `values()`, `items()`", "They follow later changes", "`list(d)` is a snapshot"]
+  - idea: Shallow
+    points: ["A merge copies references to the values"]
+sources:
+  - { title: "Dictionaries (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/datastructures.html#dictionaries" }
+  - { title: "Mapping Types, dict and frozendict (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#mapping-types-dict-frozendict" }
+  - { title: "Dictionary view objects (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#dict-views" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You count visits per page. Some pages are new, so the key is not there yet. You also want to pass the same settings to two places, with a few changes in one of them. And you need the keys of a dict, but the dict keeps changing.
+
+## Predict
+
+```python
+d = {'a': 1}
+keys = d.keys()
+d['b'] = 2
+print(list(keys))
+```
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: "['a']", why: 'That would be so if keys() made a list of the keys at that moment. It does not.' },
+    { text: "['a', 'b']", right: true, why: 'keys() returns a view. It refers to the dict and shows what is in it when you read it.' },
+    { text: 'An error, because the dict changed after keys()', why: 'A change of the dict is only a problem while a loop is running over it, as you can see in Break it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Views, setdefault and merging" choose="Choose a program" focus={2} />
+
+## The rule
+
+<Rule>
+`keys()`, `values()` and `items()` are views of the dict, not copies. A merge makes a new dict, but it copies only the references to the values.
+</Rule>
+
+## Missing keys
+
+```python
+d = {'a': 1}
+print(d.get('b'))
+print(d.get('b', 0))
+print(d['b'])
+```
+
+```text
+None
+0
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    print(d['b'])
+          ~^^^^^
+KeyError: 'b'
+```
+
+- `d[k]` is right when a missing key is a bug. The error names the key.
+- `d.get(k, default)` gives the default and leaves the dict alone.
+- `d.setdefault(k, default)` gives the value of `k`. When `k` is missing, it first stores the default. This is the tool for a dict of lists, as in the second trace. The default is built on each call, also when it is not used.
+
+## Merging
+
+```python
+a = {'x': 1, 'y': 2}
+b = {'y': 20, 'z': 30}
+print(a | b)
+print(b | a)
+a.update(b)
+print(a)
+```
+
+```text
+{'x': 1, 'y': 20, 'z': 30}
+{'y': 2, 'z': 30, 'x': 1}
+{'x': 1, 'y': 20, 'z': 30}
+```
+
+- `a | b` is a new dict. For a key in both, the right side wins. The keys stand in the order in which they first appeared.
+- `a.update(b)` changes `a` in place, and returns `None`.
+- Both copy only the outer dict. A list that is a value is shared (the third trace, and lesson `name-08`).
+
+## Break it
+
+Do not add or remove keys while you loop over a dict.
+
+```python
+d = {'a': 1}
+for k in d:
+    d[k + 'x'] = 0
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    for k in d:
+             ^
+RuntimeError: dictionary changed size during iteration
+```
+
+The loop would not know which keys are new. Loop over `list(d)`, a snapshot, and change the dict inside. Changing the value of a key that is already there is allowed.
+
+## Change it
+
+Replace `keys = d.keys()` with `keys = list(d.keys())` in the first program. The line prints `['a']`: a list is a snapshot, and a view is not. The first trace shows the view, and the list has no link to the dict.
+
+## Check
+
+<Ask
+  final
+  ask="a = {'x': 1, 'y': 2} and b = {'y': 20, 'z': 30}. What is a | b?"
+  options={[
+    { text: "{'x': 1, 'y': 2, 'z': 30}", why: 'The left side does not win. For a key in both, the value from the right side is used.' },
+    { text: "{'y': 20, 'z': 30}", why: 'A merge does not replace the whole dict. It keeps the keys of both.' },
+    { text: "{'x': 1, 'y': 20, 'z': 30}", right: true, why: 'All keys are kept, and the right side wins for y.' },
+  ]}
+/>

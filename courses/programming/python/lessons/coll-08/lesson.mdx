@@ -1,0 +1,120 @@
+---
+title: Choosing a collection
+question: A list, a set, a dict or a deque. How do you choose, and what does the choice cost?
+description: "Compare the cost of lookup, insert and remove in Python lists, sets, dicts and deques, measured here."
+map:
+  - idea: Ask what you do most
+    points: ["Look up by value or key", "Add or remove at the front", "Keep an order", "Read by position"]
+  - idea: List
+    points: ["Read by index is fast", "`x in a` looks at every item", "Changes at the front move every item"]
+  - idea: Set and dict
+    points: ["Lookup by hash, fast on average", "A bad hash makes it slow"]
+  - idea: deque
+    points: ["Fast at both ends", "Slow in the middle"]
+  - idea: Measure
+    points: ["The shape of the cost is stable", "The numbers depend on the machine"]
+sources:
+  - { title: "Time complexity of operations on built-in types", url: "https://docs.python.org/3/builtins/time-complexity.html" }
+  - { title: "deque objects (Python Standard Library)", url: "https://docs.python.org/3/library/collections.html#deque-objects" }
+  - { title: "timeit (Python Standard Library)", url: "https://docs.python.org/3/library/timeit.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A function checks every new user name against the names that exist. It works with 100 users. With 100 000 users, it takes minutes. The code did not change, only the data. The cost of an operation depends on the collection, and on how much it holds.
+
+## Predict
+
+In the first case below, we look up the last item of 100 000 numbers, 100 times. We do it in a list, in a set and in a dict.
+
+<Ask
+  ask="Which two take about the same time?"
+  options={[
+    { text: 'The list and the set', why: 'The list has no table. It compares the item with every item before it, and the set goes to a slot.' },
+    { text: 'The set and the dict', right: true, why: 'Both find an item by its hash, so both go to a slot. The list has to go through the items.' },
+    { text: 'All three', why: 'The list looks at up to 100 000 items for each lookup. The other two look at a few slots.' },
+  ]}
+/>
+
+## Watch it run
+
+Each case measures with `timeit`: five repeats, and the smallest time is shown. These numbers come from one run on this computer with Python 3.14.6. Yours will differ, and so will a second run here. Read the size of the gap, not the digits.
+
+<Cases client:visible cases={cases} label="Choose a measurement." result="Output" />
+
+## The rule
+
+<Rule>
+Choose by what you do most. A list is for order and reading by index. A set or a dict is for finding by value or key. A deque is for adding and removing at both ends.
+</Rule>
+
+## The costs
+
+This table follows the official page on time complexity. It is for CPython. The costs of a dict and a set are averages, and they assume a good hash.
+
+| You do | list | deque | set, dict |
+| --- | --- | --- | --- |
+| Read by index | O(1) | O(1) at the ends, O(n) in the middle | |
+| Add at the end | O(1), amortized | O(1) | |
+| Add or remove at the front | O(n) | O(1) | |
+| `x in c` | O(n) | not stated | O(1) on average |
+| Add or remove by key | | | O(1) on average |
+
+Two words: **amortized** means that one call may be slow when the list grows (lesson `coll-01`), and the cost over many calls is small. O(n) means the time grows in step with the number of items.
+
+The list and deque rows come from the documentation of those two types. Look at the page for the rest: it also lists tuples, strings and ranges.
+
+## Break it
+
+The speed of a dict rests on the hash. Here is a class whose hash is always 1, next to one that has a good hash. Both are correct. Both put the same number of keys in a dict.
+
+```python
+import time
+
+class Same:
+    def __init__(self, n):
+        self.n = n
+    def __hash__(self):
+        return 1
+    def __eq__(self, other):
+        return self.n == other.n
+
+class Spread(Same):
+    def __hash__(self):
+        return self.n
+
+for size in (1000, 2000, 4000):
+    for kind in (Spread, Same):
+        start = time.perf_counter()
+        d = {kind(i): i for i in range(size)}
+        print(f'{kind.__name__:7} {size} keys: {(time.perf_counter() - start) * 1000:.1f} ms')
+```
+
+```text
+Spread  1000 keys: 0.2 ms
+Same    1000 keys: 30.5 ms
+Spread  2000 keys: 0.8 ms
+Same    2000 keys: 141.6 ms
+Spread  4000 keys: 1.1 ms
+Same    4000 keys: 438.9 ms
+```
+
+With the same hash for every key, each new key meets all the old ones, and the dict compares them one by one. The documentation says it too: when every key has the same hash, the O(1) operations take O(n).
+
+## Change it
+
+In the case `is it in?`, change `100_000` to `1_000_000` in the setup. The list time grows about ten times. The set time stays about the same. If the numbers look odd, run it again.
+
+## Check
+
+<Ask
+  final
+  ask="You keep a log of the last 1000 requests, and you add and drop at both ends all day. Later you ask: is this id in the log? Which is the better pair of choices?"
+  options={[
+    { text: 'A list for the order, and in on the list for the question', why: 'The list moves every item when you drop at the front, and in on a list looks at all 1000 items.' },
+    { text: 'A deque for the order, and a set of the ids for the question', right: true, why: 'The deque is cheap at both ends, and the set answers "is it in?" with one hash lookup. You must keep the two in step.' },
+    { text: 'A set for the order, and a deque for the question', why: 'A set keeps no order, and a deque is not made for lookup by value.' },
+  ]}
+/>

@@ -1,0 +1,102 @@
+---
+title: collections
+question: Counting, grouping and queues are common. What does the standard library offer for them?
+description: "Use Counter, defaultdict, deque and namedtuple from the Python collections module, and when each one fits."
+map:
+  - idea: Counter
+    points: ["Counts items", "A missing item is 0", "`most_common(n)`"]
+  - idea: defaultdict
+    points: ["A missing key calls a factory", "Reading a key can add it"]
+  - idea: deque
+    points: ["Fast at both ends", "`maxlen` drops the far end", "No slicing"]
+  - idea: namedtuple
+    points: ["A tuple with names", "Still immutable"]
+sources:
+  - { title: "collections (Python Standard Library)", url: "https://docs.python.org/3/library/collections.html" }
+  - { title: "Counter objects", url: "https://docs.python.org/3/library/collections.html#counter-objects" }
+  - { title: "defaultdict objects", url: "https://docs.python.org/3/library/collections.html#defaultdict-objects" }
+  - { title: "deque objects", url: "https://docs.python.org/3/library/collections.html#deque-objects" }
+  - { title: "namedtuple() Factory Function for Tuples with Named Fields", url: "https://docs.python.org/3/library/collections.html#collections.namedtuple" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Three jobs come up again and again. Count how often each word occurs. Group items under a key. Take items from the front of a queue. You can do all three with lists and dicts. The module `collections` has a type for each, and it saves you the code that checks "is the key there yet?".
+
+## Predict
+
+```python
+from collections import defaultdict
+
+g = defaultdict(list)
+g['z']
+print('z' in g)
+```
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: 'False', why: 'That is how a plain dict or get() would behave. A defaultdict stores what its factory makes when you read a missing key.' },
+    { text: 'KeyError', why: 'A defaultdict does not raise KeyError for a missing key. It calls list() and returns the new list.' },
+    { text: 'True', right: true, why: 'Reading g[\'z\'] made an empty list and stored it under the key. So the key is in g now.' },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14.
+
+<Cases client:visible cases={cases} label="Choose a case." result="Output" />
+
+## The rule
+
+<Rule>
+Pick the type that says what you do. `Counter` counts, `defaultdict` groups, `deque` works at both ends, and `namedtuple` gives names to the parts of a tuple.
+</Rule>
+
+## Which one
+
+- **Counter** is a dict from item to count. It also offers `most_common` and adding and subtracting of counts.
+- **defaultdict** is a dict with a factory for missing keys: `list`, `int`, `set` or any function without arguments. Unlike `setdefault` (lesson `coll-05`), it does not build a new default on every read.
+- **deque** (say "deck") is a double-ended queue. `appendleft` and `popleft` are cheap, where `insert(0, x)` and `pop(0)` on a list move every item (lesson `coll-01`). The price is that it has no slices, and the middle is slower than a list.
+- **namedtuple** is for small records. If you want defaults, methods or changes later, a class or a dataclass fits better (section 7).
+
+## Break it
+
+A namedtuple is a tuple. Its fields cannot be assigned.
+
+```python
+from collections import namedtuple
+
+Point = namedtuple('Point', 'x y')
+p = Point(3, 4)
+p.x = 10
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    p.x = 10
+    ^^^
+AttributeError: can't set attribute
+```
+
+To get a changed copy, use `p._replace(x=10)`. It makes a new `Point`.
+
+## Change it
+
+In the case `deque with maxlen`, change `maxlen=3` to `maxlen=2` and expect `deque([3, 4], maxlen=2)`. Then, in the case `Counter`, look at `c['z']`: it prints 0, and `'z' in c` stays false, because a Counter does not store a key that you only read.
+
+## Check
+
+<Ask
+  final
+  ask="You process a stream and need only the last 100 lines at any time. Which collection fits best?"
+  options={[
+    { text: 'A list, and del lines[0] when it has 101', why: 'It works, but each delete at the front moves every reference. A deque with maxlen does this by itself.' },
+    { text: 'A Counter', why: 'A Counter counts items. It does not remember their order.' },
+    { text: 'deque(maxlen=100)', right: true, why: 'When it is full, each append drops the item at the other end. You write no code to trim it.' },
+  ]}
+/>

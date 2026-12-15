@@ -1,0 +1,159 @@
+---
+title: "Project: word counter"
+question: Can you find the most common words in a text and print a small chart?
+description: "Build a Python word counter: clean words, count with a dict and Counter, sort by count, and print a table."
+map:
+  - idea: Clean
+    points: ["`lower()` joins `The` and `the`", "`strip` removes punctuation at the ends"]
+  - idea: Count
+    points: ["`counts[w] = counts.get(w, 0) + 1`", "`Counter(words)` does the same"]
+  - idea: Sort
+    points: ["`key=lambda p: (-p[1], p[0])`", "Highest count first, then A to Z"]
+  - idea: Print
+    points: ["`{word:<{width}}` pads to the longest word", "`'#' * n` is a bar"]
+sources:
+  - { title: "str.split (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#str.split" }
+  - { title: "Counter objects", url: "https://docs.python.org/3/library/collections.html#counter-objects" }
+  - { title: "Sorting Techniques (Python HOWTO)", url: "https://docs.python.org/3/howto/sorting.html" }
+  - { title: "Format Specification Mini-Language", url: "https://docs.python.org/3/library/string.html#format-specification-mini-language" }
+---
+
+## Problem
+
+You have a text, and you want to know which words it uses most. You must cut the text into words, count them, put the counts in order, and print a table. This uses a dict, a list, a sort with `key`, and an f-string.
+
+The text of this lesson is one string:
+
+```python
+TEXT = "The cat sat on the mat. The cat saw the dog! Is the dog on the mat? No, the dog is on the cat."
+```
+
+The output you want:
+
+```text
+the  8 ########
+cat  3 ###
+dog  3 ###
+on   3 ###
+is   2 ##
+9 different words, 24 in all
+```
+
+## Step 1: clean the words
+
+`split()` cuts at spaces, but the pieces still have capital letters and punctuation. Look at what you get:
+
+```python
+print(TEXT.lower().split()[:6])
+print(TEXT.lower().split().count('mat'), TEXT.lower().split().count('the'))
+```
+
+```text
+['the', 'cat', 'sat', 'on', 'the', 'mat.']
+0 8
+```
+
+`lower()` joined `The` and `the`, but `mat.` still has a dot, so the word `mat` is not found at all. Strip the punctuation at both ends of each piece, and keep a piece only when something is left:
+
+```python
+words = []
+for raw in TEXT.lower().split():
+    word = raw.strip('.,;:!?"')
+    if word:
+        words.append(word)
+print(len(words))
+print(words[:6])
+```
+
+```text
+24
+['the', 'cat', 'sat', 'on', 'the', 'mat']
+```
+
+`strip` with an argument removes any of those letters from both ends, and leaves the inside alone. Try it with `don't`: the apostrophe stays.
+
+## Step 2: count
+
+Keep a dict from word to count. `get(word, 0)` gives 0 for a word that is new (lesson `coll-05`):
+
+```python
+counts = {}
+for raw in TEXT.lower().split():
+    word = raw.strip('.,;:!?"')
+    if word:
+        counts[word] = counts.get(word, 0) + 1
+print(counts)
+```
+
+```text
+{'the': 8, 'cat': 3, 'sat': 1, 'on': 3, 'mat': 2, 'saw': 1, 'dog': 3, 'is': 2, 'no': 1}
+```
+
+The dict keeps the order in which the words first appeared (lesson `coll-04`). The same count with `collections.Counter` is `Counter(words)`, given a list of clean words (lesson `coll-07`).
+
+## Step 3: sort
+
+You want the highest count first. `Counter.most_common` does it, but look at the words with 3:
+
+```python
+from collections import Counter
+
+words = [w for w in (raw.strip('.,;:!?"') for raw in TEXT.lower().split()) if w]
+counts = Counter(words)
+print(counts.most_common(4))
+print(sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))[:4])
+```
+
+```text
+[('the', 8), ('cat', 3), ('on', 3), ('dog', 3)]
+[('the', 8), ('cat', 3), ('dog', 3), ('on', 3)]
+```
+
+`most_common` leaves the words with an equal count in the order they came in: `on` before `dog`. The second line sorts by a pair. The key `(-count, word)` puts the largest count first, and for equal counts it puts the words in alphabetical order. Python compares pairs item by item (lesson `data-07`). A minus works only for numbers: `-pair[0]` on a word is a `TypeError`.
+
+## Step 4: print the table
+
+Pad each word to the width of the longest one, and draw a bar of `#`:
+
+```python
+from collections import Counter
+
+TEXT = "The cat sat on the mat. The cat saw the dog! Is the dog on the mat? No, the dog is on the cat."
+
+words = [w for w in (raw.strip('.,;:!?"') for raw in TEXT.lower().split()) if w]
+counts = Counter(words)
+ranked = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
+width = max(len(word) for word, _ in ranked)
+for word, n in ranked[:5]:
+    print(f'{word:<{width}} {n:>2} {"#" * n}')
+print(f'{len(counts)} different words, {len(words)} in all')
+```
+
+```text
+the  8 ########
+cat  3 ###
+dog  3 ###
+on   3 ###
+is   2 ##
+9 different words, 24 in all
+```
+
+`{word:<{width}}` takes the field width from a variable.
+
+## Go further
+
+- Read the text from a file: `open('text.txt').read()`.
+- Skip very common words such as `the` and `is`. Keep them in a set and test `word in skip` (lesson `coll-06`).
+- Print the words that occur only once.
+
+## Check
+
+<Ask
+  final
+  ask="Why does the sort key in step 3 use (-pair[1], pair[0]) and not just pair[1]?"
+  options={[
+    { text: 'The minus sign makes the sort faster', why: 'The minus changes the direction for the counts. It does not change the speed.' },
+    { text: 'It puts the largest count first, and puts words with an equal count in alphabetical order', right: true, why: 'Pairs are compared item by item. The negative count gives the largest first, and the word breaks ties.' },
+    { text: 'It is needed because a Counter cannot be sorted', why: 'Counter items can be sorted like any other pairs. The pair is there to decide the ties.' },
+  ]}
+/>

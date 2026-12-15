@@ -1,0 +1,96 @@
+---
+title: Sets
+question: How do you ask "have I seen this before?" and combine groups without duplicates?
+description: "Use Python sets for fast membership and duplicates, and combine groups with union, intersection, difference."
+map:
+  - idea: A set
+    points: ["Each item once", "No index, no reliable order", "Items must be hashable"]
+  - idea: Membership
+    points: ["`x in s` uses the hash", "Fast on average, like a dict key"]
+  - idea: Operations
+    points: ["`a | b` union", "`a & b` both", "`a - b` only in a", "`a ^ b` in one of them"]
+  - idea: frozenset
+    points: ["A set that cannot change", "Can be a dict key"]
+sources:
+  - { title: "Sets (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/datastructures.html#sets" }
+  - { title: "Set Types, set and frozenset (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset" }
+  - { title: "Time complexity of operations on built-in types", url: "https://docs.python.org/3/builtins/time-complexity.html#set-frozenset" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Two teams hold the names of their members. Who is in both? Who is only in the first? And while you read a log, you want to skip every line you have seen already.
+
+With lists you would loop and compare. A **set** is built for these questions. It is a collection of items with no duplicates. Like the keys of a dict, its items are found by their hash (lesson `coll-04`).
+
+## Predict
+
+```python
+a = {1, 2, 3}
+b = {2, 3, 4}
+print(a - b)
+```
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: '{1, 4}', why: 'That is a ^ b, the items that are in only one of the two sets. a - b looks from a only.' },
+    { text: '{4}', why: 'That is b - a. The order of the operands matters for a difference.' },
+    { text: '{1}', right: true, why: 'a - b keeps the items of a that are not in b. Only 1 is in a and not in b.' },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14.
+
+<Cases client:visible cases={cases} label="Choose a case." result="Output" />
+
+## The rule
+
+<Rule>
+A set holds each hashable item once, and answers `x in s` by hash. Union `|`, intersection `&`, difference `-` and symmetric difference `^` make new sets from two.
+</Rule>
+
+## Details
+
+- **No order to rely on.** The small whole numbers in the cases happen to print in order. Do not count on it. Use `sorted(s)` when the order matters. A set does not have indexes, so `s[0]` is an error.
+- **Fast membership.** The documentation lists `x in s` as O(1) on average, and `x in some_list` as O(n). Lesson `coll-08` measures the difference on this computer.
+- **Methods and operators.** `a.union(b)` does the same as `a | b`, and it also takes a list. `s.add(x)` adds one item, and `s.discard(x)` removes it without an error when it is missing.
+- **Remove duplicates, keep the order.** `set(words)` loses the order. `dict.fromkeys(words)` keeps the order of first appearance, because a dict does (second case).
+
+## Break it
+
+Items of a set must be hashable, like dict keys.
+
+```python
+s = {[1, 2]}
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 1, in <module>
+    s = {[1, 2]}
+        ^^^^^^^^
+TypeError: cannot use 'list' as a set element (unhashable type: 'list')
+```
+
+A list can change, so it has no stable hash. Use a tuple, or a `frozenset` if the item is itself a group.
+
+## Change it
+
+In the case `empty set`, write `s = {}` and then `s.add(1)`. The `add` fails, because `{}` is a dict, and the error is an `AttributeError`. Write `s = set()` instead. Then run `s |= {1, 2}` and print `s`. It is `{1, 2}`: the operator that ends in `=` changes `s` in place.
+
+## Check
+
+<Ask
+  final
+  ask="Which line makes an empty set?"
+  options={[
+    { text: 'set()', code: true, right: true, why: 'Braces with nothing inside are a dict, so the empty set has its own spelling.' },
+    { text: '{}', code: true, why: 'This is an empty dict. The case empty set printed its type.' },
+    { text: '{{}}', code: true, why: 'This tries to put an empty dict inside a set, and a dict cannot be hashed. It is a TypeError.' },
+  ]}
+/>

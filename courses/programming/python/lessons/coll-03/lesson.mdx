@@ -1,0 +1,153 @@
+---
+title: Tuples and unpacking
+question: A tuple cannot change. So how did the list inside it change?
+description: "Learn what a Python tuple fixes and what it does not, plus unpacking, star patterns and swaps."
+map:
+  - idea: A tuple
+    points: ["A fixed row of references", "Slots cannot be replaced", "Used as a dict key when all parts can be"]
+  - idea: What it does not fix
+    points: ["A list inside can still change", "`t[1] += [3]` changes it, then fails"]
+  - idea: Unpacking
+    points: ["`a, b = pair`", "`first, *rest = items`", "Counts must match"]
+  - idea: Swap
+    points: ["`a, b = b, a` builds a pair, then ties the names"]
+sources:
+  - { title: "Tuples and Sequences (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/datastructures.html#tuples-and-sequences" }
+  - { title: "Assignment statements (Python Language Reference)", url: "https://docs.python.org/3/reference/simple_stmts.html#assignment-statements" }
+  - { title: "Why does a_tuple[i] += ['item'] raise an exception when the addition works? (Python FAQ)", url: "https://docs.python.org/3/faq/programming.html#why-does-a-tuple-i-item-raise-an-exception-when-the-addition-works" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You store a point as `(3, 4)` so that nobody changes it by mistake. Later you store a record with a list inside: a name and its scores. Someone adds a score. The tuple is "unchangeable", and yet it changed.
+
+A **tuple** is a row of slots that you cannot replace. That is all it promises. Each slot holds a reference, and what is behind the reference may be a list.
+
+## Predict
+
+```python
+t = (1, [2])
+t[1].append(3)
+print(t)
+```
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: '(1, [2])', why: 'The tuple does not change its slots. But the second slot refers to a list, and append changes the list.' },
+    { text: 'TypeError', why: 'The error is for t[0] = 5, which tries to put another reference into a slot. append does not do that.' },
+    { text: '(1, [2, 3])', right: true, why: 'The tuple still holds the same two references. The list that the second one leads to now has two items.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the first trace. Then choose the swap, and the line `t[1] += [3]`.
+
+<Trace traces={traces} name="Tuples and names" choose="Choose a program" focus={1} />
+
+## The rule
+
+<Rule>
+A tuple fixes which objects its slots refer to, not what those objects hold. If a slot refers to a list, the list can still change.
+</Rule>
+
+## Unpacking
+
+**Unpacking** gives names to the parts of a tuple, a list or any other sequence, in one line:
+
+```python
+first, *rest = [1, 2, 3, 4]
+print(first, rest)
+*init, last = 'abc'
+print(init, last)
+a, (b, c) = 1, (2, 3)
+print(a, b, c)
+```
+
+```text
+1 [2, 3, 4]
+['a', 'b'] c
+1 2 3
+```
+
+- The name with a star takes everything that is left, and it is always a list.
+- Only one name may have a star.
+- Parentheses inside the pattern unpack a nested pair.
+
+A swap is a use of this. `a, b = b, a` first builds the pair `(b, a)` from the old values. Then it ties `a` and `b` to the parts. You need no third name. The lists in the trace did not move. Only the names did.
+
+## When to use a tuple
+
+Use a tuple for a fixed group of different things: a point, a row with a name and an age, the two values a function returns. Use a list for a group of the same kind of thing that grows.
+
+A tuple can be a key of a dict, when everything inside it can be hashed (lesson `coll-04`):
+
+```python
+d = {}
+d[(1, 2)] = 'ok'
+print(d)
+try:
+    d[(1, [2])] = 'no'
+except TypeError as e:
+    print('error:', e)
+```
+
+```text
+{(1, 2): 'ok'}
+error: cannot use 'tuple' as a dict key (unhashable type: 'list')
+```
+
+The second tuple has a list inside, and a list cannot be hashed.
+
+## Break it
+
+The slots of a tuple cannot be replaced.
+
+```python
+t = (1, [2])
+t[0] = 5
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    t[0] = 5
+    ~^^^
+TypeError: 'tuple' object does not support item assignment
+```
+
+Read the last line first. A tuple has no way to put another reference into slot 0. If you need a changed copy, build a new tuple: `t = (5,) + t[1:]`.
+
+The counts in an unpacking must match, too:
+
+```python
+a, b = [1, 2, 3]
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 1, in <module>
+    a, b = [1, 2, 3]
+    ^^^^
+ValueError: too many values to unpack (expected 2, got 3)
+```
+
+Write `a, *b = [1, 2, 3]` if you want the rest.
+
+## Change it
+
+In the third trace, replace `t[1] += [3]` with `t[1].extend([3])`. There is no error now, because nothing tries to store in the tuple. The result is the same `(1, [2, 3])`. The error came from the store back into the tuple, and a method call does not store.
+
+## Check
+
+<Ask
+  final
+  ask="t = (1, [2]). A program runs t[1] += [3] and catches the TypeError. What is t afterwards?"
+  options={[
+    { text: '(1, [2])', why: 'The error was raised, but too late. The list had already been extended, and the tuple holds that same list.' },
+    { text: '(1, [2], 3)', why: 'The 3 is added to the list, not to the tuple. A tuple cannot grow.' },
+    { text: '(1, [2, 3])', right: true, why: '+= extends the list in place first. Then storing the result in the tuple fails, but the list has already changed.' },
+  ]}
+/>

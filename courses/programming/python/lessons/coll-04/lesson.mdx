@@ -1,0 +1,128 @@
+---
+title: How a dict finds a key
+question: A dict has a million keys. How does it find one without looking at all of them?
+description: "See how a Python dict turns a key into a slot with hash, how collisions are handled, and why order is kept."
+map:
+  - idea: Hash
+    points: ["`hash(key)` is a whole number", "Equal keys must have equal hashes"]
+  - idea: Slots
+    points: ["The hash picks a slot in a small table", "The slot holds a number that leads to an entry"]
+  - idea: Collision
+    points: ["Two keys, one first slot", "Python compares keys, then tries another slot"]
+  - idea: Growth and order
+    points: ["A full table is rebuilt larger", "Entries stay in the order they came in"]
+  - idea: Hashable keys
+    points: ["A list cannot be a key", "A key must not change"]
+sources:
+  - { title: "Dictionaries (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/datastructures.html#dictionaries" }
+  - { title: "Mapping Types, dict and frozendict (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#mapping-types-dict-frozendict" }
+  - { title: "hashable (Python Glossary)", url: "https://docs.python.org/3/glossary.html#term-hashable" }
+  - { title: "dictobject.c (CPython source)", url: "https://github.com/python/cpython/blob/main/Objects/dictobject.c" }
+  - { title: "Time complexity of operations on built-in types", url: "https://docs.python.org/3/builtins/time-complexity.html#dict-frozendict" }
+---
+import DictSlots from './DictSlots.svelte';
+
+## Problem
+
+You keep the age of every user in a dict, `ages['ada']`. A list would have to look at the users one by one until it met `'ada'`. A dict goes almost straight to the place. It does this with a number that it computes from the key.
+
+This lesson describes CPython, the usual Python, in version 3.14. The way the table is built is a detail of this implementation, and it can change. What the language promises is in the documentation: lookups are fast on average, and order is the order of insertion.
+
+## Predict
+
+Two keys, 1 and 9. In a small dict, both of them lead to the same first slot. You will see why below.
+
+```python
+d = {1: 'a', 9: 'b'}
+print(d[9])
+```
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: 'a', why: 'The dict does not take the first thing it finds in the slot. It checks that the key there is the key you asked for.' },
+    { text: 'KeyError: 9', why: 'The key 9 is in the dict. A shared first slot makes the lookup take one more step, not fail.' },
+    { text: 'b', right: true, why: 'The dict finds the slot, sees the key 1 there, compares it with 9, and tries another slot. There it finds 9.' },
+  ]}
+/>
+
+## Watch it run
+
+A dict has two parts: a **table of slots**, and a list of **entries**. Each entry has a key and a value. A slot holds either nothing or the number of an entry. The table starts with 8 slots, and it has room for 5 entries.
+
+For a whole number, the hash is the number itself: `hash(9)` is 9. The first slot to try is the hash with its last three bits, `9 & 7`, which is 1. Add the keys, and watch the slot and the entries.
+
+<DictSlots client:visible />
+
+Try this: press `d[1]`, then `d[9]`, and read what the line says. Then press the other keys until the table is rebuilt.
+
+We checked the model against the real table of CPython 3.14.6. A small `ctypes` script read the slots of real dicts, for 200 random sets of whole-number keys, and they were the same as the picture, also after the rebuild. Texts have hashes that are not their numbers, and the hash of a text is different in each run of Python. So this picture is exact for small whole numbers, and a sketch for other keys.
+
+## The rule
+
+<Rule>
+A dict turns the hash of a key into a slot. If the slot holds another key, it tries the next slot, until it finds the key or an empty slot. The entries stay in the order they came in.
+</Rule>
+
+## What follows from it
+
+- **Equal keys must have equal hashes.** Otherwise `d[key]` would look in the wrong slot. That is why `1`, `1.0` and `True` are one key.
+- **A key must not change**, or its slot would no longer match its hash. This is why a list cannot be a key, and a tuple of numbers can.
+- **A lookup is fast on average.** The documentation lists `key in d` and `d[key]` as O(1) on average. It also says that if every key has the same hash, each of them takes O(n). A table that is mostly empty keeps the number of tries small, and that is why it grows before it is full.
+- **The order is the order of insertion.** The entries are a separate list, so the order does not depend on the slots. When you delete a key and add it again, it goes to the end.
+
+```python
+d = {'b': 1, 'a': 2}
+d['c'] = 3
+del d['b']
+d['b'] = 4
+print(d)
+```
+
+```text
+{'a': 2, 'c': 3, 'b': 4}
+```
+
+Hashes of texts change from run to run. We ran `print(hash('a'))` three times:
+
+```text
+-2872283541542889839
+2455795542532049417
+5013334855990749365
+```
+
+That does not change the order of a dict, because the order does not come from the hash.
+
+## Break it
+
+A key that can change has no stable hash, so Python does not accept it.
+
+```python
+d = {[1, 2]: 'x'}
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 1, in <module>
+    d = {[1, 2]: 'x'}
+        ^^^^^^^^^^^^^
+TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+```
+
+Use a tuple instead: `{(1, 2): 'x'}`. A tuple that holds a list is still not hashable (lesson `coll-03`).
+
+## Change it
+
+In the picture, press `Start again`, then `d[1]`, `d[9]` and `d[17]`. Three keys lead to slot 1, and the path of the third one is longer. Then press `d[9]` again: the dict finds the old entry, so it stores no new one. In Python, `d[9] = 'z'` on an existing key replaces the value of its entry.
+
+## Check
+
+<Ask
+  final
+  ask="A dict holds 10 000 keys. Why is d[key] not 10 000 times slower than a dict with 1 key?"
+  options={[
+    { text: 'The dict keeps its keys sorted and searches halfway each time', why: 'A dict is not sorted. It keeps the order of insertion, and it does not search.' },
+    { text: 'The hash of the key leads to a slot, so on average only a few slots are looked at', right: true, why: 'The number of tries depends on how full the table is, not on how many keys there are.' },
+    { text: 'The dict stores every key in a separate memory block, one for each hash value', why: 'It has one table of slots, and the table grows with the number of keys.' },
+  ]}
+/>

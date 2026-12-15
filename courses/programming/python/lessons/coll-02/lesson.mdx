@@ -1,0 +1,96 @@
+---
+title: Slicing and sorting
+question: How do you take part of a list, replace part of it, and put it in order?
+description: "Cut a Python list with slices and steps, replace a part of it, and sort with sort, sorted and key."
+map:
+  - idea: Slices
+    points: ["`a[i:j]` stops before `j`", "`a[::2]` takes every second item", "A slice is a new list"]
+  - idea: Slice assignment
+    points: ["Replaces the slice in place", "The sizes may differ, except with a step"]
+  - idea: Sorting
+    points: ["`sorted(a)` gives a new list", "`a.sort()` changes `a` and returns `None`"]
+  - idea: key
+    points: ["Called once for each item", "Equal keys keep their order"]
+sources:
+  - { title: "Lists (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/introduction.html#lists" }
+  - { title: "Sorting Techniques (Python HOWTO)", url: "https://docs.python.org/3/howto/sorting.html" }
+  - { title: "Common Sequence Operations (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#common-sequence-operations" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have a list of scores. You want the top three, the same scores in order, and a way to cut out a part and put something else in its place. Slices and sorting do all of this.
+
+## Predict
+
+```python
+nums = [3, 1, 2]
+nums = nums.sort()
+print(nums)
+```
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: '[1, 2, 3]', why: 'sort does put the list in order. But the assignment then replaces the list with what sort returned.' },
+    { text: 'None', right: true, why: 'sort changes the list in place and returns None. The assignment bound the name nums to that None. The sorted list has no name now.' },
+    { text: '[3, 1, 2]', why: 'The list is sorted in place. It is not left alone.' },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14.
+
+<Cases client:visible cases={cases} label="Choose a case." result="Output" />
+
+## The rule
+
+<Rule>
+A slice is a new list, made of references to the same items. `sorted` makes a new list, and `sort` changes the list it is called on and returns `None`.
+</Rule>
+
+## Details
+
+- `a[i:j]` includes `i` and leaves out `j`. This way `a[:3] + a[3:]` is the whole list.
+- A negative number counts from the end: `a[-2:]` is the last two.
+- `a[:]` is a copy of the outer list. The items inside are shared, as in lesson `name-08`.
+- `reverse=True` sorts from the largest. The slice `a[::-1]` only reverses the order, it does not sort.
+- `key` is a function. Python calls it once for each item, and compares the results. It does not change the items.
+
+## Break it
+
+A list can only be sorted when its items can be compared with each other.
+
+```python
+nums = [1, 'a', 2]
+nums.sort()
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    nums.sort()
+    ~~~~~~~~~^^
+TypeError: '<' not supported between instances of 'str' and 'int'
+```
+
+`sort` uses `<` between two items, and a text and a number have no order. Give `key` a function that turns every item into one kind of value: `sorted(nums, key=str)` gives `[1, 2, 'a']`.
+
+## Change it
+
+In your own file, sort the three words of the case `key` with `key=lambda w: w[-1]`. The words are sorted by their last letter, and the result is `['banana', 'apple', 'Cherry']`. Then add `reverse=True` to the sort in the case `stable`. The 36s now come first, and `ada` still stands before `cy`: items with equal keys keep their old order, also in reverse.
+
+## Check
+
+<Ask
+  final
+  ask="a = [1, 2, 3, 4, 5, 6]. Which line gives [6, 4, 2]?"
+  options={[
+    { text: 'a[::-2]', code: true, right: true, why: 'The step is -2, so it starts at the last item and takes every second one backwards: 6, 4, 2.' },
+    { text: 'a[-2::2]', code: true, why: 'It starts at the second item from the end, 5, and goes forward by 2. That gives [5].' },
+    { text: 'sorted(a)[::2]', code: true, why: 'sorted(a) is [1, 2, 3, 4, 5, 6] and every second item from the front is [1, 3, 5].' },
+  ]}
+/>
