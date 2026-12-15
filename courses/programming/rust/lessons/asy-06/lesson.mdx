@@ -1,0 +1,155 @@
+---
+title: "Pin"
+question: "Why does Future::poll take Pin<&mut Self> instead of a plain &mut Self?"
+description: "Understand Rust Pin, Unpin, PhantomPinned and why self-referential async futures cannot move in memory."
+map:
+  - idea: "Self-referential futures"
+    points: ["Borrowing a local across .await points inside the future", "Moving the struct leaves that pointer dangling"]
+  - idea: "Pin<P> guarantee"
+    points: ["Wraps a pointer like &mut T or Box<T>", "Forbids moving the pointee once pinned"]
+  - idea: "Unpin and PhantomPinned"
+    points: ["Most types implement Unpin automatically", "PhantomPinned and async futures are !Unpin"]
+sources:
+  - { title: "Module std::pin", url: "https://doc.rust-lang.org/std/pin/index.html" }
+  - { title: "Struct std::pin::Pin", url: "https://doc.rust-lang.org/std/pin/struct.Pin.html" }
+  - { title: "Trait std::marker::Unpin", url: "https://doc.rust-lang.org/std/marker/trait.Unpin.html" }
+  - { title: "Struct std::marker::PhantomPinned", url: "https://doc.rust-lang.org/std/marker/struct.PhantomPinned.html" }
+  - { title: "Macro std::pin::pin", url: "https://doc.rust-lang.org/std/pin/macro.pin.html" }
+  - { title: "A Closer Look at the Traits for Async (The Rust Book)", url: "https://doc.rust-lang.org/book/ch17-05-traits-for-async.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+An `async fn` can borrow one of its own local variables across an `.await`:
+
+```rust
+async fn read_header() {
+    let data = *b"hi";
+    let first = &data[0];
+    yield_once().await;
+    println!("{first}");
+}
+```
+
+In `asy-04`, both `data` and `first` become fields of the same generated state-machine struct — a **self-referential** value whose field points into its own bytes.
+
+Here is a minimal struct that stores a raw pointer (`*const i64`, covered in full in `uns-02`) to its own `val` field, then moves the struct on the stack (`std::ptr::eq` compares addresses safely without dereferencing):
+
+```rust
+struct Note {
+    val: i64,
+    ptr: *const i64,
+}
+
+fn main() {
+    let mut a = Note { val: 42, ptr: std::ptr::null() };
+    a.ptr = &a.val;
+    let b = a;
+    println!("points inside b: {}", std::ptr::eq(b.ptr, &b.val));
+}
+```
+
+## Predict
+
+<Ask
+  ask="After let b = a; moves Note to a new stack slot, what does std::ptr::eq(b.ptr, &b.val) print?"
+  options={[
+    { text: 'points inside b: true, because moving updates internal pointers automatically', why: 'A Rust move is a flat bitwise copy (own-03). The compiler never rewrites pointers stored inside a struct.' },
+    { text: 'points inside b: false, because b.ptr still holds the old address of a.val', right: true, why: 'Moving a to b copies the raw bytes of val and ptr. b.val lives at a new address, while b.ptr still points at the old stack slot of a.' },
+    { text: 'It fails to compile because Rust forbids moving any struct containing a pointer', why: 'Safe Rust allows moving plain structs freely; that is why Future needs Pin to forbid moves once polling starts.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Moving on stack vs pinning on heap" choose="Choose a layout" focus={3} />
+
+## The rule
+
+<Rule>
+**`Pin<P>`** wraps a pointer type (such as `&mut T` or `Box<T>`) and guarantees that the value it points to will never move to a different memory address before it is dropped — unless `T` implements **`Unpin`**. Because an `async` state machine can hold references into itself across an `.await`, `Future::poll` requires `Pin<&mut Self>`.
+</Rule>
+
+## `Unpin`, `PhantomPinned`, `Box::pin` and `pin!`
+
+Moving a `Pin<Box<Note>>` from `p1` to `p2` is allowed because the 8-byte pointer moves on the stack while the `Note` itself stays fixed on the heap. What `Pin` forbids is getting a plain `&mut Note` (which would let you call `std::mem::swap` or `std::mem::replace` and move `Note` out of its slot).
+
+Almost every ordinary Rust type (`i32`, `String`, `Vec<T>`, `Countdown`) implements the auto-trait `Unpin`, meaning moving it even while pinned is completely harmless. Types that must not move opt out of `Unpin`:
+
+- Compiler-generated `async fn` and `async` block futures are `!Unpin`.
+- Hand-written structs opt out by adding a zero-sized **`PhantomPinned`** field (from `std::marker`, similar to `PhantomData` in `gen-17`; creating custom self-referential types with interior pointers uses `unsafe`, covered in section 17).
+
+In everyday async Rust you rarely write `Pin` internals yourself. You pin a future in one of two safe ways:
+
+- On the heap with `Box::pin(fut)` (gives `Pin<Box<F>>`, which you can move, store in a `Vec`, or return from a function).
+- On the stack with the `std::pin::pin!(fut)` macro (gives `Pin<&mut F>` with zero heap allocation, valid in the current scope).
+
+## Break it
+
+Try getting `&mut Note` out of `Pin<Box<Note>>` to swap two pinned `!Unpin` values with `std::mem::swap`:
+
+```rust
+use std::marker::PhantomPinned;
+
+struct Note {
+    val: i64,
+    _pin: PhantomPinned,
+}
+
+fn main() {
+    let mut p1 = Box::pin(Note { val: 42, _pin: PhantomPinned });
+    let mut p2 = Box::pin(Note { val: 99, _pin: PhantomPinned });
+    std::mem::swap(p1.as_mut().get_mut(), p2.as_mut().get_mut());
+}
+```
+
+```text
+error[E0277]: `PhantomPinned` cannot be unpinned
+  --> main.rs:11:32
+   |
+11 |     std::mem::swap(p1.as_mut().get_mut(), p2.as_mut().get_mut());
+   |                                ^^^^^^^ within `Note`, the trait `Unpin` is not implemented for `PhantomPinned`
+   |
+note: required because it appears within the type `Note`
+  --> main.rs:5:5
+   |
+ 3 | struct Note {
+ 4 |     val: i64,
+ 5 |     _pin: PhantomPinned,
+   |     ^^^^^^^^^^^^^^^^^^^ required by this field
+note: required by a bound in `Pin::<&'a mut T>::get_mut`
+```
+
+Read it as: `Pin::get_mut` is only available when `T: Unpin`. Because `Note` contains `PhantomPinned`, it is `!Unpin`, so safe Rust refuses to hand out `&mut Note` and prevents `std::mem::swap` from moving the pinned bytes.
+
+## Change it
+
+Replace `Note` with `String`, which implements `Unpin`:
+
+```rust
+fn main() {
+    let mut p1 = Box::pin(String::from("hi"));
+    let mut p2 = Box::pin(String::from("ok"));
+    std::mem::swap(p1.as_mut().get_mut(), p2.as_mut().get_mut());
+    println!("p1 = {}, p2 = {}", &*p1, &*p2);
+}
+```
+
+Because `String: Unpin`, `get_mut()` succeeds and the two strings swap cleanly:
+
+```text
+p1 = ok, p2 = hi
+```
+
+## Check
+
+<Ask
+  final
+  ask="You have p: Pin<Box<F>> where F is an async fn future (!Unpin). Which action is safe and allowed by the compiler?"
+  options={[
+    { text: 'Call p.as_mut().get_mut() to borrow &mut F and replace it with std::mem::replace', why: 'get_mut requires F: Unpin. An async fn future is !Unpin, so the compiler rejects get_mut with E0277.' },
+    { text: 'Call Pin::into_inner(p) to unwrap the Box<F> back out of Pin', why: 'Pin::into_inner also requires F: Unpin; unwrapping a !Unpin value would let you move it later.' },
+    { text: 'Move p into another variable or into a Vec<Pin<Box<dyn Future<Output = ()>>>>', right: true, why: 'Moving Pin<Box<F>> moves only the Box pointer on the stack. The pinned F value stays at the exact same heap address.' },
+  ]}
+/>

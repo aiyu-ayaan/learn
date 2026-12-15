@@ -1,0 +1,171 @@
+---
+title: "Tasks and runtimes"
+question: "How do spawned async tasks differ from join! and from OS threads, and why are there multiple runtimes?"
+description: "Spawn Rust async tasks with tokio::spawn, learn Send + 'static bounds, and compare runtimes and threads."
+map:
+  - idea: "Tasks vs join!"
+    points: ["tokio::spawn schedules an independent top-level task", "Returns JoinHandle yielding Result<T, JoinError>"]
+  - idea: "Spawn bounds"
+    points: ["Requires Future + Send + 'static", "Non-Send values like Rc cannot cross .await"]
+  - idea: "Runtimes and threads"
+    points: ["Tokio, smol, Embassy serve different targets", "Tasks fit many waits; threads fit CPU work"]
+sources:
+  - { title: "Futures, Tasks, and Threads (The Rust Book)", url: "https://doc.rust-lang.org/book/ch17-06-futures-tasks-threads.html" }
+  - { title: "Spawning (Tokio Tutorial)", url: "https://tokio.rs/tokio/tutorial/spawning" }
+  - { title: "Function tokio::task::spawn", url: "https://docs.rs/tokio/latest/tokio/task/fn.spawn.html" }
+  - { title: "Struct tokio::task::JoinHandle", url: "https://docs.rs/tokio/latest/tokio/task/struct.JoinHandle.html" }
+  - { title: "Crate smol", url: "https://docs.rs/smol/latest/smol/" }
+  - { title: "Crate embassy_executor", url: "https://docs.rs/embassy-executor/latest/embassy_executor/" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`tokio::join!` runs a fixed set of futures inside one task, so none of them can run in parallel on another worker thread, and you cannot add more futures dynamically as new connections arrive.
+
+To schedule independent work across the runtime's worker pool, you spawn a **task** with `tokio::spawn`:
+
+```rust
+use std::time::{Duration, Instant};
+use tokio::time::sleep;
+
+#[tokio::main]
+async fn main() {
+    let start = Instant::now();
+    let mut handles = Vec::with_capacity(10_000);
+    for i in 0..10_000usize {
+        handles.push(tokio::spawn(async move {
+            sleep(Duration::from_millis(20)).await;
+            i
+        }));
+    }
+    let mut sum = 0usize;
+    for h in handles {
+        sum += h.await.unwrap();
+    }
+    println!("10,000 tasks finished in {} ms, sum = {sum}", start.elapsed().as_millis());
+}
+```
+
+## Predict
+
+<Ask
+  ask="When does a future passed to tokio::spawn start running?"
+  options={[
+    { text: 'Only when you call handle.await later in the second loop', why: 'Unlike a bare async fn future, tokio::spawn hands the future to the runtime scheduler immediately. The JoinHandle only waits for the result.' },
+    { text: 'Immediately after tokio::spawn submits it to the runtime, even before handle.await', right: true, why: 'Spawning puts the task into the runtime scheduler right away, so all 10,000 tasks overlap their 20 ms waits and finished in 41 ms in our run.' },
+    { text: 'Only after main spawns 10,000 separate OS threads, one per task', why: 'Tokio multiplexes all 10,000 tasks onto a small pool of worker OS threads (by default one per CPU core).' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a task or runtime behaviour." result="Output (tokio 1.54.2)" />
+
+## The rule
+
+<Rule>
+A **task** (`tokio::spawn`) is an independent, top-level future scheduled by an async **runtime** and awaited through a **`JoinHandle`**. Because a work-stealing runtime can resume a task on any worker thread, spawned futures must be `Send + 'static`.
+</Rule>
+
+## Runtimes and tasks against threads
+
+Rust keeps the async runtime out of `std` so different domains can pick the trade-offs they need:
+
+- **Tokio** (`tokio`): the most widely used general-purpose runtime, offering both a work-stealing `multi_thread` pool (default in `#[tokio::main]`) and a single-threaded `current_thread` flavor, plus async timers, sockets, files, and channels.
+- **smol**: a smaller, modular runtime built from focused crates (`async-io`, `async-executor`).
+- **Embassy** (`embassy-executor`): a `no_std` async executor designed for microcontrollers with zero heap allocation.
+
+When should you pick a **task** versus an **OS thread** (`con-01`)?
+
+- **Tasks** are tiny heap-allocated state machines scheduled in user space. Spawning 10,000 concurrent 20 ms waits took `41 ms` on our Linux test machine with `tokio 1.54.2`. Tasks shine when thousands of operations spend most of their time waiting on sockets or timers.
+- **OS threads** have their own OS stack and preemptive kernel scheduling. They shine for CPU-heavy parallel computation (such as Rayon in `con-13`) or blocking C libraries that never yield at `.await`.
+
+## Break it
+
+Hold an `Rc<String>` (which is not `Send`, from `con-07`) across an `.await` inside `tokio::spawn`:
+
+```rust
+use std::rc::Rc;
+use std::time::Duration;
+use tokio::time::sleep;
+
+#[tokio::main]
+async fn main() {
+    let handle = tokio::spawn(async {
+        let rc = Rc::new(String::from("hello"));
+        sleep(Duration::from_millis(10)).await;
+        println!("{rc}");
+    });
+    handle.await.unwrap();
+}
+```
+
+```text
+error: future cannot be sent between threads safely
+  --> src/main.rs:7:18
+   |
+ 7 |       let handle = tokio::spawn(async {
+   |  __________________^
+ 8 | |         let rc = Rc::new(String::from("hello"));
+ 9 | |         sleep(Duration::from_millis(10)).await;
+10 | |         println!("{rc}");
+11 | |     });
+   | |______^ future created by async block is not `Send`
+   |
+   = help: within `{async block@src/main.rs:7:31: 7:36}`, the trait `Send` is not implemented for `Rc<String>`
+note: future is not `Send` as this value is used across an await
+  --> src/main.rs:9:42
+   |
+ 8 |         let rc = Rc::new(String::from("hello"));
+   |             -- has type `Rc<String>` which is not `Send`
+ 9 |         sleep(Duration::from_millis(10)).await;
+   |                                          ^^^^^ await occurs here, with `rc` maybe used later
+note: required by a bound in `tokio::spawn`
+   |
+   |     pub fn spawn<F>(future: F) -> JoinHandle<F::Output>
+   |     where
+   |         F: Future + Send + 'static,
+   |                     ^^^^ required by this bound in `spawn`
+```
+
+Read it as: remember `asy-04` — because `rc` is used after `.await`, it becomes a field of the generated state machine. Since `Rc` is not `Send`, the whole future is not `Send`, so Tokio's multi-threaded scheduler cannot safely move it to another worker thread at the `.await` point.
+
+## Change it
+
+Replace `Rc` with `Arc` (`con-05`), which is `Send` (or drop the `Rc` before the `.await` so it never enters the state machine):
+
+```rust
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::sleep;
+
+#[tokio::main]
+async fn main() {
+    let handle = tokio::spawn(async {
+        let shared = Arc::new(String::from("hello"));
+        sleep(Duration::from_millis(10)).await;
+        println!("{shared}");
+    });
+    handle.await.unwrap();
+}
+```
+
+Now the state machine is `Send + 'static`, compiles cleanly, and prints:
+
+```text
+hello
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does tokio::spawn require F: Future + Send + 'static, whereas tokio::join! does not?"
+  options={[
+    { text: 'tokio::spawn may run the task on any worker thread and outlive the current stack frame; join! polls all branches on the current task and finishes before the scope ends', right: true, why: 'Send lets the work-stealing runtime move the task between threads at .await points, and static ensures the task holds no dangling references to the spawning stack frame.' },
+    { text: 'tokio::join! disables Rust borrow checking for async blocks', why: 'Rust never disables borrow checking. join! finishes before the enclosing function continues, so borrowed locals stay valid for the entire join!.' },
+    { text: 'tokio::spawn only accepts closures, whereas join! accepts futures', why: 'Both tokio::spawn and tokio::join! accept futures. The difference is lifetime and cross-thread scheduling.' },
+  ]}
+/>

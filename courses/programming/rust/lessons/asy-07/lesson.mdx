@@ -1,0 +1,161 @@
+---
+title: "Running futures together"
+question: "How do you run two futures concurrently on one task — wait for both, or race for the first?"
+description: "Combine Rust futures concurrently with tokio::join!, tokio::try_join! and tokio::select! racing."
+map:
+  - idea: "tokio::join!"
+    points: ["Polls all branches concurrently on one task", "Returns a tuple once every branch finishes"]
+  - idea: "tokio::try_join!"
+    points: ["For futures returning Result", "Stops on first Err and drops the rest"]
+  - idea: "tokio::select!"
+    points: ["Races branches for the first completion", "Drops unfinished branches (pin to reuse)"]
+sources:
+  - { title: "Applying Concurrency with Async (The Rust Book)", url: "https://doc.rust-lang.org/book/ch17-02-concurrency-with-async.html" }
+  - { title: "Working With Any Number of Futures (The Rust Book)", url: "https://doc.rust-lang.org/book/ch17-03-more-futures.html" }
+  - { title: "Macro tokio::join", url: "https://docs.rs/tokio/latest/tokio/macro.join.html" }
+  - { title: "Macro tokio::try_join", url: "https://docs.rs/tokio/latest/tokio/macro.try_join.html" }
+  - { title: "Macro tokio::select", url: "https://docs.rs/tokio/latest/tokio/macro.select.html" }
+  - { title: "Macro tokio::pin", url: "https://docs.rs/tokio/latest/tokio/macro.pin.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Writing `.await` on two lines runs them one after another: the second future is not even polled until the first finishes. Here `fetch` holds a `Guard` whose `Drop` prints when the future is dropped, sleeps for `ms`, and prints when it finishes:
+
+```rust
+use std::time::{Duration, Instant};
+use tokio::time::sleep;
+
+struct Guard(&'static str);
+impl Drop for Guard {
+    fn drop(&mut self) {
+        println!("dropped {}", self.0);
+    }
+}
+
+async fn fetch(name: &'static str, ms: u64) -> &'static str {
+    let _guard = Guard(name);
+    sleep(Duration::from_millis(ms)).await;
+    println!("finished {name}");
+    name
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let winner = tokio::select! {
+        v = fetch("slow", 80) => v,
+        v = fetch("fast", 30) => v,
+    };
+    println!("winner: {winner}");
+}
+```
+
+## Predict
+
+<Ask
+  ask='When fetch("fast", 30) finishes first inside tokio::select!, what happens to fetch("slow", 80)?'
+  options={[
+    { text: 'slow keeps running in the background and prints "finished slow" 50 ms later', why: 'select! runs both branches on the current task, not as separate background tasks. When fast wins, select! drops slow immediately.' },
+    { text: 'slow is dropped immediately, printing "dropped slow" without ever printing "finished slow"', right: true, why: 'Dropping a future cancels it at its current .await point (asy-11). Its local Guard runs Drop, and the lines after sleep never execute.' },
+    { text: 'select! waits for slow to finish before returning fast', why: 'Waiting for every branch is what tokio::join! does. tokio::select! completes on the first branch that finishes.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose how to combine two futures." result="Output (tokio 1.54.2)" />
+
+## The rule
+
+<Rule>
+Use **`join!`** to poll multiple futures concurrently on the same task and wait for **all** of them (or **`try_join!`** to stop on the first `Err`). Use **`select!`** to **race** multiple futures and take the **first** result, dropping the unfinished branches.
+</Rule>
+
+## Same task, no `Send` required
+
+Unlike spawning separate tasks (`asy-08`), `tokio::join!`, `tokio::try_join!`, and `tokio::select!` multiplex all branches inside the **current** task:
+
+- They allocate no new task on the heap and need no `Send` or `'static` bounds, so branches can borrow local variables freely.
+- Because all branches share one task, they run **concurrently** (switching at `.await` points), never in parallel on two CPU cores at once.
+- When `select!` drops an unfinished future, its destructors run immediately (you saw `dropped slow` in the output above). If you want to keep polling a future after losing a `select!` race — for example, after a timeout check — pass `&mut fut` to `select!` instead of moving `fut` in by value.
+
+## Break it
+
+Pass `&mut fut` into `tokio::select!` without pinning `fut` first:
+
+```rust
+use std::time::Duration;
+use tokio::time::sleep;
+
+async fn slow() -> &'static str {
+    sleep(Duration::from_millis(80)).await;
+    "slow"
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let mut fut = slow();
+    let res = tokio::select! {
+        v = &mut fut => v,
+        _ = sleep(Duration::from_millis(30)) => "timeout",
+    };
+    println!("{res}");
+}
+```
+
+```text
+error[E0277]: `{async fn body of slow()}` cannot be unpinned
+  --> src/main.rs:12:15
+   |
+ 4 | async fn slow() -> &'static str {
+   |                    ------------ within this `impl Future<Output = &'static str>`
+...
+12 |     let res = tokio::select! {
+   |               ^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+   = help: within `impl Future<Output = &'static str>`, the trait `Unpin` is not implemented for `{async fn body of slow()}`
+   = note: consider using the `pin!` macro
+           consider using `Box::pin` if you need to access the pinned value outside of the current scope
+   = note: required for `&mut impl Future<Output = &'static str>` to implement `Future`
+```
+
+Read it as: `&mut F` only implements `Future` when `F: Unpin` (from `asy-06`), because otherwise polling through a plain `&mut F` would let you move `F` after `select!` returns. Because `slow()` is `!Unpin`, you must pin `fut` first.
+
+## Change it
+
+Pin `fut` on the stack with `tokio::pin!(fut);` (or `std::pin::pin!`), race it against the 30 ms timer, and then finish awaiting `fut` afterward:
+
+```rust
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let fut = slow();
+    tokio::pin!(fut);
+    let res = tokio::select! {
+        v = &mut fut => v,
+        _ = sleep(Duration::from_millis(30)) => "timeout",
+    };
+    println!("first: {res}");
+    println!("second: {}", fut.await);
+}
+```
+
+Because `select!` borrowed `&mut fut` instead of owning `fut`, losing the race did not drop `slow()`:
+
+```text
+first: timeout
+second: slow
+```
+
+## Check
+
+<Ask
+  final
+  ask="You need to fetch a user profile and a billing record from two independent services, and you need BOTH results before rendering the page. Neither returns a Result. Which macro fits?"
+  options={[
+    { text: 'tokio::select!, because it returns as soon as either service replies', why: 'select! drops the slower request when the first replies, so you would never receive both results.' },
+    { text: 'Two sequential .await calls, because join! runs them on separate OS threads', why: 'Sequential .await waits for the first call before starting the second. join! overlaps both waits on the same task.' },
+    { text: 'tokio::join!, because it runs both futures concurrently and returns a tuple of both results', right: true, why: 'join! polls both requests concurrently and completes with (profile, billing) once both finish.' },
+  ]}
+/>

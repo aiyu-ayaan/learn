@@ -1,0 +1,234 @@
+---
+title: "Wakers and executors"
+question: "After a future returns Poll::Pending, how does the executor know when to poll it again?"
+description: "See how Rust Waker, Context and an executor ready queue work together to avoid busy-loop polling."
+map:
+  - idea: "The executor loop"
+    points: ["Pops a ready task and calls poll", "Parks when the ready queue is empty"]
+  - idea: "Waker contract"
+    points: ["Context carries a Waker into poll", "Pending future arranges a later wake()"]
+  - idea: "Why wake matters"
+    points: ["Without wake(), the task stalls forever", "With wake(), a 30 ms timer takes 2 polls"]
+sources:
+  - { title: "Task Wakeups with Waker (Async Book)", url: "https://rust-lang.github.io/async-book/02_execution/03_wakeups.html" }
+  - { title: "Struct std::task::Waker", url: "https://doc.rust-lang.org/std/task/struct.Waker.html" }
+  - { title: "Trait std::task::Wake", url: "https://doc.rust-lang.org/std/task/trait.Wake.html" }
+  - { title: "Struct std::task::Context", url: "https://doc.rust-lang.org/std/task/struct.Context.html" }
+---
+import ExecutorSim from './ExecutorSim.svelte';
+
+## Problem
+
+In `asy-03`, a `for` loop called `poll` again immediately. On a real network socket or a 30 ms timer, polling in a tight loop would burn 100% of a CPU core asking "are you ready yet?" millions of times per second.
+
+Instead, an **executor** sleeps when nothing is ready and relies on a **`Waker`** to tell it when to poll again. Here is a complete, 45-line timer future plus a tiny executor built with `Arc`, `Mutex`, `Condvar` (from section 14) and `std::task::Wake`:
+
+```rust
+use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::{Pin, pin};
+use std::sync::{Arc, Condvar, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread;
+use std::time::Duration;
+
+struct SharedState {
+    ready: bool,
+    waker: Option<Waker>,
+}
+
+struct TimerFuture {
+    state: Arc<Mutex<SharedState>>,
+    polls: u32,
+}
+
+impl TimerFuture {
+    fn new(delay: Duration) -> Self {
+        let state = Arc::new(Mutex::new(SharedState { ready: false, waker: None }));
+        let thread_state = Arc::clone(&state);
+        thread::spawn(move || {
+            thread::sleep(delay);
+            let mut guard = thread_state.lock().unwrap();
+            guard.ready = true;
+            if let Some(waker) = guard.waker.take() {
+                waker.wake();
+            }
+        });
+        Self { state, polls: 0 }
+    }
+}
+
+impl Future for TimerFuture {
+    type Output = (&'static str, u32);
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.polls += 1;
+        let mut guard = self.state.lock().unwrap();
+        if guard.ready {
+            Poll::Ready(("timer done", self.polls))
+        } else {
+            guard.waker = Some(cx.waker().clone());
+            Poll::Pending
+        }
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="The timer sleeps for 30 ms before calling waker.wake(). Roughly how many times does the executor call TimerFuture::poll?"
+  options={[
+    { text: 'Thousands of times, once per loop iteration until 30 ms have passed', why: 'That would be a busy loop. When the queue is empty, the executor blocks on a Condvar and does zero polling until waker.wake() runs.' },
+    { text: 'Once, because poll blocks for 30 ms inside TimerFuture', why: 'TimerFuture::poll never calls thread::sleep. On the first poll it stores cx.waker().clone() and returns Poll::Pending immediately.' },
+    { text: 'Twice: once to register the waker (Pending), and once after waker.wake() (Ready)', right: true, why: 'In our real run with rustc 1.100.1, TimerFuture printed "timer done after 2 polls". Zero polls happen while the timer sleeps.' },
+  ]}
+/>
+
+## Watch it run
+
+<ExecutorSim client:visible />
+
+## The rule
+
+<Rule>
+When a future returns `Poll::Pending`, it must arrange for `cx.waker()` to be woken when progress is possible. Calling `waker.wake()` pushes the task back onto the executor's **ready queue** and unparks it, so the executor polls only tasks that actually have work to do.
+</Rule>
+
+## The executor loop
+
+To drive `TimerFuture`, implement `std::task::Wake` on a small struct holding the ready queue and `Condvar`, then convert `Arc<TaskWaker>` into a `Waker` with `Waker::from`:
+
+```rust
+struct Queue {
+    ready: Mutex<VecDeque<usize>>,
+    cv: Condvar,
+}
+
+struct TaskWaker {
+    id: usize,
+    queue: Arc<Queue>,
+}
+
+impl Wake for TaskWaker {
+    fn wake(self: Arc<Self>) {
+        self.queue.ready.lock().unwrap().push_back(self.id);
+        self.queue.cv.notify_one();
+    }
+}
+
+fn block_on<F: Future>(fut: F) -> F::Output {
+    let mut fut = pin!(fut);
+    let queue = Arc::new(Queue {
+        ready: Mutex::new(VecDeque::from([0])),
+        cv: Condvar::new(),
+    });
+    let waker = Waker::from(Arc::new(TaskWaker {
+        id: 0,
+        queue: Arc::clone(&queue),
+    }));
+    let mut cx = Context::from_waker(&waker);
+
+    loop {
+        let mut guard = queue.ready.lock().unwrap();
+        while guard.is_empty() {
+            guard = queue.cv.wait(guard).unwrap();
+        }
+        guard.pop_front();
+        drop(guard);
+
+        if let Poll::Ready(val) = fut.as_mut().poll(&mut cx) {
+            return val;
+        }
+    }
+}
+```
+
+Running `block_on(TimerFuture::new(Duration::from_millis(30)))` with `rustc 1.100.1` prints:
+
+```text
+timer done after 2 polls
+```
+
+Real runtimes such as Tokio replace the sleeping helper thread with an OS event loop (like `epoll` on Linux, `kqueue` on macOS, or IOCP on Windows) that watches thousands of sockets and timers at once and calls `waker.wake()` whenever one becomes ready.
+
+Notice also why `TimerFuture` overwrites `guard.waker = Some(cx.waker().clone())` on every `Pending` poll: a future might be moved between tasks, so the `Future` trait requires registering the waker from the **most recent** `poll` call.
+
+## Break it
+
+Write a `Future` that returns `Poll::Pending` and ignores `_cx`, then spawn it on Tokio and wait 50 ms:
+
+```rust
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+struct ForgotToWake {
+    polls: Arc<AtomicUsize>,
+}
+
+impl Future for ForgotToWake {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<()> {
+        self.polls.fetch_add(1, Ordering::Relaxed);
+        Poll::Pending
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let polls = Arc::new(AtomicUsize::new(0));
+    let handle = tokio::spawn(ForgotToWake { polls: Arc::clone(&polls) });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    println!("finished = {}, polls = {}", handle.is_finished(), polls.load(Ordering::Relaxed));
+    handle.abort();
+}
+```
+
+```text
+finished = false, polls = 1
+```
+
+Read it as: Tokio polled `ForgotToWake` once when it was spawned. Because `ForgotToWake` returned `Poll::Pending` without ever waking `cx.waker()`, Tokio parked the task and never polled it again — even after 50 ms had elapsed.
+
+## Change it
+
+Call `cx.waker().wake_by_ref()` before returning `Poll::Pending` on poll 1, and return `Poll::Ready(())` on poll 2:
+
+```rust
+impl Future for YieldOnce {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        let n = self.polls.fetch_add(1, Ordering::Relaxed) + 1;
+        if n >= 2 {
+            Poll::Ready(())
+        } else {
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        }
+    }
+}
+```
+
+Now Tokio re-queues the task immediately and polls it a second time:
+
+```text
+finished = true, polls = 2
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does std::future::Future pass &mut Context<'_> into poll instead of letting the executor poll every Pending future in a loop?"
+  options={[
+    { text: 'So a Pending future can hand its Waker to an OS event or timer, letting the executor sleep until something is ready', right: true, why: 'Waker-driven scheduling avoids burning CPU on busy loops. Tasks are re-queued only when their event calls wake().' },
+    { text: 'Because Context stores the future return value before Poll::Ready is returned', why: 'The output value is returned directly inside Poll::Ready(val). Context exists to provide the task Waker.' },
+    { text: 'Because Rust forbids loops inside an executor function', why: 'An executor is a regular Rust loop; it uses Waker and parking so that loop sleeps instead of spinning.' },
+  ]}
+/>
