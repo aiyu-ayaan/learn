@@ -1,0 +1,144 @@
+---
+title: Leaks and panic safety
+question: "What happens to unsafe code if a destructor never runs—or runs early during a panic?"
+description: "Leaks and panic safety in Rust: mem::forget, ManuallyDrop, unwinding, and drop guards."
+map:
+  - idea: "Leaking is safe"
+    points: ["`mem::forget` skips `Drop` without `unsafe`", "Unsafe code cannot rely on `Drop` always running"]
+  - idea: "`ManuallyDrop<T>`"
+    points: ["Same layout as `T`, suppresses automatic drop", "Explicit `unsafe { ManuallyDrop::drop(&mut x) }`", "Double drop is UB"]
+  - idea: "Panic safety and guards"
+    points: ["Unwinding drops locals in reverse order", "A drop guard restores invariants on panic", "Disarm with `mem::forget(guard)` on success"]
+sources:
+  - { title: "Function std::mem::forget", url: "https://doc.rust-lang.org/std/mem/fn.forget.html" }
+  - { title: "Struct std::mem::ManuallyDrop", url: "https://doc.rust-lang.org/std/mem/struct.ManuallyDrop.html" }
+  - { title: "Leaking (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/leaking.html" }
+  - { title: "Exception Safety (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/exception-safety.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Two mirror-image traps wait for `unsafe` code that depends on destructors:
+
+1. A caller might skip your destructor completely by leaking the value with `std::mem::forget`.
+2. A panic inside user code might unwind out of your function halfway through mutating a structure, leaving broken state behind unless clean-up runs during unwinding.
+
+```rust
+use std::mem;
+
+fn main() {
+    let s = String::from("hi");
+    println!("{s}");
+    mem::forget(s);
+    println!("after forget");
+}
+```
+
+## Predict
+
+<Ask
+  ask="Does std::mem::forget(s) require an unsafe block?"
+  options={[
+    { text: 'No — leaking memory is safe in Rust, so mem::forget is a safe function', right: true, why: 'Safe Rust can already leak memory using an Rc cycle, so Rust treats leaking as memory-safe. mem::forget moves s and skips its destructor without unsafe.' },
+    { text: 'Yes — skipping String::drop corrupts the heap allocator', why: 'Skipping drop leaves the 2 heap bytes allocated until the process exits; it never reads freed memory or corrupts the allocator.' },
+    { text: 'No, but only for Copy types that have no destructor', why: 'mem::forget accepts any T, including String and Vec, specifically to suppress their destructors.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare `mem::forget`, explicit `ManuallyDrop::drop`, and a drop guard that restores a `Vec` during a panic unwind.
+
+<Trace traces={traces} name="Leaks, ManuallyDrop and drop guards" choose="Choose a variant" focus={2} />
+
+## The rule
+
+<Rule>
+Leaking a value with `mem::forget` or **`ManuallyDrop<T>`** is safe in Rust, so unsafe code must remain sound even if a destructor never runs. For **panic safety**, pair any temporary broken invariant with a local **drop guard** whose `Drop` implementation restores the invariant automatically if unwinding occurs.
+</Rule>
+
+## How `ManuallyDrop` and drop guards work
+
+Under the hood, `mem::forget(x)` is literally implemented by wrapping `x` in `ManuallyDrop::new(x)` and letting the wrapper go out of scope. `ManuallyDrop<T>` has the exact same size and alignment as `T` (`#[repr(transparent)]`) and dereferences to `T`, while telling the compiler not to emit automatic drop glue.
+
+When you do want to run the destructor—for example, inside a custom container's `Drop` implementation—you call `unsafe { ManuallyDrop::drop(&mut x) }`. You must guarantee that `x` is never read or dropped again afterwards. If you want to hand ownership back to safe Rust instead, call the safe `ManuallyDrop::into_inner(x)`.
+
+Now look at the other direction: panic safety (called exception safety in the Rustonomicon). Whenever code temporarily breaks a data structure's invariant and then invokes a user callback or operation that can panic, unwinding runs destructors for every local variable in reverse order. Putting a small drop guard struct on the stack ensures that if a panic happens, `Guard::drop` restores the invariant (for instance, truncating a `Vec` back to its valid length or dropping only the initialised prefix of a `[MaybeUninit<T>; N]`). When the operation succeeds, you disarm the guard with `mem::forget(guard)`.
+
+## Break it
+
+Try reading `s` after passing it to `mem::forget(s)`:
+
+```rust
+use std::mem;
+
+fn main() {
+    let s = String::from("hi");
+    mem::forget(s);
+    println!("{s}");
+}
+```
+
+```text
+error[E0382]: borrow of moved value: `s`
+ --> main.rs:6:16
+  |
+4 |     let s = String::from("hi");
+  |         - move occurs because `s` has type `String`, which does not implement the `Copy` trait
+5 |     mem::forget(s);
+  |                 - value moved here
+6 |     println!("{s}");
+  |                ^ value borrowed here after move
+```
+
+`mem::forget` takes `s` by value, so safe Rust still prevents use-after-forget with `E0382`.
+
+By contrast, `ManuallyDrop::drop(&mut s)` only borrows `&mut s`, so the compiler cannot stop you from calling it twice inside `unsafe`. Calling `ManuallyDrop::drop(&mut s)` twice on a `String` is a double free; under `cargo +nightly miri run` (nightly only), Miri halts on the second call with:
+
+```text
+error: Undefined Behavior: constructing invalid value of type &mut [u8]: encountered a dangling reference (use-after-free)
+```
+
+## Change it
+
+Take the third trace (`drop guard on panic`), replace `panic!("boom");` with `std::mem::forget(guard);`, and print `v`:
+
+```rust
+use std::mem;
+
+struct Guard<'a>(&'a mut Vec<i32>, usize);
+
+impl Drop for Guard<'_> {
+    fn drop(&mut self) {
+        self.0.truncate(self.1);
+        println!("restored len={}", self.0.len());
+    }
+}
+
+fn main() {
+    let mut v = vec![1, 2];
+    let guard = Guard(&mut v, 2);
+    guard.0.push(99);
+    mem::forget(guard);
+    println!("{v:?}");
+}
+```
+
+```text
+[1, 2, 99]
+```
+
+Because `mem::forget(guard)` disarmed the guard on the normal path, `Guard::drop` never ran, `v` kept `99`, and nothing panicked.
+
+## Check
+
+<Ask
+  final
+  ask="An unsafe library spawns a background write into a caller's stack buffer and returns a Handle whose Drop waits for the write to finish. Why is this API unsound?"
+  options={[
+    { text: 'Because Drop runs on the wrong thread', why: 'Drop runs on whichever thread drops the Handle; the problem is that Drop might not run at all.' },
+    { text: 'Because a safe caller can pass Handle to mem::forget, return from the function, and let the background thread write into a freed stack frame', right: true, why: 'This is the classic leakpocalypse rule from the Rustonomicon: safe Rust may leak any value with mem::forget, so soundness must never depend on Drop running.' },
+    { text: 'Because background threads cannot access stack memory even with scoped threads', why: 'std::thread::scope safely lends stack memory by running a closure and joining before returning—not by relying on a returned handle being dropped.' },
+  ]}
+/>

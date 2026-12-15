@@ -1,0 +1,207 @@
+---
+title: Allocators
+question: "How do Box, Vec, and String ask for heap memory, and how can you swap or wrap the allocator?"
+description: "Rust allocators: Layout, custom GlobalAlloc with #[global_allocator], and the stable Allocator trait."
+map:
+  - idea: "`Layout`"
+    points: ["Pairs byte size with power-of-two alignment", "Exact same `Layout` must be passed to `dealloc`"]
+  - idea: "`GlobalAlloc`"
+    points: ["`unsafe trait` for one binary-wide allocator", "Installed with `#[global_allocator]`", "Avoid allocating inside `alloc` (re-entrancy)"]
+  - idea: "`Allocator` trait"
+    points: ["Stabilised in Rust 1.100.0", "Passed per collection (`Vec::new_in`, `Box::new_in`)", "Returns `Result<NonNull<[u8]>, AllocError>`"]
+sources:
+  - { title: "Trait std::alloc::GlobalAlloc", url: "https://doc.rust-lang.org/std/alloc/trait.GlobalAlloc.html" }
+  - { title: "Trait std::alloc::Allocator", url: "https://doc.rust-lang.org/std/alloc/trait.Allocator.html" }
+  - { title: "Struct std::alloc::Layout", url: "https://doc.rust-lang.org/std/alloc/struct.Layout.html" }
+  - { title: "Struct std::alloc::System", url: "https://doc.rust-lang.org/std/alloc/struct.System.html" }
+---
+import AllocatorFlow from './AllocatorFlow.svelte';
+
+## Problem
+
+Every `Box`, `Vec`, and `String` obtains heap bytes through an allocator. Suppose you want to count how many allocations and bytes your program requests from the operating system by wrapping `std::alloc::System` with a **`#[global_allocator]`**:
+
+```rust
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct CountingSystem;
+
+static ALLOCS: AtomicUsize = AtomicUsize::new(0);
+static BYTES: AtomicUsize = AtomicUsize::new(0);
+static DEALLOCS: AtomicUsize = AtomicUsize::new(0);
+
+unsafe impl GlobalAlloc for CountingSystem {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCS.fetch_add(1, Ordering::Relaxed);
+        BYTES.fetch_add(layout.size(), Ordering::Relaxed);
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        DEALLOCS.fetch_add(1, Ordering::Relaxed);
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static GLOBAL: CountingSystem = CountingSystem;
+```
+
+## Predict
+
+<Ask
+  ask="You add println!(&quot;alloc {}&quot;, layout.size()); inside CountingSystem::alloc so you can log every allocation as it happens. What is the trap?"
+  options={[
+    { text: 'Compile error, because println! is forbidden inside an unsafe fn', why: 'println! is a safe macro and compiles inside unsafe fn; the danger happens at run time.' },
+    { text: 'Re-entrancy: formatting or buffering stdout may allocate, calling CountingSystem::alloc again in an infinite loop', right: true, why: 'The GlobalAlloc documentation warns against calling std features that may allocate inside alloc(). Stick to core types like atomics when implementing a global allocator.' },
+    { text: 'println! silently bypasses #[global_allocator] and allocates through System directly', why: 'Once registered with #[global_allocator], std itself routes heap allocations through your CountingSystem.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the `GlobalAlloc` call path, then switch to the per-collection `Allocator` trait (stabilised in Rust 1.100.0).
+
+<AllocatorFlow client:visible />
+
+## The rule
+
+<Rule>
+Every allocation request is described by a **`Layout`** (byte size plus power-of-two alignment). **`GlobalAlloc`** is the `unsafe trait` for the single binary-wide allocator installed with `#[global_allocator]`, while **`std::alloc::Allocator`** (stabilised in Rust 1.100.0) lets individual collections such as `Vec::new_in` and `Box::new_in` use their own allocator instance.
+</Rule>
+
+## `Layout`, `GlobalAlloc`, and `Allocator`
+
+Before an allocator can reserve bytes, the caller constructs a `Layout`:
+
+```rust
+use std::alloc::Layout;
+
+fn main() {
+    let l1 = Layout::new::<i32>();
+    let l2 = Layout::array::<i32>(4).unwrap();
+    let bad = Layout::from_size_align(8, 3);
+    println!("i32: size={} align={}", l1.size(), l1.align());
+    println!("[i32; 4]: size={} align={}", l2.size(), l2.align());
+    println!("align=3: {bad:?}");
+}
+```
+
+```text
+i32: size=4 align=4
+[i32; 4]: size=16 align=4
+align=3: Err(LayoutError)
+```
+
+- `GlobalAlloc` wraps the whole program's default heap. Its `alloc` and `dealloc` methods take `&self` and a `Layout`, returning `*mut u8` (null on out-of-memory). Running `CountingSystem` around `let mut v: Vec<i32> = Vec::with_capacity(4); v.push(1); v.push(2); drop(v);` printed:
+
+```text
+live: allocs=1 bytes=16 deallocs=0
+after drop: allocs=1 bytes=16 deallocs=1
+```
+
+  Notice why we read the counters into local variables before calling `println!`: `println!` itself may allocate, which would change the global counters!
+- `std::alloc::Allocator` (stabilised in Rust 1.100.0) solves the limits of a single global static: an `Allocator` is a regular value that can borrow local state (like an arena buffer or a per-request counter), returns `Result<NonNull<[u8]>, AllocError>` (giving you the actual slice length allocated, which can be larger than requested), and attaches to individual `Vec::new_in`, `Vec::with_capacity_in`, or `Box::new_in` values.
+
+## Break it
+
+Omit `unsafe` on `impl GlobalAlloc for MyAlloc`:
+
+```rust
+use std::alloc::{GlobalAlloc, Layout, System};
+
+struct MyAlloc;
+
+impl GlobalAlloc for MyAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static A: MyAlloc = MyAlloc;
+
+fn main() {}
+```
+
+```text
+error[E0200]: the trait `GlobalAlloc` requires an `unsafe impl` declaration
+ --> main.rs:5:1
+  |
+5 | impl GlobalAlloc for MyAlloc {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: the trait `GlobalAlloc` enforces invariants that the compiler can't check. Review the trait documentation and make sure this implementation upholds those invariants before adding the `unsafe` keyword
+help: add `unsafe` to this trait implementation
+  |
+5 | unsafe impl GlobalAlloc for MyAlloc {
+  | ++++++
+```
+
+`GlobalAlloc` (and `Allocator`) are `unsafe trait`s because safe types like `Box` and `Vec` rely on the returned memory being non-overlapping, properly aligned for `layout`, and live until `dealloc` is called.
+
+Defining two `#[global_allocator]` statics in the same binary is also rejected at compile time:
+
+```text
+error: cannot define multiple global allocators
+ --> main.rs:7:1
+  |
+4 | static A: System = System;
+  | -------------------------- previous global allocator defined here
+...
+7 | static B: System = System;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^ cannot define a new global allocator
+```
+
+## Change it
+
+Instead of replacing the global allocator for the whole program, implement `std::alloc::Allocator` on a local `Tracker<'a>(&'a AtomicUsize)` that forwards to `std::alloc::Global` and tracks only one `Box` and one `Vec`:
+
+```rust
+use std::alloc::{AllocError, Allocator, Global, Layout};
+use std::ptr::NonNull;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Tracker<'a>(&'a AtomicUsize);
+
+unsafe impl Allocator for Tracker<'_> {
+    fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+        self.0.fetch_add(layout.size(), Ordering::Relaxed);
+        Global.allocate(layout)
+    }
+
+    unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
+        unsafe { Global.deallocate(ptr, layout) }
+    }
+}
+
+fn main() {
+    let bytes = AtomicUsize::new(0);
+    let b = Box::new_in([1u64, 2, 3], Tracker(&bytes));
+    let mut v = Vec::with_capacity_in(4, Tracker(&bytes));
+    v.push(10i32);
+    println!("box={:?} vec={:?} tracked={} bytes", &*b, &*v, bytes.load(Ordering::Relaxed));
+}
+```
+
+```text
+box=[1, 2, 3] vec=[10] tracked=40 bytes
+```
+
+`b` allocates `3 * 8 = 24` bytes and `v` allocates `4 * 4 = 16` bytes, for `40` tracked bytes—and `println!` does not pollute `bytes` at all.
+
+## Check
+
+<Ask
+  final
+  ask="What does Layout::from_size_align(8, 3) return?"
+  options={[
+    { text: 'Err(LayoutError), because alignment must be a non-zero power of two', right: true, why: '3 is not a power of two, so Layout::from_size_align rejects it with Err(LayoutError).' },
+    { text: 'Ok(Layout) with alignment silently rounded up to 4', why: 'Layout::from_size_align never rounds alignment up; it validates that align is a power of two and returns Err(LayoutError) otherwise.' },
+    { text: 'Ok(Layout) with size 8 and alignment 3, which only fails later in alloc()', why: 'Layout enforces valid size and alignment up front so allocators can rely on Layout invariants.' },
+  ]}
+/>

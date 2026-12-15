@@ -1,0 +1,145 @@
+---
+title: "NonNull, PhantomData, drop check"
+question: "Why do standard containers use NonNull<T> and PhantomData<T> instead of a bare *mut T?"
+description: "Container building blocks in Rust: NonNull niche optimisation and variance, PhantomData, and drop check."
+map:
+  - idea: "`NonNull<T>`"
+    points: ["Non-zero wrapper around `*mut T`", "`Option<NonNull<u8>>` is 8 bytes (niche)", "Covariant over `T`, unlike `*mut T`"]
+  - idea: "`PhantomData<T>`"
+    points: ["Zero-sized (`0` bytes) compile-time marker", "Binds unused type and lifetime parameters", "Sets variance, auto traits, and drop ownership"]
+  - idea: "Drop check (`dropck`)"
+    points: ["Borrowed data must outlive destructors reading it", "Custom `impl<T> Drop` is conservative on stable", "`std` pairs unstable `#[may_dangle]` with `PhantomData<T>`"]
+sources:
+  - { title: "Struct std::ptr::NonNull", url: "https://doc.rust-lang.org/std/ptr/struct.NonNull.html" }
+  - { title: "Struct std::marker::PhantomData", url: "https://doc.rust-lang.org/std/marker/struct.PhantomData.html" }
+  - { title: "PhantomData (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/phantom-data.html" }
+  - { title: "Drop Check (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/dropck.html" }
+  - { title: "Subtyping and Variance (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/subtyping.html" }
+---
+import ContainerBlocks from './ContainerBlocks.svelte';
+
+## Problem
+
+When you build a heap container like `Box<T>` or `Vec<T>` from raw pointers, storing a bare `*mut T` runs into three limits: `Option<*mut u8>` doubles in size, `*mut &'a str` cannot shorten its lifetime, and structs holding raw pointers often have a lifetime or type parameter that does not appear in a field.
+
+```rust
+use std::marker::PhantomData;
+use std::mem::size_of;
+use std::ptr::NonNull;
+
+fn main() {
+    println!("Option<*mut u8>       = {}", size_of::<Option<*mut u8>>());
+    println!("Option<NonNull<u8>>   = {}", size_of::<Option<NonNull<u8>>>());
+    println!("PhantomData<String>   = {}", size_of::<PhantomData<String>>());
+}
+```
+
+## Predict
+
+<Ask
+  ask="On 64-bit Linux with rustc 1.100.1, a raw pointer *mut u8 is 8 bytes. What does the program above print for Option<*mut u8> and Option<NonNull<u8>>?"
+  options={[
+    { text: '16 and 16, because Option always stores a discriminant byte plus padding', why: 'Rust applies niche optimisation when the inner type has an invalid bit pattern, such as 0 for NonNull.' },
+    { text: '16 and 8, because NonNull<u8> forbids 0 so Option reuses 0 for None', right: true, why: 'A bare *mut u8 may be null, so Option<*mut u8> needs a separate tag (16 bytes with padding). NonNull<u8> is guaranteed non-zero, letting Option<NonNull<u8>> stay 8 bytes.' },
+    { text: '8 and 8, because Rust represents None as null for every pointer type', why: 'If Option<*mut u8> used null for None, it could not distinguish None from Some(std::ptr::null_mut()).' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the three tabs to see how `NonNull<T>`, `PhantomData<T>`, and drop check work together.
+
+<ContainerBlocks client:visible />
+
+## The rule
+
+<Rule>
+**`NonNull<T>`** is a non-zero, **covariant** wrapper around `*mut T` that enables **niche optimisation** in `Option<NonNull<T>>`. **`PhantomData<T>`** is a zero-sized marker that tells the compiler what a struct logically holds for unused parameters, **variance**, auto traits, and **drop check**—the rule that borrowed data must strictly outlive any destructor that could read it.
+</Rule>
+
+## How the three pieces fit together
+
+1. `NonNull<T>` gives niche layout and covariance. In `rustc 1.100.1`, `size_of::<Option<*mut u8>>()` is `16`, while `size_of::<Option<NonNull<u8>>>()` is `8`. Equally important for containers is variance: a function taking `*mut &'a str` will not accept `*mut &'static str` because `*mut T` is **invariant** over `T`. By contrast, `NonNull<T>` is covariant over `T`, so a `NonNull<&'static str>` coerces to `NonNull<&'a str>` wherever a shorter lifetime is expected.
+2. `PhantomData<T>` simulates a field at compile time with zero bytes at run time. If a struct declares a generic parameter or lifetime that no field mentions (like `struct TypedId<T> { raw: u64 }` or a raw-pointer slice iterator `struct Iter<'a, T>`), the compiler rejects it with `E0392`. Adding `_marker: PhantomData<&'a T>` binds `'a` and `T`, makes the struct covariant over both, and takes `0` bytes (`size_of::<PhantomData<String>>() == 0`).
+3. Drop check (`dropck`) guards destructors against dangling references. Normally, two values in the same struct or scope can share a lifetime `'a` when neither has a destructor. Once a type implements `Drop`, however, drop check requires every borrowed reference inside it to strictly outlive the value being dropped. On stable Rust, any `impl<T> Drop for MyContainer<T>` is already conservative—it assumes `drop` might touch `T`, so it rejects dangling lifetimes even without `PhantomData<T>`. The standard library's `Box<T>` and `Vec<T>` relax that restriction for non-`Drop` elements (like `Box<&i32>`) using the unstable `#[may_dangle]` attribute together with `PhantomData<T>`, so `Box<&i32>` compiles while `Box<PrintOnDrop<'_>>` still fails with `E0597`.
+
+## Break it
+
+Add a `Drop` implementation to `Inspector<'a>` when `World<'a>` holds both `inspector` and `days`:
+
+```rust
+struct Inspector<'a>(&'a u8);
+
+impl Drop for Inspector<'_> {
+    fn drop(&mut self) {
+        println!("days left: {}", self.0);
+    }
+}
+
+struct World<'a> {
+    inspector: Option<Inspector<'a>>,
+    days: Box<u8>,
+}
+
+fn main() {
+    let mut world = World {
+        inspector: None,
+        days: Box::new(1),
+    };
+    world.inspector = Some(Inspector(&world.days));
+}
+```
+
+```text
+error[E0597]: `world.days` does not live long enough
+  --> main.rs:19:38
+   |
+15 |     let mut world = World {
+   |         --------- binding `world` declared here
+...
+19 |     world.inspector = Some(Inspector(&world.days));
+   |                                      ^^^^^^^^^^^ borrowed value does not live long enough
+20 | }
+   | -
+   | |
+   | `world.days` dropped here while still borrowed
+   | borrow might be used here, when `world` is dropped and runs the destructor for type `World<'_>`
+```
+
+Without `impl Drop for Inspector<'_>`, this exact program compiles and prints `1`. Read the two lines at line 20: because `Inspector` now has a destructor, drop check refuses to let `world.inspector` borrow `world.days` when both share the lifetime of `world`.
+
+## Change it
+
+Try fixing an unused type parameter (`struct TypedId<T> { raw: u64 }`, which fails with `E0392`) by adding `PhantomData<T>`:
+
+```rust
+use std::marker::PhantomData;
+
+struct TypedId<T> {
+    raw: u64,
+    _marker: PhantomData<T>,
+}
+
+fn main() {
+    let id: TypedId<String> = TypedId { raw: 7, _marker: PhantomData };
+    println!("id={} size={}", id.raw, size_of::<TypedId<String>>());
+}
+```
+
+```text
+id=7 size=8
+```
+
+`TypedId<String>` and `TypedId<i32>` are now distinct types checked at compile time, yet `TypedId<String>` is still 8 bytes—`PhantomData<T>` adds zero bytes in memory.
+
+## Check
+
+<Ask
+  final
+  ask="You write a raw-pointer slice iterator: struct Iter<'a, T> { ptr: NonNull<T>, end: NonNull<T>, _marker: ... }. Which PhantomData field best matches borrowing elements of type &'a T?"
+  options={[
+    { text: "PhantomData<T>, because the iterator points at T values", why: "PhantomData<T> does not bind the lifetime 'a (causing E0392) and models owning T rather than borrowing &'a T." },
+    { text: "PhantomData<*mut T>, so the iterator can be mutated", why: "PhantomData<*mut T> leaves 'a unbound and makes Iter invariant over T." },
+    { text: "PhantomData<&'a T>, which binds 'a and T and makes Iter covariant over both", right: true, why: "As the Rustonomicon shows for slice::Iter, PhantomData<&'a T> tells the compiler the iterator logically yields shared references &'a T, with zero runtime cost." },
+  ]}
+/>

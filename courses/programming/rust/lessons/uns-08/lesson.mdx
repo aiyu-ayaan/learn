@@ -1,0 +1,153 @@
+---
+title: Aliasing and provenance
+question: "Why does the optimiser care how a pointer was created when two pointers hold the same address?"
+description: "Rust pointer aliasing and provenance: what the optimiser assumes, strict provenance APIs, and Miri."
+map:
+  - idea: "Aliasing rules"
+    points: ["`&mut T` is unique (`noalias`)", "`&T` stays unchanged outside `UnsafeCell`", "Optimiser uses these to skip reloads"]
+  - idea: "Provenance"
+    points: ["A pointer is address plus permission", "Numeric address alone cannot dereference"]
+  - idea: "Strict provenance APIs"
+    points: ["`addr()`, `with_addr()`, `map_addr()` on stable", "Avoid integer-to-pointer casts when possible"]
+  - idea: "Checking with Miri"
+    points: ["Nightly only", "Stacked Borrows (default) and `-Zmiri-tree-borrows`"]
+sources:
+  - { title: "Aliasing (The Rustonomicon)", url: "https://doc.rust-lang.org/nomicon/aliasing.html" }
+  - { title: "Module std::ptr (Strict Provenance)", url: "https://doc.rust-lang.org/std/ptr/index.html" }
+  - { title: "Behavior considered undefined (The Rust Reference)", url: "https://doc.rust-lang.org/reference/behavior-considered-undefined.html" }
+  - { title: "Miri (README)", url: "https://github.com/rust-lang/miri" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Look at this small function. It reads `*b`, writes `10` through `a`, and reads `*b` again. Inside `main`, an `unsafe` block passes two references pointing at the same variable `x`:
+
+```rust
+#[inline(never)]
+fn read_write_read(a: &mut i32, b: &i32) -> (i32, i32) {
+    let before = *b;
+    *a = 10;
+    let after = *b;
+    (before, after)
+}
+
+fn main() {
+    let mut x = 1;
+    let p: *mut i32 = &raw mut x;
+    let pair = unsafe { read_write_read(&mut *p, &*p) };
+    println!("pair={pair:?} x={x}");
+}
+```
+
+Passing `&mut *p` and `&*p` creates **aliasing**—two live references to the same memory where at least one writes—which the Rust Reference lists as undefined behaviour.
+
+## Predict
+
+<Ask
+  ask="You compile this program with -O (optimisations enabled) on rustc 1.100.1. Why can read_write_read return (1, 1) even though line 4 wrote *a = 10?"
+  options={[
+    { text: 'Because #[inline(never)] prevents *a = 10 from writing back to main', why: '#[inline(never)] stops the compiler from merging the function into main, not from storing through a; in fact x became 10.' },
+    { text: 'Because &mut i32 promises a does not alias b, so the optimiser skips reloading *b (and UB output is unreliable)', right: true, why: 'The compiler emits aliasing guarantees for &mut T and &T, so with -O it kept the value of *b in a register. Because aliasing &mut and & is UB, no output from this program is reliable.' },
+    { text: 'Because &raw mut x creates a copy of x on the stack', why: '&raw mut x takes the address of x without copying its value.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case below. The first case shows a real run of UB: its outputs are not reliable and prove only that the optimiser relies on Rust's aliasing rules. Miri runs are nightly only.
+
+<Cases client:visible cases={cases} label="Choose a run to inspect optimiser assumptions, provenance, and Miri." result="Output" />
+
+## The rule
+
+<Rule>
+Rust tells the optimiser that `&mut T` is exclusive and that memory behind `&T` does not change (except inside `UnsafeCell`). Every pointer also carries **provenance**—permission tied to the allocation and borrow it came from—so holding the right numeric address without provenance is still undefined behaviour.
+</Rule>
+
+## Strict provenance on stable Rust
+
+A pointer is not a plain integer. Under Rust's **strict provenance** model (documented in `std::ptr`), pointers track which allocation they may access. Turning a pointer into a `usize` strips that permission unless you explicitly keep a source pointer around.
+
+Stable `rustc 1.100.1` provides strict provenance methods directly on raw pointers:
+
+- `p.addr()` extracts the numeric address (`usize`) without exposing provenance.
+- `p.with_addr(new_addr)` and `p.map_addr(|a| ...)` build a new pointer with `p`'s provenance and a new address.
+- `ptr::without_provenance_mut(addr)` creates an integer-like pointer (such as a sentinel address) that carries no permission to dereference.
+
+In the fourth case above, `p.with_addr(addr + size_of::<i32>())` stays inside `nums`, keeps `p`'s provenance, prints `[10, 99, 30]` on stable `rustc 1.100.1`, and passes nightly Miri. In the fifth case, `ptr::without_provenance_mut(addr)` holds the exact same numeric address as `&raw mut x`, yet nightly Miri stops at `*q = 99` because the pointer has no provenance (`[noalloc]`).
+
+To check raw-pointer aliasing during development, run `cargo +nightly miri run` (nightly only). Miri checks **Stacked Borrows** by default, and you can also test the newer experimental **Tree Borrows** model with `MIRIFLAGS="-Zmiri-tree-borrows" cargo +nightly miri run`. Both models are experimental and nightly only, and both catch the aliased writes shown in the cases above.
+
+## Break it
+
+Remove the raw pointer and call `read_write_read(&mut x, &x)` in safe Rust:
+
+```rust
+#[inline(never)]
+fn read_write_read(a: &mut i32, b: &i32) -> (i32, i32) {
+    let before = *b;
+    *a = 10;
+    let after = *b;
+    (before, after)
+}
+
+fn main() {
+    let mut x = 1;
+    let pair = read_write_read(&mut x, &x);
+    println!("pair={pair:?} x={x}");
+}
+```
+
+```text
+error[E0502]: cannot borrow `x` as immutable because it is also borrowed as mutable
+  --> main.rs:11:40
+   |
+11 |     let pair = read_write_read(&mut x, &x);
+   |                --------------- ------  ^^ immutable borrow occurs here
+   |                |               |
+   |                |               mutable borrow occurs here
+   |                mutable borrow later used by call
+```
+
+Read the three underlines together: the mutable borrow `&mut x` is still active for the call to `read_write_read`, so `&x` cannot exist at the same time. Safe Rust enforces the aliasing promise at compile time; converting through `*mut i32` inside `unsafe` silences `E0502` without lifting the rule.
+
+## Change it
+
+Give `read_write_read` two distinct variables so the aliasing rule holds without any `unsafe`:
+
+```rust
+#[inline(never)]
+fn read_write_read(a: &mut i32, b: &i32) -> (i32, i32) {
+    let before = *b;
+    *a = 10;
+    let after = *b;
+    (before, after)
+}
+
+fn main() {
+    let mut x = 1;
+    let y = 1;
+    let pair = read_write_read(&mut x, &y);
+    println!("pair={pair:?} x={x} y={y}");
+}
+```
+
+```text
+pair=(1, 1) x=10 y=1
+```
+
+Now both debug and `-O` builds agree, and the optimiser's assumption that `*a = 10` cannot change `*b` is true.
+
+## Check
+
+<Ask
+  final
+  ask="You take addr = (&raw mut x).addr(), then build q = std::ptr::without_provenance_mut(addr) and write unsafe { *q = 5 }. Why does nightly Miri reject this even though addr equals the address of x?"
+  options={[
+    { text: 'Because q carries no provenance, so it has no permission to access x', right: true, why: 'A valid dereference needs both a valid address and provenance for the target allocation. Use p.with_addr(...) or p.map_addr(...) to keep provenance.' },
+    { text: 'Because addr() rounds the address to a page boundary', why: 'p.addr() returns the exact byte address of p; what is missing is provenance, not address bits.' },
+    { text: 'Because without_provenance_mut always returns a null pointer', why: 'without_provenance_mut preserves the numeric address you pass in, which is why Miri printed 0x2129c[noalloc] rather than null.' },
+  ]}
+/>
