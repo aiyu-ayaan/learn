@@ -101,3 +101,10 @@ Update, same evening: `lif-08` and `lif-09` written; section 9 is checked. `pnpm
 New guardrail: `pnpm lint:lessons [course]` (tools/lint-lessons.mjs) checks description length and uniqueness, one right answer per `<Ask>`, one `<Ask final>`, a `why` on every option, outline rows, the `{cases}` short form and forbidden words. It fixed 34 long descriptions and 15 forbidden words across all courses. Its 159 warnings (no "real run" line in old `cases.ts`, right answer always in one place) are left for later.
 
 Browser check tip: the Chrome window ignores resizing here, so lessons are loaded in an iframe of 390 or 1440 pixels on a same-origin page. An `astro-island` has `display: contents`, so scroll to its first child to make a `client:visible` island hydrate.
+
+## 2026-12-16: Rust section 10, and hosting
+
+- Section 10 `fun-01` to `fun-10` (issue #25): every program ran with rustc 1.100.1. `fun-10` shows measured machine code (`rustc -C opt-level=3 --emit asm`), not a general claim. test, lint, trace check and build (286 pages) pass; all ten passed the browser check at 390 and 1440.
+- Hosting moved from Cloudflare to GitHub Pages. `.github/workflows/deploy.yml` builds on every push to `master` and publishes `dist` at https://learn.aiyu.co.in. The domain was taken from `aiyu-ayaan/tty-desktop`, which now uses https://desktop.aiyu.co.in.
+
+Next: section 11 `ptr-01` to `ptr-11` (issue #26), then section 12 `tst-01` to `tst-08` (issue #27).

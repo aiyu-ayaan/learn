@@ -15,7 +15,7 @@ const theme = {
 export default defineConfig({
   // The address of the published site. Without it, pages have no canonical link and the sitemap is empty.
   site: process.env.SITE_URL,
-  // /rust/own-03 is the only address of that page. Cloudflare Pages serves rust/own-03.html there.
+  // /rust/own-03 is the only address of that page. GitHub Pages serves rust/own-03.html there.
   trailingSlash: 'never',
   build: { format: 'file' },
   prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
