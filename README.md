@@ -28,13 +28,14 @@
 - Simulators and interactive drawings for things a picture alone cannot show (overflow, growth, hashing, reachability)
 - A mind map of every course, and official sources linked from every lesson
 - Progress, answers and place saved in your browser only. Nothing is sent anywhere
+- A [course progress tracker](/tracker) for checking off and reviewing completed lessons
 - Every program shown was run, and its output is pasted unchanged
 
 ## Courses
 
 | Course | Lessons ready | Planned | Folder |
 | --- | --- | --- | --- |
-| Rust | 179 | 240 | [`courses/programming/rust`](courses/programming/rust) |
+| Rust | 221 | 240 | [`courses/programming/rust`](courses/programming/rust) |
 | Python | 33 | 112 | [`courses/programming/python`](courses/programming/python) |
 | JavaScript | 23 | 110 | [`courses/programming/javascript`](courses/programming/javascript) |
 | Go | 24 | 107 | [`courses/programming/go`](courses/programming/go) |
@@ -42,6 +43,10 @@
 | Java | 32 | 121 | [`courses/programming/java`](courses/programming/java) |
 
 Each course is a folder with a `course.yaml`, an `outline.md`, and one folder per lesson. Lesson IDs and course folder names are permanent, because saved progress depends on them.
+
+## Course progress tracker
+
+Open [/tracker](https://learn.aiyu.co.in/tracker) to see completed lessons across courses. You can mark a ready lesson complete or reopen it from the tracker. At the bottom, a project completion summary shows how many course modules are finished and which planned lessons remain. Progress stays in your browser, just like progress from the lesson pages.
 
 ## How a lesson works
 
