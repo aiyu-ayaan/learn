@@ -1,0 +1,150 @@
+---
+title: Generic functions and types
+question: Two functions differ only in the type they work on. Must you write both?
+description: "Write generic functions and structs in Rust with type parameters: fn largest<T>, struct Point<T> and impl<T>."
+map:
+  - idea: A type parameter
+    points: ["`<T>` after the name", "Stands for one concrete type"]
+  - idea: The compiler fills it in
+    points: ["From the arguments at each call", "`Point<i32>` and `Point<f64>` differ"]
+  - idea: A bound says what `T` can do
+    points: ["`T: PartialOrd` allows `>`", "Without it, nothing is allowed"]
+  - idea: Methods
+    points: ["`impl<T> Point<T>`"]
+sources:
+  - { title: "Generic data types (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-01-syntax.html" }
+  - { title: "Generic parameters (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/generics.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You wrote a function that finds the largest number in a list of `i32`. Now you need the same for `f64`, and then for `char`:
+
+```rust
+fn largest_i32(list: &[i32]) -> i32 { /* ... */ }
+fn largest_f64(list: &[f64]) -> f64 { /* ... */ }
+fn largest_char(list: &[char]) -> char { /* ... */ }
+```
+
+The bodies are the same, letter for letter. Only the type changes. Each copy is another place where a bug can hide.
+
+## Predict
+
+```rust
+fn largest<T: PartialOrd + Copy>(list: &[T]) -> T {
+    let mut big = list[0];
+    for &item in list {
+        if item > big {
+            big = item;
+        }
+    }
+    big
+}
+```
+
+<Ask
+  ask="largest(&[0.5, -2.0]) is called. What type does it return?"
+  options={[
+    { text: 'f64', right: true, why: 'The list is &[f64], so the compiler sets T to f64 for this call. The return type T is f64 too.' },
+    { text: 'T, a special type that can hold anything', why: 'T is not a type of its own. It is a name for whatever type the caller uses, decided at each call.' },
+    { text: 'i32, because the first version was written for i32', why: 'Nothing remembers an older version. The arguments decide T.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a call or a value." result="Prints" />
+
+## The rule
+
+<Rule>
+`<T>` after a name declares a **type parameter**. At each use, the compiler sets `T` to one concrete type, worked out from the arguments.
+</Rule>
+
+## What T may do
+
+Inside `largest`, `T` could be any type at all: a number, a `String`, a file. So by default, the body may do nothing with a `T` that does not work for every type. `>` does not work for every type.
+
+The **bound** `T: PartialOrd + Copy` narrows it down: `T` must be a type that can be compared with `>`, and copied by `let big = list[0]`. `PartialOrd` and `Copy` are traits, like the ones you derived in section 4. The next lessons are about traits, and lesson 5 of this section about bounds.
+
+## Generic structs and methods
+
+A struct, an enum and an `impl` block can have type parameters too:
+
+```rust
+#[derive(Debug)]
+struct Point<T> {
+    x: T,
+    y: T,
+}
+
+impl<T: Copy> Point<T> {
+    fn x(&self) -> T {
+        self.x
+    }
+}
+```
+
+`impl<T>` declares `T` first, then uses it in `Point<T>`. You already use generic types every day: `Vec<T>`, `Option<T>` and `Result<T, E>` are written this way.
+
+## Break it
+
+Remove the bound, and use references so that `Copy` is not needed:
+
+```rust
+fn largest<T>(list: &[T]) -> &T {
+    let mut big = &list[0];
+    for item in list {
+        if item > big {
+            big = item;
+        }
+    }
+    big
+}
+```
+
+```text
+error[E0369]: binary operation `>` cannot be applied to type `&T`
+ --> main.rs:4:17
+  |
+4 |         if item > big {
+  |            ---- ^ --- &T
+  |            |
+  |            &T
+  |
+help: consider restricting type parameter `T` with trait `PartialOrd`
+  |
+1 | fn largest<T: std::cmp::PartialOrd>(list: &[T]) -> &T {
+  |             ++++++++++++++++++++++
+```
+
+The compiler checks the body once, for every possible `T`, not for the calls you happen to make. The help shows the bound that fixes it.
+
+## Change it
+
+Make a point with an integer and a float: `Point { x: 1, y: 2.5 }`.
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:2:38
+  |
+2 | fn main() { let p = Point { x: 1, y: 2.5 }; }
+  |                                      ^^^ expected integer, found floating-point number
+```
+
+Both fields have the same `T`, so `x` decided it already. For two types, give the struct two parameters: `struct Point<T, U> { x: T, y: U }`.
+
+## Check
+
+<Ask
+  final
+  ask="Which line declares a generic struct with a single type parameter?"
+  code
+  options={[
+    { text: 'struct Pair { a: i32, b: i32 }', why: 'Both fields have a fixed type. There is no type parameter.' },
+    { text: 'struct Pair<T> { a: T, b: T }', right: true, why: '<T> declares the parameter, and both fields use it. Pair<i32> and Pair<String> are both possible.' },
+    { text: 'struct Pair { a: T, b: T }', why: 'T is used but never declared. The compiler reports that it cannot find type T.' },
+  ]}
+/>

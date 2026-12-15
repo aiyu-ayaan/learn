@@ -1,0 +1,9 @@
+// Results from real runs with rustc 1.100.1. Errors are cut to their first lines.
+import type { Case } from '../../../Cases.svelte';
+
+export const cases: Case[] = [
+  { name: 'Associated type', code: 'impl Iterator for Countdown {\n    type Item = u32;\n    fn next(&mut self) -> Option<Self::Item> { /* ... */ }\n}', mark: ['type Item = u32;'], title: 'One impl per type', result: 'let total: u32 = Countdown { left: 3 }.sum();\n// 6', say: 'The impl chooses Item once. A Countdown always gives u32 values, so a caller never has to say which kind it wants.' },
+  { name: 'A second Item?', code: 'impl Iterator for Countdown {\n    type Item = u32;\n    /* ... */\n}\nimpl Iterator for Countdown {\n    type Item = i64;\n    /* ... */\n}', mark: ['type Item = i64;'], title: 'Not allowed', result: 'error[E0119]: conflicting implementations of trait\n`Iterator` for type `Countdown`', say: 'A type implements a trait once. So it has exactly one Item, and the compiler always knows it.' },
+  { name: 'Type parameter', code: 'trait Convert<T> { fn convert(&self) -> T; }\nimpl Convert<f64> for Meters { /* ... */ }\nimpl Convert<String> for Meters { /* ... */ }', mark: ['Convert<f64>', 'Convert<String>'], title: 'Many impls per type', result: 'let a: f64 = m.convert();\nlet b: String = m.convert();\n// 2.5 2.5 m', say: 'Convert<f64> and Convert<String> are two different traits. Meters implements both, and the caller picks one.' },
+  { name: 'Which one?', code: 'let m = Meters(2.5);\nprintln!("{}", m.convert());', mark: ['m.convert()'], title: 'The caller must choose', result: 'error[E0283]: type annotations needed\nnote: multiple `impl`s satisfying `Meters: Convert<_>` found', say: 'With two impls, nothing says which convert you mean. The price of a type parameter is that callers must often say it.' },
+];

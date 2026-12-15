@@ -1,0 +1,108 @@
+---
+title: Static or dynamic dispatch
+question: Generics or trait objects. Which should you use, and what does each cost?
+description: "Compare static dispatch with generics and dynamic dispatch with dyn Trait in Rust: copies, mixed lists, pointers and inlining."
+map:
+  - idea: Static dispatch
+    points: ["Generics or `impl Trait`", "One copy per type", "The call is known at compile time"]
+  - idea: Dynamic dispatch
+    points: ["`&dyn Trait`, `Box<dyn Trait>`", "One function", "The call goes through the vtable"]
+  - idea: Choose static
+    points: ["One type at a time", "Calls the compiler can inline"]
+  - idea: Choose dynamic
+    points: ["Mixed types in one list", "Types not known when you compile", "Less machine code"]
+sources:
+  - { title: "Trait objects perform dynamic dispatch (The Rust book)", url: "https://doc.rust-lang.org/book/ch18-02-trait-objects.html#trait-objects-perform-dynamic-dispatch" }
+  - { title: "Performance of code using generics (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-01-syntax.html#performance-of-code-using-generics" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You can now write a function for many shapes in two ways:
+
+```rust
+fn print_static<S: Shape>(s: &S) {
+    println!("{}", s.area());
+}
+
+fn print_dynamic(s: &dyn Shape) {
+    println!("{}", s.area());
+}
+```
+
+Both print 12 for the circle and 9 for the square. They look almost the same. They are compiled in very different ways.
+
+## Predict
+
+<Ask
+  ask="Both are called with a Circle and with a Square. How many functions does the compiled program contain?"
+  options={[
+    { text: 'Two print_static and one print_dynamic', right: true, why: 'Generics are copied once per type. A function with &dyn Shape is compiled once, and works for every shape through the vtable.' },
+    { text: 'One of each', why: 'That is true for print_dynamic only. print_static is monomorphised, one copy per type.' },
+    { text: 'Two of each', why: 'print_dynamic has no type parameter, so nothing is copied.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a side and a question." result="Result" />
+
+## The rule
+
+<Rule>
+Generics use **static dispatch**: the method is chosen at compile time, in one copy per type. `dyn Trait` uses **dynamic dispatch**: one function reads the method from the vtable while the program runs.
+</Rule>
+
+## The trade
+
+| | Static: `<S: Shape>` | Dynamic: `&dyn Shape` |
+| --- | --- | --- |
+| Machine code | one copy per type | one function |
+| A call to `area` | goes straight to it | reads the address from the vtable first |
+| Inlining | possible | usually not |
+| Mixed types in one list | no | yes |
+| Pointer size | `&S`: 8 bytes | `&dyn Shape`: 16 bytes |
+
+**Inlining** means the compiler puts the body of a small function where it is called, and then optimises both together. With static dispatch it knows which `area` will run, so it can. The Rust book notes that dynamic dispatch prevents this. How much that matters depends on the program: measure before you choose for speed.
+
+A good default: use generics, and use `dyn` when you need a list of mixed types, or when the set of types is open, such as plugins.
+
+## Break it
+
+Choose "Static: one type per list" under [Watch it run](#watch-it-run):
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:8:40
+  |
+8 |     let list = vec![Circle { r: 1.0 }, Square { side: 2.0 }];
+  |                                        ^^^^^^^^^^^^^^^^^^^^ expected `Circle`, found `Square`
+```
+
+The first element set the type of the `Vec` to `Vec<Circle>`. The generic `total` would work for that list, or for a list of squares, but never for both in one.
+
+## Change it
+
+Keep `total` generic, and give it the mixed list anyway: `total(&shapes)` with `shapes: Vec<Box<dyn Shape>>`. That needs `S` to be `Box<dyn Shape>`, so it only works if `Box<dyn Shape>` implements `Shape`. Add:
+
+```rust
+impl Shape for Box<dyn Shape> {
+    fn area(&self) -> f64 { (**self).area() }
+}
+```
+
+Now `total` gets one more copy, for `Box<dyn Shape>`, and it prints 7. Static and dynamic dispatch can be mixed.
+
+## Check
+
+<Ask
+  final
+  ask="A game keeps enemies of 30 kinds in one list, and new kinds come from plugins. Which fits?"
+  options={[
+    { text: 'Vec<T> with T: Enemy', why: 'T would be one kind for the whole list, and plugin types are not known when you compile.' },
+    { text: 'Vec<Box<dyn Enemy>>', right: true, why: 'Each element can be a different kind, and a plugin type only needs to implement Enemy. That is what dynamic dispatch is for.' },
+    { text: 'An enum with 30 variants', why: 'That works for kinds you know when you compile. A plugin cannot add a variant to your enum.' },
+  ]}
+/>

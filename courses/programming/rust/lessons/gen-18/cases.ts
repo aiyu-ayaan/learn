@@ -1,0 +1,10 @@
+// Results from real runs with rustc 1.100.1.
+import type { Case } from '../../../Cases.svelte';
+
+export const cases: Case[] = [
+  { name: 'Hide the data', code: 'pub struct Scores {\n    list: Vec<u32>,\n    total: u32,\n}\n\nimpl Scores {\n    pub fn add(&mut self, s: u32) {\n        self.list.push(s);\n        self.total += s;\n    }\n    pub fn average(&self) -> f64 { /* total / len */ }\n}', mark: ['list: Vec<u32>,', 'total: u32,'], title: 'Encapsulation: private fields', result: 's.add(4); s.add(9);\ns.average()  // 6.5', say: 'The fields are private to the module. Only add can change them, so total always matches the list.' },
+  { name: 'Share behaviour', code: 'trait Summary {\n    fn author(&self) -> String;\n    fn summarize(&self) -> String { /* uses author */ }\n}', mark: ['fn summarize(&self) -> String'], title: 'Traits with default methods', say: 'Where other languages inherit methods from a parent class, a Rust type gets them from a trait. It never inherits fields.' },
+  { name: 'Build from parts', code: 'struct Engine { power: u32 }\nstruct Car {\n    engine: Engine,\n    seats: u8,\n}\n\nimpl Car {\n    fn power(&self) -> u32 { self.engine.power }\n}', mark: ['engine: Engine,'], title: 'Composition', say: 'A car is not a kind of engine, it has one. The car decides which parts of the engine it shows, and passes those calls on.' },
+  { name: 'Many types, one list', code: 'let shapes: Vec<Box<dyn Shape>> = /* ... */;\nfor s in &shapes {\n    println!("{}", s.area());\n}', mark: ['Box<dyn Shape>'], title: 'Polymorphism: trait objects or generics', say: 'Code that works with any shape is written against the trait. Lessons 8 and 10 showed both ways.' },
+  { name: 'Change behaviour by state', code: 'trait State {\n    fn next(self: Box<Self>) -> Box<dyn State>;\n    fn name(&self) -> &\'static str;\n}\nstruct Ticket { state: Option<Box<dyn State>> }\n\n// open, working, done, done', mark: ['Box<dyn State>'], title: 'The state pattern', result: 'open working done done', say: 'Each state is its own type, and decides which state comes next. The ticket only holds the current one and calls next.' },
+];

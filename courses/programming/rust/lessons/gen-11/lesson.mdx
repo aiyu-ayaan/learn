@@ -1,0 +1,163 @@
+---
+title: Operator overloading
+question: Can a + b work for your own types?
+description: "Overload operators in Rust by implementing std::ops traits: Add, Neg, Mul with another type, and Index for []."
+map:
+  - idea: Each operator is a trait
+    points: ["`+` is `Add`, `-x` is `Neg`", "`[]` is `Index`", "In `std::ops`"]
+  - idea: Implement it
+    points: ["`impl Add for Point`", "`type Output` says the result type"]
+  - idea: Other right-hand types
+    points: ["`impl Mul<i32> for Point`", "`a * 3` works, `3 * a` needs its own impl"]
+  - idea: Comparison
+    points: ["`==` is `PartialEq`, `<` is `PartialOrd`", "Usually derived"]
+sources:
+  - { title: "Operator overloading and default generic type parameters (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-02-advanced-traits.html#default-generic-type-parameters-and-operator-overloading" }
+  - { title: "std::ops (std)", url: "https://doc.rust-lang.org/std/ops/index.html" }
+---
+
+## Problem
+
+A game moves a point by a speed. Both are points:
+
+```rust
+let next = Point { x: pos.x + speed.x, y: pos.y + speed.y };
+```
+
+You write this a hundred times, and once you will type `speed.x` where `speed.y` belongs. `pos + speed` would say what you mean. But `+` only knows numbers.
+
+## Predict
+
+<Ask
+  ask="What is a + b in Rust, for any type?"
+  options={[
+    { text: 'A built-in operation that only numbers have', why: 'For numbers it is built in. For every type, a + b is the method call Add::add(a, b), so any type can implement it.' },
+    { text: 'A call to the add method of the Add trait', right: true, why: 'Each operator is a trait in std::ops. Implement the trait, and the operator works for your type.' },
+    { text: 'A macro that adds each field', why: 'Nothing adds fields by itself. You write what + means.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Each operator is a trait in `std::ops`. Implement `Add` for your type, and `a + b` calls your `add`.
+</Rule>
+
+## Add, Neg and Index
+
+```rust
+use std::ops::{Add, Index, Neg};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Point { x: i32, y: i32 }
+
+impl Add for Point {
+    type Output = Point;
+    fn add(self, other: Point) -> Point {
+        Point { x: self.x + other.x, y: self.y + other.y }
+    }
+}
+
+impl Neg for Point {
+    type Output = Point;
+    fn neg(self) -> Point {
+        Point { x: -self.x, y: -self.y }
+    }
+}
+
+struct Week { hours: [u32; 7] }
+
+impl Index<usize> for Week {
+    type Output = u32;
+    fn index(&self, day: usize) -> &u32 {
+        &self.hours[day]
+    }
+}
+
+fn main() {
+    let a = Point { x: 1, y: 2 };
+    let b = Point { x: 10, y: 20 };
+    println!("{:?}", a + b);
+    println!("{:?}", -a);
+    println!("{}", a + b == Point { x: 11, y: 22 });
+    let w = Week { hours: [8, 8, 6, 8, 4, 0, 0] };
+    println!("{}", w[2]);
+}
+```
+
+```text
+Point { x: 11, y: 22 }
+Point { x: -1, y: -2 }
+true
+6
+```
+
+`type Output` is an associated type: the type of the result. `add` takes `self` by value, so `a + b` moves `a` and `b`. `Point` is `Copy` here, so both stay usable. `==` came from `#[derive(PartialEq)]`: comparison operators are traits too.
+
+`Index` returns a reference, because `w[2]` is a place you can read, not a new value.
+
+Some operator traits:
+
+| Operator | Trait |
+| --- | --- |
+| `a + b`, `a - b`, `a * b`, `a / b`, `a % b` | `Add`, `Sub`, `Mul`, `Div`, `Rem` |
+| `-a`, `!a` | `Neg`, `Not` |
+| `a += b` | `AddAssign`, and the same for the others |
+| `a[i]` | `Index`, `IndexMut` |
+| `a == b`, `a < b` | `PartialEq`, `PartialOrd` |
+
+Use operators only where the meaning is obvious. `+` on two points is clear. `+` that saves a file is not.
+
+## Break it
+
+Remove `impl Add for Point`:
+
+```text
+error[E0369]: cannot add `Point` to `Point`
+  --> main.rs:6:24
+   |
+ 6 |     println!("{:?}", a + b);
+   |                      - ^ - Point
+   |                      |
+   |                      Point
+   |
+note: an implementation of `Add` might be missing for `Point`
+```
+
+The compiler names the trait it looked for. Every "cannot add", "cannot multiply" or "cannot index" error means a missing trait from `std::ops`.
+
+## Change it
+
+`Add` has a type parameter with a default: `Add<Rhs = Self>`, so `impl Add for Point` means `Add<Point>`. Scale a point by a number with `Mul<i32>`:
+
+```rust
+impl Mul<i32> for Point {
+    type Output = Point;
+    fn mul(self, k: i32) -> Point { Point { x: self.x * k, y: self.y * k } }
+}
+```
+
+`a * 3` gives `Point { x: 3, y: 6 }`. But `3 * a` fails:
+
+```text
+error[E0277]: cannot multiply `{integer}` by `Point`
+  --> main.rs:10:24
+   |
+10 |     println!("{:?}", 3 * a);
+   |                        ^ no implementation for `{integer} * Point`
+```
+
+`3 * a` calls `mul` on the `3`, so it needs `impl Mul<Point> for i32`. The order of the operands decides which type's trait is used.
+
+## Check
+
+<Ask
+  final
+  ask="You implement Add for Money. Which line now compiles?"
+  code
+  options={[
+    { text: 'let t = a + b;', right: true, why: 'a and b are both Money, so a + b calls Add::add from your impl.' },
+    { text: 'let t = a + 5;', why: 'impl Add for Money means Add<Money>. Adding an integer needs Add<i32> for Money.' },
+    { text: 'a += b;', why: '+= is a different trait, AddAssign. Implementing Add does not give it.' },
+  ]}
+/>

@@ -1,0 +1,94 @@
+---
+title: impl Trait
+question: A function returns an iterator whose type has no name. What do you write as its return type?
+description: "Rust impl Trait in argument and return position: hidden concrete types, one type per function, and use<> capture."
+map:
+  - idea: In an argument
+    points: ["A generic parameter without a name", "The caller chooses the type"]
+  - idea: In the return type
+    points: ["One concrete type, kept hidden", "The function chooses it"]
+  - idea: Only one type
+    points: ["`if` and `else` cannot give two", "For that: `Box<dyn Trait>`"]
+  - idea: What it captures
+    points: ["By default it may hold the borrowed arguments", "`+ use<>` says it holds none"]
+sources:
+  - { title: "Traits as parameters, returning types that implement traits (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-02-traits.html#traits-as-parameters" }
+  - { title: "Impl trait type (The Rust Reference)", url: "https://doc.rust-lang.org/reference/types/impl-trait.html" }
+  - { title: "RPIT lifetime capture rules (The Rust edition guide)", url: "https://doc.rust-lang.org/edition-guide/rust-2024/rpit-lifetime-capture.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`evens` gives the even numbers below a limit:
+
+```rust
+fn evens(limit: u32) -> ??? {
+    (0..limit).filter(|n| n % 2 == 0)
+}
+```
+
+The real type of that value is `Filter<Range<u32>, {closure}>`. The closure has a type that the compiler made up, and no one can write its name. Yet the return type must be written somewhere.
+
+## Predict
+
+<Ask
+  ask="evens returns impl Iterator<Item = u32>. What does the caller know about the value?"
+  options={[
+    { text: 'That it is a Filter of a Range', why: 'The concrete type stays hidden. The caller may only use what the signature promises.' },
+    { text: 'Only that it is an Iterator of u32', right: true, why: 'impl Trait hides the type and shows the trait. The caller can loop, sum or collect, and nothing else.' },
+    { text: 'Nothing; it must check the type at run time', why: 'The compiler knows the concrete type, and checks everything at compile time. Only the caller does not see it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a use." result="Result" />
+
+## The rule
+
+<Rule>
+In an argument, `impl Trait` lets the caller choose the type. In the return type, the function chooses one concrete type and only shows its trait.
+</Rule>
+
+## Two places, two meanings
+
+`fn total(items: impl Iterator<Item = u32>)` is a short form of `fn total<I: Iterator<Item = u32>>(items: I)`. One difference: the parameter has no name, so a caller cannot write `total::<Range<u32>>(0..3)`. The compiler says the function takes 0 generic arguments.
+
+In the return type, the meaning turns around. The function decides the type, and every call gets the same one. That is why a function may not return two different types behind one `impl Trait`.
+
+## What the hidden type holds
+
+The caller cannot see inside the hidden type. So since the 2024 edition, Rust assumes it may hold every borrowed argument. For `words(text: &str) -> impl Iterator<Item = &str>`, that is right: the words point into `text`.
+
+For `lens`, it is too careful: the lengths are copied into a new `Vec`, and nothing borrows `text`. `+ use<>` lists what the hidden type captures. An empty list means nothing. Section 9 explains borrows in signatures in depth.
+
+## Break it
+
+Choose "Two types" under [Watch it run](#watch-it-run). The full error ends with a help:
+
+```text
+help: you could change the return type to be a boxed trait object
+  |
+1 - fn numbers(desc: bool) -> impl Iterator<Item = u32> {
+1 + fn numbers(desc: bool) -> Box<dyn Iterator<Item = u32>> {
+```
+
+A `Box<dyn Iterator>` can hold a different type at each call, because the type is looked up while the program runs. The next lesson shows how.
+
+## Change it
+
+Choose "Captures", then "use&lt;&gt;". The only change is `+ use<>`, and the error is gone. Then try it on `words`: `fn words(text: &str) -> impl Iterator<Item = &str> + use<>`. The compiler refuses, because those words really do borrow `text`. A `use<>` promise is checked.
+
+## Check
+
+<Ask
+  final
+  ask="fn make() -> impl Display returns a String in one branch and an i32 in another. What happens?"
+  options={[
+    { text: 'It compiles: both types implement Display', why: 'Each type is fine alone, but impl Display in return position stands for one type, chosen by the function.' },
+    { text: 'It compiles, and the i32 is turned into a String', why: 'Rust never converts a value to another type by itself.' },
+    { text: 'It does not compile: the two branches have different types', right: true, why: 'The hidden type must be the same on every path. For different types per call, return Box<dyn Display>.' },
+  ]}
+/>

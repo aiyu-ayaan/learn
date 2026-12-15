@@ -159,7 +159,7 @@ A variant that holds one value works as a function, so `ConfigError::Read` turns
   ask="Why does ConfigError::Read keep the io::Error inside it?"
   options={[
     { text: 'The compiler demands that every variant hold a value', why: 'A variant can be empty, like AgeError::Empty in the last lesson.' },
-    { text: 'So that source() can give the original cause to the caller', right: true, why: 'Your message says what the program was doing. The inner error says why it failed, down to "No such file or directory".' },
     { text: 'So that the error takes less memory', why: 'Keeping the inner error takes more memory, not less. It is worth it for the information.' },
+    { text: 'So that source() can give the original cause to the caller', right: true, why: 'Your message says what the program was doing. The inner error says why it failed, down to "No such file or directory".' },
   ]}
 />

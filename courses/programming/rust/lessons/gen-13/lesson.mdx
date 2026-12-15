@@ -1,0 +1,100 @@
+---
+title: Conversion traits
+question: How should a function turn one type into another, so that every caller knows how to call it?
+description: "Rust conversion traits: From and Into, TryFrom, FromStr and parse, AsRef, Borrow and ToOwned, and when to use each."
+map:
+  - idea: "`From` / `Into`"
+    points: ["Cannot fail", "Write `From`, get `into()`"]
+  - idea: "`TryFrom` / `TryInto`"
+    points: ["Can fail, returns `Result`"]
+  - idea: "`FromStr`"
+    points: ["Text to value", "Makes `.parse()` work"]
+  - idea: Borrowed views
+    points: ["`AsRef<str>`: lend as `&str`", "`Borrow`: same hash and `==`, for map lookups"]
+  - idea: "`ToOwned`"
+    points: ["Borrowed to owned", "`&str` to `String`"]
+sources:
+  - { title: "std::convert (std)", url: "https://doc.rust-lang.org/std/convert/index.html" }
+  - { title: "FromStr (std)", url: "https://doc.rust-lang.org/std/str/trait.FromStr.html" }
+  - { title: "Borrow (std)", url: "https://doc.rust-lang.org/std/borrow/trait.Borrow.html" }
+  - { title: "ToOwned (std)", url: "https://doc.rust-lang.org/std/borrow/trait.ToOwned.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You can write `fn celsius_from_f64(t: f64) -> Celsius`, `fn percent_from_i32(n: i32) -> Option<Percent>` and `fn rgb_from_text(s: &str) -> ...`. Each has its own name and its own way to fail. Callers must learn every one, and generic code cannot use them at all.
+
+The standard library has a trait for each kind of conversion. Implement it, and your type works like every other.
+
+## Predict
+
+<Ask
+  ask="You implement From<f64> for Celsius. Which line also works now, without more code?"
+  code
+  options={[
+    { text: 'let c: Celsius = 30.0.into();', right: true, why: 'The standard library has impl<T, U: From<T>> Into<U> for T. Every From gives the matching Into.' },
+    { text: 'let t: f64 = Celsius(30.0).into();', why: 'That is the other direction: f64 from Celsius. It needs its own From<Celsius> for f64.' },
+    { text: 'let c: Celsius = "30".parse().unwrap();', why: 'parse needs FromStr. From<f64> says nothing about text.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a conversion." result="Prints" />
+
+## The rule
+
+<Rule>
+Implement `From` for conversions that cannot fail, `TryFrom` for ones that can, and `FromStr` to read from text. Callers then use `into`, `try_into` and `parse`.
+</Rule>
+
+## Choosing
+
+| The conversion | Trait | The caller writes |
+| --- | --- | --- |
+| Always works, takes the value | `From<T>` | `Celsius::from(x)`, `x.into()` |
+| May fail | `TryFrom<T>` | `Percent::try_from(n)?`, `n.try_into()?` |
+| From text | `FromStr` | `"1,2,3".parse::<Rgb>()?` |
+| Lend a view, no copy | `AsRef<T>` | `s.as_ref()` |
+| Make an owned copy of borrowed data | `ToOwned` | `s.to_owned()` |
+
+The numbers follow the same rule. `u64::from(7u32)` exists, because every `u32` fits in a `u64`. `u8::from(300u32)` does not, because 300 does not fit in a `u8`. Use `u8::try_from`, which gives `Err(TryFromIntError(PosOverflow))` here. In the error lessons, `?` used `From` to convert errors: the same trait.
+
+**`Borrow`** looks like `AsRef`, with one more promise: the borrowed form hashes and compares exactly like the owned one. That is why a `HashMap<String, u32>` can be searched with a `&str` and still find the key.
+
+## Break it
+
+```rust
+fn main() {
+    let big: u32 = 300;
+    let small: u8 = u8::from(big);
+}
+```
+
+```text
+error[E0277]: the trait bound `u8: From<u32>` is not satisfied
+    --> main.rs:3:21
+     |
+   3 |     let small: u8 = u8::from(big);
+     |                     ^^ the trait `From<u32>` is not implemented for `u8`
+```
+
+The missing `From` is on purpose. If it existed, it would have to do something with 300: cut it to 44, or panic. `From` promises neither.
+
+## Change it
+
+Write `let small = u8::try_from(big);` and print it. You get `Err(TryFromIntError(PosOverflow))`. With `big = 200`, you get `Ok(200)`. The `Result` puts the decision where it belongs: with the caller.
+
+## Check
+
+<Ask
+  final
+  ask="A Version type should be read from text like 1.2. Which trait do you implement?"
+  options={[
+    { text: 'From<&str>', why: 'From promises that the conversion cannot fail. A text like abc is not a version.' },
+    { text: 'FromStr', right: true, why: 'FromStr reads a value from text and returns a Result. It also makes "1.2".parse::<Version>() work.' },
+    { text: 'AsRef<str>', why: 'AsRef goes the other way: it lends a view of a value as text. It does not build a value.' },
+  ]}
+/>

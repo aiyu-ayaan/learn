@@ -1,0 +1,119 @@
+---
+title: Trait objects
+question: A list should hold circles and squares together. How can a Vec hold two types?
+description: "Rust trait objects in memory: Box<dyn Trait> and &dyn Trait as fat pointers with a data pointer and a vtable."
+map:
+  - idea: "`dyn Shape`"
+    points: ["Some type that implements `Shape`", "Which one: known only at run time"]
+  - idea: Always behind a pointer
+    points: ["`Box<dyn Shape>`, `&dyn Shape`", "Its size is not known"]
+  - idea: A fat pointer
+    points: ["16 bytes: data and vtable", "The vtable: drop, size, align, methods"]
+  - idea: A call
+    points: ["Reads the method from the vtable", "Then calls it with the data"]
+sources:
+  - { title: "Using trait objects to abstract over shared behavior (The Rust book)", url: "https://doc.rust-lang.org/book/ch18-02-trait-objects.html" }
+  - { title: "Trait objects (The Rust Reference)", url: "https://doc.rust-lang.org/reference/types/trait-object.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A drawing has circles and squares, and you want the total area:
+
+```rust
+let shapes: Vec<???> = vec![Circle { r: 1.0 }, Square { side: 2.0 }];
+```
+
+A `Vec<T>` holds one type, and each element has the size of `T`. `impl Shape` does not help either: it stands for one hidden type. You need a type that means "any shape", decided per element while the program runs.
+
+## Predict
+
+```rust
+let c: Box<dyn Shape> = Box::new(Circle { r: 2.0 });
+```
+
+A `Box<Circle>` is one address: 8 bytes.
+
+<Ask
+  ask="How many bytes does c take on the stack?"
+  options={[
+    { text: '8, one address like every Box', why: 'One address is not enough here. c.area() must also find out which area to call.' },
+    { text: 'As many as the largest shape', why: 'That would be an enum. A trait object never stores the shape itself, only addresses.' },
+    { text: '16: the address of the Circle and the address of a table', right: true, why: 'A Box<dyn Shape> is a fat pointer. The second address leads to the vtable, which knows the methods of Circle.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Trait objects" choose="Change the pointer" focus={2} />
+
+## The rule
+
+<Rule>
+`dyn Trait` is a value of some type that implements the trait. It lives behind a pointer with two addresses: the data, and a **vtable** with the methods of its real type.
+</Rule>
+
+## The vtable
+
+For every pair of a type and a trait that is used as `dyn`, the compiler builds one **vtable**: a table in the program with the size and alignment of the type, how to drop it, and the address of each method of the trait. A call `c.area()` reads the address of `area` from the vtable, then calls it with the data address as `&self`. This is called **dynamic dispatch**.
+
+A pointer with extra information is a **fat pointer**. You met one before: a `&str` holds an address and a length. Here the extra part is the vtable. Measured with `size_of`:
+
+| Type | Bytes |
+| --- | --- |
+| `Box<Circle>` | 8 |
+| `Box<dyn Shape>` | 16 |
+| `&dyn Shape` | 16 |
+
+Now the list works:
+
+```rust
+let shapes: Vec<Box<dyn Shape>> = vec![Box::new(Circle { r: 1.0 }), Box::new(Square { side: 2.0 })];
+let total: f64 = shapes.iter().map(|s| s.area()).sum();
+println!("{total}");
+```
+
+```text
+7
+```
+
+Every element is 16 bytes, so the `Vec` is fine. The shapes themselves lie on the heap, each with its own size.
+
+## Break it
+
+Try a `dyn Shape` without a pointer:
+
+```rust
+let c: dyn Shape = Circle { r: 2.0 };
+```
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:5:24
+  |
+5 |     let c: dyn Shape = Circle { r: 2.0 };
+  |            ---------   ^^^^^^^^^^^^^^^^^ expected `dyn Shape`, found `Circle`
+  |            |
+  |            expected due to this
+  |
+  = help: `Circle` implements `Shape` so you could box the found value and coerce it to the trait object `Box<dyn Shape>`, you will have to change the expected type as well
+```
+
+A variable needs a fixed size on the stack. `dyn Shape` could be a Circle of 8 bytes or something much larger. The help shows the fix: a `Box`, where the pointer has a fixed size.
+
+## Change it
+
+Choose `&dyn Shape` under [Watch it run](#watch-it-run). The Circle stays on the stack, and `shape` borrows it. The two addresses are the same idea, but nothing is on the heap and nothing is freed. Use `&dyn` when you only need to look at a value, `Box<dyn>` when the list must own it.
+
+## Check
+
+<Ask
+  final
+  ask="s is a Box<dyn Shape> that holds a Square. How does s.area() find the area of Square?"
+  options={[
+    { text: 'The compiler picked it when it compiled the line', why: 'The compiler only knows that s holds some Shape. Which one is decided when the program runs.' },
+    { text: 'It reads the address of area from the vtable of Square, through the second half of s', right: true, why: 'The vtable pointer in s leads to the table for Square, and area in that table is the area of Square.' },
+    { text: 'It asks the Square on the heap for its type name, then searches', why: 'Nothing is searched, and the Square does not store its type. The vtable already holds the right address.' },
+  ]}
+/>

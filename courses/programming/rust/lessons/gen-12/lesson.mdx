@@ -1,0 +1,116 @@
+---
+title: Comparing, ordering, hashing, defaults
+question: Why does sort work on a list of i32 but not on a list of f64?
+description: "The Rust traits behind ==, <, sort, HashMap keys and default values: PartialEq, Eq, PartialOrd, Ord, Hash and Default."
+map:
+  - idea: Equal
+    points: ["`PartialEq` gives `==`", "`Eq`: every value equals itself"]
+  - idea: Order
+    points: ["`PartialOrd` gives `<`", "`Ord`: any two can be compared, needed by `sort`"]
+  - idea: Hash
+    points: ["Needed by `HashMap` keys with `Eq`", "Equal values, equal hashes"]
+  - idea: "`Default`"
+    points: ["A start value", "`..Default::default()`"]
+  - idea: "`f64`"
+    points: ["Only `PartialEq` and `PartialOrd`", "Because of NaN", "`total_cmp` to sort"]
+sources:
+  - { title: "std::cmp (std)", url: "https://doc.rust-lang.org/std/cmp/index.html" }
+  - { title: "Hash (std)", url: "https://doc.rust-lang.org/std/hash/trait.Hash.html" }
+  - { title: "Default (std)", url: "https://doc.rust-lang.org/std/default/trait.Default.html" }
+  - { title: "f64::total_cmp (std)", url: "https://doc.rust-lang.org/std/primitive.f64.html#method.total_cmp" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You derived `PartialEq` and `PartialOrd` in section 4 to compare values. Then the standard library asks for more: `sort` wants `Ord`, a `HashMap` key wants `Eq` and `Hash`. These look like the same thing twice. They are not, and the difference shows up as soon as you sort a list of `f64`.
+
+## Predict
+
+<Ask
+  ask="f64 has < and ==. Why can a Vec<f64> not call sort()?"
+  options={[
+    { text: 'Sorting floats would be too slow', why: 'Speed has nothing to do with it. The problem is that the order is not complete.' },
+    { text: 'Because NaN cannot be compared with any number', right: true, why: 'NaN < 1.0, NaN > 1.0 and NaN == 1.0 are all false. sort needs Ord, which promises that every pair has an order, and f64 cannot keep that promise.' },
+    { text: 'Because of rounding errors in f64', why: 'Rounding changes values, not whether two values can be compared. The one value that breaks the order is NaN.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose what you want to do with the values." result="Result" />
+
+## The rule
+
+<Rule>
+`PartialEq` and `PartialOrd` give `==` and `<`. `Eq` and `Ord` add a promise: every value equals itself, and any two values have an order. Collections that rely on that promise ask for them.
+</Rule>
+
+## Who needs what
+
+| You want | The type needs |
+| --- | --- |
+| `a == b` | `PartialEq` |
+| `a < b`, `max` on two values | `PartialOrd` |
+| `list.sort()`, `iter().max()`, `BTreeMap` key | `Ord` (with `Eq`, `PartialEq`, `PartialOrd`) |
+| `HashMap` key, `HashSet` value | `Eq` and `Hash` |
+| `T::default()` | `Default` |
+
+**`Eq`** and **`Ord`** have no methods of their own to write. They are promises, and the compiler trusts them. If you write `PartialEq` by hand, as for `User` above, and also derive `Hash`, keep them in agreement: when `a == b`, the hashes must be equal too. Hashing the `name` while `==` only looks at the `id` breaks a `HashMap` without any error message.
+
+## Sorting floats
+
+For `f64`, the standard library gives `total_cmp`. It puts every value in a fixed order, NaN included:
+
+```rust
+let mut scores: Vec<f64> = vec![2.5, -1.0, 9.75];
+scores.sort_by(|a, b| a.total_cmp(b));
+println!("{scores:?}");
+```
+
+```text
+[-1.0, 2.5, 9.75]
+```
+
+## Break it
+
+Use a key type that has `Eq` but no `Hash`:
+
+```rust
+#[derive(PartialEq, Eq)]
+struct Key(u32);
+
+let mut m = HashMap::new();
+m.insert(Key(1), "one");
+```
+
+```text
+error[E0277]: the trait bound `Key: Hash` is not satisfied
+    --> main.rs:6:7
+     |
+   6 |     m.insert(Key(1), "one");
+     |       ^^^^^^ ------ `Key` doesn't satisfy the trait bound
+     |       |
+     |       the trait `Hash` is not implemented for `Key`
+     |
+note: required by a bound in `HashMap::<K, V, S, A>::insert`
+```
+
+The note shows the line from the standard library: `K: Eq + Hash`. It is a bound, as in lesson 5, on the methods of `HashMap`.
+
+## Change it
+
+Add `Hash` to the derive: `#[derive(PartialEq, Eq, Hash)]`. The insert compiles. Then try `#[derive(Hash)]` with a field of type `f64`. It fails, because `f64` does not implement `Hash`: equal floats would have to hash equally, and `0.0 == -0.0` although their bits differ.
+
+## Check
+
+<Ask
+  final
+  ask="You want a BTreeMap with Version as the key. What must Version implement?"
+  options={[
+    { text: 'Hash and Eq', why: 'That is for a HashMap. A BTreeMap keeps its keys in order.' },
+    { text: 'Only PartialOrd', why: 'PartialOrd allows values without an order, like NaN. A sorted map cannot place such a key.' },
+    { text: 'Ord, and with it Eq, PartialEq and PartialOrd', right: true, why: 'A BTreeMap sorts its keys, so it needs a total order: Ord.' },
+  ]}
+/>

@@ -1,0 +1,122 @@
+---
+title: Phantom types and typestate
+question: A post must be reviewed before it is published. Can the compiler check the order?
+description: "Encode states in Rust types with PhantomData and the typestate pattern, so calling methods in the wrong order fails to compile."
+map:
+  - idea: A state in the type
+    points: ["`Post<Draft>`, `Post<Reviewed>`", "Different types, same data"]
+  - idea: "`PhantomData<State>`"
+    points: ["Uses the type parameter", "0 bytes"]
+  - idea: Methods per state
+    points: ["`impl Post<Reviewed> { fn publish }`", "Wrong order: no such method"]
+  - idea: Moves end a state
+    points: ["`fn review(self)`", "The old state cannot be used"]
+sources:
+  - { title: "PhantomData (std)", url: "https://doc.rust-lang.org/std/marker/struct.PhantomData.html" }
+  - { title: "Encoding states and behavior as types (The Rust book)", url: "https://doc.rust-lang.org/book/ch18-03-oo-design-patterns.html#encoding-states-and-behavior-as-types" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A blog post goes through three states: draft, reviewed, published. Publishing a draft that nobody reviewed is a bug. The usual fix is a field `state` and a check in every method:
+
+```rust
+fn publish(&mut self) {
+    if self.state != State::Reviewed {
+        panic!("only a reviewed post can be published");
+    }
+    self.state = State::Published;
+}
+```
+
+That finds the bug when the program runs, if a test happens to call `publish` too early. You want the compiler to find it.
+
+## Predict
+
+```rust
+struct Post<State> {
+    text: String,
+    state: PhantomData<State>,
+}
+
+impl Post<Reviewed> {
+    fn publish(self) -> Post<Published> { /* ... */ }
+}
+```
+
+<Ask
+  ask={'Post::new returns a Post<Draft>. What happens with Post::new("hello").publish()?'}
+  options={[
+    { text: 'It panics with a message', why: 'There is no check at run time at all. The program does not get that far.' },
+    { text: 'It does not compile: Post<Draft> has no method publish', right: true, why: 'publish is only in impl Post<Reviewed>. For a Post<Draft>, the method does not exist.' },
+    { text: 'It publishes the draft anyway', why: 'The types differ, so the compiler cannot call a method of Post<Reviewed> on a Post<Draft>.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose what the program does." result="Result" />
+
+## The rule
+
+<Rule>
+Put the state into a type parameter, and write each method only for the states where it is allowed. Calling it in the wrong state is then a compile error. This is the **typestate** pattern.
+</Rule>
+
+## PhantomData
+
+The states are empty structs: `struct Draft;`, `struct Reviewed;`. They are never made as values. They only name a type.
+
+A struct must use each of its type parameters in a field, or the compiler reports it as unused. **`PhantomData<State>`** is that field. It tells the compiler "this type acts as if it held a `State`", and takes no space: `size_of::<Post<Draft>>()` is 24, the same as the `String` alone.
+
+Each step takes `self` and returns a post of the next state:
+
+```rust
+impl Post<Draft> {
+    fn new(text: &str) -> Post<Draft> {
+        Post { text: text.to_string(), state: PhantomData }
+    }
+    fn review(self) -> Post<Reviewed> {
+        Post { text: self.text, state: PhantomData }
+    }
+}
+```
+
+The `String` moves into the new post. Nothing is copied, and the old state is gone. The type now follows the life of the value.
+
+## Break it
+
+Choose "Skip the review" under [Watch it run](#watch-it-run). The full error:
+
+```text
+error[E0599]: no method named `publish` found for struct `Post<Draft>` in the current scope
+  --> main.rs:32:35
+   |
+ 7 | struct Post<State> {
+   | ------------------ method `publish` not found for this struct
+...
+32 |     let post = Post::new("hello").publish();
+   |                                   ^^^^^^^ method not found in `Post<Draft>`
+   |
+   = note: the method was found for `Post<Reviewed>`
+```
+
+The note even names the state where `publish` exists.
+
+## Change it
+
+Add a fourth state, `Rejected`, and a method `reject(self) -> Post<Rejected>` in `impl Post<Reviewed>`. A rejected post has no `publish` and no `text`. Try to call `publish` on one: the error says the method was found for `Post<Reviewed>`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does review take self and not &mut self?"
+  options={[
+    { text: 'So that the draft is moved, and cannot be used after the review', right: true, why: 'Taking self ends the old value. A Post<Draft> cannot become a Post<Reviewed> in place, because they are different types.' },
+    { text: 'Because &mut self would copy the String', why: '&mut self copies nothing. The reason is the type: it must change, and a reference cannot change the type of its target.' },
+    { text: 'Because PhantomData cannot be borrowed', why: 'PhantomData can be borrowed like any field. It is about the change of type.' },
+  ]}
+/>

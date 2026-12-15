@@ -1,0 +1,101 @@
+---
+title: Dyn compatibility and upcasting
+question: Some traits cannot be used as dyn Trait. Which ones, and why?
+description: "Which Rust traits can be trait objects: dyn compatibility rules, where Self: Sized, and upcasting dyn Sub to dyn Super."
+map:
+  - idea: Dyn compatible
+    points: ["Every method fits in a vtable", "Earlier name: object safe"]
+  - idea: Not allowed in a vtable method
+    points: ["Returning `Self`", "Its own type parameters"]
+  - idea: The way out
+    points: ["`where Self: Sized` on that method", "Not callable on `dyn`"]
+  - idea: Upcasting
+    points: ["`Box<dyn Solid>` to `Box<dyn Shape>`", "When `Shape` is a supertrait"]
+sources:
+  - { title: "Dyn compatibility (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility" }
+  - { title: "Trait object types and upcasting coercions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/type-coercions.html#unsized-coercions" }
+  - { title: "Announcing Rust 1.86.0: trait upcasting (Rust blog)", url: "https://blog.rust-lang.org/2025/04/03/Rust-1.86.0/" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In the last lesson, a vtable held one address for each method of the trait. Now think of `Clone`: `fn clone(&self) -> Self`. Through a `dyn Clone`, a caller does not know what type `Self` is, so it does not know how many bytes the result needs. And a method like `fn log<T: Display>(&self, value: T)` has a different copy for each `T`: which one goes into the table?
+
+Some traits cannot be described by a vtable.
+
+## Predict
+
+<Ask
+  ask="Can you write Vec<Box<dyn Clone>>?"
+  options={[
+    { text: 'Yes, every trait can be used with dyn', why: 'Only traits whose methods fit into a vtable can. clone returns Self, a type the caller cannot know through dyn.' },
+    { text: 'No, because clone returns Self', right: true, why: 'The result of clone would have the size of the hidden type. Clone is not dyn compatible.' },
+    { text: 'No, because Clone has no methods', why: 'Clone has the method clone. That method is the problem.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a trait." result="Result" />
+
+## The rule
+
+<Rule>
+A trait can be used as `dyn Trait` only if it is **dyn compatible**: each method must fit in a vtable. Returning `Self` and generic methods do not.
+</Rule>
+
+## The rules in short
+
+A method fits in a vtable when the caller can call it without knowing the real type. So it must:
+
+- take `self` behind a pointer: `&self`, `&mut self` or `self: Box<Self>`
+- not return `Self` or take it by value
+- have no type parameters of its own
+
+Older texts call this **object safety**. The Reference has the full list. A method that breaks a rule can stay in the trait with `where Self: Sized`: it is then left out of the vtable, and can only be called on a concrete type.
+
+## Upcasting
+
+A `Solid` has `Shape` as supertrait, so every solid is also a shape. Since Rust 1.86 you can turn a `Box<dyn Solid>` into a `Box<dyn Shape>`, or a `&dyn Solid` into a `&dyn Shape`. The data pointer stays. The vtable pointer is replaced by one that leads to the methods of `Shape`. This is **upcasting**.
+
+## Break it
+
+Choose "Generic method" under [Watch it run](#watch-it-run). The full error explains itself:
+
+```text
+error[E0038]: the trait `Logger` is not dyn compatible
+ --> main.rs:5:24
+  |
+5 |     let v: Vec<Box<dyn Logger>> = Vec::new();
+  |                        ^^^^^^ `Logger` is not dyn compatible
+  |
+note: for a trait to be dyn compatible it needs to allow building a vtable
+      for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+ --> main.rs:2:8
+  |
+1 | trait Logger {
+  |       ------ this trait is not dyn compatible...
+2 |     fn log<T: std::fmt::Display>(&self, value: T);
+  |        ^^^ ...because method `log` has generic type parameters
+```
+
+"It needs to allow building a vtable" is the whole idea of this lesson in one line.
+
+## Change it
+
+Make `log` fit: take `value: &dyn Display` instead of a generic `T`. Now there is one `log`, which itself uses dynamic dispatch for the value. `Vec<Box<dyn Logger>>` compiles.
+
+## Check
+
+<Ask
+  final
+  ask="Which method keeps a trait dyn compatible?"
+  code
+  options={[
+    { text: 'fn show(&self) -> String;', right: true, why: 'It takes &self and returns a type everyone knows. It fits in a vtable.' },
+    { text: 'fn make() -> Self;', why: 'It returns Self and has no self at all, so a dyn value could not call it.' },
+    { text: 'fn map<F: Fn(i32)>(&self, f: F);', why: 'It has its own type parameter F, so it would need a copy per F.' },
+  ]}
+/>

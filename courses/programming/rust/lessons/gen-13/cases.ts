@@ -1,0 +1,11 @@
+// Results from a real run with rustc 1.100.1.
+import type { Case } from '../../../Cases.svelte';
+
+export const cases: Case[] = [
+  { name: 'From / Into', code: 'impl From<f64> for Celsius {\n    fn from(t: f64) -> Celsius { Celsius(t) }\n}\n\nlet a = Celsius::from(21.5);\nlet b: Celsius = 30.0.into();', mark: ['From<f64>', 'into()'], title: 'Always works', result: 'Celsius(21.5) Celsius(30.0)', say: 'From is for conversions that cannot fail. Write From, and into() comes with it for free, the other way round.' },
+  { name: 'TryFrom', code: 'impl TryFrom<i32> for Percent {\n    type Error = String;\n    fn try_from(n: i32) -> Result<Percent, String> { /* 0 to 100 */ }\n}\n\nPercent::try_from(40)\nPercent::try_from(140)', mark: ['TryFrom<i32>'], title: 'Can fail', result: 'Ok(Percent(40)) Err("140 is not a percent")', say: 'TryFrom returns a Result. Use it when only some values fit. u8::try_from(300u32) is Err for the same reason.' },
+  { name: 'FromStr', code: 'impl FromStr for Rgb {\n    type Err = String;\n    fn from_str(s: &str) -> Result<Rgb, String> { /* ... */ }\n}\n\n"255, 128, 0".parse::<Rgb>()\n"1,2".parse::<Rgb>()', mark: ['FromStr', 'parse::<Rgb>()'], title: 'From text', result: 'Ok(Rgb(255, 128, 0)) Err("need 3 parts, got 2")', say: 'parse works for every type with FromStr. That is how "42".parse::<i32>() works too.' },
+  { name: 'AsRef', code: 'fn shout<S: AsRef<str>>(s: S) -> String {\n    s.as_ref().to_uppercase()\n}\n\nshout("hi")\nshout(String::from("you"))', mark: ['AsRef<str>'], title: 'Borrow as', result: 'HI YOU', say: 'AsRef<str> accepts anything that can lend a &str: a &str, a String, a Box<str>. Nothing is copied to get the view.' },
+  { name: 'Borrow', code: 'let mut ages: HashMap<String, u32> = HashMap::new();\nages.insert(String::from("ada"), 36);\nages.get("ada")', mark: ['get("ada")'], title: 'Look up with a borrowed form', result: 'Some(36)', say: 'The keys are String, but get takes a &str. String implements Borrow<str>, and promises that both hash and compare the same way.' },
+  { name: 'ToOwned', code: 'let s: &str = "text";\nlet owned: String = s.to_owned();', mark: ['to_owned()'], title: 'From borrowed to owned', result: 'text', say: 'to_owned makes an owned copy of borrowed data. For a &str, that is a new String with its own letters on the heap.' },
+];

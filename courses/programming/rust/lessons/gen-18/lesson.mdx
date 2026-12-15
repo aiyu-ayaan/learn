@@ -1,0 +1,93 @@
+---
+title: Objects and Rust
+question: Rust has no classes and no inheritance. How do you write object-oriented designs?
+description: "Object-oriented ideas in Rust: encapsulation with private fields, composition instead of inheritance, traits, and the state pattern."
+map:
+  - idea: Encapsulation
+    points: ["Private fields, `pub` methods", "Only methods keep the data correct"]
+  - idea: No inheritance of data
+    points: ["Behaviour from traits", "Default methods"]
+  - idea: Composition
+    points: ["A struct holds other structs", "It has one, not it is one"]
+  - idea: The state pattern
+    points: ["`Box<dyn State>` changes at run time", "Or typestate: checked at compile time"]
+sources:
+  - { title: "Characteristics of object-oriented languages (The Rust book)", url: "https://doc.rust-lang.org/book/ch18-01-what-is-oo.html" }
+  - { title: "Implementing an object-oriented design pattern (The Rust book)", url: "https://doc.rust-lang.org/book/ch18-03-oo-design-patterns.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Many languages teach design through classes: a class bundles data with methods, hides its fields, and inherits from a parent class. You may know patterns that rely on all three.
+
+Rust has structs, enums, traits and modules, and no `class`. A design from Java or Python does not translate word for word. Each of its ideas still has a home.
+
+## Predict
+
+<Ask
+  ask="In Java, Dog extends Animal gets the fields and methods of Animal. What does Rust give a type instead?"
+  options={[
+    { text: 'A way to inherit fields with struct Dog: Animal', why: 'That syntax is for supertraits, and only traits use it. Structs never inherit fields.' },
+    { text: 'Nothing; Rust cannot share behaviour between types', why: 'Traits share behaviour. With default methods, a type can get many methods for free.' },
+    { text: 'Traits for shared behaviour, and fields of other types for shared data', right: true, why: 'Methods come from traits, with defaults. Data comes from composition: a Dog can hold an Animal part as a field.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose an object-oriented idea." result="Result" />
+
+## The rule
+
+<Rule>
+Rust splits a class into parts: data in structs, hiding with modules and `pub`, behaviour in traits. Types are built by holding other types, not by inheriting from them.
+</Rule>
+
+## Why no inheritance
+
+Inheritance mixes two things: reusing code, and saying "a Dog can be used where an Animal is expected". Rust gives each its own tool. Default methods reuse code. Trait bounds and trait objects say what can be used where.
+
+The Rust book points out a problem with inheritance: a child class often gets more from its parent than it should, with no way to leave a part out. A Rust type implements exactly the traits you choose.
+
+## Two kinds of state pattern
+
+You have now seen two ways to let behaviour depend on state.
+
+- With **`Box<dyn State>`**, each state is a type that implements `State`. The ticket holds one and replaces it when it moves on. The state can change while the program runs, based on input. A wrong order is found at run time, or not at all.
+- With **typestate**, from the last lesson, each state is in the type of the value. A wrong order does not compile. But the state must be known at compile time at every line, so it does not fit values whose state depends on input.
+
+## Break it
+
+The fields of `Scores` are private, so code outside the module cannot spoil them:
+
+```rust
+s.total = 100;
+```
+
+```text
+error[E0616]: field `total` of struct `Scores` is private
+  --> main.rs:51:7
+   |
+51 |     s.total = 100;
+   |       ^^^^^ private field
+```
+
+If `total` were `pub`, any code could set it to a value that does not match the list, and `average` would be wrong. Privacy is how a type keeps its own rules.
+
+## Change it
+
+Change the inside of `Scores`: remove `total`, and let `average` add up the list each time. No caller needs to change, because none could see `total`. That freedom to change the inside is the point of encapsulation.
+
+## Check
+
+<Ask
+  final
+  ask="A Car needs the start method of an Engine. Which Rust design fits?"
+  options={[
+    { text: 'struct Car: Engine, so Car inherits start', why: 'Structs cannot inherit. That syntax only exists for supertraits.' },
+    { text: 'A field engine: Engine in Car, and Car::start calls self.engine.start()', right: true, why: 'A car has an engine. Composition keeps the engine as a part, and the car decides what to pass on.' },
+    { text: 'Copy the code of start into Car', why: 'Copied code drifts apart over time. Holding the engine reuses its code without copying.' },
+  ]}
+/>

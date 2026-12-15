@@ -1,0 +1,121 @@
+---
+title: Const generics
+question: An array of 3 and an array of 5 have different types. Can one function take both?
+description: "Rust const generics: functions and structs generic over a number like an array length, const N: usize and inferred _."
+map:
+  - idea: A number as a parameter
+    points: ["`<const N: usize>`", "Part of the type, known at compile time"]
+  - idea: Arrays of any length
+    points: ["`[i32; N]`", "`N` is worked out from the argument"]
+  - idea: In structs
+    points: ["`Grid<3, 2>`", "Size in the type, no heap"]
+  - idea: "`_`"
+    points: ["`[u8; _]` lets the compiler count"]
+sources:
+  - { title: "Const generics (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/generics.html#const-generics" }
+  - { title: "Announcing Rust 1.89.0: inferred arguments for const generics (Rust blog)", url: "https://blog.rust-lang.org/2025/08/07/Rust-1.89.0/" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+The length of an array is part of its type: `[i32; 3]` and `[i32; 5]` are two types. A function that takes `[i32; 3]` refuses an array of 5:
+
+```rust
+fn pair(values: [i32; 2]) -> i32 { values[0] + values[1] }
+fn main() { println!("{}", pair([1, 2, 3])); }
+```
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:2:33
+  |
+2 | fn main() { println!("{}", pair([1, 2, 3])); }
+  |                            ---- ^^^^^^^^^ expected an array with a size of 2, found one with a size of 3
+```
+
+A slice `&[i32]` takes any length, but it forgets the length in the type. Sometimes you want to keep it there: a matrix that must be 3 by 3, a key of exactly 32 bytes.
+
+## Predict
+
+```rust
+fn sum<const N: usize>(values: [i32; N]) -> i32 {
+    let mut total = 0;
+    for v in values {
+        total += v;
+    }
+    total
+}
+```
+
+<Ask
+  ask="sum([10; 5]) is called. What is N?"
+  options={[
+    { text: '5, worked out from the array', right: true, why: '[10; 5] has type [i32; 5], so N is 5, as T was worked out from an argument in lesson 1.' },
+    { text: '10, the value in the array', why: 'N is in the place of the length in [i32; N]. The value of the elements does not matter.' },
+    { text: 'It is not known until the program runs', why: 'A const parameter is always known at compile time. That is why it can be part of a type.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a use." result="Prints" />
+
+## The rule
+
+<Rule>
+`const N: usize` is a **const parameter**: a value that is part of the type. Like a type parameter, it is fixed at compile time, and each value gets its own copy.
+</Rule>
+
+## What can be a const parameter
+
+The type of a const parameter must be an integer type, `char` or `bool`. Most often it is `usize`, for a length. In a struct, it puts the size into the type:
+
+```rust
+struct Grid<const W: usize, const H: usize> {
+    cells: [[u8; W]; H],
+}
+
+impl<const W: usize, const H: usize> Grid<W, H> {
+    fn new() -> Self { Grid { cells: [[0; W]; H] } }
+    fn size(&self) -> usize { W * H }
+}
+```
+
+`size_of::<Grid<3, 2>>()` is 6: six bytes, stored wherever the grid is. A `Vec<Vec<u8>>` for the same grid would hold pointers to the heap. The standard library implements traits such as `Debug` and `PartialEq` for arrays of every length this way.
+
+## Break it
+
+The length is known, but the body is checked for every `N`, including 0:
+
+```rust
+fn first<const N: usize>(values: [i32; N]) -> i32 { values[0] }
+fn main() { println!("{}", first([])); }
+```
+
+This compiles, and panics when it runs:
+
+```text
+thread 'main' (176052) panicked at main.rs:1:53:
+index out of bounds: the len is 0 but the index is 0
+```
+
+The generic body cannot know that `N` is never 0. As with a slice, an index can be out of range. Use `values.first()`, which gives an `Option`.
+
+## Change it
+
+Write `let row: [u8; _] = [1, 2, 3, 4];`. Since Rust 1.89, `_` can stand for a const argument the compiler can work out. Then add a fifth element: `_` follows, and `row.len()` gives 5.
+
+## Check
+
+<Ask
+  final
+  ask="Which signature takes arrays of f64 of any length, and keeps the length in the type?"
+  code
+  options={[
+    { text: 'fn mean(v: &[f64]) -> f64', why: 'A slice takes any length, but the length is only known at run time.' },
+    { text: 'fn mean<const N: usize>(v: [f64; N]) -> f64', right: true, why: 'N is a const parameter, so each length is its own type, known at compile time.' },
+    { text: 'fn mean<N>(v: [f64; N]) -> f64', why: 'Without const and a type, N is a type parameter. A type cannot be an array length.' },
+  ]}
+/>

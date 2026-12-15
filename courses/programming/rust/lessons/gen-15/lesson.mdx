@@ -1,0 +1,153 @@
+---
+title: Naming the exact method
+question: Two traits give a type a method with the same name. Which one does p.shoot() call?
+description: "Call the right method in Rust when names clash: inherent methods first, Trait::method(&x), and <Type as Trait>::function()."
+map:
+  - idea: Same name, several places
+    points: ["The type itself", "Each trait it implements"]
+  - idea: "`p.shoot()`"
+    points: ["The method of the type wins", "Only traits: the compiler asks"]
+  - idea: Name the trait
+    points: ["`Camera::shoot(&p)`"]
+  - idea: No `self`
+    points: ["`<Robot as Named>::name()`", "Fully qualified syntax"]
+sources:
+  - { title: "Disambiguating between methods with the same name (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-02-advanced-traits.html#disambiguating-between-methods-with-the-same-name" }
+  - { title: "Qualified paths (The Rust Reference)", url: "https://doc.rust-lang.org/reference/paths.html#qualified-paths" }
+---
+
+## Problem
+
+Traits come from many crates, and names repeat. A `Phone` can take photos and play games, and both traits call their method `shoot`. The phone also has a `shoot` of its own:
+
+```rust
+trait Camera {
+    fn shoot(&self) -> String;
+}
+trait Game {
+    fn shoot(&self) -> String;
+}
+struct Phone;
+impl Camera for Phone {
+    fn shoot(&self) -> String { String::from("photo saved") }
+}
+impl Game for Phone {
+    fn shoot(&self) -> String { String::from("goal!") }
+}
+impl Phone {
+    fn shoot(&self) -> String { String::from("phone dropped") }
+}
+```
+
+Three methods named `shoot`, on one type.
+
+## Predict
+
+<Ask
+  ask="What does p.shoot() print?"
+  options={[
+    { text: 'photo saved, because Camera was implemented first', why: 'The order of the impls does not matter.' },
+    { text: 'It does not compile, because the name is ambiguous', why: 'That happens when only traits have the name. Here the type has its own method too.' },
+    { text: 'phone dropped, the method of the type itself', right: true, why: 'A method in impl Phone, an inherent method, comes before trait methods with the same name.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`x.method()` calls the type's own method first. To call a trait's method, name the trait: `Trait::method(&x)`. For a function without `self`, write `<Type as Trait>::function()`.
+</Rule>
+
+## All three
+
+```rust
+let p = Phone;
+println!("{}", p.shoot());
+println!("{}", Camera::shoot(&p));
+println!("{}", Game::shoot(&p));
+```
+
+```text
+phone dropped
+photo saved
+goal!
+```
+
+`Camera::shoot(&p)` passes `&p` as the `self` argument by hand. The type of `p` tells the compiler which impl of `Camera` to use.
+
+## Functions without self
+
+An associated function has no `self`, so there is no value to tell the type:
+
+```rust
+trait Named {
+    fn name() -> String;
+}
+struct Robot;
+impl Robot {
+    fn name() -> String { String::from("R-7") }
+}
+impl Named for Robot {
+    fn name() -> String { String::from("robot") }
+}
+```
+
+`Robot::name()` gives `R-7`, the inherent one. For the trait's version, say both the type and the trait:
+
+```rust
+println!("{}", <Robot as Named>::name());
+```
+
+```text
+robot
+```
+
+`<Type as Trait>::item` is the **fully qualified syntax**. It always works, and every shorter form is a shortcut for it.
+
+## Break it
+
+Remove `impl Phone`, so that only the two traits have `shoot`, and call `p.shoot()`:
+
+```text
+error[E0034]: multiple applicable items in scope
+ --> main.rs:6:45
+  |
+6 | fn main() { let p = Phone; println!("{}", p.shoot()); }
+  |                                             ^^^^^ multiple `shoot` found
+  |
+note: candidate #1 is defined in an impl of the trait `Camera` for the type `Phone`
+```
+
+The compiler never guesses between traits. It lists each candidate, and its help shows `Camera::shoot(&p)` and `Game::shoot(&p)`.
+
+## Change it
+
+Call `Named::name()` without a type:
+
+```text
+error[E0790]: cannot call associated function on trait without specifying the corresponding `impl` type
+ --> main.rs:4:28
+  |
+4 | fn main() { println!("{}", Named::name()); }
+  |                            ^^^^^^^^^^^^^ cannot call associated function of trait
+  |
+help: use the fully-qualified path to the only available implementation
+  |
+4 | fn main() { println!("{}", <Robot as Named>::name()); }
+  |                            +++++++++      +
+```
+
+Many types could implement `Named`, so the trait alone does not say which `name` you mean. The help writes the fully qualified form for you.
+
+## Check
+
+<Ask
+  final
+  ask="Two traits, Label and Badge, both give Ticket a method show(&self). Ticket has no show of its own. How do you call the one from Label on t?"
+  code
+  options={[
+    { text: 't.show()', why: 'With two trait methods named show and no inherent one, this is error E0034.' },
+    { text: 'Label::show(&t)', right: true, why: 'Naming the trait picks its method, and &t is passed as self.' },
+    { text: 'Ticket::show()', why: 'show takes &self, so it needs a value. And Ticket:: alone does not say which of the two traits.' },
+  ]}
+/>

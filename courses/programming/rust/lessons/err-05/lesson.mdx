@@ -28,8 +28,8 @@ A `String` with a message would work for showing, but the caller cannot match on
 <Ask
   ask="Which type fits the error of parse_age best?"
   options={[
-    { text: 'String, with a message for each case', why: 'A message can be printed, but code cannot match on it safely. A small change in the text breaks every caller.' },
     { text: 'An enum with one variant for each way it can fail', right: true, why: 'The caller can match on the variants, and the compiler checks that each one is handled.' },
+    { text: 'String, with a message for each case', why: 'A message can be printed, but code cannot match on it safely. A small change in the text breaks every caller.' },
     { text: 'u32, with 0 for empty, 1 for not a number and 2 for too old', why: 'Codes like that are easy to mix up, and the compiler cannot check them. An enum gives each case a name.' },
   ]}
 />

@@ -1,0 +1,125 @@
+---
+title: Associated types and constants
+question: Iterator could have been Iterator<T>. Why does it say type Item instead?
+description: "Rust associated types and associated constants in traits, and when to choose them over a generic type parameter."
+map:
+  - idea: An associated type
+    points: ["`type Item = u32;` in the `impl`", "Use it as `Self::Item`"]
+  - idea: One per type
+    points: ["A type implements a trait once", "So `Item` has one value"]
+  - idea: A type parameter instead
+    points: ["`Convert<f64>`, `Convert<String>`", "Many impls, the caller chooses"]
+  - idea: An associated constant
+    points: ["`const SIDES: u32;`", "`S::SIDES` without a value"]
+sources:
+  - { title: "Associated types (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-02-advanced-traits.html#associated-types" }
+  - { title: "Associated items (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/associated-items.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A `Countdown` gives the numbers 3, 2, 1. To use it in a `for` loop, it implements `Iterator`. The trait must say what `next` returns, and that type differs for every iterator: `u32` here, `char` for the letters of a text, `&String` for a list of names.
+
+So the trait needs a type in it that each `impl` fills in.
+
+## Predict
+
+```rust
+impl Iterator for Countdown {
+    type Item = u32;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.left == 0 { return None; }
+        self.left -= 1;
+        Some(self.left + 1)
+    }
+}
+```
+
+<Ask
+  ask="Could Countdown also implement Iterator with type Item = i64, next to this one?"
+  options={[
+    { text: 'Yes, and the caller picks one with a type annotation', why: 'That works with a type parameter, like Convert<T>. With an associated type, there is one impl, so one Item.' },
+    { text: 'No, a type can implement Iterator only once', right: true, why: 'Two impls of the same trait for the same type conflict. So the Item of a Countdown is always u32.' },
+    { text: 'Yes, the second one replaces the first', why: 'Nothing is ever replaced. The compiler reports the conflict.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a design." result="Result" />
+
+## The rule
+
+<Rule>
+An **associated type** is a type that each `impl` chooses once. Use it when a type can implement the trait in only one sensible way.
+</Rule>
+
+## Which one to choose
+
+| | Associated type | Type parameter |
+| --- | --- | --- |
+| Written | `trait Iterator { type Item; }` | `trait Convert<T>` |
+| Impls per type | one | one for each `T` |
+| The caller | never names it | must often name it |
+| Example in std | `Iterator::Item`, `Deref::Target` | `From<T>`, `Add<Rhs>` |
+
+Ask: "Can one type do this in more than one way?" A `Meters` can be converted to many types, so `From<T>` has a parameter. A `Countdown` yields one kind of item, so `Item` is associated.
+
+## Associated constants
+
+A trait can also require a constant:
+
+```rust
+trait Shape {
+    const SIDES: u32;
+    fn name(&self) -> String;
+}
+impl Shape for Triangle { const SIDES: u32 = 3; fn name(&self) -> String { "triangle".into() } }
+impl Shape for Square { const SIDES: u32 = 4; fn name(&self) -> String { "square".into() } }
+
+fn describe<S: Shape>(s: &S) {
+    println!("a {} has {} sides", s.name(), S::SIDES);
+}
+```
+
+```text
+a triangle has 3 sides
+a square has 4 sides
+```
+
+`S::SIDES` belongs to the type, not to a value. Each copy of `describe` has the number built in.
+
+## Break it
+
+Choose "Which one?" under [Watch it run](#watch-it-run). The full error ends with a hint:
+
+```text
+error[E0283]: type annotations needed
+ --> main.rs:5:51
+  |
+5 | fn main() { let m = Meters(2.5); println!("{}", m.convert()); }
+  |                                                   ^^^^^^^
+  |
+note: multiple `impl`s satisfying `Meters: Convert<_>` found
+help: try using a fully qualified path to specify the expected types
+```
+
+`Convert<_>` means "Convert of some type I cannot work out". With an associated type, this question never comes up.
+
+## Change it
+
+Write the type at the place where the value goes: `let b: String = m.convert();`. Now only `Convert<String>` fits, and the program prints `2.5 m`.
+
+## Check
+
+<Ask
+  final
+  ask="You design a trait Parser for types that read one kind of value from text. Each parser gives exactly one kind. How should the output type appear?"
+  options={[
+    { text: 'As a type parameter: trait Parser<T>', why: 'Then one parser could implement Parser<i32> and Parser<String>, and callers would have to say which. That is not what you described.' },
+    { text: 'As an associated constant: const OUTPUT: Type;', why: 'A constant holds a value, not a type. Types are named with type.' },
+    { text: 'As an associated type: type Output;', right: true, why: 'Each parser gives one kind of value, so each impl chooses Output once, and callers never need to name it.' },
+  ]}
+/>

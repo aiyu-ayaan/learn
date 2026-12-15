@@ -1,0 +1,129 @@
+---
+title: Bounds and where
+question: A generic function needs its type to be printable and comparable. How do you say both?
+description: "Rust trait bounds: several bounds with +, where clauses, methods that exist only for some types, and ?Sized."
+map:
+  - idea: A bound
+    points: ["`T: Display` limits `T`", "And lets the body use `Display`"]
+  - idea: Several
+    points: ["`T: PartialOrd + Display`", "A `where` clause when the list is long"]
+  - idea: Conditional methods
+    points: ["`impl<T: Display> Pair<T>`", "The method exists only for those `T`"]
+  - idea: "`?Sized`"
+    points: ["`T` must have a known size by default", "`T: ?Sized` also allows `str` and `[i32]`"]
+sources:
+  - { title: "Trait bound syntax and where clauses (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-02-traits.html#trait-bound-syntax" }
+  - { title: "Trait and lifetime bounds (The Rust Reference)", url: "https://doc.rust-lang.org/reference/trait-bounds.html" }
+  - { title: "Sized (std)", url: "https://doc.rust-lang.org/std/marker/trait.Sized.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A function prints one value with `{}`, clones it, and prints another value with `{:?}`:
+
+```rust
+fn report<T, U>(a: &T, b: &U) -> String {
+    format!("{} and {:?}", a.clone(), b)
+}
+```
+
+`T` needs two abilities, `U` needs one. Without bounds, the body may use none of them. You need a way to list what each type parameter must be able to do.
+
+## Predict
+
+```rust
+impl<T: PartialOrd + Display> Pair<T> {
+    fn show_larger(&self) { /* ... */ }
+}
+```
+
+<Ask
+  ask="Vec<i32> cannot be printed with {}. Can you make a Pair<Vec<i32>>?"
+  options={[
+    { text: 'No, the bounds forbid that Pair', why: 'The bounds are on the impl block, not on the struct. The struct Pair<T> accepts any T.' },
+    { text: 'Yes, and show_larger prints the Vec with {:?} instead', why: 'Rust never switches to another trait by itself. The method just does not exist for that Pair.' },
+    { text: 'Yes, but it has no show_larger method', right: true, why: 'The methods of that impl block exist only for a T that meets its bounds. Other Pairs simply lack them.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose the type of the two values." result="Result" />
+
+## The rule
+
+<Rule>
+A **bound** `T: Trait` allows only types with that trait, and lets the code use it. Join several with `+`.
+</Rule>
+
+## where
+
+Bounds in the angle brackets get long. A **`where` clause** moves them after the signature. These two mean the same:
+
+```rust
+fn report<T: Display + Clone, U: Debug>(a: &T, b: &U) -> String {
+    format!("{} and {:?}", a.clone(), b)
+}
+
+fn report2<T, U>(a: &T, b: &U) -> String
+where
+    T: Display + Clone,
+    U: Debug,
+{
+    format!("{} and {:?}", a.clone(), b)
+}
+```
+
+`report(&5, &vec![1, 2])` gives `5 and [1, 2]`. Choose the form that reads better.
+
+## The bound you did not write
+
+Every type parameter gets one bound without being asked: `Sized`. The size of `T` must be known at compile time, because the copy for `T` must know how many bytes to move. `str` and `[i32]` have no fixed size: a text can have any length. So this fails:
+
+```rust
+fn describe<T: Debug>(x: &T) { println!("{x:?}"); }
+fn main() { describe("a str"); }
+```
+
+```text
+error[E0277]: the size for values of type `str` cannot be known at compilation time
+ --> main.rs:3:22
+  |
+3 | fn main() { describe("a str"); }
+  |             -------- ^^^^^^^ doesn't have a size known at compile-time
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = help: the trait `Sized` is not implemented for `str`
+note: required by an implicit `Sized` bound in `describe`
+```
+
+Here `T` is `str`, and the function only uses it behind a reference. A reference has a known size even when its target does not. `T: ?Sized` removes the hidden bound: "`T` may or may not have a known size".
+
+```rust
+fn describe<T: Debug + ?Sized>(x: &T) { println!("{x:?}"); }
+```
+
+Now `describe("a str")` prints `"a str"`, and `describe(&[1, 2, 3][..])` prints `[1, 2, 3]`.
+
+## Break it
+
+Choose `Pair<Token>` under [Watch it run](#watch-it-run). The error starts: "the method `show_larger` exists for struct `Pair<Token>`, but its trait bounds were not satisfied". This is not the usual "method not found". It says the method is there, behind bounds, and the note lists them: `Token: PartialOrd` and `Token: std::fmt::Display`.
+
+## Change it
+
+Add `#[derive(PartialEq, PartialOrd)]` to `Token`. The note now says only ``trait bound `Token: std::fmt::Display` was not satisfied``. Each bound you satisfy disappears from the error, so it tells you how much work is left.
+
+## Check
+
+<Ask
+  final
+  ask="fn f<T>(x: &T) is called with a &str. Which bound must T have, or not have?"
+  options={[
+    { text: 'T: Sized, which is already there', why: 'Sized is the problem. Here T is str, which has no size known at compile time.' },
+    { text: 'T: ?Sized, to allow types without a fixed size', right: true, why: 'Every T is Sized unless you write ?Sized. With it, T can be str, because x is only a reference to it.' },
+    { text: 'T: Display, because it is text', why: 'Display is needed to print with {}, not to accept the argument. The error here is about size.' },
+  ]}
+/>

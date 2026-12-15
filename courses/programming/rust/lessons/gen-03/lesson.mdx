@@ -1,0 +1,127 @@
+---
+title: Defining and implementing traits
+question: Two unrelated types should both be able to summarise themselves. How does a function accept either one?
+description: "Define a trait in Rust, implement it for your own types, and write functions that accept any type with that trait."
+map:
+  - idea: A trait
+    points: ["Names methods and their signatures", "A shared ability, no data"]
+  - idea: "`impl Trait for Type`"
+    points: ["Each type writes its own bodies", "Every method must be there"]
+  - idea: Use it
+    points: ["`fn notify(item: &impl Summary)`", "Works for every type with the trait"]
+  - idea: Bring it into scope
+    points: ["`use` the trait to call its methods"]
+sources:
+  - { title: "Defining shared behavior with traits (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-02-traits.html" }
+  - { title: "Traits (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/traits.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A feed shows short summaries. Some entries are posts, some are weather readings:
+
+```rust
+struct Post {
+    author: String,
+    text: String,
+}
+
+struct Reading {
+    place: String,
+    celsius: f64,
+}
+```
+
+`notify` should take either one and print its summary. A generic `T` alone is not enough: in the last lesson, a bare `T` could do nothing at all. You need to tell the compiler that both types can do one thing: summarise.
+
+## Predict
+
+<Ask
+  ask="A trait Summary declares fn summarize(&self) -> String. Where is the code that summarises a Post?"
+  options={[
+    { text: 'In the trait, shared by every type', why: 'The trait only states the signature here. It cannot know that a Post has an author.' },
+    { text: 'In an impl Summary for Post block', right: true, why: 'Each type writes its own body in its own impl block. The trait says what must exist, the impl says how.' },
+    { text: 'The compiler writes it from the fields', why: 'That is what derive does for some standard traits. For your own trait, you write it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a part of the program." result="Prints" />
+
+## The rule
+
+<Rule>
+A **trait** names methods that a type promises to have. `impl Trait for Type` keeps the promise with a body for each method.
+</Rule>
+
+## Using the trait
+
+```rust
+fn notify(item: &impl Summary) {
+    println!("New: {}", item.summarize());
+}
+
+fn main() {
+    let p = Post { author: String::from("ada"), text: String::from("hello") };
+    let r = Reading { place: String::from("Oslo"), celsius: -3.5 };
+    notify(&p);
+    notify(&r);
+}
+```
+
+```text
+New: ada: hello
+New: -3.5 at Oslo
+```
+
+`&impl Summary` means "a reference to some type that implements `Summary`". It is a short way to write a generic function with a bound, and like one, it is monomorphised: one copy for `Post`, one for `Reading`.
+
+A trait's methods can only be called where the trait is in scope. In another module, write `use crate::feed::Summary;` before calling `summarize`. That is why you sometimes `use std::io::Write` before calling `write_all` on a file.
+
+## Break it
+
+Promise the trait, and leave out the method:
+
+```text
+error[E0046]: not all trait items implemented, missing: `summarize`
+ --> main.rs:5:1
+  |
+2 |     fn summarize(&self) -> String;
+  |     ------------------------------ `summarize` from trait
+...
+5 | impl Summary for Post {}
+  | ^^^^^^^^^^^^^^^^^^^^^ missing `summarize` in implementation
+```
+
+Or forget the `impl` completely, and pass a `Post` to `notify`:
+
+```text
+error[E0277]: the trait bound `Post: Summary` is not satisfied
+ --> main.rs:6:20
+  |
+6 | fn main() { notify(&Post { text: String::from("x") }); }
+  |             ------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+  |             |
+  |             required by a bound introduced by this call
+```
+
+"The trait bound `Post: Summary` is not satisfied" means: `notify` asked for a type with `Summary`, and `Post` has no `impl`. This form of error comes up in every Rust program. Read it as "the type on the left lacks the trait on the right".
+
+## Change it
+
+Implement `Summary` for a third type, `struct Alarm { minutes: u32 }`, with the summary `"alarm in 5 min"`. `notify` works with it at once. Nothing in `notify` changes, because it only depends on the trait.
+
+## Check
+
+<Ask
+  final
+  ask="A trait has two methods. A type implements only one of them. What happens?"
+  options={[
+    { text: 'It compiles, and calling the missing one panics', why: 'Rust checks this at compile time. There is no missing method at run time.' },
+    { text: 'It compiles, and the missing one returns a default value', why: 'Only a method with a body in the trait can be left out. The next lesson shows those.' },
+    { text: 'It does not compile: error E0046 names the missing method', right: true, why: 'An impl must give every method that has no body in the trait.' },
+  ]}
+/>

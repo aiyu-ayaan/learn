@@ -1,0 +1,108 @@
+---
+title: Default methods and supertraits
+question: Most types would summarise themselves in the same way. Must each one repeat it?
+description: "Give Rust trait methods a default body, override it per type, and require another trait first with a supertrait."
+map:
+  - idea: A default method
+    points: ["A method with a body in the trait", "Types get it for free"]
+  - idea: Override
+    points: ["Write the method in the `impl`", "Replaces the default for that type"]
+  - idea: Defaults build on required methods
+    points: ["`summarize` calls `author`", "Each type writes only `author`"]
+  - idea: A supertrait
+    points: ["`trait Labelled: Display`", "Implement `Display` first", "Use `Display` inside `Labelled`"]
+sources:
+  - { title: "Default implementations (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-02-traits.html#default-implementations" }
+  - { title: "Using supertraits (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-02-advanced-traits.html#using-supertraits-to-require-one-traits-functionality-within-another-trait" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Ten types implement `Summary`. Eight of them would write the same `summarize`: "read more from" and the author. Only the author differs. Writing the same body eight times is the problem generics were meant to solve.
+
+## Predict
+
+<Ask
+  ask="A trait method has a body. A type implements the trait and does not write that method. What happens?"
+  options={[
+    { text: 'The type gets the body from the trait', right: true, why: 'A method with a body in the trait is a default. Every type that does not write its own uses it.' },
+    { text: 'It does not compile, like in the last lesson', why: 'That error was for a method without a body. A method with a body may be left out.' },
+    { text: 'The method exists, but panics when called', why: 'The body from the trait runs. Nothing is missing.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose the type." result="Prints" />
+
+## The rule
+
+<Rule>
+A trait method with a body is a **default method**. A type gets it unless its `impl` writes its own, which **overrides** it.
+</Rule>
+
+## Small required, large given
+
+The best traits ask for little and give a lot. `Summary` requires only `author`, and builds `summarize` on top of it. The standard library does this on a large scale: `Iterator` requires only `next`, and gives many more, such as `map`, `filter` and `sum`, all built on `next`.
+
+A default method cannot reach the fields of a type, because the trait does not know them. It can only call other methods of the trait.
+
+## Supertraits
+
+Sometimes a trait needs another trait to do its work. `Labelled` puts a value in angle brackets, so it needs to print it with `{}`:
+
+```rust
+trait Labelled: Display {
+    fn label(&self) -> String {
+        format!("<{self}>")
+    }
+}
+
+impl Labelled for Celsius {}
+```
+
+`trait Labelled: Display` makes `Display` a **supertrait**: only a type that implements `Display` may implement `Labelled`. In return, the body of `Labelled` may use `Display`. With a `Display` for `Celsius` that prints `21.5 °C`:
+
+```text
+<21.5 °C>
+```
+
+## Break it
+
+Implement `Labelled` for a type without `Display`:
+
+```rust
+struct Meters(f64);
+impl Labelled for Meters {}
+```
+
+```text
+error[E0277]: `Meters` doesn't implement `std::fmt::Display`
+ --> main.rs:6:19
+  |
+6 | impl Labelled for Meters {}
+  |                   ^^^^^^ unsatisfied trait bound
+  |
+note: required by a bound in `Labelled`
+ --> main.rs:2:17
+```
+
+The note points at the line with `trait Labelled: Display`. You saw the same shape in the error lessons: `Error` has `Debug` and `Display` as supertraits.
+
+## Change it
+
+Remove `fn summarize` from the `impl` for `Tweet`. Now `t.summarize()` prints `(read more from @grace...)`: the default, with the `author` of `Tweet`. The default calls the method of the type it runs for.
+
+## Check
+
+<Ask
+  final
+  ask="trait Shape: Debug { fn area(&self) -> f64; } Which statement is true?"
+  options={[
+    { text: 'Every Shape gets a Debug implementation from the trait', why: 'A supertrait is a requirement, not a gift. Each type must implement Debug itself, for example with derive.' },
+    { text: 'A type must implement Debug before it may implement Shape', right: true, why: 'Debug is a supertrait of Shape, so Shape can only be implemented for types that are Debug.' },
+    { text: 'area gets a default body that uses Debug', why: 'area has no body here, so every type must write it.' },
+  ]}
+/>

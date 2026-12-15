@@ -1,0 +1,116 @@
+---
+title: Monomorphisation
+question: A generic function runs with three types. How many functions are in the program?
+description: "How Rust compiles generics: monomorphisation makes one copy of a generic function per type, so calls cost nothing extra."
+map:
+  - idea: One source, many copies
+    points: ["One copy for each concrete type", "`show::<i32>`, `show::<f64>`"]
+  - idea: Made at compile time
+    points: ["Only for types that are used", "Each copy is ordinary machine code"]
+  - idea: The gain
+    points: ["As fast as code written by hand", "The compiler can optimise each copy"]
+  - idea: The cost
+    points: ["A larger program", "Longer compile times"]
+sources:
+  - { title: "Performance of code using generics (The Rust book)", url: "https://doc.rust-lang.org/book/ch10-01-syntax.html#performance-of-code-using-generics" }
+  - { title: "Monomorphization (rustc dev guide)", url: "https://rustc-dev-guide.rust-lang.org/backend/monomorph.html" }
+---
+import Copies from './Copies.svelte';
+
+## Problem
+
+A processor has no idea what `T` is. Its instructions work on concrete sizes: add these 4 bytes, copy those 8. An `i32` takes 4 bytes, an `f64` 8, a `&str` 16. Code that prints an `i32` is different machine code from code that prints a `&str`.
+
+So how does one generic function run with all three?
+
+## Predict
+
+```rust
+use std::fmt::Display;
+
+fn show<T: Display>(value: T) {
+    println!("[{value}]");
+}
+
+fn main() {
+    show(7);
+    show(2.5);
+    show("hi");
+    show(8);
+}
+```
+
+<Ask
+  ask="How many copies of show are in the compiled program?"
+  options={[
+    { text: 'One, which works for every type', why: 'One machine-code function cannot handle a 4-byte i32 and a 16-byte &str in the same way. That would need extra checks at run time.' },
+    { text: 'Four, one for each call', why: 'show(7) and show(8) use the same type, so they share one copy.' },
+    { text: 'Three, one for each type', right: true, why: 'The compiler makes show::<i32>, show::<f64> and show::<&str>. Both calls with an i32 use the same copy.' },
+  ]}
+/>
+
+## Watch it run
+
+<Copies client:visible />
+
+These names come from the real program. `nm` lists the functions in a compiled file:
+
+```text
+$ nm -C main | grep "main::show"
+0000000000015fc0 t main::show::<f64>
+0000000000016020 t main::show::<i32>
+0000000000015f50 t main::show::<&str>
+```
+
+## The rule
+
+<Rule>
+The compiler makes one copy of a generic function for each concrete type it is used with. This is called **monomorphisation**.
+</Rule>
+
+## Why Rust does it this way
+
+Each copy is ordinary code for one type. `show::<i32>` knows that `value` is 4 bytes and how to print it. Nothing is looked up while the program runs, and the optimiser can treat each copy on its own. The Rust book says code with generics runs no slower than if you had written each concrete version by hand.
+
+The cost comes at build time and in size. More copies mean more machine code to compile and to store. With all four calls, the debug build above was 4,520,200 bytes. With only `show(7)` and `show(8)`, it was 4,493,480 bytes: 26,720 bytes less. Part of that is the copies of `show`, and part is the printing code for `f64` and `&str` that the program no longer needs.
+
+Lesson 10 of this section shows the other way: one copy that works through a pointer, chosen while the program runs.
+
+## Break it
+
+A generic function that is never called gets no copy at all. Its body is still type-checked, though. Write `value + 1` in `show`:
+
+```rust
+fn show<T: Display>(value: T) {
+    println!("[{}]", value + 1);
+}
+```
+
+This fails even if `main` calls nothing:
+
+```text
+error[E0369]: cannot add `{integer}` to `T`
+ --> main.rs:3:28
+  |
+3 |     println!("[{}]", value + 1);
+  |                      ----- ^ - {integer}
+  |                      |
+```
+
+The compiler checks the body once, for every possible `T`, before it makes any copy.
+
+## Change it
+
+Turn the calls on and off under [Watch it run](#watch-it-run). Turn off `show(7)` and keep `show(8)`: the `i32` copy stays. Turn off both: it goes. The number of copies follows the number of types, not the number of calls.
+
+## Check
+
+<Ask
+  final
+  ask="A program calls a generic function with u8, u8, String and u8. How many copies are made?"
+  options={[
+    { text: 'Two: one for u8 and one for String', right: true, why: 'There are two concrete types. The three u8 calls share one copy.' },
+    { text: 'Four', why: 'Copies are made per type, not per call.' },
+    { text: 'One, because they are all in the same program', why: 'Each type needs its own machine code, so each gets its own copy.' },
+  ]}
+/>

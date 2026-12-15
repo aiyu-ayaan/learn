@@ -1,0 +1,157 @@
+---
+title: "Project: shape renderer"
+question: Draw a scene of different shapes in the terminal. Where do generics fit, and where trait objects?
+description: "A Rust project that draws shapes as text, using a trait, a Vec of Box<dyn Shape> and a generic function side by side."
+map:
+  - idea: One trait
+    points: ["`name`, `area`, `draw`", "Each shape writes its own"]
+  - idea: A mixed scene
+    points: ["`Vec<Box<dyn Shape>>`", "`render(&dyn Shape)`"]
+  - idea: One kind at a time
+    points: ["`fn largest<S: Shape>(&[S])`", "Static dispatch"]
+  - idea: Choose by the data
+    points: ["Mixed list: `dyn`", "One type: generics"]
+sources:
+  - { title: "Using trait objects that allow for values of different types (The Rust book)", url: "https://doc.rust-lang.org/book/ch18-02-trait-objects.html" }
+  - { title: "Iterator::max_by (std)", url: "https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.max_by" }
+---
+
+## Problem
+
+Write a program that draws a scene of shapes as text, with the name and area of each, and then the total area. For a rectangle of 4 by 2 and a triangle of height 3, it prints:
+
+```text
+rect 4x2 (area 8)
+  ####
+  ####
+triangle 3 (area 4.5)
+  *
+  **
+  ***
+total area 12.5
+```
+
+Then add a function that finds the largest of several rectangles. You will use both kinds of dispatch from this section, each where it fits.
+
+## Step 1: the trait
+
+Every shape can name itself, give its area, and draw itself as lines of text:
+
+```rust
+trait Shape {
+    fn name(&self) -> String;
+    fn area(&self) -> f64;
+    fn draw(&self) -> Vec<String>;
+}
+```
+
+The trait takes `&self` everywhere and has no generic methods, so it is dyn compatible. Keep it that way: the scene needs `dyn Shape`.
+
+## Step 2: two shapes
+
+```rust
+struct Rect { w: usize, h: usize }
+struct Triangle { h: usize }
+
+impl Shape for Rect {
+    fn name(&self) -> String { format!("rect {}x{}", self.w, self.h) }
+    fn area(&self) -> f64 { (self.w * self.h) as f64 }
+    fn draw(&self) -> Vec<String> {
+        (0..self.h).map(|_| "#".repeat(self.w)).collect()
+    }
+}
+
+impl Shape for Triangle {
+    fn name(&self) -> String { format!("triangle {}", self.h) }
+    fn area(&self) -> f64 { (self.h * self.h) as f64 / 2.0 }
+    fn draw(&self) -> Vec<String> {
+        (1..=self.h).map(|n| "*".repeat(n)).collect()
+    }
+}
+```
+
+The triangle of height 3 is drawn with 1, 2 and 3 stars. Its area is computed as h × h / 2, which is 4.5, though it is drawn with 6 stars: the drawing is only a picture.
+
+## Step 3: the scene, with trait objects
+
+A scene holds different shapes, so it needs dynamic dispatch:
+
+```rust
+fn render(shape: &dyn Shape) {
+    println!("{} (area {})", shape.name(), shape.area());
+    for line in shape.draw() {
+        println!("  {line}");
+    }
+}
+
+fn main() {
+    let scene: Vec<Box<dyn Shape>> = vec![
+        Box::new(Rect { w: 4, h: 2 }),
+        Box::new(Triangle { h: 3 }),
+    ];
+    for shape in &scene {
+        render(shape.as_ref());
+    }
+    let total: f64 = scene.iter().map(|s| s.area()).sum();
+    println!("total area {total}");
+}
+```
+
+`shape.as_ref()` turns the `&Box<dyn Shape>` into a `&dyn Shape`. `render` is compiled once and works for every shape, today's and future ones.
+
+## Step 4: the largest, with generics
+
+For a list of one kind of shape, a generic function fits:
+
+```rust
+fn largest<S: Shape>(shapes: &[S]) -> Option<&S> {
+    shapes.iter().max_by(|a, b| a.area().total_cmp(&b.area()))
+}
+```
+
+The areas are `f64`, which has no `Ord`, so `max_by` with `total_cmp` compares them. The result is an `Option`, because the slice may be empty. Then in `main`:
+
+```rust
+let rects = [Rect { w: 1, h: 5 }, Rect { w: 3, h: 3 }];
+if let Some(r) = largest(&rects) {
+    println!("largest: {}", r.name());
+}
+```
+
+```text
+largest: rect 3x3
+```
+
+The rectangle of 3 by 3 has area 9, the other 5.
+
+## Step 5: see the limit
+
+Put a triangle into `rects`:
+
+```text
+error[E0308]: mismatched types
+  --> main.rs:48:39
+   |
+48 |     let rects = [Rect { w: 1, h: 5 }, Triangle { h: 3 }];
+   |                                       ^^^^^^^^^^^^^^^^^ expected `Rect`, found `Triangle`
+```
+
+An array, like a `Vec`, holds one type, and `S` is one type. For a mixed list, use the scene: it can call `largest` too, if you add `impl Shape for Box<dyn Shape>` as in lesson 10.
+
+## Go further
+
+- Add a `Square` that holds a `Rect` and passes the calls on. That is composition, from lesson 18.
+- Give `Shape` a default method `fn describe(&self) -> String` that uses `name` and `area`.
+- Sort the scene by area before drawing it.
+
+## Check
+
+<Ask
+  final
+  ask="Why does render take &dyn Shape and not a generic S: Shape?"
+  options={[
+    { text: 'Because generic functions cannot print', why: 'A generic function with S: Shape can call name and draw just the same.' },
+    { text: 'Because the elements of the scene are Box<dyn Shape>, whose real types differ', right: true, why: 'A generic render would need one concrete type per call. The scene only knows each element as a dyn Shape, so render works through the vtable.' },
+    { text: 'Because &dyn Shape is faster', why: 'Dynamic dispatch reads the method from a vtable first. It is chosen here for flexibility, not speed.' },
+  ]}
+/>

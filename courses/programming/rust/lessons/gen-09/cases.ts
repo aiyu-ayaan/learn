@@ -1,0 +1,9 @@
+// Results from real runs with rustc 1.100.1. Errors are cut to their first lines.
+import type { Case } from '../../../Cases.svelte';
+
+export const cases: Case[] = [
+  { name: 'Returns Self', code: 'trait Copyable {\n    fn duplicate(&self) -> Self;\n}\n\nlet v: Vec<Box<dyn Copyable>> = Vec::new();', mark: ['-> Self'], title: 'Not dyn compatible', result: 'error[E0038]: the trait `Copyable` is not dyn compatible\n...because method `duplicate` references the `Self` type\nin its return type', say: 'Self is the real type behind the dyn. A caller would get a value of a type, and a size, that it cannot know.' },
+  { name: 'Generic method', code: 'trait Logger {\n    fn log<T: Display>(&self, value: T);\n}\n\nlet v: Vec<Box<dyn Logger>> = Vec::new();', mark: ['log<T: Display>'], title: 'Not dyn compatible', result: 'error[E0038]: the trait `Logger` is not dyn compatible\n...because method `log` has generic type parameters', say: 'log has one copy for each T. A vtable has one slot per method, and cannot hold endless copies.' },
+  { name: 'where Self: Sized', code: 'trait Copyable {\n    fn name(&self) -> String;\n    fn duplicate(&self) -> Self where Self: Sized;\n}\n\nlet v: Vec<Box<dyn Copyable>> = vec![Box::new(Sheep)];\nprintln!("{}", v[0].name());', mark: ['where Self: Sized'], title: 'Dyn compatible', result: 'sheep', say: 'where Self: Sized takes duplicate out of the vtable. On a dyn Copyable you can call name, but not duplicate.' },
+  { name: 'Upcasting', code: 'trait Shape { fn area(&self) -> f64; }\ntrait Solid: Shape { fn volume(&self) -> f64; }\n\nlet s: Box<dyn Solid> = Box::new(Cube(2.0));\nprintln!("{} {}", s.volume(), s.area());\nlet flat: Box<dyn Shape> = s;\nprintln!("{}", flat.area());', mark: ['let flat: Box<dyn Shape> = s;'], title: 'dyn Solid becomes dyn Shape', result: '8 24\n24', say: 'Shape is a supertrait of Solid, so every Solid is a Shape. Rust swaps the vtable pointer for the Shape one.' },
+];
