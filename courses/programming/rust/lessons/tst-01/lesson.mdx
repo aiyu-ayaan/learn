@@ -1,0 +1,242 @@
+---
+title: "Unit tests"
+question: "What makes a Rust test pass, and what makes it fail?"
+description: "Rust unit tests: assert and assert_eq, should_panic with expected, and tests that return a Result."
+map:
+  - idea: Pass and fail
+    points: ["Returns normally: passes", "Panics: fails"]
+  - idea: Assertions
+    points: ["`assert!`, `assert_eq!`", "`left`, `right` and a custom message"]
+  - idea: Expect a panic
+    points: ["`#[should_panic(expected = ...)]`", "`expected` is a substring"]
+  - idea: Return a `Result`
+    points: ["`?` in a test", "`Err` fails, with no line number"]
+sources:
+  - { title: "How to write tests (The Rust book)", url: "https://doc.rust-lang.org/book/ch11-01-writing-tests.html" }
+  - { title: "Macro std::assert_eq", url: "https://doc.rust-lang.org/std/macro.assert_eq.html" }
+  - { title: "Tests (The rustc book)", url: "https://doc.rust-lang.org/rustc/tests/index.html" }
+---
+
+## Problem
+
+In the text tools project you wrote `#[test]` above a function and ran `cargo test`. You used `assert_eq!` and never asked what "fail" means. Now the library grows:
+
+```rust
+pub fn half(n: i32) -> i32 {
+    n / 2
+}
+
+pub fn div(a: i32, b: i32) -> i32 {
+    a / b
+}
+
+pub fn parse_port(text: &str) -> Result<u16, std::num::ParseIntError> {
+    text.parse()
+}
+```
+
+You want to check that `half` is right, that `div(1, 0)` panics, and that `parse_port` fails on `"80x"`, without an `unwrap` in every line. The tests go in a module that only exists while testing:
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // tests here
+}
+```
+
+`#[cfg(test)]` means "compile this only for `cargo test`". `use super::*;` brings the functions of the file above into the module.
+
+## Predict
+
+Two tests will fail. This is the second one:
+
+```rust
+#[test]
+fn port_bad() -> Result<(), std::num::ParseIntError> {
+    assert_eq!(parse_port("80x")?, 80);
+    Ok(())
+}
+```
+
+<Ask
+  ask="parse_port on 80x returns an Err. What does the failure report of port_bad show?"
+  options={[
+    { text: 'left, right, and the line of assert_eq!', why: 'This would mean that the failed ? counts as a failed assertion. It does not. The ? returns early, so assert_eq! never runs.' },
+    { text: 'Only the error value, with no line number', right: true, why: 'The ? returns the Err from the test function, and the test program reports the returned error. No assertion ran, so there is no left, no right and no line.' },
+    { text: 'Nothing: the test passes, because no panic happened', why: 'A panic is one way to fail. A test that returns a Result also fails when it returns an Err.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A **test** passes when its function returns normally, and fails when it panics. An **assertion** is a macro that panics when its claim is false. A test that returns a `Result` also fails when it returns an `Err`.
+</Rule>
+
+## Five failures
+
+Here is the module, with eight tests, as `cargo test` ran it. Tests run on several threads, so the order of the `test ...` lines can change from run to run.
+
+```rust
+#[test]
+fn halves() {
+    assert_eq!(half(10), 5);
+}
+
+#[test]
+fn halves_odd() {
+    assert_eq!(half(7), 4, "7 should round up");
+}
+
+#[test]
+fn bigger_than_one() {
+    assert!(half(3) > 1);
+}
+
+#[test]
+#[should_panic(expected = "divide by zero")]
+fn divides_by_zero() {
+    div(1, 0);
+}
+
+#[test]
+#[should_panic]
+fn no_panic_here() {
+    half(2);
+}
+
+#[test]
+#[should_panic(expected = "overflow")]
+fn wrong_message() {
+    panic!("something else");
+}
+
+#[test]
+fn port_ok() -> Result<(), std::num::ParseIntError> {
+    assert_eq!(parse_port("8080")?, 8080);
+    Ok(())
+}
+
+// port_bad is the test from Predict
+```
+
+```text
+running 8 tests
+test tests::bigger_than_one ... FAILED
+test tests::divides_by_zero - should panic ... ok
+test tests::halves ... ok
+test tests::halves_odd ... FAILED
+test tests::no_panic_here - should panic ... FAILED
+test tests::port_bad ... FAILED
+test tests::port_ok ... ok
+test tests::wrong_message - should panic ... FAILED
+
+failures:
+
+---- tests::bigger_than_one stdout ----
+
+thread 'tests::bigger_than_one' (267889) panicked at src/lib.rs:29:9:
+assertion failed: half(3) > 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::halves_odd stdout ----
+
+thread 'tests::halves_odd' (267892) panicked at src/lib.rs:24:9:
+assertion `left == right` failed: 7 should round up
+  left: 3
+ right: 4
+
+---- tests::no_panic_here stdout ----
+note: test did not panic as expected at src/lib.rs:40:8
+---- tests::port_bad stdout ----
+Error: ParseIntError { kind: InvalidDigit }
+
+---- tests::wrong_message stdout ----
+
+thread 'tests::wrong_message' (267896) panicked at src/lib.rs:47:9:
+something else
+note: panic did not contain expected string
+      panic message: "something else"
+ expected substring: "overflow"
+
+test result: FAILED. 3 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+Read them one by one:
+
+- `assert!` shows the text of the expression. `half(3)` is 1, not more than 1.
+- `assert_eq!` shows `left` and `right`: the first and the second value, in the order you wrote them. The last argument is your own message, which comes after `failed:`.
+- `#[should_panic]` turns the test around: it passes when the function panics. `divides_by_zero` does, so it is `ok`. `no_panic_here` does not panic, so it fails.
+- `expected = "..."` is a part of the message that the panic must contain. `wrong_message` panics, but with the wrong words.
+- `port_bad` shows only `Error: ParseIntError { kind: InvalidDigit }`. A `?` is short, and you pay for it with the line number. When a test needs the line, use `assert!(parse_port("80x").is_err())` and the like.
+
+The number in brackets after `thread` is an id. It changes from run to run.
+
+Why `div(1, 0)`, and not `1 / 0` in the test? The compiler knows that `let z = 0; 1 / z` panics, and refuses it before any test runs:
+
+```text
+error: this operation will panic at runtime
+  --> src/lib.rs:36:9
+   |
+36 |         1 / z;
+   |         ^^^^^ attempt to divide `1_i32` by zero
+   |
+   = note: `#[deny(unconditional_panic)]` on by default
+```
+
+A call through a function argument is how you hide the zero from it.
+
+## Break it
+
+A test cannot expect both a panic and an `Err`. Put `#[should_panic]` on a test that returns a `Result`:
+
+```rust
+#[test]
+#[should_panic]
+fn port_bad() -> Result<(), std::num::ParseIntError> {
+    parse_port("80x")?;
+    Ok(())
+}
+```
+
+```text
+error: functions using `#[should_panic]` must return `()`
+  --> src/lib.rs:40:5
+   |
+40 | /     fn port_bad() -> Result<(), std::num::ParseIntError> {
+41 | |         parse_port("80x")?;
+42 | |         Ok(())
+43 | |     }
+   | |_____^
+```
+
+The test program does not even compile. Read it as: one test, one way of failing. To check that something returns an `Err`, call it without `?`, and assert on the value.
+
+## Change it
+
+In `divides_by_zero`, change `expected = "divide by zero"` to `expected = "overflow"`, and run `cargo test divides`. The test now fails, and the report shows the panic message that really happened:
+
+```text
+thread 'tests::divides_by_zero' (268254) panicked at src/lib.rs:6:5:
+attempt to divide by zero
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+note: panic did not contain expected string
+      panic message: "attempt to divide by zero"
+ expected substring: "overflow"
+```
+
+`expected` is a substring: `"divide by zero"` was enough to match `"attempt to divide by zero"`.
+
+## Check
+
+<Ask
+  final
+  ask="A test has #[should_panic] with no expected. The function panics, but with an index out of bounds, not with the divide by zero you had in mind. What does the test report?"
+  options={[
+    { text: 'ok: any panic is enough', right: true, why: 'Without expected, the test only asks whether a panic happened. A different bug can hide behind it, which is why expected is worth writing.' },
+    { text: 'FAILED: the message must match the name of the test', why: 'Nothing compares the message with the name of the test. Only the expected substring is compared, and here there is none.' },
+    { text: 'FAILED: a panic that was not planned stops the test program', why: 'The test program catches the panic of each test and records it as the result of that test. With should_panic, that result is a pass.' },
+  ]}
+/>

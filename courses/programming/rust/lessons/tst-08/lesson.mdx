@@ -1,0 +1,87 @@
+---
+title: Finding undefined behaviour
+question: "The program has a bug, and it prints a number without any error. How do you find the bug?"
+description: "Rust undefined behaviour that does not crash: find it with Miri and AddressSanitizer, both nightly only."
+map:
+  - idea: "Undefined behaviour is quiet"
+    points: ["No crash, a wrong value", "A different value in each run"]
+  - idea: "Miri"
+    points: ["Nightly only", "Interprets the program, names the line that allocated, freed and read", "Reports leaks"]
+  - idea: "Sanitizers"
+    points: ["`-Zsanitizer=address`, nightly only", "Checks compiled code, less detail"]
+  - idea: "Limits"
+    points: ["Only code that runs", "Very slow"]
+sources:
+  - { title: "Miri (README)", url: "https://github.com/rust-lang/miri" }
+  - { title: "Sanitizers (The Unstable Book)", url: "https://doc.rust-lang.org/unstable-book/compiler-flags/sanitizer.html" }
+  - { title: "Behavior considered undefined (The Rust Reference)", url: "https://doc.rust-lang.org/reference/behavior-considered-undefined.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Safe Rust cannot read freed memory: the borrow checker refuses. Inside an `unsafe` block, Rust trusts you instead. Section 17 explains `unsafe`. Here you need only this: in the block, you promise that the pointer is valid, and the compiler does not check the promise.
+
+```rust
+fn main() {
+    let v = vec![10, 20, 30];
+    let p = v.as_ptr();
+    drop(v);
+    let x = unsafe { *p };
+    println!("{x}");
+}
+```
+
+`p` points at the first item. `drop(v)` frees the memory, so `p` is now a **dangling pointer**: it points at memory that is no longer yours. The program compiles. Reading through `p` is **undefined behaviour** (UB): the Rust Reference lists "accessing a place that is dangling" as UB, and says that the program may then do anything.
+
+## Predict
+
+<Ask
+  ask="You run this program three times with cargo run, a debug build. What do you see?"
+  options={[
+    { text: 'A panic on line 5, like an index out of bounds', why: 'The index check belongs to safe indexing, v[3]. A read through a raw pointer in unsafe has no check.' },
+    { text: 'A different number in each run', right: true, why: 'The memory was given back, and it holds whatever is there now. In the runs below the three numbers were all different. This output is not reliable, and nothing in it is a rule.' },
+    { text: '10 each time, because the old value is still in memory', why: 'Freeing does not promise to keep or to erase the bytes. The allocator may reuse them at once, and 10 was not what any of my runs printed.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case. The first two cases are not fixed outputs: they only show that undefined behaviour proves nothing.
+
+<Cases client:visible cases={cases} label="Choose a way to run the same program." result="Result" />
+
+## The rule
+
+<Rule>
+Undefined behaviour often does not crash: it prints a wrong value, and tests pass by luck. **Miri** interprets the program and checks every memory access, and a **sanitizer** adds checks to the compiled program. Both are nightly only, and both report only what the run actually did.
+</Rule>
+
+## What each tool does
+
+**Miri** is an interpreter for Rust, made by the Rust project. It runs your program or your tests, and reports UB, with the line of the bad read and the lines that allocated and freed the memory. The Miri README lists use-after-free, out-of-bounds accesses, and uninitialized data. It also reports a **leak**: memory that is still allocated at the end of the run. The `Rc` cycle from ptr-07 is safe code, and Miri still reports it.
+
+A **sanitizer** is a check that the compiler builds into the program. `-Zsanitizer=address` gives AddressSanitizer. It is fast, because the program runs as machine code. In my run it found the same bug, but its frames were raw addresses and the report had no line numbers. The Unstable Book says you might also need `-Zbuild-std`, and my run worked without it.
+
+Both limits matter. The Miri README says Miri tests one of many possible executions of your program, and misses bugs that happen only in a different execution. A bug that your tests never run stays invisible. And Miri is slow: a loop of 1,000,000 steps took 0.020 seconds as a debug build here, and 54.8 seconds under Miri. This is one run on one machine. So run Miri on small tests, with `cargo +nightly miri test`.
+
+## Break it
+
+On stable, both tools refuse. The case "Stable refuses" shows the messages. Read them as: the tool is not missing from your program, it is missing from your toolchain. The Miri README installs it for nightly with `rustup +nightly component add miri`, and then you write `+nightly` after `cargo`. The sanitizer message says it plainly: the `Z` option is only accepted on the nightly compiler.
+
+## Change it
+
+Move `drop(v);` below the `println!`. The pointer is valid when it is read, so there is no bug. Under `cargo +nightly miri run`, the program printed `10` and ended with no error. The tool does not complain about `unsafe`. It complains about a read that breaks the promise.
+
+## Check
+
+<Ask
+  final
+  ask="All tests pass under cargo test. Under cargo +nightly miri test one test fails with Undefined Behavior. Which result do you trust?"
+  options={[
+    { text: 'Miri: the test passed by luck', right: true, why: 'Miri names the line of the read and the line that freed the memory. A passing test does not show that UB is absent.' },
+    { text: 'cargo test, because it uses the real compiler', why: 'A compiled program with UB may do anything, and passing is one of the things it may do. In this lesson it printed a number and said nothing.' },
+    { text: 'Neither, because Miri is nightly only, so its reports are guesses', why: 'Nightly only means the tool is not stable yet. It does not make a report a guess. The report points at an exact line, and you can check it.' },
+  ]}
+/>

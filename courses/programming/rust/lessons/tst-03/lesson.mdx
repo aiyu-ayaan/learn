@@ -1,0 +1,189 @@
+---
+title: "Test organisation"
+question: "Where does a test go, and what can it see from there?"
+description: "Rust unit tests, integration tests in tests/, shared helpers, doc tests and dev-dependencies."
+map:
+  - idea: Unit tests
+    points: ["In `src`, in `#[cfg(test)] mod tests`", "See private items"]
+  - idea: Integration tests
+    points: ["Files in `tests/`", "One crate per file, `pub` only"]
+  - idea: Shared helpers
+    points: ["`tests/common/mod.rs`", "Not a test file"]
+  - idea: Doc tests
+    points: ["Examples in `///`", "`pub` only, as in the lesson on documentation"]
+  - idea: "`[dev-dependencies]`"
+    points: ["For tests, examples and benchmarks", "Not linked by `cargo build`"]
+sources:
+  - { title: "Test organization (The Rust book)", url: "https://doc.rust-lang.org/book/ch11-03-test-organization.html" }
+  - { title: "Cargo targets (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/cargo-targets.html" }
+  - { title: "Development dependencies (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#development-dependencies" }
+---
+import Where from './Where.svelte';
+
+## Problem
+
+A library has one public function, and a private one behind it:
+
+```rust
+/// Adds two to a number.
+pub fn add_two(a: i32) -> i32 {
+    internal(a, 2)
+}
+
+fn internal(a: i32, b: i32) -> i32 {
+    a + b
+}
+```
+
+You want two kinds of test. One checks the public promise: it should survive when you rewrite `internal`. The other checks `internal` itself. Where does each one go?
+
+## Predict
+
+A file `tests/private.rs`, next to `src/`, calls the private function:
+
+```rust
+#[test]
+fn sees_private() {
+    assert_eq!(t3::internal(1, 1), 2);
+}
+```
+
+<Ask
+  ask="t3 is the name of the package. Does this integration test compile?"
+  options={[
+    { text: 'No: internal is private, and tests/ is another crate', right: true, why: 'Each file in tests/ is compiled as its own crate, which uses your library as a user would. Privacy applies to it, like to everybody outside.' },
+    { text: 'Yes: a test may call anything in its own package', why: 'Tests are not special for the compiler. The tests module inside src/ can see private items because it is inside the crate, not because it is a test.' },
+    { text: 'Yes, if internal gets #[cfg(test)]', why: 'cfg(test) only decides when an item is compiled. It does not change who may see it.' },
+  ]}
+/>
+
+## Watch it run
+
+<Where client:visible />
+
+## The rule
+
+<Rule>
+A **unit test** lives in `src/`, in the crate it tests, and sees private items. An **integration test** is a file in `tests/`: its own crate, which sees only `pub` items, like a user. A **dev-dependency** is a crate that only tests, examples and benchmarks may use.
+</Rule>
+
+## Three kinds, three blocks
+
+The library has a unit test of `internal`, a doc test (as in the lesson on documentation) on `add_two`, and `tests/adding.rs`, which calls the function through the public door:
+
+```rust
+mod common;
+
+#[test]
+fn it_adds_two() {
+    assert_eq!(t3::add_two(common::setup()), 42);
+}
+```
+
+`common::setup()` returns 40. It comes from `tests/common/mod.rs`. `cargo test` prints one block for each kind:
+
+```text
+     Running unittests src/lib.rs (target/...)
+
+running 1 test
+test tests::internal_adds ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/adding.rs (target/...)
+
+running 1 test
+test it_adds_two ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests t3
+
+running 1 test
+test src/lib.rs - add_two (line 3) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+all doctests ran in 0.12s; merged doctests compilation took 0.11s
+```
+
+Each file in `tests/` gets its own `Running` block. The doc-test times change from run to run. To run one kind, name it: `cargo test --lib`, `cargo test --test adding` and `cargo test --doc` print one block each.
+
+Now the answer to the question in Predict. With `tests/private.rs` added, the build stops:
+
+```text
+error[E0603]: function `internal` is private
+  --> tests/private.rs:3:20
+   |
+ 3 |     assert_eq!(t3::internal(1, 1), 2);
+   |                    ^^^^^^^^ private function
+   |
+note: the function `internal` is defined here
+  --> src/lib.rs:10:1
+   |
+10 | fn internal(a: i32, b: i32) -> i32 {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+So `internal` is tested by the unit test, inside `src/`. `add_two` is tested from `tests/`, and from outside you cannot lean on `internal`, so you may rewrite it.
+
+## Shared helpers
+
+Every file in `tests/` is a test crate, so a helper in `tests/common.rs` is one too. Move `tests/common/mod.rs` to `tests/common.rs`, and run `cargo test`. A fourth block appears:
+
+```text
+     Running tests/common.rs (target/...)
+running 0 tests
+```
+
+A file called `mod.rs` inside a folder is not found as a test crate. You still use it with `mod common;` from each test file. That is why the book puts shared helpers in `tests/common/mod.rs`.
+
+## Break it
+
+A `[dev-dependencies]` crate is there for tests. Run `cargo add --dev proptest`, and `Cargo.toml` gets a new section:
+
+```text
+[dev-dependencies]
+proptest = "1.12.0"
+```
+
+Now use the crate in the normal code, in a new file `src/extra.rs` with the line `use proptest::prelude::*;`, and `pub mod extra;` in `lib.rs`. `cargo test --lib` passes: tests are compiled with dev-dependencies. `cargo build` does not:
+
+```text
+error[E0433]: cannot find module or crate `proptest` in this scope
+ --> src/extra.rs:1:5
+  |
+1 | use proptest::prelude::*;
+  |     ^^^^^^^^ use of unresolved module or unlinked crate `proptest`
+  |
+  = help: if you wanted to use a crate named `proptest`, use `cargo add proptest` to add it to your `Cargo.toml`
+```
+
+The help line suggests `cargo add proptest`, which would make it a normal dependency. Do that only when the library itself needs the crate: then every user downloads it. If only a test needs it, move the code into a test. A green `cargo test` does not prove that the library builds.
+
+## Change it
+
+Make a package that is only a program: `cargo new tbin`, with `add_two` in `src/main.rs`. Call it from `tests/adding.rs` with `tbin::add_two(2)`. The error is the same E0433:
+
+```text
+error[E0433]: cannot find module or crate `tbin` in this scope
+ --> tests/adding.rs:3:16
+  |
+3 |     assert_eq!(tbin::add_two(2), 4);
+  |                ^^^^ use of unresolved module or unlinked crate `tbin`
+```
+
+A program has nothing for another crate to link to. Move `add_two` into a new `src/lib.rs`, and let `main` call `tbin::add_two(2)`. Now `cargo test` runs `it_adds_two` and it passes, and `cargo run` prints `4`. This is why the book keeps `src/main.rs` small.
+
+## Check
+
+<Ask
+  final
+  ask="A helper fn sample_user() is needed by four files in tests/. Where do you put it?"
+  options={[
+    { text: 'tests/common.rs', why: 'Cargo runs every file in tests/ as a test crate, so this one shows up as an extra block with running 0 tests.' },
+    { text: 'tests/common/mod.rs', right: true, why: 'A mod.rs in a folder is not a test crate. Each test file brings it in with mod common;.' },
+    { text: 'src/lib.rs, as a pub function', why: 'Then the helper ships with the library, and every user gets test code.' },
+    { text: 'In [dev-dependencies]', why: 'That section lists crates from outside. A helper is a file of your own package.' },
+  ]}
+/>

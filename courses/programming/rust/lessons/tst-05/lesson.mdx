@@ -1,0 +1,125 @@
+---
+title: Benchmarks
+question: "You timed a function a million times and got 89 nanoseconds. Why can you not believe it?"
+description: "Rust benchmarks: black_box, release builds, Criterion samples, and why a fast number may measure nothing."
+map:
+  - idea: "Optimised away"
+    points: ["An unused result: the work is removed", "A constant input: the work shrinks"]
+  - idea: "`black_box`"
+    points: ["Hides the input, uses the result", "Best-effort, in `std::hint`"]
+  - idea: "Release builds"
+    points: ["Debug: about 12 s in this run", "Debug removes nothing, so measure release"]
+  - idea: "Criterion"
+    points: ["Many samples, a range of three numbers", "Works on stable"]
+  - idea: "`#[bench]`"
+    points: ["Nightly only", "Can print a number that measures nothing"]
+sources:
+  - { title: "Function std::hint::black_box", url: "https://doc.rust-lang.org/std/hint/fn.black_box.html" }
+  - { title: "Getting started (Criterion.rs book)", url: "https://bheisler.github.io/criterion.rs/book/getting_started.html" }
+  - { title: "Command-line output (Criterion.rs book)", url: "https://bheisler.github.io/criterion.rs/book/user_guide/command_line_output.html" }
+  - { title: "Library feature test (The Unstable Book)", url: "https://doc.rust-lang.org/unstable-book/library-features/test.html" }
+  - { title: "Benchmarking (The Rust Performance Book)", url: "https://nnethercote.github.io/perf-book/benchmarking.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A **benchmark** is a program that measures how long some code takes. You want to know how long `work(1000)` takes, so you call it a million times between two readings of the clock:
+
+```rust
+fn work(n: u64) -> u64 {
+    let mut s = 0;
+    for i in 0..n {
+        s += i * i % 7;
+    }
+    s
+}
+
+fn main() {
+    let t = std::time::Instant::now();
+    for _ in 0..1_000_000 {
+        work(1000);
+    }
+    println!("{:?}", t.elapsed());
+}
+```
+
+All numbers in this lesson are from one run on one machine. Yours will differ. The gaps between them are the lesson.
+
+## Predict
+
+<Ask
+  ask="You build this program with rustc -O, an optimised build as in mod-10. It does a million calls of a 1000-step loop. About how long does the clock say?"
+  options={[
+    { text: 'About 1 second, since each call does 1000 steps', why: 'This assumes the compiler runs what you wrote. It may run less. The result of work is never used, so the compiler is free to skip it.' },
+    { text: 'About 90 nanoseconds: far too fast to be true', right: true, why: 'The result is unused and the input is a constant, so the compiler removed the work. In the run below, 89ns is what the clock read. The loop that ran the work took 1.05 s.' },
+    { text: 'About 12 seconds', why: 'That is the time of a debug build in the same run. With -O the compiler removes and speeds up code, so this number would be too slow.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case. Every case ran the same `work`. The first two are one program, built twice.
+
+<Cases client:visible cases={cases} label="Choose a way to measure work(1000)." result="Result" />
+
+## The rule
+
+<Rule>
+The compiler may remove work whose result nobody uses: the work is **optimised away**. A benchmark hides its input and uses its result with **`black_box`**, and runs in a release build.
+</Rule>
+
+## Three ways to get it wrong
+
+**Debug build.** It removes nothing, so the loop took about 12 seconds, with the result used or not. That number is real, but it is not the speed of the program you ship. Measure the release profile. In this run the debug build was about 12 times slower than the honest release loop.
+
+**Dead work.** In the release build, `work(1000)` took 89 nanoseconds for a million calls. A 1000-step loop cannot do that, so it was optimised away. `std::hint::black_box` is an identity function that the compiler treats as if it could do anything with its argument. Wrap the input, so the compiler cannot fold a constant, and wrap the result, so it cannot delete the call:
+
+```rust
+black_box(work(black_box(1000)));
+```
+
+The documentation says `black_box` works on a "best-effort" basis, and that programs cannot rely on it for correctness. For benchmarks it is the tool, and it is stable.
+
+**One number.** A single run is one **sample**. Noise, such as other programs on the machine, changes it. A tool such as Criterion collects many samples. The first Criterion run printed this line:
+
+```text
+black_box 1000          time:   [1.0572 µs 1.0889 µs 1.1265 µs]
+```
+
+The Criterion book says the left and right values are the lower and upper bound of a confidence interval, and the centre value is its best estimate. A wide range means a noisy run. The report also counts outliers: samples much slower than the rest.
+
+## Break it
+
+The built-in way, `#[bench]`, is nightly only. On stable:
+
+```text
+error[E0554]: `#![feature]` may not be used on the stable release channel
+ --> src/lib.rs:1:1
+  |
+1 | #![feature(test)]
+  | ^^^^^^^^^^^^^^^^^
+```
+
+Read it as: this tool is **unstable**, and the stable compiler refuses it. The Unstable Book lists it as the `test` feature. Use Criterion on stable.
+
+On nightly, the same benchmark runs, and prints `0.26 ns/iter`. Do not trust it: the input is a constant, and the compiler did not run a thousand steps. Criterion had the same trap on a smaller scale. Its plain version printed about 768 ns, faster than the honest 1.09 µs, because the compiler still knew the input was 1000. In the source of Criterion 0.8.2, `b.iter` passes the returned value to `black_box`, so the call was not deleted, but a constant input still changed what was measured.
+
+## Change it
+
+Hide only the input: `work(black_box(1000));`. Does the loop run? Choose that case above. It printed 250.976µs for a million calls, about a quarter of a nanosecond each. The result is still unused, so the call is gone.
+
+Now hide only the result: `black_box(work(1000));`. It ran, in 788.854249ms. That is faster than 1.05 s, so it measured a different program. You need both: hide the input and use the result.
+
+## Check
+
+<Ask
+  final
+  ask="A benchmark of parsing a 1 kB text reports 0.3 ns. What do you suspect first?"
+  options={[
+    { text: 'The parser is very fast', why: 'In this lesson, a loop that really ran 1000 steps took about 1 microsecond. Reading a whole text in less than a nanosecond is not a speed, it is a sign that nothing was read.' },
+    { text: 'The build is a debug build', why: 'A debug build removes nothing, so it is slower: 12 seconds against 1 s in this lesson. It cannot make a number smaller.' },
+    { text: 'The work was optimised away, so add black_box', right: true, why: 'A constant text or an unused result lets the compiler skip the parse. Hide the input and use the result, then measure again.' },
+  ]}
+/>

@@ -1,0 +1,177 @@
+---
+title: "Beyond examples"
+question: "How do you test inputs you did not think of, or a long output you do not want to type?"
+description: "Rust property tests with proptest, snapshots with insta, fuzzing with cargo-fuzz and a trait test double."
+map:
+  - idea: Property test
+    points: ["A rule for every input", "Shrinking finds a minimal input"]
+  - idea: Snapshot test
+    points: ["First run records the output", "A diff shows each change"]
+  - idea: Fuzzing
+    points: ["Nightly only", "A saved failing input"]
+  - idea: Test double
+    points: ["A trait, and a fake for the test"]
+sources:
+  - { title: "Introduction (proptest book)", url: "https://proptest-rs.github.io/proptest/intro.html" }
+  - { title: "Failure persistence (proptest book)", url: "https://proptest-rs.github.io/proptest/proptest/failure-persistence.html" }
+  - { title: "Quickstart (insta)", url: "https://insta.rs/docs/quickstart/" }
+  - { title: "Introduction (Rust Fuzz Book)", url: "https://rust-fuzz.github.io/book/introduction.html" }
+  - { title: "Setup (Rust Fuzz Book)", url: "https://rust-fuzz.github.io/book/cargo-fuzz/setup.html" }
+  - { title: "Tutorial (Rust Fuzz Book)", url: "https://rust-fuzz.github.io/book/cargo-fuzz/tutorial.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Run-length encoding writes a run of equal letters as a count and a letter: `"aaab"` becomes `"3a1b"`. Here are `rle` and its reverse, `unrle`:
+
+```rust
+pub fn rle(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let mut n = 1;
+        while chars.peek() == Some(&c) {
+            chars.next();
+            n += 1;
+        }
+        out.push_str(&format!("{n}{c}"));
+    }
+    out
+}
+
+pub fn unrle(text: &str) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    for c in text.chars() {
+        match c.to_digit(10) {
+            Some(d) => n = n * 10 + d,
+            None => {
+                for _ in 0..n {
+                    out.push(c);
+                }
+                n = 0;
+            }
+        }
+    }
+    out
+}
+```
+
+The example test `unrle(&rle("aaab")) == "aaab"` passes. Is the code right? An example checks one input, the one you thought of.
+
+## Predict
+
+Now let a tool choose the inputs. The crate proptest runs a test many times with random values. This test says: for any text `s` without a newline, `unrle(&rle(&s))` is `s` again.
+
+```rust
+proptest! {
+    #[test]
+    fn roundtrip(s in ".*") {
+        prop_assert_eq!(unrle(&rle(&s)), s);
+    }
+}
+```
+
+<Ask
+  ask="What does cargo test report for roundtrip?"
+  options={[
+    { text: 'ok: the example passed, and the code has no special case', why: 'One example covers one path. A random text can contain letters, digits and spaces in any order, and the code never saw them.' },
+    { text: 'FAILED, with a long random string full of strange characters', why: 'The first failing string is often long and noisy. proptest does not print it: it shrinks it first, so you read the smallest input that still fails.' },
+    { text: 'FAILED, with the minimal failing input s = "0"', right: true, why: 'rle turns the text 0 into the code 10. unrle reads 10 as a count with no letter after it, and gives back an empty text.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a tool." result="Result" />
+
+## The rule
+
+<Rule>
+When you cannot list the cases, let a tool work for you. A **property test** states a rule that must hold for every input, and a tool makes up the inputs; **fuzzing** does the same with random data, to find an input that panics. A **snapshot test** records the output the first time, and a **test double** replaces a part you cannot control.
+</Rule>
+
+## Four tools
+
+A **property test** with proptest 1.12.0 fails for the smallest input, because of **shrinking**: when proptest finds a failing input, it makes it smaller step by step, while the test still fails. You get `"0"`, not the long text it first found. The saved case is replayed before new inputs are tried, as the proptest book says.
+
+A rule that is always true teaches little. Choose a rule that can fail.
+
+A **snapshot test** with insta 1.49.0 is for output you do not want to type by hand, such as a long report. The first run has nothing to compare with, so it fails and stores `.snap.new`. You read it, accept it, and from then on, a change in the output is a diff.
+
+**Fuzzing** with cargo-fuzz 0.13.2 runs your function on pseudo-random data that a fuzzer builds, and saves an input that makes it panic, in `fuzz/artifacts`. It needs the nightly compiler and a C++ compiler. The Rust Fuzz Book uses it to find panics in code that parses input.
+
+A **test double** is a stand-in. `greeting` needs the hour of the day, and a test cannot know what hour the real clock will say. Make the part that you cannot control a trait (see the lessons on defining traits and on `impl Trait`), and give the test a fake:
+
+```rust
+pub trait Clock {
+    fn hour(&self) -> u32;
+}
+
+pub fn greeting(clock: &impl Clock) -> &'static str {
+    if clock.hour() < 12 { "Good morning" } else { "Good evening" }
+}
+```
+
+This needs no crate. The program uses a `SystemClock` that reads the real time, and the tests use `FixedClock`.
+
+## Break it
+
+Run the fuzzer with the normal toolchain:
+
+```text
+$ cargo fuzz run fuzz_target_1
+error: failed to run `rustc` to learn about target-specific information
+...
+  error: the option `Z` is only accepted on the nightly compiler
+...
+    = help: consider switching to a nightly toolchain: `rustup default nightly`
+```
+
+Read it as: fuzzing is a feature of the nightly compiler. `cargo-fuzz` passes `-Zsanitizer=address` to `rustc`, and a stable `rustc` refuses a `-Z` option. Your normal toolchain stays stable. Choose nightly for one command: `cargo +nightly fuzz run fuzz_target_1`.
+
+## Change it
+
+Fix the bug. A digit in the text must not look like a count, so put a separator after the count. In `rle`, write `format!("{n}:{c}")`. In `unrle`, a character that is not a digit is the separator, and the next one is the letter:
+
+```rust
+let mut chars = text.chars();
+while let Some(c) = chars.next() {
+    match c.to_digit(10) {
+        Some(d) => n = n * 10 + d,
+        None => {
+            let letter = chars.next().unwrap();
+            for _ in 0..n {
+                out.push(letter);
+            }
+            n = 0;
+        }
+    }
+}
+```
+
+Run `cargo test`. `roundtrip` passes, and `example` too, but the snapshot test fails with the diff from the last case above: the output changed on purpose. Accept it with `INSTA_UPDATE=always cargo test`, and all three tests pass:
+
+```text
+test tests::example ... ok
+test tests::roundtrip ... ok
+test tests::snapshot ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+```
+
+The file `proptest-regressions/lib.txt` still holds `"0"`, and proptest tries it first. It passes now.
+
+## Check
+
+<Ask
+  final
+  ask="A function formats a long report. You do not want to type the expected text by hand. Which tool fits?"
+  options={[
+    { text: 'Fuzzing', why: 'A fuzzer finds panics and failed asserts. It does not know what the right report looks like.' },
+    { text: 'A snapshot test', right: true, why: 'The first run records the output, you read it once, and every later change shows as a diff.' },
+    { text: 'A property test', why: 'It needs a rule that holds for every input, such as "decode gives back the input". For the text of a report there is no rule short enough, so you would type the answer anyway.' },
+    { text: 'A test double', why: 'A test double replaces something the code calls, such as a clock. It does not produce the expected output.' },
+  ]}
+/>

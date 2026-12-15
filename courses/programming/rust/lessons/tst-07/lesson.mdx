@@ -1,0 +1,181 @@
+---
+title: Profiling
+question: "The program takes half a second. Which part do you speed up?"
+description: "Find where time and memory go in Rust: pprof flame graphs, inlining that hides frames, dhat allocation counts."
+map:
+  - idea: "Sampling"
+    points: ["Stop many times a second, count the stacks", "Profile the release build, with `debug = 1`"]
+  - idea: "Flame graph"
+    points: ["Width is the share of samples", "Inlined code has no box of its own"]
+  - idea: "Allocations"
+    points: ["dhat counts blocks and bytes", "Reserve capacity up front"]
+  - idea: "Permission"
+    points: ["perf needs the operating system to allow it", "`cargo flamegraph` was refused here"]
+sources:
+  - { title: "Profiling (The Rust Performance Book)", url: "https://nnethercote.github.io/perf-book/profiling.html" }
+  - { title: "Crate pprof", url: "https://docs.rs/pprof/latest/pprof/" }
+  - { title: "Crate dhat", url: "https://docs.rs/dhat/latest/dhat/" }
+  - { title: "flamegraph (cargo-flamegraph)", url: "https://github.com/flamegraph-rs/flamegraph" }
+---
+import Flame from './Flame.svelte';
+
+## Problem
+
+This program builds two million lines of text, parses them, and sorts 20,000 numbers with a slow sort. It takes about half a second. You want it faster, but you do not know which of the three parts costs the most:
+
+```rust
+fn make(n: u64) -> Vec<String> {
+    (0..n).map(|i| format!("  {i}  ")).collect()
+}
+
+fn parse(lines: &[String]) -> u64 {
+    lines.iter().map(|l| l.trim().parse::<u64>().unwrap()).sum()
+}
+
+#[inline(never)]
+fn slow_sort(mut v: Vec<u64>) -> Vec<u64> {
+    for i in 0..v.len() {
+        for j in 0..v.len() - 1 - i {
+            if v[j] > v[j + 1] {
+                v.swap(j, j + 1);
+            }
+        }
+    }
+    v
+}
+
+fn main() {
+    let lines = make(2_000_000);
+    let total = parse(&lines);
+    let v: Vec<u64> = (0..20_000u64).rev().collect();
+    let sorted = slow_sort(std::hint::black_box(v));
+    println!("{total} {}", sorted[0]);
+}
+```
+
+A guess is cheap, and often wrong. A **profiler** is a tool that measures where a program spends its time or its memory, so you do not have to guess.
+
+## Predict
+
+<Ask
+  ask="A profiler samples this program. Which function gets the widest share of the samples?"
+  options={[
+    { text: 'make, which creates 2,000,000 strings', why: 'make is big: it took about 40 percent in the picture below. But it is not the widest. Each string costs a small, fixed amount of work.' },
+    { text: 'parse, which reads 2,000,000 numbers from text', why: 'Parsing text feels slow, but each line is a handful of digits. In the picture below, parse got about 7 percent.' },
+    { text: 'slow_sort, which sorts only 20,000 numbers', right: true, why: 'The sort swaps neighbours, so it makes about 20,000 times 20,000 divided by 2 comparisons, 200 million. In every run I made, it had the widest share, about half.' },
+  ]}
+/>
+
+## Watch it run
+
+A **sampling profiler** stops the program many times a second, writes down which functions are on the stack, and counts. A **flame graph** draws the counts: the bottom box is `main`, and each box above it is a function that `main` called. The width of a box is its share of the samples. Choose a run.
+
+<Flame client:visible />
+
+## The rule
+
+<Rule>
+Measure before you change anything. A sampling profiler shows where the time goes, and a flame graph shows it as widths. A function that was inlined has no box of its own, so check the picture against what you know.
+</Rule>
+
+## Sampling with pprof
+
+The `pprof` crate (0.15.0) is a sampling profiler that you start from inside the program. Its README says it sets a timer, and each time the timer fires, a signal handler records the stack. The calls around your program:
+
+```rust
+let guard = pprof::ProfilerGuardBuilder::default().frequency(1000).build().unwrap();
+// ... the program from the Problem ...
+let report = guard.report().build().unwrap();
+report.flamegraph(std::fs::File::create("flame.svg").unwrap()).unwrap();
+```
+
+`frequency(1000)` is 1000 samples per second. The report holds counts, and `flamegraph` writes them as an SVG. The picture above uses the numbers in the titles of two real `flame.svg` files: 489 samples, so about half a second, with `#[inline(never)]` on `slow_sort`, and 381 without it.
+
+Two settings matter. Profile the release build: a debug build has different costs, as tst-05 showed. And add `debug = 1` to `[profile.release]` in `Cargo.toml`, so the report has names for functions. The Performance Book suggests `debug = "line-tables-only"`. I used `debug = 1`.
+
+Then remove `#[inline(never)]` and run again. `slow_sort` is gone from the graph. A compiler may place the code of a function inside its caller. That is **inlining**, which `#[inline]` only hints at (mod-15). Then no frame carries the name. The time did not vanish: `parse` grew from 33 to 200 samples, and I did not find out why those samples land under `parse`. The picture lied, and nothing in it said so.
+
+## Allocations with dhat
+
+An **allocation** is one request for memory from the heap. Time is not the only cost, and col-01 showed how a `Vec` grows. The `dhat` crate (0.3.3) counts allocations when you make it the global allocator. Take its numbers before and after each part, and print after you took them all, because `println!` allocates a buffer too:
+
+```rust
+#[global_allocator]
+static ALLOC: dhat::Alloc = dhat::Alloc;
+
+fn plus(words: &[&str]) -> String {
+    let mut out = String::new();
+    for w in words {
+        out = out + w + " ";
+    }
+    out
+}
+
+fn capacity(words: &[&str]) -> String {
+    let mut out = String::with_capacity(64);
+    for w in words {
+        out.push_str(w);
+        out.push(' ');
+    }
+    out
+}
+
+fn main() {
+    let _profiler = dhat::Profiler::builder().testing().build();
+    let words = ["alpha", "beta", "gamma", "delta", "pi", "rho", "tau", "omega"];
+
+    let before = dhat::HeapStats::get();
+    let a = plus(&words);
+    let after_plus = dhat::HeapStats::get();
+    let b = capacity(&words);
+    let after_capacity = dhat::HeapStats::get();
+
+    println!("plus:     {} allocations, {} bytes", after_plus.total_blocks - before.total_blocks, after_plus.total_bytes - before.total_bytes);
+    println!("capacity: {} allocations, {} bytes", after_capacity.total_blocks - after_plus.total_blocks, after_capacity.total_bytes - after_plus.total_bytes);
+    assert_eq!(a, b);
+}
+```
+
+```text
+plus:     4 allocations, 120 bytes
+capacity: 1 allocations, 64 bytes
+```
+
+Eight words, and 4 allocations, not 8. The string grows by doubling. I printed its capacity after each word: 8, 16, 32, then 64. The sum is 120 bytes. The numbers were the same in a debug and a release build. Unlike samples, counts do not change from run to run.
+
+## Break it
+
+The tool most guides name first is `cargo flamegraph`. The Performance Book says it uses `perf` or DTrace. I installed `flamegraph` 0.6.15 and ran `cargo flamegraph` in the project:
+
+```text
+Failure to open event 'cpu/cycles/Pu' on PMU 'cpu' which will be removed.
+Access to performance monitoring and observability operations is limited.
+Consider adjusting /proc/sys/kernel/perf_event_paranoid setting to open
+access to performance monitoring and observability operations for processes
+without CAP_PERFMON, CAP_SYS_PTRACE or CAP_SYS_ADMIN Linux capability.
+...
+perf_event_paranoid setting is 4:
+...
+Error:
+Failure to open any events for recording.
+failed to sample program, exited with code: Some(255)
+```
+
+Read it as: this is not a mistake in your program. `perf` asks the Linux kernel for hardware counters, and the setting `perf_event_paranoid` is 4 on this machine, so an ordinary user may not have them. That setting belongs to whoever runs the machine, so I left it alone. `pprof` did not need the permission, because it uses a timer signal inside the program.
+
+## Change it
+
+In `plus`, replace `out = out + w + " "` with the `capacity` version, which pushes into `String::with_capacity(64)`. dhat shows 4 allocations become 1, and 120 bytes become 64. Choose it in the picture above. When you know the length in advance, reserving it is the cheapest fix for time that goes into growing a `Vec` or a `String`.
+
+## Check
+
+<Ask
+  final
+  ask="Your flame graph shows 60 percent of the samples under the code that grows a Vec. What do you try first?"
+  options={[
+    { text: 'Change the algorithm of the caller', why: 'The time is in the growing, not in the logic of the caller. A better algorithm may help later, but the profile does not point at it.' },
+    { text: 'Reserve the capacity up front, or reuse a buffer', right: true, why: 'Growing means new allocations and copies. Vec::with_capacity or reuse removes them, as 4 allocations became 1 in this lesson.' },
+    { text: 'Add #[inline] to every function', why: 'It is only a hint (mod-15), and it makes the picture worse: inlined code has no box of its own.' },
+    { text: 'Profile a debug build, for better names', why: 'A debug build is a different program, with different costs. Profile the release build with debug = 1 for the names.' },
+  ]}
+/>

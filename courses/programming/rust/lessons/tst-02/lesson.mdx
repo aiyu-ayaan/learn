@@ -1,0 +1,247 @@
+---
+title: "Running tests"
+question: "How do you run only some tests, and see what a passing test printed?"
+description: "Choose Rust tests with cargo test: filters, --exact, --skip, ignore, --show-output and --test-threads."
+map:
+  - idea: Choose tests
+    points: ["A filter matches part of the name", "`--exact`, `--skip`"]
+  - idea: Slow tests
+    points: ["`#[ignore = \"reason\"]`", "`--ignored`, `--include-ignored`"]
+  - idea: Output
+    points: ["Captured while a test runs", "`--show-output`, `--no-capture`"]
+  - idea: Threads
+    points: ["Parallel by default", "`--test-threads=1`"]
+  - idea: Two sides of `--`
+    points: ["Before: Cargo", "After: the test program"]
+sources:
+  - { title: "Controlling how tests are run (The Rust book)", url: "https://doc.rust-lang.org/book/ch11-02-running-tests.html" }
+  - { title: "cargo test (The Cargo book)", url: "https://doc.rust-lang.org/cargo/commands/cargo-test.html" }
+  - { title: "The ignore attribute (The Rust Reference)", url: "https://doc.rust-lang.org/reference/attributes/testing.html#the-ignore-attribute" }
+  - { title: "Tests (The rustc book)", url: "https://doc.rust-lang.org/rustc/tests/index.html" }
+---
+
+## Problem
+
+A library has four tests:
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn add_small() {
+        println!("checking small");
+        assert_eq!(add(1, 2), 3);
+    }
+
+    #[test]
+    fn add_negative() {
+        println!("checking negative");
+        assert_eq!(add(-1, -2), 3);
+    }
+
+    #[test]
+    fn sub_small() {
+        assert_eq!(sub(3, 2), 1);
+    }
+
+    #[test]
+    #[ignore = "takes a minute"]
+    fn add_many() {
+        let mut total = 0;
+        for i in 0..1000 {
+            total = add(total, i);
+        }
+        assert_eq!(total, 499500);
+    }
+}
+```
+
+`add_many` stands for a slow test. `add_negative` has a mistake in it: the answer is `-3`. You want to run only the tests about `add`, skip the slow one, and see what a passing test printed.
+
+## Predict
+
+<Ask
+  ask="add_small passes, and it ran a println! that prints checking small. Where does checking small appear in the output of cargo test?"
+  options={[
+    { text: 'Before the line test tests::add_small ... ok', why: 'That is where a normal program would print it. A test is not run as a normal program: its output is held back.' },
+    { text: 'After the summary, at the end', why: 'Held back does not mean delayed. Nothing is printed later for a passing test.' },
+    { text: 'Nowhere', right: true, why: 'The test program captures what a test prints, and throws it away when the test passes. A failing test shows its output under its name.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`cargo test` builds one test program. What stands before `--` goes to Cargo, and what stands after `--` goes to the test program, which chooses the tests (a **filter**, `--skip`, **ignored**) and decides what you see (**captured** output).
+</Rule>
+
+## Choose tests
+
+Run `cargo test`. In this lesson, the `Running` lines and the empty block for doc tests are cut from the real output. The `checking small` line is not there, but the failing test shows its own:
+
+```text
+running 4 tests
+test tests::add_many ... ignored, takes a minute
+test tests::add_small ... ok
+test tests::add_negative ... FAILED
+test tests::sub_small ... ok
+
+failures:
+
+---- tests::add_negative stdout ----
+checking negative
+
+thread 'tests::add_negative' (272514) panicked at src/lib.rs:22:9:
+assertion `left == right` failed
+  left: -3
+ right: 3
+
+
+failures:
+    tests::add_negative
+
+test result: FAILED. 2 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+`add_many` is **ignored**: the line shows the reason you gave. The summary counts `1 ignored`.
+
+A **filter** is a word after `cargo test`. A test runs when its full name contains the word. The full name of `add_small` is `tests::add_small`.
+
+```text
+$ cargo test add
+running 3 tests
+test tests::add_many ... ignored, takes a minute
+test tests::add_small ... ok
+test tests::add_negative ... FAILED
+...
+test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+$ cargo test add_neg
+running 1 test
+test tests::add_negative ... FAILED
+...
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+```
+
+`filtered out` counts the tests that the filter did not choose. Now go the other way, and skip a test. `--skip` is not a Cargo flag, so it goes after `--`:
+
+```text
+$ cargo test -- --skip negative
+running 3 tests
+test tests::add_many ... ignored, takes a minute
+test tests::add_small ... ok
+test tests::sub_small ... ok
+
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 1 filtered out; finished in 0.00s
+```
+
+## Slow tests and output
+
+An ignored test does not run unless you ask:
+
+| Command | Runs |
+| --- | --- |
+| `cargo test -- --ignored` | only the ignored tests |
+| `cargo test -- --include-ignored` | all tests, ignored ones too |
+
+```text
+$ cargo test -- --ignored
+running 1 test
+test tests::add_many ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+```
+
+To see the output of tests that pass, ask for it:
+
+```text
+$ cargo test add_small -- --show-output
+running 1 test
+test tests::add_small ... ok
+
+successes:
+
+---- tests::add_small stdout ----
+checking small
+
+
+successes:
+    tests::add_small
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+```
+
+`--no-capture` does not hold the output back at all. Lines are printed while the tests run, so they mix with the other lines:
+
+```text
+$ cargo test -- --no-capture
+running 4 tests
+checking negative
+
+thread 'tests::add_negative' (273121) panicked at src/lib.rs:22:9:
+assertion `left == right` failed
+  left: -3
+ right: 3
+test tests::add_many ... checking small
+ignored, takes a minute
+test tests::add_negative ... FAILED
+test tests::add_small ... ok
+test tests::sub_small ... ok
+...
+```
+
+Here `checking small` landed inside the line of `add_many`. That is why captured output is the default.
+
+Tests run on several **test threads** at the same time. The order of the `test ...` lines can change from run to run. If two tests change the same file, they can disturb each other. `cargo test -- --test-threads=1` runs one test at a time, and is the fix when tests share a state. The better fix is tests that share nothing.
+
+| Before `--`: Cargo | After `--`: the test program |
+| --- | --- |
+| a filter: `cargo test add` | `--exact`, `--skip`, `--list` |
+| `--lib`, `--doc`, `--no-fail-fast` | `--ignored`, `--include-ignored` |
+| | `--show-output`, `--no-capture`, `--test-threads` |
+
+`cargo test -- --help` lists all of the right column.
+
+## Break it
+
+Put a flag of the test program on the wrong side of `--`:
+
+```text
+$ cargo test --exact add
+error: unexpected argument '--exact' found
+
+  tip: to pass '--exact' as a value, use '-- --exact'
+
+Usage: cargo test [OPTIONS] [TESTNAME] [-- [ARGS]...]
+
+For more information, try '--help'.
+```
+
+Cargo does not know `--exact`, and the `tip` line tells you where it goes. Now put it on the right side, but with a name that is not complete:
+
+```text
+$ cargo test -- --exact add
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+```
+
+No error, and `ok`. `--exact` compares the whole name, `tests::add_small`, and no test is called `add`. Nothing ran, and nothing failed. Read the `filtered out` count.
+
+## Change it
+
+Run `cargo test -- --exact tests::add_small`. The whole name matches, one test runs, and the summary says `1 passed` and `3 filtered out`. Then run `cargo test -- --include-ignored --skip negative`. The summary shows `3 passed`, `0 ignored` and `1 filtered out`: `add_many` ran after all.
+
+## Check
+
+<Ask
+  final
+  ask="CI is green, but its log has the line: test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out. What happened?"
+  options={[
+    { text: 'All 12 tests were ignored', why: 'An ignored test is counted as ignored, and the line would say 12 ignored.' },
+    { text: 'The filter matched no test, so nothing ran', right: true, why: 'A filter that matches nothing is not an error. All 12 tests were filtered out, and with none to fail, the result is ok.' },
+    { text: 'The 12 tests ran in parallel, and were counted as filtered out', why: 'Running in parallel does not change the count. A test that ran is counted as passed or failed.' },
+  ]}
+/>

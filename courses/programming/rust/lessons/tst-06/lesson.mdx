@@ -1,0 +1,250 @@
+---
+title: Debugging
+question: "A function panics for one input among many. Which tool shows you the values?"
+description: "Rust debugging: dbg!, backtraces, rust-gdb, and tracing levels with RUST_LOG, and when to use each."
+map:
+  - idea: "`dbg!`"
+    points: ["Prints file, line and value to stderr", "Returns the value, so it moves it"]
+  - idea: "Backtrace"
+    points: ["`RUST_BACKTRACE=1`", "Read the frames with your own file names"]
+  - idea: "Debugger"
+    points: ["`rust-gdb`: break, print, continue", "Stops the program"]
+  - idea: "`tracing`"
+    points: ["Levels, and spans from `#[instrument]`", "A subscriber decides what is shown, `RUST_LOG`"]
+sources:
+  - { title: "Macro std::dbg", url: "https://doc.rust-lang.org/std/macro.dbg.html" }
+  - { title: "Unrecoverable errors with panic! (The Rust book)", url: "https://doc.rust-lang.org/book/ch09-01-unrecoverable-errors-with-panic.html" }
+  - { title: "Debugging support in the Rust compiler (rustc dev guide)", url: "https://rustc-dev-guide.rust-lang.org/debugging-support-in-rustc.html" }
+  - { title: "Crate tracing", url: "https://docs.rs/tracing/latest/tracing/" }
+  - { title: "Function tracing_subscriber::fmt::init", url: "https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/fn.init.html" }
+  - { title: "Struct tracing_subscriber::filter::EnvFilter", url: "https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html" }
+---
+
+## Problem
+
+`average` works for the first batch and panics for the second. You see the panic, but not which values caused it:
+
+```rust
+fn average(v: &[u32]) -> u32 {
+    let total: u32 = v.iter().sum();
+    total / v.len() as u32
+}
+
+fn main() {
+    let batches = [vec![70, 80, 90], vec![]];
+    for v in &batches {
+        println!("{}", average(v));
+    }
+}
+```
+
+```text
+80
+
+thread 'main' (280252) panicked at g.rs:3:5:
+attempt to divide by zero
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+Here you can guess. In a real program you cannot, so you need a way to look. There are four tools, from a quick look to a record that stays in the program.
+
+## Predict
+
+The last tool, `tracing`, is a library. To see its events, a program installs a **subscriber**. This program installs one with the `env-filter` feature of `tracing-subscriber`, and you run it with no `RUST_LOG` set:
+
+```rust
+use tracing::{debug, info};
+
+fn main() {
+    tracing_subscriber::fmt::init();
+    info!("hello");
+    debug!("detail");
+    println!("end");
+}
+```
+
+<Ask
+  ask="What does it print?"
+  options={[
+    { text: 'INFO hello, and end', why: 'INFO is a usual default in many logging tools, but not here. With no RUST_LOG, the filter lets in only the ERROR level.' },
+    { text: 'INFO hello, DEBUG detail and end', why: 'A log line does not always print. Each event has a level, and the subscriber filters by level. DEBUG is below the default.' },
+    { text: 'Only end', right: true, why: 'fmt::init() with the env-filter feature reads RUST_LOG. When it is not set, the filter lets in only ERROR, so both events are dropped. With RUST_LOG=debug you see both.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Look before you guess. Use `dbg!` for a quick look that you delete, a **debugger** to stop and ask many questions, and `tracing` for what must stay in the program.
+</Rule>
+
+## `dbg!`: one quick look
+
+`dbg!(expr)` prints the file, line and column, the text of the expression and its value, and then **returns the value**. That is why you can wrap any expression in it:
+
+```rust
+fn average(v: &[u32]) -> u32 {
+    dbg!(v);
+    let total: u32 = v.iter().sum();
+    total / v.len() as u32
+}
+```
+
+```text
+[g.rs:2:5] v = [
+    70,
+    80,
+    90,
+]
+80
+[g.rs:2:5] v = []
+
+thread 'main' (285716) panicked at g.rs:4:5:
+attempt to divide by zero
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+The second call got an empty slice. `dbg!` writes to **stderr**, not stdout. Running `./g 2>/dev/null` printed only `80`. The documentation says it works exactly the same in a release build, and that you should not keep it in version control for long.
+
+## Backtrace: how did we get here
+
+A **backtrace** lists the functions that were running when the panic happened, newest first. Set `RUST_BACKTRACE=1`. The program needs debug symbols for file names: `cargo run` without `--release` has them, and I built this with `rustc -g`. The first frames belong to the standard library. Read from the first line that names your own file:
+
+```text
+stack backtrace:
+   ...
+   3: g::average
+             at ./g.rs:3:5
+   4: g::main
+             at ./g.rs:9:24
+   ...
+```
+
+The panic is in `average` at line 3, called from `main` at line 9. A backtrace shows where, not which values. For the values you need `dbg!` or a debugger.
+
+## Debugger: stop and ask
+
+A **debugger** runs your program and stops it at a **breakpoint**, a place you chose. At the stop you can print any variable, look at the stack, and continue. `rust-gdb` is `gdb` started with the Rust pretty printers: it comes with the toolchain, and it needs `gdb` installed. This ran with GNU gdb 15.1:
+
+```text
+$ rustc --edition 2024 -g g.rs
+$ rust-gdb -q -batch -ex "break g.rs:3" -ex run -ex "print total" -ex "print v" -ex bt -ex continue -ex "print total" -ex "print v" ./g
+Breakpoint 1 at 0x15e5e: file g.rs, line 3.
+Breakpoint 1, g::average (v=&[u32](size=3) = {...}) at g.rs:3
+3	    total / v.len() as u32
+$1 = 240
+$2 = &[u32](size=3) = {70, 80, 90}
+#0  g::average (v=&[u32](size=3) = {...}) at g.rs:3
+#1  0x0000555555569d97 in g::main () at g.rs:9
+80
+
+Breakpoint 1, g::average (v=&[u32](size=0)) at g.rs:3
+3	    total / v.len() as u32
+$3 = 0
+$4 = &[u32](size=0)
+```
+
+The program stopped twice at line 3. The first time `total` was 240, and `v` had three items. The second time, after `continue`, `v` had size 0. Some start-up lines about `debuginfod` and threads were cut. The output depends on your gdb version.
+
+## `tracing`: what stays
+
+A **log** is a record the program writes while it runs. In `tracing`, one record is an **event**, and each has a **level**: `error`, `warn`, `info`, `debug`, `trace`. A **span** is a period of time with a beginning and an end, such as one call of a function: `#[instrument]` makes one for you and records the arguments. The subscriber decides which levels to show. Without any subscriber, events are not collected at all.
+
+```rust
+use tracing::{debug, info, instrument, warn};
+use tracing_subscriber::EnvFilter;
+
+#[instrument]
+fn load(id: u32) -> Option<&'static str> {
+    debug!("looking up");
+    if id == 0 {
+        warn!("id 0 is not valid");
+        return None;
+    }
+    Some("found")
+}
+
+fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::from_default_env())
+        .without_time()
+        .with_ansi(false)
+        .init();
+    info!(count = 2, "start");
+    println!("{:?}", load(7));
+    println!("{:?}", load(0));
+    println!("end");
+}
+```
+
+This is `fmt::init()` with the time and the colour codes turned off, so the text stays readable. With `RUST_LOG=debug`:
+
+```text
+ INFO tr: start count=2
+DEBUG load{id=7}: tr: looking up
+Some("found")
+DEBUG load{id=0}: tr: looking up
+ WARN load{id=0}: tr: id 0 is not valid
+None
+end
+```
+
+The span `load{id=0}` tells you which call the warning came from. Unlike `dbg!`, the subscriber writes to **stdout**: it was visible with `2>/dev/null`, and empty with `>/dev/null`. The `env-filter` feature matters. I also built the same program without it: `fmt::init()` then printed `INFO` and `WARN` with no `RUST_LOG` at all. The documentation of `init` says its configuration depends on the feature flags. Choose your filter on purpose.
+
+## Break it
+
+`dbg!` moves its argument, so using the value after it fails:
+
+```rust
+fn main() {
+    let name = String::from("box");
+    dbg!(name);
+    println!("{name}");
+}
+```
+
+```text
+error[E0382]: borrow of moved value: `name`
+ --> move.rs:4:16
+  |
+2 |     let name = String::from("box");
+  |         ---- move occurs because `name` has type `String`, which does not implement the `Copy` trait
+3 |     dbg!(name);
+  |     ---------- value moved here
+4 |     println!("{name}");
+  |                ^^^^ value borrowed here after move
+  |
+help: consider borrowing instead of transferring ownership
+  |
+3 |     dbg!(&name);
+  |          +
+```
+
+Read it as: `dbg!` takes its argument by value, like a function, and returns it. You threw the returned value away. Borrow with `dbg!(&name)`, as the help says.
+
+## Change it
+
+Run the `tracing` program with `RUST_LOG=info`. The two `DEBUG` lines disappear, and these stay, since `INFO` and above are shown:
+
+```text
+ INFO tr: start count=2
+Some("found")
+ WARN load{id=0}: tr: id 0 is not valid
+None
+end
+```
+
+Run it with `RUST_LOG=warn`, and only the `WARN` line stays. It now has no `load{id=0}` in front, because `#[instrument]` makes its span at the `INFO` level by default. The level you choose changes what you see, and the program is the same.
+
+## Check
+
+<Ask
+  final
+  ask="A server misbehaves once a day in production, and you cannot predict when. Which tool do you add to the code?"
+  options={[
+    { text: 'A dbg! in every function', why: 'dbg! prints always, writes to stderr, and you must remove it again. It cannot be switched off by level.' },
+    { text: 'tracing events at a level you switch on with RUST_LOG', right: true, why: 'The events stay in the program, and the level decides whether they are shown. When the problem happens, you start the server with RUST_LOG=debug and read the record.' },
+    { text: 'RUST_BACKTRACE=1', why: 'It helps only when the program panics. A server that misbehaves without a panic prints no backtrace.' },
+    { text: 'A breakpoint in rust-gdb', why: 'A debugger stops the program. You cannot hold a production server at a breakpoint for a day.' },
+  ]}
+/>

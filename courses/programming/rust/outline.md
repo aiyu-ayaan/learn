@@ -257,12 +257,12 @@ Knowing that it works.
 | --- | --- | --- | --- |
 | `tst-01` | Unit tests | `#[test]`, asserts, `should_panic`, tests that return `Result` | none |
 | `tst-02` | Running tests | Filter, ignore, threads, captured output | none |
-| `tst-03` | Test organisation | Integration, doc tests, dev-dependencies | D |
-| `tst-04` | Beyond examples | Property tests, snapshots, fuzzing, test doubles | S |
-| `tst-05` | Benchmarks | `black_box`, Criterion, misleading numbers | S |
-| `tst-06` | Debugging | `dbg!`, debuggers, logging, `tracing` | none |
-| `tst-07` | Profiling | Flame graphs, allocation counts | D |
-| `tst-08` | Finding undefined behaviour | Miri, sanitizers | S |
+| `tst-03` | Test organisation | Integration, shared helpers, doc tests, dev-dependencies | D |
+| `tst-04` | Beyond examples | Property tests, shrinking, snapshots, fuzzing (nightly), a test double | S |
+| `tst-05` | Benchmarks | `black_box`, release builds, Criterion, `#[bench]` (nightly only), misleading numbers | S |
+| `tst-06` | Debugging | `dbg!`, backtraces, `rust-gdb`, `tracing` levels and `RUST_LOG` | none |
+| `tst-07` | Profiling | Sampling profiles and flame graphs (pprof), allocation counts (dhat), inlining hides frames | D |
+| `tst-08` | Finding undefined behaviour | Miri (nightly), AddressSanitizer (nightly), leaks, UB that prints a wrong value | S |
 
 ## 13. Files, processes and networks
 

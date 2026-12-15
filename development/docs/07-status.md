@@ -6,7 +6,7 @@ Development was paused on 2026-12-15. This page says what exists, what was check
 
 | Course | Written | Planned | Complete | Level target (37.5%) |
 | --- | --- | --- | --- | --- |
-| Rust | 90 | 240 | sections 0 to 6 | reached |
+| Rust | 155 | 240 | sections 0 to 12 | reached |
 | Python | 33 | 112 | sections 1 to 4 | 42 |
 | JavaScript | 23 | 110 | sections 1 to 3 | 41 |
 | Go | 24 | 107 | sections 1 and 2 | 40 |
@@ -14,7 +14,7 @@ Development was paused on 2026-12-15. This page says what exists, what was check
 | Java | 32 | 121 | sections 1 to 3 | 45 |
 | **All** | **226** | **803** | | |
 
-The goal is to bring the other five courses to the same share as Rust. On 2026-12-15, 81 lessons were added toward it; 74 are still missing: Python 9, JavaScript 18, Go 16, C++ 18, Java 13. The lists are in issues #17 to #21. Sections 7 to 19 of Rust are another 150.
+The goal is to bring the other five courses to the same share as Rust. On 2026-12-15, 81 lessons were added toward it; 74 are still missing: Python 9, JavaScript 18, Go 16, C++ 18, Java 13. The lists are in issues #17 to #21. Sections 13 to 19 of Rust are another 85.
 
 Section 0 of the other five courses is not written. For Java and C++ it needs newer tools than this computer has: Java 25 for `IO.println`, GCC 14 for `std::println`.
 
@@ -110,4 +110,16 @@ Browser check tip: the Chrome window ignores resizing here, so lessons are loade
 - Section 11 `ptr-01` to `ptr-11` (issue #26): checked the same way, all 22 page checks pass.
 - Releases: the site is published only by a release, as in Domus. See [RELEASE.md](RELEASE.md). The first is `0.0.1-alpha.1`.
 
-Next: section 12 `tst-01` to `tst-08` (issue #27).
+- Section 12 and the Rust board: issues #29 to #35 now exist for sections 13 to 19.
+
+## 2026-12-16: Rust section 12
+
+- Section 12 `tst-01` to `tst-08` (issue #27). An Opus planner made the plan; writer agents wrote the lessons and by writer agents that ran every program with rustc and cargo 1.100.1. Crates run: proptest 1.12.0, insta 1.49.0, criterion 0.8.2, tracing 0.1.45, tracing-subscriber 0.3.24, dhat 0.3.3, pprof 0.15.0, cargo-fuzz 0.13.2. Miri, AddressSanitizer and fuzzing ran on nightly 1.102.0 and are marked nightly only. `cargo flamegraph` cannot run on this computer (`perf_event_paranoid` is 4), so `tst-07` uses pprof and dhat and shows the refusal.
+- `tst-08` uses one `unsafe` block before section 17 teaches it, and says so.
+- New drawings: `tst-03/Where`, `tst-07/Flame`. Not yet looked at by eye.
+- Checked: `pnpm test` 19 pass, `pnpm lint:lessons rust` 0 errors (the "every right answer is option 2" warning on `tst-08` was fixed), `pnpm verify:traces rust`, `pnpm build` (305 pages). In Chrome at 390 and 1440 pixels (iframe method above), all eight pages: every island hydrated, every button pressed, no sideways scroll, no script error.
+- I re-ran by hand: the `tst-08` Miri error and the `10` after moving `drop(v)`, and the `tst-06` `fmt::init()` result with and without the `env-filter` feature. Both match the lessons.
+- Not checked: the Opus review of the lessons was stopped before it finished, so the other programs and every `why` were not re-run by a second reader. Source links of the eight lessons were opened by the writers only. Traces and answers were not stepped through by hand. No learner has tested them.
+- Clips: none of section 12 lists `C`.
+
+Next: section 13 `io-01` to `io-10` (issue #29). Nothing of it is written.
