@@ -1,0 +1,127 @@
+---
+title: "Blocking and starvation"
+question: "Why does one blocking call or tight loop freeze other async tasks, and how do you keep the runtime responsive?"
+description: "Prevent async worker starvation in Tokio using spawn_blocking, yield_now, and safe sync-async bridging."
+map:
+  - idea: "Cooperative scheduling"
+    points: ["Tasks switch only at `.await`", "Blocking a worker stalls every task on it"]
+  - idea: "Keeping workers free"
+    points: ["`spawn_blocking` runs blocking work on a separate pool", "`yield_now().await` shares a worker in CPU loops"]
+  - idea: "Sync and async together"
+    points: ["Never call `block_on` on a Tokio worker thread", "Bridge via `spawn_blocking` or channels"]
+sources:
+  - { title: "Async: What is blocking? (Alice Ryhl)", url: "https://ryhl.io/blog/async-what-is-blocking/" }
+  - { title: "Function tokio::task::spawn_blocking", url: "https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html" }
+  - { title: "Function tokio::task::yield_now", url: "https://docs.rs/tokio/latest/tokio/task/fn.yield_now.html" }
+  - { title: "Bridging with sync code (Tokio)", url: "https://tokio.rs/tokio/topics/bridging" }
+  - { title: "Struct tokio::runtime::Handle", url: "https://docs.rs/tokio/latest/tokio/runtime/struct.Handle.html" }
+---
+import StarveSim from './StarveSim.svelte';
+
+## Problem
+
+You build a single-threaded Tokio runtime (`current_thread`) and spawn two tasks. Task A waits 80 milliseconds using `std::thread::sleep`. Task B waits 10 milliseconds using `tokio::time::sleep`:
+
+```rust
+let start = Instant::now();
+let a = tokio::spawn(async move {
+    std::thread::sleep(Duration::from_millis(80));
+    println!("task A done at {} ms", start.elapsed().as_millis());
+});
+let b = tokio::spawn(async move {
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    println!("task B done at {} ms", start.elapsed().as_millis());
+});
+a.await.unwrap();
+b.await.unwrap();
+```
+
+Task B needs only 10 milliseconds, and both tasks are spawned before either is awaited.
+
+## Predict
+
+<Ask
+  ask="On a current_thread runtime, which task prints first and roughly when does Task B finish?"
+  options={[
+    { text: "Task B finishes around 10 ms, then Task A finishes around 80 ms", why: "std::thread::sleep is not async. It puts the OS worker thread itself to sleep, so the runtime cannot poll Task B while Task A is sleeping." },
+    { text: "Task A finishes around 80 ms, and Task B finishes around 90 ms", right: true, why: "Task A is polled first and blocks the sole worker thread for 80 ms. Only after Task A returns does the runtime poll Task B and start its 10 ms timer." },
+    { text: "Tokio detects std::thread::sleep and moves Task B onto another thread", why: "Tokio cannot intercept OS thread calls or preempt a running poll. On a current_thread runtime there is only one worker thread." },
+  ]}
+/>
+
+## Watch it run
+
+<StarveSim client:visible />
+
+## The rule
+
+<Rule>
+Async tasks use **cooperative scheduling**: a runtime can switch tasks only at `.await` points. Keep heavy CPU work and blocking I/O off worker threads with `tokio::task::spawn_blocking`, or hand control back with `tokio::task::yield_now().await`.
+</Rule>
+
+## Avoiding starvation
+
+When a task blocks its worker thread — with `std::thread::sleep`, synchronous file I/O, a blocking database driver, or a long loop without `.await` — it causes **starvation**: other tasks queued on that worker cannot run, timers fire late, and sockets go unread. Even on a multi-threaded runtime, a handful of blocking calls can tie up every worker thread.
+
+Alice Ryhl's rule of thumb for Tokio is to spend no more than 10 to 100 microseconds between `.await` points on a worker thread. When you have slower synchronous work, you have two tools:
+
+- **`tokio::task::spawn_blocking`**: sends a closure to Tokio's separate blocking thread pool and returns a `JoinHandle` you can `.await`. The async worker thread stays free while the blocking pool waits on the OS.
+- **`tokio::task::yield_now().await`**: inside a pure-Rust CPU loop that runs on an async task, yields back to the scheduler so sibling tasks get a turn before the loop continues. For heavy CPU-bound work (compression, hashing, image decoding), `spawn_blocking` or a dedicated thread pool such as Rayon is even better.
+
+## Break it
+
+Sometimes synchronous code needs to call an `async fn`. Calling `Handle::current().block_on(...)` directly inside a Tokio async task tries to block the very worker thread driving the runtime:
+
+```rust
+#[tokio::main]
+async fn main() {
+    let handle = tokio::runtime::Handle::current();
+    let v = handle.block_on(async { 42 });
+    println!("{v}");
+}
+```
+
+Run it with `rustc 1.100.1` and `tokio 1.54.1`:
+
+```text
+thread 'main' (417564) panicked at src/main.rs:4:20:
+Cannot start a runtime from within a runtime. This happens because a function (like `block_on`) attempted to block the current thread while the thread is being used to drive asynchronous tasks. If you are in an async function, use `.await` on the future instead of blocking on it.
+```
+
+Read the panic message literally: `block_on` blocks the current OS thread until the future finishes. Doing that on a Tokio worker thread risks deadlocking the runtime, so Tokio panics immediately instead of hanging.
+
+## Change it
+
+If you are already inside an `async fn`, `.await` the future directly. When a synchronous callback genuinely needs `handle.block_on(...)`, run that synchronous code inside `tokio::task::spawn_blocking`:
+
+```rust
+#[tokio::main]
+async fn main() {
+    let handle = tokio::runtime::Handle::current();
+    let v = tokio::task::spawn_blocking(move || {
+        handle.block_on(async { 42 })
+    })
+    .await
+    .unwrap();
+    println!("{v}");
+}
+```
+
+Because `spawn_blocking` runs on a blocking pool thread rather than a worker thread, `block_on` succeeds and prints:
+
+```text
+42
+```
+
+## Check
+
+<Ask
+  final
+  ask="Inside an async Tokio request handler, you need to compute a slow cryptographic password hash (about 80 ms of CPU work) using a synchronous library. What should you do?"
+  options={[
+    { text: "Call the hash function directly inside the async fn, because it does no I/O", why: "CPU work without .await points blocks the worker thread just as surely as blocking I/O, starving every other task on that worker." },
+    { text: "Create a second tokio::runtime::Runtime inside the handler and call block_on", why: "Calling block_on on an async worker thread panics with Cannot start a runtime from within a runtime." },
+    { text: "Wrap the call in tokio::task::spawn_blocking and .await its JoinHandle", right: true, why: "spawn_blocking moves the 80 ms synchronous work off Tokio's async worker threads onto the blocking pool, keeping other requests responsive." },
+    { text: "Call sleep(Duration::ZERO).await once before hashing", why: "Yielding before the call does not help while the 80 ms synchronous function is running; the worker thread is still tied up for the full 80 ms." },
+  ]}
+/>
