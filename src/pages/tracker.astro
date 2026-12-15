@@ -1,0 +1,212 @@
+---
+import Code from '../components/Code.astro';
+import Page from '../layouts/Page.astro';
+import { getCourses, plural } from '../lib/courses';
+
+const courses = await getCourses();
+const total = courses.reduce((count, course) => count + course.ready.size, 0);
+const moduleProgress = courses.map((course) => {
+  const modules = course.sections.map((section) => {
+    const remaining = section.lessons.filter((lesson) => !course.ready.has(lesson.id));
+    return { section, remaining };
+  });
+  return {
+    course,
+    modules,
+    remainingModules: modules.filter(({ remaining }) => remaining.length > 0),
+    complete: modules.filter(({ remaining }) => remaining.length === 0).length,
+  };
+});
+---
+<Page title="Course progress tracker" description="Track completed lessons across every Learn course. Your progress stays in this browser.">
+  <div class="wrap">
+    <header class="intro">
+      <p class="eyebrow">Progress</p>
+      <h1>Your course progress</h1>
+      <p>Keep track of the lessons you have completed. Your progress stays in this browser.</p>
+    </header>
+
+    <section class="summary" aria-label="Overall course progress">
+      <div>
+        <p class="label">Ready lessons completed</p>
+        <p class="value"><span data-tracker-count>0</span><span class="total"> of {total}</span></p>
+      </div>
+      <progress data-tracker-progress value="0" max={total} aria-label="All course progress"></progress>
+      <p class="status" data-tracker-status role="status" aria-live="polite">{plural(total, 'ready lesson')} completed: 0 of {total}.</p>
+    </section>
+
+    <p class="empty" data-tracker-empty role="status">No lessons completed yet. Open a course below to mark a lesson complete.</p>
+    <p class="storage-error" data-storage-error role="status" hidden>This browser blocks storage, so progress will not be saved.</p>
+
+    <section class="courses" aria-labelledby="courses-heading">
+      <h2 id="courses-heading">Courses</h2>
+      <div class="course-list">
+        {courses.map((course) => {
+          const sections = course.sections.map((section) => ({
+            section,
+            lessons: section.lessons.filter((lesson) => course.ready.has(lesson.id)),
+          })).filter(({ lessons }) => lessons.length > 0);
+          return (
+            <section class="course" data-course-tracker>
+              {course.ready.size > 0 ? (
+                <details>
+                  <summary>
+                    <span class="course-name">{course.data.title}</span>
+                    <span class="course-progress">
+                      <span><span data-course-tracker-count>0</span> of {course.ready.size} ready lessons completed</span>
+                      <progress data-course-tracker-progress value="0" max={course.ready.size} aria-label={`${course.data.title} progress`}></progress>
+                    </span>
+                  </summary>
+                  {sections.map(({ section, lessons }) => (
+                    <details class="unit" open>
+                      <summary>
+                        <span class="unit-name">{section.number}. {section.title}</span>
+                        <span class="unit-count">{plural(lessons.length, 'ready lesson')}</span>
+                      </summary>
+                      <ol>
+                        {lessons.map((lesson) => {
+                          const entry = course.ready.get(lesson.id)!;
+                          const id = `${course.slug}/${lesson.id}`;
+                          return (
+                            <li data-tracker-lesson={id}>
+                              <div class="lesson">
+                                <span class="done" data-done={id} hidden>Completed</span>
+                                <a href={`/${id}`}><Code text={lesson.title} /></a>
+                              </div>
+                              <button
+                                type="button"
+                                class="button quiet"
+                                data-complete={id}
+                                data-complete-title={entry.data.title}
+                                aria-pressed="false"
+                              ><span data-text>Mark as complete</span></button>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </details>
+                  ))}
+                </details>
+              ) : (
+                <div class="coming-soon">
+                  <h3>{course.data.title}<span>Coming soon</span></h3>
+                  <p>No lessons are ready to track yet.</p>
+                </div>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </section>
+
+    <section class="project-progress" aria-labelledby="project-progress-heading">
+      <h2 id="project-progress-heading">Project completion</h2>
+      <p class="project-intro">Track the courses as they are built. A module is complete when every lesson in its outline is ready to read.</p>
+      <div class="project-list">
+        {moduleProgress.map(({ course, modules, remainingModules, complete }) => (
+          <section class="project-course">
+            <details>
+              <summary>
+                <span class="course-name">{course.data.title}</span>
+                <span class="course-progress">
+                  <span>{complete} of {modules.length} modules complete</span>
+                  <progress value={complete} max={modules.length} aria-label={`${course.data.title} module completion`}></progress>
+                </span>
+              </summary>
+              {remainingModules.length > 0 ? (
+                <ul class="remaining">
+                  {remainingModules.map(({ section, remaining }) => (
+                    <li>
+                      <details class="unit">
+                        <summary>
+                          <span class="unit-name">Module {section.number}: {section.title}</span>
+                          <span class="unit-count">{remaining.length} of {section.lessons.length} lessons remaining</span>
+                        </summary>
+                        <ul class="remaining-lessons">
+                          {remaining.map((lesson) => <li><Code text={lesson.title} /></li>)}
+                        </ul>
+                      </details>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p class="all-complete">Every module has all its lessons ready.</p>
+              )}
+            </details>
+          </section>
+        ))}
+      </div>
+    </section>
+  </div>
+</Page>
+
+<style>
+  .intro { padding-block: clamp(2rem, 5vw, 4rem) 2rem; }
+  .eyebrow, .label { color: var(--soft); font-size: 0.95rem; font-weight: 600; }
+  h1 { margin-top: 0.4rem; }
+  .intro > p:last-child { margin-top: 0.8rem; }
+  .summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 24rem); align-items: center; gap: 0.75rem 2rem; padding: 1.25rem clamp(1rem, 3vw, 1.75rem); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  .value { font-size: 1.75rem; font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.2; margin-top: 0.2rem; }
+  .total { color: var(--soft); font-size: 1.1rem; font-weight: 500; }
+  .status { grid-column: 1 / -1; color: var(--soft); font-size: 0.95rem; }
+  .empty, .storage-error { margin-top: 1rem; padding: 0.8rem 1rem; border-left: 3px solid var(--good); background: var(--panel); }
+  .storage-error { border-color: var(--focus); }
+  .courses { margin-top: clamp(2.5rem, 6vw, 4rem); }
+  .courses > h2 { margin-bottom: 1.25rem; }
+  .course-list { display: grid; gap: 0.9rem; }
+  .course { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: clip; }
+  .course > details > summary { display: flex; align-items: center; gap: 1rem; min-height: 4.5rem; padding: 0.75rem 1.25rem; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  .course > details > summary::before, .unit > summary::before { content: ''; width: 0.55rem; height: 0.55rem; flex: 0 0 auto; border-right: 2px solid var(--soft); border-bottom: 2px solid var(--soft); rotate: -45deg; transition: rotate 0.18s; }
+  details[open] > summary::before { rotate: 45deg; }
+  summary:hover .course-name, summary:hover .unit-name { text-decoration: underline; text-underline-offset: 0.2em; }
+  .course-name { font-size: 1.2rem; font-weight: 700; }
+  .course-progress { display: grid; gap: 0.4rem; width: min(100%, 20rem); margin-left: auto; color: var(--soft); font-size: 0.9rem; text-align: right; }
+  .course-progress progress { height: 5px; }
+  .unit { border-top: 1px solid var(--line); }
+  .unit > summary { display: flex; align-items: center; gap: 0.75rem; min-height: 3.5rem; padding: 0.55rem 1.25rem; cursor: pointer; list-style: none; }
+  .unit > summary::before { width: 0.45rem; height: 0.45rem; }
+  .unit-name { font-weight: 600; }
+  .unit-count { margin-left: auto; color: var(--soft); font-size: 0.9rem; white-space: nowrap; }
+  ol { list-style: none; margin: 0; padding: 0.25rem 1rem 0.8rem 2.25rem; }
+  li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; padding: 0.5rem 0.6rem; border-radius: var(--radius-s); }
+  li:hover { background: var(--raised); }
+  .lesson { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.65rem; min-width: 0; }
+  .lesson a { font-weight: 600; text-decoration: none; }
+  .lesson a:hover { text-decoration: underline; }
+  .done { color: var(--good); font-size: 0.9rem; font-weight: 650; }
+  .button { min-height: 2.75rem; padding: 0.3rem 0.8rem; font-size: 0.9rem; }
+  .coming-soon { padding: 1.1rem 1.25rem; }
+  .coming-soon h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+  .coming-soon h3 span { border: 1px solid var(--line); border-radius: 999px; padding: 0.1rem 0.55rem; color: var(--soft); font-size: 0.8rem; font-weight: 600; }
+  .coming-soon p { margin-top: 0.35rem; color: var(--soft); font-size: 0.95rem; }
+  .project-progress { margin-top: clamp(3rem, 7vw, 5rem); }
+  .project-progress > h2 { margin-bottom: 0.5rem; }
+  .project-intro { margin-bottom: 1.25rem; color: var(--soft); }
+  .project-list { display: grid; gap: 0.9rem; }
+  .project-course { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: clip; }
+  .project-course > details > summary { display: flex; align-items: center; gap: 1rem; min-height: 4.5rem; padding: 0.75rem 1.25rem; cursor: pointer; list-style: none; }
+  .project-course > details > summary::before { content: ''; width: 0.55rem; height: 0.55rem; flex: 0 0 auto; border-right: 2px solid var(--soft); border-bottom: 2px solid var(--soft); rotate: -45deg; transition: rotate 0.18s; }
+  .project-course > details[open] > summary::before { rotate: 45deg; }
+  .remaining { list-style: none; margin: 0; padding: 0; }
+  .remaining > li { display: block; padding: 0; border-top: 1px solid var(--line); }
+  .remaining-lessons { list-style: disc; margin: 0; padding: 0.25rem 1rem 1rem 3.2rem; color: var(--soft); }
+  .remaining-lessons li { display: list-item; padding: 0.25rem; }
+  .all-complete { padding: 0.9rem 1.25rem; border-top: 1px solid var(--line); color: var(--good); }
+  @media (max-width: 40rem) {
+    .summary { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+    .summary progress { max-width: 100%; }
+    .status { grid-column: auto; }
+    .course > details > summary { align-items: flex-start; flex-wrap: wrap; gap: 0.6rem; padding: 0.9rem 1rem; }
+    .course-progress { width: calc(100% - 1.6rem); margin-left: 1.6rem; text-align: left; }
+    .unit > summary { flex-wrap: wrap; gap: 0.35rem 0.6rem; padding-inline: 1rem; }
+    .unit-count { margin-left: 1.1rem; }
+    ol { padding-inline: 0.5rem; }
+    li { grid-template-columns: minmax(0, 1fr); gap: 0.35rem; padding-block: 0.65rem; }
+    .button { justify-self: start; }
+    .project-course > details > summary { align-items: flex-start; flex-wrap: wrap; gap: 0.6rem; padding: 0.9rem 1rem; }
+    .project-course .course-progress { width: calc(100% - 1.6rem); margin-left: 1.6rem; text-align: left; }
+    .remaining-lessons { padding-left: 2.5rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { .course > details > summary::before, .unit > summary::before, .project-course > details > summary::before { transition: none; } }
+</style>

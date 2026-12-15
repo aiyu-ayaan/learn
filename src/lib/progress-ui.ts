@@ -19,10 +19,40 @@ function show() {
     row.querySelector('progress')!.value = count;
     row.querySelector('[data-count]')!.textContent = String(count);
   }
+  const trackerLessons = [...document.querySelectorAll<HTMLElement>('[data-tracker-lesson]')];
+  const completedTrackerLessons = trackerLessons.filter((row) => done(row.dataset.trackerLesson!)).length;
+  for (const count of document.querySelectorAll<HTMLElement>('[data-tracker-count]')) {
+    count.textContent = String(completedTrackerLessons);
+  }
+  for (const progress of document.querySelectorAll<HTMLProgressElement>('[data-tracker-progress]')) {
+    progress.value = completedTrackerLessons;
+  }
+  for (const status of document.querySelectorAll<HTMLElement>('[data-tracker-status]')) {
+    const word = trackerLessons.length === 1 ? 'lesson' : 'lessons';
+    status.textContent = `${completedTrackerLessons} of ${trackerLessons.length} ready ${word} completed.`;
+  }
+  for (const empty of document.querySelectorAll<HTMLElement>('[data-tracker-empty]')) {
+    empty.hidden = completedTrackerLessons > 0;
+  }
+  for (const course of document.querySelectorAll<HTMLElement>('[data-course-tracker]')) {
+    const lessons = [...course.querySelectorAll<HTMLElement>('[data-tracker-lesson]')];
+    const count = lessons.filter((row) => done(row.dataset.trackerLesson!)).length;
+    for (const value of course.querySelectorAll<HTMLElement>('[data-course-tracker-count]')) {
+      value.textContent = String(count);
+    }
+    for (const progress of course.querySelectorAll<HTMLProgressElement>('[data-course-tracker-progress]')) {
+      progress.value = count;
+    }
+  }
   for (const button of document.querySelectorAll<HTMLElement>('[data-complete]')) {
     const finished = done(button.dataset.complete!);
     button.setAttribute('aria-pressed', String(finished));
     button.querySelector('[data-text]')!.textContent = finished ? 'Completed' : 'Mark as complete';
+    if (button.dataset.completeTitle) {
+      button.setAttribute('aria-label', finished
+        ? `Reopen ${button.dataset.completeTitle}`
+        : `Mark ${button.dataset.completeTitle} complete`);
+    }
   }
   if (progress.last) {
     const { lesson } = progress.last;

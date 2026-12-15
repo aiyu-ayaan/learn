@@ -52,6 +52,7 @@ const here = Astro.url.pathname.replace(/(index)?\.html$/, '');
       <slot name="bar" />
       <nav aria-label="Main">
         <a href="/#courses" aria-current={here === '/' ? 'page' : undefined}>Courses</a>
+        <a href="/tracker" aria-current={here === '/tracker' ? 'page' : undefined}>Progress</a>
         {!lesson && <a data-continue hidden>Continue learning</a>}
       </nav>
     </header>
@@ -80,6 +81,7 @@ const here = Astro.url.pathname.replace(/(index)?\.html$/, '');
   nav { margin-left: auto; display: flex; gap: 1.5rem; }
   /* On a phone, a lesson needs the room for its counter. The logo leads to the courses too. */
   @media (max-width: 40rem) { [data-lesson-page] nav { display: none; } }
+  @media (max-width: 36rem) { nav { gap: 0.5rem; } }
   nav a { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: none; font-weight: 550; white-space: nowrap; }
   nav a:hover { text-decoration: underline; }
   footer { border-top: 1px solid var(--line); color: var(--soft); padding-block: 2rem; margin-top: 5rem; }
