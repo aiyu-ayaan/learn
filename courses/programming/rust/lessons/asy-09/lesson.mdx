@@ -1,0 +1,141 @@
+---
+title: "Sharing between tasks"
+question: "How do two async tasks share state without blocking a worker thread or failing the Send check?"
+description: "Share state across Tokio tasks with mpsc, oneshot, watch, broadcast, std::sync::Mutex, and tokio::sync::Mutex."
+map:
+  - idea: "Short lock"
+    points: ["Use `std::sync::Mutex` for fast in-memory updates", "Drop the guard before `.await`"]
+  - idea: "Async lock"
+    points: ["`tokio::sync::Mutex` has a `Send` guard", "Use when holding a lock across `.await`"]
+  - idea: "Channels"
+    points: ["`mpsc` + `oneshot` for request and reply", "`watch` keeps the latest value; `broadcast` fans out"]
+sources:
+  - { title: "Shared state (Tokio tutorial)", url: "https://tokio.rs/tokio/tutorial/shared-state" }
+  - { title: "Channels (Tokio tutorial)", url: "https://tokio.rs/tokio/tutorial/channels" }
+  - { title: "Module tokio::sync", url: "https://docs.rs/tokio/latest/tokio/sync/index.html" }
+  - { title: "Struct tokio::sync::Mutex", url: "https://docs.rs/tokio/latest/tokio/sync/struct.Mutex.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have a counter wrapped in `Arc<std::sync::Mutex<i32>>`. You spawn a Tokio task to increment it and then sleep for 5 milliseconds:
+
+```rust
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[tokio::main]
+async fn main() {
+    let count = Arc::new(Mutex::new(0));
+    let c = Arc::clone(&count);
+    let handle = tokio::spawn(async move {
+        let mut guard = c.lock().unwrap();
+        *guard += 1;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    });
+    handle.await.unwrap();
+}
+```
+
+With OS threads (`std::thread::spawn`), holding a `MutexGuard` while calling `sleep` compiles fine. Here the task is async, and the runtime can move it to another worker thread when it resumes after `.await`.
+
+## Predict
+
+<Ask
+  ask="What happens when you compile this program with tokio 1.54.1?"
+  options={[
+    { text: "It compiles and prints nothing, because only one task locks the mutex", why: "The compiler checks the task's Send bound regardless of how many tasks exist. Holding a std::sync::MutexGuard across .await breaks that bound." },
+    { text: "It fails to compile because std::sync::MutexGuard is not Send", right: true, why: "guard stays alive until the end of the async block, past the .await point. Because the future stores guard in its state machine and MutexGuard is !Send, tokio::spawn rejects it." },
+    { text: "It compiles, then panics at runtime when sleep yields", why: "Rust catches this at compile time via the Send bound on tokio::spawn, before any code runs." },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Compare locks and channels (tokio 1.54.1)." result="Output" />
+
+## The rule
+
+<Rule>
+Use `std::sync::Mutex` for short, synchronous updates and drop its guard before any `.await`. When a lock must stay held across `.await`, use an **async lock** such as `tokio::sync::Mutex`, or move the state into one owner task behind a **channel**.
+</Rule>
+
+## Picking the right primitive
+
+The Tokio tutorial recommends starting with `std::sync::Mutex` when the critical section is small and does no `.await`. Locking an uncontended standard mutex in memory takes nanoseconds and avoids the extra bookkeeping of an async queue.
+
+An **async lock** (`tokio::sync::Mutex`) is needed when you must hold the lock across an `.await` — for example, to serialise two network writes on a shared connection. Waiting on `lock().await` yields the worker thread instead of blocking it, and its guard implements `Send`.
+
+Often the cleanest design uses no lock at all. Spawn one task that owns the `HashMap` or connection, and send it messages over a Tokio **channel** (`tokio::sync`):
+
+- **`mpsc`** (multi-producer, single-consumer): many tasks send commands to one owner task.
+- **`oneshot`**: a single-use channel, commonly tucked inside an `mpsc` message so the owner task can send one reply back.
+- **`watch`**: single-value channel that overwrites old values; receivers read the latest state, ideal for configuration or shutdown flags.
+- **`broadcast`**: multi-producer, multi-consumer channel where every active receiver gets a copy of every message.
+
+## Break it
+
+Compile the program from `Problem` with `rustc 1.100.1` and `tokio 1.54.1`:
+
+```text
+error: future cannot be sent between threads safely
+   --> src/main.rs:8:18
+    |
+  8 |       let handle = tokio::spawn(async move {
+    |  __________________^
+  9 | |         let mut guard = c.lock().unwrap();
+ 10 | |         *guard += 1;
+ 11 | |         tokio::time::sleep(Duration::from_millis(5)).await;
+ 12 | |     });
+    | |______^ future created by async block is not `Send`
+    |
+    = help: within `{async block@src/main.rs:8:31: 8:41}`, the trait `Send` is not implemented for `std::sync::MutexGuard<'_, i32>`
+note: future is not `Send` as this value is used across an await
+   --> src/main.rs:11:54
+    |
+  9 |         let mut guard = c.lock().unwrap();
+    |             --------- has type `std::sync::MutexGuard<'_, i32>` which is not `Send`
+ 10 |         *guard += 1;
+ 11 |         tokio::time::sleep(Duration::from_millis(5)).await;
+    |                                                      ^^^^^ await occurs here, with `mut guard` maybe used later
+note: required by a bound in `tokio::spawn`
+```
+
+Read the `note:` line first: `guard` is still in scope at the `.await` on line 11, so the compiler has to store `guard` inside the generated future state machine. Because `MutexGuard` is `!Send` (some OS mutexes must be unlocked by the same thread that locked them), the whole future becomes `!Send` and cannot satisfy `tokio::spawn`'s `F: Future + Send + 'static` bound.
+
+## Change it
+
+Wrap the lock and increment in its own `{ ... }` block so `guard` drops before `.await`, and print the final count:
+
+```rust
+let handle = tokio::spawn(async move {
+    {
+        let mut guard = c.lock().unwrap();
+        *guard += 1;
+    }
+    tokio::time::sleep(Duration::from_millis(5)).await;
+});
+handle.await.unwrap();
+println!("{}", *count.lock().unwrap());
+```
+
+Now `guard` does not live across the `.await`, the future is `Send`, and the program prints:
+
+```text
+1
+```
+
+## Check
+
+<Ask
+  final
+  ask="Many async tasks need to read the latest configuration string whenever it changes, and older unread updates can be skipped. Which primitive fits best?"
+  options={[
+    { text: "tokio::sync::watch", right: true, why: "watch stores only the newest value and wakes receivers when it changes, skipping intermediate values that nobody read yet." },
+    { text: "tokio::sync::oneshot", why: "A oneshot channel carries at most one message total, then closes. It cannot deliver repeated updates." },
+    { text: "tokio::sync::mpsc", why: "mpsc queues every message for a single consumer. Here many tasks want to read the latest value, not split a queue." },
+    { text: "tokio::sync::Mutex<String> held across every .await", why: "Holding a lock across .await serialises readers unnecessarily and does not notify tasks when the value changes." },
+  ]}
+/>

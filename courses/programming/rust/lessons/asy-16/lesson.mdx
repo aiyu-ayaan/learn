@@ -1,0 +1,260 @@
+---
+title: "Project: chat server"
+question: "How do you build a tested Tokio TCP broadcast chat server with graceful shutdown?"
+description: "Build a Tokio TCP broadcast chat server with watch graceful shutdown, JoinSet, and async tests."
+map:
+  - idea: "Fan-out with broadcast"
+    points: ["`broadcast::channel` copies each line to all clients", "Filter `from != addr` so senders do not get their own echo"]
+  - idea: "Cancel-safe client loop"
+    points: ["`into_split()` separates reader and writer", "`BufReader::lines().next_line()` is cancel safe in `select!`"]
+  - idea: "Graceful shutdown and tests"
+    points: ["`watch::Receiver<bool>` wakes accept and every client", "Bind `127.0.0.1:0` in `#[tokio::test]` for isolated runs"]
+sources:
+  - { title: "Module tokio::sync::broadcast", url: "https://docs.rs/tokio/latest/tokio/sync/broadcast/index.html" }
+  - { title: "Module tokio::sync::watch", url: "https://docs.rs/tokio/latest/tokio/sync/watch/index.html" }
+  - { title: "Struct tokio::io::Lines", url: "https://docs.rs/tokio/latest/tokio/io/struct.Lines.html" }
+  - { title: "Struct tokio::net::TcpListener", url: "https://docs.rs/tokio/latest/tokio/net/struct.TcpListener.html" }
+  - { title: "Graceful Shutdown (Tokio)", url: "https://tokio.rs/tokio/topics/shutdown" }
+---
+
+## Problem
+
+Build a multi-client TCP chat server in Tokio (`tokio 1.54.1`, `rustc 1.100.1`, edition 2024):
+
+- Any line sent by one client is broadcast to every other connected client — but not echoed back to the sender.
+- When a shutdown signal arrives (`Ctrl+C` in `main`, or a channel update in tests), the server stops accepting connections, notifies every client task to exit, and waits for them to finish before returning.
+- Automated `#[tokio::test]` tests verify both broadcasting and graceful shutdown on loopback `127.0.0.1:0`.
+
+## Step 1: set up `Cargo.toml` and split `lib.rs` from `main.rs`
+
+Create a package with `cargo new chat_server` and add Tokio to `Cargo.toml`:
+
+```toml
+[package]
+name = "chat_server"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio = { version = "1.54.1", features = ["full"] }
+```
+
+Keep the server logic in `src/lib.rs` behind a single `pub async fn serve(listener: TcpListener, shutdown: watch::Receiver<bool>)`. That lets `src/main.rs` bind a fixed port and wire `Ctrl+C`, while tests bind ephemeral port `0` and trigger shutdown programmatically.
+
+## Step 2: accept clients and track them in a `JoinSet`
+
+In `src/lib.rs`, create one `tokio::sync::broadcast::channel` carrying `(SocketAddr, String)` pairs and a `JoinSet` to own all client tasks. Race `listener.accept()` against `shutdown.changed()` in `tokio::select!`:
+
+```rust
+use std::net::SocketAddr;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{broadcast, watch};
+use tokio::task::JoinSet;
+
+pub async fn serve(
+    listener: TcpListener,
+    mut shutdown: watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    let (tx, _) = broadcast::channel::<(SocketAddr, String)>(64);
+    let mut clients = JoinSet::new();
+
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => {
+                let (stream, addr) = accepted?;
+                let tx = tx.clone();
+                let rx = tx.subscribe();
+                let shutdown = shutdown.clone();
+                clients.spawn(async move {
+                    let _ = handle_client(stream, addr, tx, rx, shutdown).await;
+                });
+            }
+            _ = shutdown.changed() => {
+                if *shutdown.borrow() {
+                    break;
+                }
+            }
+        }
+    }
+
+    while clients.join_next().await.is_some() {}
+    Ok(())
+}
+```
+
+Once `shutdown` becomes `true`, the accept loop breaks and `while clients.join_next().await.is_some() {}` waits for every client task to finish cleanly.
+
+## Step 3: handle each client with cancel-safe `select!`
+
+Split the `TcpStream` with `into_split()`, wrap the read half in `BufReader::new(reader).lines()`, and race three cancel-safe branches:
+
+- `lines.next_line()`: cancel safe because `tokio::io::Lines` owns its internal buffer across polls (unlike `read_line(&mut local_string)` from the lesson on cancellation).
+- `rx.recv()`: receives broadcast lines from other clients, skipping any message where `from == addr`, and skipping `RecvError::Lagged` if a slow client fell behind.
+- `shutdown.changed()`: exits the client loop promptly on shutdown, dropping the `TcpStream` and closing the socket cleanly.
+
+```rust
+async fn handle_client(
+    stream: TcpStream,
+    addr: SocketAddr,
+    tx: broadcast::Sender<(SocketAddr, String)>,
+    mut rx: broadcast::Receiver<(SocketAddr, String)>,
+    mut shutdown: watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    let (reader, mut writer) = stream.into_split();
+    let mut lines = BufReader::new(reader).lines();
+
+    loop {
+        tokio::select! {
+            res = lines.next_line() => {
+                match res? {
+                    Some(text) => {
+                        let _ = tx.send((addr, text));
+                    }
+                    None => break,
+                }
+            }
+            msg = rx.recv() => {
+                match msg {
+                    Ok((from, text)) if from != addr => {
+                        writer.write_all(text.as_bytes()).await?;
+                        writer.write_all(b"\n").await?;
+                    }
+                    Ok(_) => {}
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+            _ = shutdown.changed() => {
+                if *shutdown.borrow() {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+```
+
+## Step 4: wire `Ctrl+C` in `src/main.rs`
+
+`src/main.rs` stays tiny: bind `127.0.0.1:8080`, spawn a task that flips the `watch` channel to `true` on `tokio::signal::ctrl_c()`, and await `serve`:
+
+```rust
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:8080").await?;
+    println!("listening on {}", listener.local_addr()?);
+
+    let (stop_tx, stop_rx) = watch::channel(false);
+    tokio::spawn(async move {
+        let _ = tokio::signal::ctrl_c().await;
+        let _ = stop_tx.send(true);
+    });
+
+    chat_server::serve(listener, stop_rx).await
+}
+```
+
+## Step 5: test broadcasting and shutdown on `127.0.0.1:0`
+
+Add two `#[tokio::test]` tests at the bottom of `src/lib.rs`. Binding `127.0.0.1:0` asks the OS for a free port on every test run so tests can run in parallel without port collisions:
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::time::{Duration, timeout};
+
+    #[tokio::test]
+    async fn broadcasts_to_other_clients() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop_tx, stop_rx) = watch::channel(false);
+
+        let server = tokio::spawn(serve(listener, stop_rx));
+
+        let mut alice = TcpStream::connect(addr).await.unwrap();
+        let bob = TcpStream::connect(addr).await.unwrap();
+        let mut bob_lines = BufReader::new(bob).lines();
+
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        alice.write_all(b"hello everyone\n").await.unwrap();
+
+        let received = timeout(Duration::from_secs(1), bob_lines.next_line())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(received.as_deref(), Some("hello everyone"));
+
+        let mut alice_buf = [0u8; 32];
+        let echo = timeout(
+            Duration::from_millis(50),
+            tokio::io::AsyncReadExt::read(&mut alice, &mut alice_buf),
+        )
+        .await;
+        assert!(echo.is_err(), "sender should not receive own message");
+
+        stop_tx.send(true).unwrap();
+        server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn graceful_shutdown_stops_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop_tx, stop_rx) = watch::channel(false);
+
+        let server = tokio::spawn(serve(listener, stop_rx));
+        let mut client = TcpStream::connect(addr).await.unwrap();
+
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        stop_tx.send(true).unwrap();
+
+        timeout(Duration::from_secs(1), server)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+
+        let mut buf = [0u8; 8];
+        let n = tokio::io::AsyncReadExt::read(&mut client, &mut buf)
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
+    }
+}
+```
+
+Run `cargo test`:
+
+```text
+running 2 tests
+test tests::graceful_shutdown_stops_server ... ok
+test tests::broadcasts_to_other_clients ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+```
+
+## Go further
+
+- Prefix each broadcast message with the sender's `SocketAddr` or a chosen nickname sent on the client's first line.
+- Broadcast a join and leave notice when a client connects or disconnects.
+- Cap the maximum line length using `tokio::io::AsyncReadExt::take` so a malicious client cannot send gigabytes without a newline.
+
+## Check
+
+<Ask
+  final
+  ask="Why does serve use a tokio::sync::watch channel (instead of tokio::sync::oneshot) to distribute the shutdown signal?"
+  options={[
+    { text: "Because watch::Receiver can be cloned and shared with the accept loop and every client task, waking all of them at once", right: true, why: "A oneshot channel has only a single receiver, so it cannot notify the accept loop and an arbitrary number of client tasks. Cloning watch::Receiver wakes every listener when the sender writes true." },
+    { text: "Because oneshot channels cannot be used inside tokio::select!", why: "oneshot::Receiver works fine in tokio::select!, but only one task can hold that receiver." },
+    { text: "Because watch channels persist shutdown state on disk", why: "watch is an in-memory channel; nothing is written to disk." },
+    { text: "Because watch::changed() automatically aborts every task in the JoinSet", why: "watch only wakes tasks waiting on changed(). Each task breaks out of its own loop cleanly, and serve awaits clients.join_next()." },
+  ]}
+/>

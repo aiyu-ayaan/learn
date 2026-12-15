@@ -1,0 +1,161 @@
+---
+title: "Cancellation and clean-up"
+question: "What happens to a running future when you stop polling it, and how do you avoid losing data?"
+description: "Cancel Rust futures by dropping them, avoid cancel-safety bugs in tokio::select!, and use JoinSet."
+map:
+  - idea: "Dropping a future"
+    points: ["Cancels at its current `.await`", "Runs `Drop` synchronously on local values"]
+  - idea: "Cancel safety"
+    points: ["Safe if dropping loses no partial work", "`read_buf` and `recv` are safe; `read_line` is not"]
+  - idea: "Structured concurrency"
+    points: ["Dropping `JoinHandle` detaches the task", "Dropping `JoinSet` aborts all its tasks"]
+sources:
+  - { title: "Select (Tokio tutorial)", url: "https://tokio.rs/tokio/tutorial/select" }
+  - { title: "Macro tokio::select", url: "https://docs.rs/tokio/latest/tokio/macro.select.html" }
+  - { title: "Struct tokio::task::JoinHandle", url: "https://docs.rs/tokio/latest/tokio/task/struct.JoinHandle.html" }
+  - { title: "Struct tokio::task::JoinSet", url: "https://docs.rs/tokio/latest/tokio/task/struct.JoinSet.html" }
+  - { title: "Macro tokio::pin", url: "https://docs.rs/tokio/latest/tokio/macro.pin.html" }
+---
+import CancelSim from './CancelSim.svelte';
+
+## Problem
+
+`tokio::select!` races two futures and takes whichever finishes first. Here `slow_work` creates a `Guard` with a `Drop` implementation, then sleeps for 80 milliseconds:
+
+```rust
+struct Guard(&'static str);
+impl Drop for Guard {
+    fn drop(&mut self) {
+        println!("dropped: {}", self.0);
+    }
+}
+
+async fn slow_work() {
+    let _g = Guard("slow_work");
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    println!("slow_work finished");
+}
+
+tokio::select! {
+    _ = tokio::time::sleep(Duration::from_millis(15)) => println!("timer won"),
+    _ = slow_work() => println!("slow_work won"),
+}
+```
+
+After 15 milliseconds the timer wins. What happens to `slow_work` and its `Guard`?
+
+## Predict
+
+<Ask
+  ask="What does this tokio::select! print?"
+  options={[
+    { text: "dropped: slow_work, then timer won", right: true, why: "When the 15 ms sleep completes, select! drops the losing slow_work future before running the winning arm. Dropping the future runs Guard::drop right away, and the line after .await never executes." },
+    { text: "timer won, then slow_work finished 65 ms later", why: "slow_work was not spawned onto the runtime; it lives inside select!. Once dropped, nobody ever polls it again." },
+    { text: "timer won only — Drop does not run when a future is cancelled", why: "A future is a normal Rust value holding its local variables in a state machine. Dropping it always runs Drop for every live variable in the current state." },
+  ]}
+/>
+
+## Watch it run
+
+<CancelSim client:visible />
+
+## The rule
+
+<Rule>
+In Rust, cancelling a future means dropping it: its live locals run `Drop` at the current `.await`, and later code never runs. Inside a `tokio::select!` loop, only recreate **cancel-safe** futures — or pin a future outside the loop so it resumes instead of restarting.
+</Rule>
+
+## Cancel safety and structured concurrency
+
+Because any `.await` can be a future's last line, a future is **cancel safe** if dropping it while it is `Pending` cannot lose data or leave state half-updated. Look at the two I/O cases in the simulator above:
+
+- `AsyncBufReadExt::read_line(&mut line)` is **not** cancel safe. It reads `"hel"` from the pipe, stores it inside `line`, and yields waiting for `'\n'`. When `rx.recv()` wins that iteration of `select!`, dropping `read_line` and `line` discards `"hel"`. The next iteration sees only `"lo\n"`.
+- `AsyncReadExt::read_buf(&mut acc)` **is** cancel safe. It either appends available bytes into `acc` and returns `Ready` immediately, or returns `Pending` without reading anything. `mpsc::Receiver::recv` is cancel safe too.
+
+When you cannot make an operation cancel safe, create the future **before** the loop, pin it with `tokio::pin!`, and poll `&mut fut` inside `select!` so other branches do not drop it.
+
+Spawning changes the lifetime rule. A `JoinHandle` returned by `tokio::spawn` does **not** cancel its task when dropped — it detaches it, and the task keeps running in the background. To tie child tasks to a parent scope (**structured concurrency**), spawn them into a **`JoinSet`** (`tokio::task::JoinSet`): when the `JoinSet` is dropped, Tokio aborts every task still in the set.
+
+## Break it
+
+Try to poll a future across iterations of a `select!` loop using `&mut work` without pinning it first:
+
+```rust
+use std::time::Duration;
+use tokio::sync::mpsc;
+
+#[tokio::main]
+async fn main() {
+    let (_tx, mut rx) = mpsc::channel::<u32>(4);
+    let mut work = async {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        "done"
+    };
+
+    loop {
+        tokio::select! {
+            res = &mut work => {
+                println!("{res}");
+                break;
+            }
+            Some(n) = rx.recv() => {
+                println!("got {n}");
+            }
+        }
+    }
+}
+```
+
+Compile with `rustc 1.100.1`:
+
+```text
+error[E0277]: `&mut {async block@src/main.rs:7:20: 7:25}` is not a future
+  --> src/main.rs:13:9
+   |
+13 | /         tokio::select! {
+14 | |             res = &mut work => {
+15 | |                 println!("{res}");
+16 | |                 break;
+...  |
+21 | |         }
+   | |         ^
+   | |         |
+   | |_________`&mut {async block@src/main.rs:7:20: 7:25}` is not a future
+   |           required by a bound introduced by this call
+   |
+   = help: the trait `Unpin` is not implemented for `{async block@src/main.rs:7:20: 7:25}`
+   = note: required for `&mut {async block@src/main.rs:7:20: 7:25}` to implement `Future`
+```
+
+Read the `help:` line: `&mut F` implements `Future` only when `F: Future + Unpin` (remember the lesson on `Pin`). An `async` block is `!Unpin`, so `&mut work` cannot be polled directly.
+
+## Change it
+
+Pin `work` on the stack with `tokio::pin!(work);` before the loop, and send one message on `tx` after 10 milliseconds:
+
+```rust
+let work = async {
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    "done"
+};
+tokio::pin!(work);
+```
+
+Now `&mut work` has type `&mut Pin<&mut _>`, which implements `Future`. Receiving `"tick"` on `rx` no longer drops or restarts `work`, and the program prints:
+
+```text
+got: tick
+work: done
+```
+
+## Check
+
+<Ask
+  final
+  ask="You spawn a background worker with let h = tokio::spawn(job()); and later drop(h); when a request times out. What happens to job()?"
+  options={[
+    { text: "job() is aborted immediately and runs its Drop clean-up", why: "That is what JoinSet does on drop, or what h.abort() does explicitly. Dropping a single JoinHandle does not abort the task." },
+    { text: "The compiler refuses to drop a JoinHandle without awaiting it", why: "JoinHandle has no compile-time requirement to be awaited or aborted; dropping it compiles silently." },
+    { text: "job() keeps running in the background as a detached task", right: true, why: "Dropping a JoinHandle detaches the task. Call h.abort() or manage the task inside a JoinSet when you want cancellation on drop." },
+  ]}
+/>

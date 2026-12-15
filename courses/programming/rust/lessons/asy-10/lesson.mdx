@@ -1,0 +1,146 @@
+---
+title: "Streams"
+question: "How do you iterate over a sequence of values that arrive asynchronously over time?"
+description: "Iterate over async sequences in Rust with tokio-stream, Stream, poll_next, StreamExt, and ReceiverStream."
+map:
+  - idea: "Stream trait"
+    points: ["Async counterpart of `Iterator`", "`poll_next` returns `Poll<Option<Item>>`"]
+  - idea: "Consuming a stream"
+    points: ["`while let Some(v) = s.next().await`", "`for` loops only work with `Iterator`"]
+  - idea: "Adapters and wrappers"
+    points: ["`filter`, `map`, `take`, `merge` are lazy", "`ReceiverStream` turns `mpsc::Receiver` into a `Stream`"]
+sources:
+  - { title: "Streams (Tokio tutorial)", url: "https://tokio.rs/tokio/tutorial/streams" }
+  - { title: "Crate tokio_stream", url: "https://docs.rs/tokio-stream/latest/tokio_stream/index.html" }
+  - { title: "Trait tokio_stream::StreamExt", url: "https://docs.rs/tokio-stream/latest/tokio_stream/trait.StreamExt.html" }
+  - { title: "Trait futures_core::stream::Stream", url: "https://docs.rs/futures-core/latest/futures_core/stream/trait.Stream.html" }
+  - { title: "Struct tokio_stream::wrappers::ReceiverStream", url: "https://docs.rs/tokio-stream/latest/tokio_stream/wrappers/struct.ReceiverStream.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A `Future` produces one value and finishes. An `Iterator` produces many values, one per `next()` call, blocking the thread if a value is not ready yet. What if messages arrive one by one from a channel or socket?
+
+With `tokio-stream 0.1.19`, you can turn a sequence into an async **stream** and pull values out one at a time:
+
+```rust
+use tokio_stream::StreamExt;
+
+#[tokio::main]
+async fn main() {
+    let mut s = tokio_stream::iter([10, 20, 30]);
+    while let Some(v) = s.next().await {
+        println!("{v}");
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="Suppose you wrap a Tokio mpsc::Receiver in ReceiverStream::new(rx) and loop with while let Some(w) = rx_stream.next().await. What makes the loop stop?"
+  options={[
+    { text: "The loop stops as soon as the channel is momentarily empty", why: "When the channel is empty but a sender still exists, poll_next returns Poll::Pending and waits for the next send rather than ending the stream." },
+    { text: "You must call rx_stream.close() from inside the loop", why: "You do not have to close it manually when producers finish. Dropping the senders signals the end." },
+    { text: "All senders drop and the buffered messages are drained, so poll_next returns Poll::Ready(None)", right: true, why: "A stream ends only when poll_next returns Poll::Ready(None). For ReceiverStream, that happens once no Sender remains and the queue is empty." },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a stream example (tokio-stream 0.1.19)." result="Output" />
+
+## The rule
+
+<Rule>
+A **stream** (`Stream`) is an async sequence whose `poll_next` returns `Poll::Pending`, `Poll::Ready(Some(item))`, or `Poll::Ready(None)`. Consume it with `while let Some(v) = stream.next().await`, because Rust's `for` loop works only with synchronous `Iterator`.
+</Rule>
+
+## How `Stream` works
+
+`Stream` (defined in `futures-core` and re-exported by `tokio-stream`) mirrors `Future` and `Iterator` at once:
+
+```rust
+pub trait Stream {
+    type Item;
+    fn poll_next(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Self::Item>>;
+}
+```
+
+Notice the three outcomes of **`poll_next`**:
+
+- `Poll::Pending`: no item is ready yet; the stream registered `cx.waker()` to wake the task later.
+- `Poll::Ready(Some(item))`: one item arrived; you can poll again for more.
+- `Poll::Ready(None)`: the stream has ended; do not poll it again.
+
+Just as `Iterator` has adapter methods, **`StreamExt`** adds `.next()`, `.map()`, `.filter()`, `.take()`, `.merge()`, and `.collect()`. Every adapter is lazy: building a pipeline does no work until you `.await` `.next()` or `.collect()`.
+
+## Break it
+
+Try to loop over a stream with a regular `for` loop:
+
+```rust
+#[tokio::main]
+async fn main() {
+    let stream = tokio_stream::iter([1, 2, 3]);
+    for n in stream {
+        println!("{n}");
+    }
+}
+```
+
+Compile with `rustc 1.100.1`:
+
+```text
+error[E0277]: `Iter<IntoIter<{integer}, 3>>` is not an iterator
+ --> src/main.rs:4:14
+  |
+4 |     for n in stream {
+  |              ^^^^^^ `Iter<IntoIter<{integer}, 3>>` is not an iterator
+  |
+  = help: the trait `Iterator` is not implemented for `Iter<IntoIter<{integer}, 3>>`
+  = note: required for `Iter<IntoIter<{integer}, 3>>` to implement `IntoIterator`
+```
+
+Read it as: `for` desugars to `IntoIterator::into_iter` and synchronous `Iterator::next`. A `Stream` cannot be driven synchronously without an `.await` point, so it does not implement `Iterator`.
+
+## Change it
+
+Import `tokio_stream::StreamExt`, transform each item with `.map(|n| n * 10)`, and replace the `for` loop with `while let Some(n) = stream.next().await`:
+
+```rust
+use tokio_stream::StreamExt;
+
+#[tokio::main]
+async fn main() {
+    let mut stream = tokio_stream::iter([1, 2, 3]).map(|n| n * 10);
+    while let Some(n) = stream.next().await {
+        println!("{n}");
+    }
+}
+```
+
+Run it and you get:
+
+```text
+10
+20
+30
+```
+
+## Check
+
+<Ask
+  final
+  ask={'You build a stream pipeline with tokio_stream::iter(1..=5).map(|n| { println!("{n}"); n * 2 }); and never call .next().await or .collect().await. What is printed?'}
+  options={[
+    { text: "1 through 5 immediately when the line executes", why: "Stream adapters are lazy, like Iterator adapters and futures. Constructing the map adapter only wraps the inner stream." },
+    { text: "Nothing, because streams do no work until polled", right: true, why: "Neither iter nor map polls anything on creation. Without a .next().await or .collect().await call, the closure inside map never runs." },
+    { text: "Only 1, because streams prefetch their first element", why: "A Stream does not prefetch on construction. The first item is computed only on the first poll_next call." },
+  ]}
+/>

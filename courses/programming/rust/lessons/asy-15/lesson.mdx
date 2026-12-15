@@ -1,0 +1,243 @@
+---
+title: "Project: build an executor"
+question: "How do a ready queue, a Waker, and a timer future fit together to drive async Rust with zero crates?"
+description: "Build a safe std-only Rust async executor with a ready queue, Wake trait, and TimerFuture."
+map:
+  - idea: "TimerFuture"
+    points: ["Stores `completed` and `Option<Waker>` behind `Arc<Mutex<_>>`", "Timer thread sets `completed` and calls `waker.wake()`"]
+  - idea: "Task and Wake"
+    points: ["`Task` holds `Mutex<Option<BoxFuture>>` and queue sender", "`impl Wake for Task` re-queues `Arc<Task>` with zero `unsafe`"]
+  - idea: "Executor loop"
+    points: ["`while let Ok(task) = ready.recv()` sleeps when idle", "`drop(spawner)` lets the loop exit once all tasks finish"]
+sources:
+  - { title: "Trait std::task::Wake", url: "https://doc.rust-lang.org/std/task/trait.Wake.html" }
+  - { title: "Trait std::future::Future", url: "https://doc.rust-lang.org/std/future/trait.Future.html" }
+  - { title: "Struct std::task::Waker", url: "https://doc.rust-lang.org/std/task/struct.Waker.html" }
+  - { title: "Build an Executor (Asynchronous Programming in Rust)", url: "https://rust-lang.github.io/async-book/02_execution/04_executor.html" }
+---
+import ExecutorSim from './ExecutorSim.svelte';
+
+## Problem
+
+In earlier lessons you used Tokio to run `async` blocks. Now build your own mini async runtime using **only** Rust's standard library (`std`), zero external crates, and zero `unsafe` code.
+
+When it runs two concurrent timers — `"slow"` for 60 ms and `"fast"` for 20 ms — it should poll both, sleep without busy-waiting, finish `"fast"` first, finish `"slow"` second, and exit cleanly:
+
+```text
+[slow] poll -> Pending
+[fast] poll -> Pending
+[fast] timer fired -> wake()
+[fast] poll -> Ready
+[fast] finished
+[slow] timer fired -> wake()
+[slow] poll -> Ready
+[slow] finished
+executor: queue closed, exiting
+```
+
+Every snippet below was compiled and run with `rustc 1.100.1` (edition 2024).
+
+## Step 1: write `TimerFuture`
+
+Create a package with `cargo new mini-executor`. First build a leaf future that completes after a `Duration`. Both the future and its background timer thread share a small `TimerState` behind `Arc<Mutex<TimerState>>`:
+
+```rust
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, mpsc};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread;
+use std::time::Duration;
+
+struct TimerState {
+    completed: bool,
+    waker: Option<Waker>,
+}
+
+struct TimerFuture {
+    name: &'static str,
+    delay: Duration,
+    state: Arc<Mutex<TimerState>>,
+    started: bool,
+}
+
+impl TimerFuture {
+    fn new(name: &'static str, delay: Duration) -> Self {
+        Self {
+            name,
+            delay,
+            state: Arc::new(Mutex::new(TimerState {
+                completed: false,
+                waker: None,
+            })),
+            started: false,
+        }
+    }
+}
+```
+
+In `Future::poll`, check `state.completed` first. If it is still `false`, store a clone of the latest `cx.waker()` (updating it on every poll in case the future moved between tasks), spawn the timer thread once, and return `Poll::Pending`:
+
+```rust
+impl Future for TimerFuture {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        let mut state = self.state.lock().unwrap();
+        if state.completed {
+            println!("[{}] poll -> Ready", self.name);
+            return Poll::Ready(());
+        }
+        state.waker = Some(cx.waker().clone());
+        drop(state);
+
+        if !self.started {
+            self.started = true;
+            let state = Arc::clone(&self.state);
+            let delay = self.delay;
+            let name = self.name;
+            thread::spawn(move || {
+                thread::sleep(delay);
+                let mut s = state.lock().unwrap();
+                s.completed = true;
+                println!("[{name}] timer fired -> wake()");
+                if let Some(waker) = s.waker.take() {
+                    waker.wake();
+                }
+            });
+        }
+        println!("[{}] poll -> Pending", self.name);
+        Poll::Pending
+    }
+}
+```
+
+## Step 2: represent a `Task` and implement `Wake`
+
+A **`Task`** owns a pinned heap future (`Option<BoxFuture>`) plus a `SyncSender` handle to the executor's ready queue. Implementing `std::task::Wake` for `Task` lets you build a `Waker` with `Waker::from(Arc::clone(&task))` and zero `unsafe`:
+
+```rust
+type BoxFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+struct Task {
+    name: &'static str,
+    future: Mutex<Option<BoxFuture>>,
+    queue: mpsc::SyncSender<Arc<Task>>,
+}
+
+impl Wake for Task {
+    fn wake(self: Arc<Self>) {
+        let _ = self.queue.send(Arc::clone(&self));
+    }
+}
+```
+
+Why `Arc::clone(&self)` instead of `self.queue.send(self)`? Writing `self.queue.send(self)` fails to compile because `self.queue` borrows `self` while passing `self` tries to move it:
+
+```text
+error[E0505]: cannot move out of `self` because it is borrowed
+  --> src/main.rs:76:33
+   |
+75 |     fn wake(self: Arc<Self>) {
+   |             ---- binding `self` declared here
+76 |         let _ = self.queue.send(self);
+   |                 ----       ---- ^^^^ move out of `self` occurs here
+   |                 |          |
+   |                 |          borrow later used by call
+   |                 borrow of `self` occurs here
+```
+
+Cloning the `Arc` before sending keeps the borrow valid.
+
+## Step 3: build `Spawner` and `Executor`
+
+`Spawner::spawn` boxes and pins the future, wraps it in `Arc<Task>`, and sends it into the bounded `mpsc::sync_channel`. `Executor::run` blocks on `self.ready.recv()` until a task is ready, takes the future out of its `Option`, polls it with a `Context` carrying our `Waker`, and puts it back only if `poll` returned `Poll::Pending`:
+
+```rust
+struct Spawner {
+    queue: mpsc::SyncSender<Arc<Task>>,
+}
+
+impl Spawner {
+    fn spawn(&self, name: &'static str, future: impl Future<Output = ()> + Send + 'static) {
+        let task = Arc::new(Task {
+            name,
+            future: Mutex::new(Some(Box::pin(future))),
+            queue: self.queue.clone(),
+        });
+        self.queue.send(task).expect("executor queue full");
+    }
+}
+
+struct Executor {
+    ready: mpsc::Receiver<Arc<Task>>,
+}
+
+impl Executor {
+    fn run(&self) {
+        while let Ok(task) = self.ready.recv() {
+            let mut slot = task.future.lock().unwrap();
+            if let Some(mut future) = slot.take() {
+                let waker = Waker::from(Arc::clone(&task));
+                let mut cx = Context::from_waker(&waker);
+                if future.as_mut().poll(&mut cx).is_pending() {
+                    *slot = Some(future);
+                } else {
+                    println!("[{}] finished", task.name);
+                }
+            }
+        }
+        println!("executor: queue closed, exiting");
+    }
+}
+
+fn new_executor() -> (Executor, Spawner) {
+    let (tx, rx) = mpsc::sync_channel(64);
+    (Executor { ready: rx }, Spawner { queue: tx })
+}
+```
+
+## Step 4: wire `main` and watch the queue move
+
+Spawn `"slow"` (60 ms) before `"fast"` (20 ms), **drop `spawner`**, and call `executor.run()`:
+
+```rust
+fn main() {
+    let (executor, spawner) = new_executor();
+
+    spawner.spawn("slow", async {
+        TimerFuture::new("slow", Duration::from_millis(60)).await;
+    });
+    spawner.spawn("fast", async {
+        TimerFuture::new("fast", Duration::from_millis(20)).await;
+    });
+
+    drop(spawner);
+    executor.run();
+}
+```
+
+Step through the exact sequence recorded from `cargo run`:
+
+<ExecutorSim client:visible />
+
+Notice why `drop(spawner);` is required: `Executor::run` stops only when `self.ready.recv()` returns `Err`, which happens once every `SyncSender` clone has been dropped. While a task is still pending, its `Arc<Task>` holds a `SyncSender` clone; once every task finishes and drops, the channel closes and `run` returns.
+
+## Go further
+
+- Implement `wake_by_ref(self: &Arc<Self>)` on `Task` as well so `waker.wake_by_ref()` avoids an extra `Arc` reference count increment when cloning is unnecessary.
+- Spawn a task that awaits two `TimerFuture`s in sequence (`TimerFuture::new("a", ...).await; TimerFuture::new("b", ...).await;`) to watch one `Task` go through `Pending -> wake -> Pending -> wake -> Ready`.
+- Replace one thread per timer with a single timer thread holding a `BinaryHeap` of `(Instant, Waker)` deadlines.
+
+## Check
+
+<Ask
+  final
+  ask="If you delete the line drop(spawner); before executor.run(); in main, what happens after both tasks finish?"
+  options={[
+    { text: "The program panics because Spawner cannot outlive Executor::run", why: "Holding Spawner alongside Executor is valid Rust and does not panic." },
+    { text: "executor.run() hangs forever on self.ready.recv() because spawner still holds an open SyncSender", right: true, why: "mpsc::Receiver::recv returns Err only after every Sender clone is dropped. Because main still owns spawner, the channel stays open and recv waits forever." },
+    { text: "The tasks never get polled because spawner locks the channel", why: "SyncSender does not lock the receiver; both tasks still run and finish, and the hang happens after they finish." },
+    { text: "The program exits normally as soon as the last Task returns Poll::Ready", why: "Executor does not track a task count. It relies on all SyncSender clones dropping to close the ready queue." },
+  ]}
+/>

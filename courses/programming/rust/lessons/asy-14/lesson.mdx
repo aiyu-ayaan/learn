@@ -1,0 +1,144 @@
+---
+title: "Timers, signals and async I/O"
+question: "How does an async runtime wait on timers, OS signals, and sockets without spinning a CPU core?"
+description: "Use Tokio timers, ctrl_c signals, and async TCP, and contrast epoll readiness with io_uring completion."
+map:
+  - idea: "Timers and signals"
+    points: ["`timeout` returns `Result<T, Elapsed>`", "`interval` ticks on a schedule; `ctrl_c` awaits `SIGINT`"]
+  - idea: "Readiness I/O"
+    points: ["Linux `epoll`, macOS `kqueue` (Mio + Tokio)", "Kernel notifies readiness; user space reads into `&mut [u8]`"]
+  - idea: "Completion I/O"
+    points: ["Linux `io_uring` (e.g. `tokio-uring`)", "Kernel writes directly into an owned buffer"]
+sources:
+  - { title: "Function tokio::time::timeout", url: "https://docs.rs/tokio/latest/tokio/time/fn.timeout.html" }
+  - { title: "Function tokio::time::interval", url: "https://docs.rs/tokio/latest/tokio/time/fn.interval.html" }
+  - { title: "Enum tokio::time::MissedTickBehavior", url: "https://docs.rs/tokio/latest/tokio/time/enum.MissedTickBehavior.html" }
+  - { title: "Function tokio::signal::ctrl_c", url: "https://docs.rs/tokio/latest/tokio/signal/fn.ctrl_c.html" }
+  - { title: "Crate mio", url: "https://docs.rs/mio/latest/mio/index.html" }
+  - { title: "Announcing tokio-uring (Tokio Blog)", url: "https://tokio.rs/blog/2021-07-tokio-uring" }
+  - { title: "io_uring(7) Linux manual page", url: "https://man7.org/linux/man-pages/man7/io_uring.7.html" }
+---
+import IoModels from './IoModels.svelte';
+
+## Problem
+
+Network servers cannot wait forever on a peer that stops sending bytes, nor can they exit abruptly without noticing `Ctrl+C`. Here we wrap an 80 ms sleep in a 15 ms `tokio::time::timeout`:
+
+```rust
+use std::time::Duration;
+use tokio::time::timeout;
+
+let slow = tokio::time::sleep(Duration::from_millis(80));
+match timeout(Duration::from_millis(15), slow).await {
+    Ok(()) => println!("timeout: finished"),
+    Err(e) => println!("timeout: {e}"),
+}
+```
+
+## Predict
+
+<Ask
+  ask="What happens when the 15 ms deadline expires before slow finishes?"
+  options={[
+    { text: "timeout panics with a deadline error unless caught", why: "timeout never panics on expiration. It returns Err(Elapsed) so your code can decide how to recover." },
+    { text: "timeout drops slow and returns Err(Elapsed), printing timeout: deadline has elapsed", right: true, why: "timeout races the inner future against a timer. When the timer fires first, it drops the inner future and returns Err(tokio::time::error::Elapsed)." },
+    { text: "timeout returns Err(Elapsed) while slow keeps running in the background", why: "slow was moved into timeout, not spawned. Dropping it cancels it immediately." },
+  ]}
+/>
+
+## Watch it run
+
+<IoModels client:visible />
+
+## The rule
+
+<Rule>
+A Tokio runtime sleeps in the OS kernel until a timer wheel, signal handler, or I/O reactor wakes a task. Tokio's default reactor uses **readiness-based I/O** (`epoll` / `kqueue` via Mio), while **`io_uring`** uses **completion-based I/O** that requires passing owned buffers to the kernel.
+</Rule>
+
+## Timers, signals, and async sockets
+
+With `tokio 1.54.1`, three everyday primitives build on that reactor:
+
+- **Timers**: `tokio::time::sleep` waits once, `tokio::time::timeout` caps any future with a deadline, and `tokio::time::interval` fires repeatedly (letting you pick `MissedTickBehavior` such as `Burst`, `Delay`, or `Skip` if work runs long).
+- **Signals**: `tokio::signal::ctrl_c().await` resolves when the process receives `SIGINT` (`Ctrl+C`). Sending `SIGINT` to a running program awaiting `ctrl_c()` prints:
+
+```text
+waiting for ctrl_c
+shutdown signal received
+```
+
+- **Async sockets**: `tokio::net::TcpListener` and `tokio::net::TcpStream` register their file descriptors with Mio's non-blocking reactor. Running our loopback echo on `127.0.0.1:0` with `interval` and `timeout` prints:
+
+```text
+timeout: deadline has elapsed
+interval ticks: [1, 2, 3]
+tcp echo: ping
+```
+
+Notice why `tokio::fs` is different on standard Tokio: Linux `epoll` does not support readiness notifications for regular disk files, so `tokio::fs` runs blocking file syscalls on Tokio's blocking thread pool. **`io_uring`** (`tokio-uring`) submits both network and file operations to kernel ring buffers and completes them asynchronously — which is why its APIs take owned buffers (`Vec<u8>`) instead of borrowed `&mut [u8]`.
+
+## Break it
+
+Wrap an async read in `tokio::time::timeout` and apply a single `?`:
+
+```rust
+use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncReadExt};
+
+async fn read_one(mut r: impl AsyncRead + Unpin) -> std::io::Result<usize> {
+    let mut buf = [0u8; 16];
+    let n = tokio::time::timeout(Duration::from_millis(20), r.read(&mut buf)).await?;
+    Ok(n)
+}
+```
+
+Compile with `rustc 1.100.1`:
+
+```text
+error[E0308]: mismatched types
+ --> src/main.rs:7:8
+  |
+7 |     Ok(n)
+  |     -- ^ expected `usize`, found `Result<usize, Error>`
+  |     |
+  |     arguments to this enum variant are incorrect
+  |
+  = note: expected type `usize`
+             found enum `Result<usize, std::io::Error>`
+help: use the `?` operator to extract the `Result<usize, std::io::Error>` value, propagating a `Result::Err` value to the caller
+  |
+7 |     Ok(n?)
+  |         +
+```
+
+Read it carefully: `timeout` wraps the inner future's output `std::io::Result<usize>` in an outer `Result<_, Elapsed>`, giving `Result<std::io::Result<usize>, Elapsed>`. The first `?` converts `Elapsed` into `std::io::Error` (with `ErrorKind::TimedOut`), leaving `n` as the inner `Result<usize, std::io::Error>`.
+
+## Change it
+
+Use a second `?` (`await??`) to unwrap both the timeout error and the I/O error, and test it on a ready slice and a silent `duplex` pipe:
+
+```rust
+let n = tokio::time::timeout(Duration::from_millis(20), r.read(&mut buf)).await??;
+Ok(n)
+```
+
+Running both calls prints:
+
+```text
+read 5 bytes
+slow read: Err(Kind(TimedOut))
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does a completion-based API like tokio-uring require an owned buffer (such as Vec<u8>) instead of a borrowed &mut [u8] slice?"
+  options={[
+    { text: "Because io_uring cannot read or write more than 4096 bytes at a time", why: "Buffer size is not the issue; io_uring handles arbitrarily large buffers." },
+    { text: "Because Vec<u8> is faster to index than a slice", why: "Indexing speed is identical. The requirement is about memory safety when a future is cancelled." },
+    { text: "Because the kernel holds a pointer to the buffer while the future is Pending, so dropping a borrowed stack slice would cause use-after-free", right: true, why: "In completion-based I/O, the kernel writes into the buffer asynchronously after submission. Transferring buffer ownership keeps the memory valid even if the Rust future is dropped before completion." },
+    { text: "Because Rust's AsyncRead trait is unstable on Linux", why: "Tokio's AsyncRead works on Linux using readiness-based epoll. Completion-based I/O uses owned buffers specifically for safety across cancellation." },
+  ]}
+/>

@@ -1,0 +1,184 @@
+---
+title: "Async closures and traits"
+question: "How do you write async methods in traits, async closures that borrow state, and recursive async functions?"
+description: "Use async fn in traits with Send bounds, stable async || closures with AsyncFn, and boxed recursive futures."
+map:
+  - idea: "Async traits and Send"
+    points: ["`async fn` in a `pub trait` omits `+ Send`", "Desugar to `impl Future<Output = ...> + Send` for `tokio::spawn`"]
+  - idea: "Async closures"
+    points: ["`async ||` builds a closure implementing `AsyncFn`", "Returned future can borrow from the closure's captures"]
+  - idea: "Recursive async fn"
+    points: ["Direct recursion has infinite state-machine size (`E0733`)", "Break the cycle with `Box::pin(async move { ... })`"]
+sources:
+  - { title: "Announcing async fn and return-position impl Trait in traits (Rust Blog)", url: "https://blog.rust-lang.org/2023/12/21/async-fn-rpit-in-traits/" }
+  - { title: "Announcing Rust 1.85.0 (Rust Blog)", url: "https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/" }
+  - { title: "Trait std::ops::AsyncFn", url: "https://doc.rust-lang.org/std/ops/trait.AsyncFn.html" }
+  - { title: "Error code E0733 (Rust Error Codes Index)", url: "https://doc.rust-lang.org/error_codes/E0733.html" }
+---
+
+## Problem
+
+An `async fn` turns into a compiler-generated state machine whose size must be known at compile time. Now write a recursive `async fn` that sums `n + (n - 1) + ... + 1`:
+
+```rust
+async fn sum_down(n: u64) -> u64 {
+    if n == 0 {
+        0
+    } else {
+        n + sum_down(n - 1).await
+    }
+}
+```
+
+A regular recursive `fn sum_down(n: u64) -> u64` compiles without trouble because each recursive call pushes a fresh stack frame at runtime. What happens when `sum_down` is `async`?
+
+## Predict
+
+<Ask
+  ask="What happens when you compile this recursive async fn with rustc 1.100.1?"
+  options={[
+    { text: "It compiles and runs, pushing each async frame onto the OS stack", why: "An async fn does not push recursive stack frames for its awaited sub-futures. Instead, it embeds the inner future's state directly inside its own struct." },
+    { text: "It compiles, then overflows the stack at runtime when n is large", why: "The problem happens at compile time before the program ever runs, because the compiler cannot compute a finite byte size for the future." },
+    { text: "It fails to compile with E0733 because the future would have infinite size", right: true, why: "Each async fn compiles to a state machine that stores the futures it awaits inside itself. Storing sum_down's own future inside sum_down makes the type infinitely sized." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Every `async fn` and `async ||` closure generates a concrete state-machine type. Box recursive async calls with `Box::pin`, write `+ Send` explicitly on public trait methods that return `impl Future`, and use **`AsyncFn`** bounds for closures that borrow captured state across `.await`.
+</Rule>
+
+## Async methods in traits and `Send` bounds
+
+`async fn` in traits is stable (since Rust 1.75), so you can write:
+
+```rust
+pub trait Fetcher {
+    async fn fetch(&self, key: &str) -> String;
+}
+```
+
+Compile that public trait with `rustc 1.100.1` and the compiler emits a warning:
+
+```text
+warning: use of `async fn` in public traits is discouraged as auto trait bounds cannot be specified
+ --> src/lib.rs:2:5
+  |
+2 |     async fn fetch(&self, key: &str) -> String;
+  |     ^^^^^
+  |
+  = note: `#[warn(async_fn_in_trait)]` on by default
+help: you can alternatively desugar to a normal `fn` that returns `impl Future` and add any desired bounds such as `Send`, but these cannot be relaxed without a breaking API change
+  |
+2 -     async fn fetch(&self, key: &str) -> String;
+2 +     fn fetch(&self, key: &str) -> impl std::future::Future<Output = String> + Send;
+```
+
+That warning matters as soon as a generic caller passes `f.fetch("user-1").await` to `tokio::spawn`: without `+ Send` on the trait's returned future, `rustc` rejects the spawn with `the trait Send is not implemented for impl Future<Output = String>`. Desugaring the trait signature while keeping `async fn` in the `impl` fixes both the warning and `tokio::spawn`:
+
+```rust
+pub trait Fetcher {
+    fn fetch(&self, key: &str) -> impl Future<Output = String> + Send;
+}
+
+struct MemoryFetcher;
+
+impl Fetcher for MemoryFetcher {
+    async fn fetch(&self, key: &str) -> String {
+        format!("value:{key}")
+    }
+}
+```
+
+Running `tokio::spawn(async move { f2.fetch("user-1").await })` prints:
+
+```text
+trait_send: value:user-1
+```
+
+## Async closures and `AsyncFn`
+
+Before Rust 1.85, writing `|x| async { ... }` built a normal closure that returned an `async` block. If that `async` block tried to borrow a variable captured by the closure across `.await`, callers taking `F: Fn(&str) -> Fut` could not name the lifetime tying `Fut` to `&self`.
+
+Stable **`async ||` closures** (`AsyncFn`, `AsyncFnMut`, `AsyncFnOnce`) solve this: the future returned by calling the closure is allowed to borrow from the closure's captured state:
+
+```rust
+async fn run_twice<F>(f: F) -> Vec<String>
+where
+    F: AsyncFn(&str) -> String,
+{
+    vec![f("alpha").await, f("beta").await]
+}
+
+let prefix = String::from("item");
+let closure = async |name: &str| {
+    tokio::task::yield_now().await;
+    format!("{prefix}:{name}")
+};
+let out = run_twice(closure).await;
+println!("async_closure: {out:?}");
+```
+
+`closure` borrows `prefix` across `yield_now().await` and runs twice cleanly:
+
+```text
+async_closure: ["item:alpha", "item:beta"]
+```
+
+## Break it
+
+Compile the recursive `async fn sum_down` from `Problem` with `rustc 1.100.1`:
+
+```text
+error[E0733]: recursion in an async fn requires boxing
+ --> src/main.rs:1:1
+  |
+1 | async fn sum_down(n: u64) -> u64 {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+5 |         n + sum_down(n - 1).await
+  |             --------------------- recursive call here
+  |
+  = note: a recursive `async fn` call must introduce indirection such as `Box::pin` to avoid an infinitely sized future
+```
+
+Read the note: an `async fn` state machine holds every future it awaits by value. A type cannot contain itself by value — the same reason a recursive `enum` needs `Box` in the lesson on `Box`.
+
+## Change it
+
+Return a heap-allocated, pinned trait object (`Pin<Box<dyn Future<Output = u64> + Send>>`) and wrap the body in `Box::pin(async move { ... })`:
+
+```rust
+use std::future::Future;
+use std::pin::Pin;
+
+fn sum_down(n: u64) -> Pin<Box<dyn Future<Output = u64> + Send>> {
+    Box::pin(async move {
+        if n == 0 {
+            0
+        } else {
+            n + sum_down(n - 1).await
+        }
+    })
+}
+```
+
+Now each recursive step stores a fixed-size pointer instead of embedding another state machine by value. Awaiting `sum_down(5).await` prints:
+
+```text
+sum_down(5) = 15
+```
+
+## Check
+
+<Ask
+  final
+  ask={`You write a generic helper async fn call_in_task<F: Fetcher + Send + Sync + 'static>(f: Arc<F>) that spawns f.fetch("k").await on Tokio, and the compiler says the future is not Send. How do you fix Fetcher?`}
+  options={[
+    { text: "Declare fn fetch(&self, key: &str) -> impl Future<Output = String> + Send in the trait", right: true, why: "Adding + Send to the trait method's return-position impl Future guarantees every implementor returns a Send future, which satisfies tokio::spawn." },
+    { text: "Add #[async_send] above the trait definition", why: "Rust has no #[async_send] attribute. You express the Send requirement directly on the return type: impl Future<Output = ...> + Send." },
+    { text: "Wrap f in a Mutex instead of Arc", why: "The error is not about Fetcher itself (F is already Send + Sync); it is about the future returned by fetch lacking a + Send bound." },
+    { text: "Change async fn fetch to fn fetch with Box::pin only inside call_in_task", why: "Boxing a !Send future does not make it Send. The trait contract itself must promise a Send future." },
+  ]}
+/>
