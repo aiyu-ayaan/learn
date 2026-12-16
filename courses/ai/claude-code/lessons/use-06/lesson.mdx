@@ -1,0 +1,82 @@
+---
+title: Reviewing changes
+question: Claude changed six files. How do you review them, and undo one turn?
+description: Review edits with /diff, then undo a bad turn with /rewind and see what checkpoints do not cover.
+map:
+  - idea: /diff
+    points: ["Shows your working tree changes", "Includes edits Claude made", "A source picker shows one turn at a time"]
+  - idea: Checkpoints
+    points: ["Every prompt starts a checkpoint", "The last 100 are kept"]
+  - idea: /rewind
+    points: ["Restore code and conversation", "Restore only one of them", "Summarize from here"]
+  - idea: Limits
+    points: ["Bash changes to untracked files are not tracked", "Not a replacement for git"]
+sources:
+  - { title: "Review changes with /diff", url: "https://code.claude.com/docs/en/interactive-mode" }
+  - { title: "Checkpointing", url: "https://code.claude.com/docs/en/checkpointing" }
+---
+
+## Problem
+
+After a long turn, `git status` lists six modified files. You want to read each change, and you want to throw away this turn without losing the earlier ones.
+
+## Predict
+
+<Ask
+  ask="Claude edited a.py with its edit tool in this session. Later a shell command it ran also changed a.py, and changed b.py which it never edited. You run /rewind and restore the code. What happens?"
+  options={[
+    { text: 'Both files go back, because /rewind restores everything that changed', why: 'The documentation says a file that only Bash commands changed is not tracked.' },
+    { text: 'Neither file goes back, because Bash edits can never be undone', why: 'Once Claude has edited a file with its file tools, /rewind also undoes later Bash changes to that file.' },
+    { text: 'a.py goes back, and b.py stays as it is', right: true, why: 'The documentation says /rewind undoes Bash changes to a file Claude had already edited with its edit tools. A file that only Bash commands changed is not tracked. Use version control for that.' },
+  ]}
+/>
+
+## Read the changes
+
+Run `/diff` to look at the changes in your working tree without leaving Claude Code. You see the edits Claude made, and anything else you have not committed. In fullscreen rendering a panel opens beside the conversation, and it needs a git repository and a terminal at least 110 columns wide. In the classic renderer a dialog opens above the prompt.
+
+Once Claude has edited files, a `source` picker offers one view per prompt, labeled `T1`, `T2`, and so on, and `Current` for the working tree. In the dialog, use `Up` and `Down` to select a file, `Enter` to open its diff, and `Esc` to go back.
+
+## Undo a turn
+
+Every prompt that starts a turn creates a checkpoint. Run `/rewind`, or press `Esc` twice on an empty box, to open the menu. For the prompt you pick, the actions are:
+
+* Restore code and conversation
+* Restore conversation, and keep the current code
+* Restore code, and keep the conversation
+* Summarize from here, or up to here, to free context
+* Never mind
+
+Claude Code keeps snapshots for the 100 most recent checkpoints in a session.
+
+## The rule
+
+<Rule>
+Read the diff before you accept a turn. Use `/rewind` to undo a turn, and keep git for anything that matters: checkpoints are for quick recovery inside a session.
+</Rule>
+
+## Break it
+
+Checkpoints have limits, which the checkpointing page lists. A file that only a Bash command changed is not tracked. Edits by most subagents are not restored. Restoring code can discard changes that you or another session made to a file after the checkpoint, if Claude had edited that file. And a symlinked or hard-linked path is skipped. The page's own summary: checkpoints are session-level recovery and not a replacement for version control.
+
+## Change it
+
+Before a risky prompt, commit your work:
+
+```bash
+git add -A && git commit -m "before the refactor"
+```
+
+If the turn goes wrong, `git restore .` returns tracked files to that commit, whatever made the changes. Try `/rewind` first for quick undo, and git for the rest.
+
+## Check
+
+<Ask
+  final
+  ask="Claude's turn edited three files and you dislike it. You want the code back as it was, but you want to keep the conversation so Claude remembers what you discussed. Which /rewind action fits?"
+  options={[
+    { text: 'Restore code', right: true, why: 'The documentation says Restore code reverts file changes while keeping the conversation.' },
+    { text: 'Restore code and conversation', why: 'That also reverts the conversation to that point, so Claude forgets what came after.' },
+    { text: 'Restore conversation', why: 'That keeps your current code. You want the opposite.' },
+  ]}
+/>

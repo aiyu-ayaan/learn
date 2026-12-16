@@ -1,0 +1,90 @@
+---
+title: The prompt box
+question: How do you write a long prompt, point at a file, or run a shell command in the box?
+description: Write multiline prompts, mention files with @, run shell commands with !, and attach images in the prompt box.
+map:
+  - idea: Multiline
+    points: ["`\\` then `Enter` works everywhere", "`Ctrl+J` needs no setup", "`Shift+Enter` in modern terminals"]
+  - idea: Starting characters
+    points: ["`/` command or skill", "`!` shell mode", "`@` file path", "`?` help panel on an empty box"]
+  - idea: Images
+    points: ["Paste an image with `Ctrl+V`", "An `[Image #N]` chip appears"]
+  - idea: Drafts
+    points: ["`Esc` `Esc` clears a draft", "`Up` brings it back"]
+sources:
+  - { title: "Interactive mode: keyboard shortcuts", url: "https://code.claude.com/docs/en/interactive-mode" }
+  - { title: "Terminal configuration: multiline prompts", url: "https://code.claude.com/docs/en/terminal-config" }
+---
+
+## Problem
+
+You want to paste a stack trace, add a few lines of explanation, point at `src/app.py`, and send it. But `Enter` sends the prompt as soon as you press it. How do you write more than one line, and what do the first characters of the box do?
+
+## Predict
+
+<Ask
+  ask="You type ? when the box already contains text. What happens?"
+  options={[
+    { text: 'The shortcut help panel opens', why: 'The panel opens only when you type ? on an empty box. The documentation says that with text already in the box, ? is inserted as a character.' },
+    { text: 'The character ? is inserted, like any other', right: true, why: 'On an empty box, ? toggles the shortcut panel. When the box already has text, typing ? inserts the character, so you can write questions.' },
+    { text: 'The prompt is sent as a question', why: 'Nothing is sent until you press Enter. ? only toggles the panel on an empty box.' },
+  ]}
+/>
+
+## The characters that start a prompt
+
+The interactive mode documentation lists what a first character does:
+
+| Type | What it does |
+| --- | --- |
+| `/` at the start | Opens the command and skill menu |
+| `!` at the start | Shell mode: runs the command, adds its output to the session, and Claude responds to it |
+| `@` | Autocompletes a file path you mention |
+| `:` | Emoji shortcode, such as `:name:` |
+| `?` on an empty box | Shows or hides the shortcut help panel |
+
+## Several lines
+
+`Enter` sends. To insert a line break instead:
+
+| Method | Keys | Note |
+| --- | --- | --- |
+| Quick escape | `\` then `Enter` | Works in all terminals |
+| Control sequence | `Ctrl+J` | Works in any terminal without setup |
+| Shift+Enter | `Shift+Enter` | Native in iTerm2, WezTerm, Ghostty, Kitty, Warp, and Windows Terminal 1.25 or later |
+| Paste | paste directly | For code blocks and logs |
+
+`Ctrl+V` pastes an image from the clipboard (`Cmd+V` in iTerm2, `Alt+V` on Windows and WSL). An `[Image #N]` chip is inserted at the cursor, and you can refer to it by number in your prompt.
+
+## The rule
+
+<Rule>
+The box has modes by first character: `/` for commands, `!` for shell, `@` for files. `Enter` sends, so use `\` then `Enter` or `Ctrl+J` for a new line.
+</Rule>
+
+## Break it
+
+`Shift+Enter` is not the same in every terminal. In a terminal that does not support it natively, the key can send the prompt, as it does inside tmux with default settings. The documentation says that by default in tmux, `Shift+Enter` submits instead of inserting a newline. Use `Ctrl+J` or `\` then `Enter` there, or set up the terminal as the terminal configuration page describes. The lesson on terminal setup shows that setup.
+
+## Change it
+
+Draft a prompt with two lines and a file mention:
+
+```text
+Why does this fail?
+@src/app.py
+```
+
+Press `\` then `Enter` after the first line. Type `@src/a` and press `Tab` to accept the file suggestion. Do not press `Enter` alone until you want to send. If you change your mind, press `Esc` twice to clear the draft. It is saved to the history, so `Up` brings it back.
+
+## Check
+
+<Ask
+  final
+  ask="You are in a terminal where you have changed nothing, and you want a new line inside your prompt without sending it. Which key always works?"
+  options={[
+    { text: 'Ctrl+J', right: true, why: 'The documentation says Ctrl+J works in any terminal without configuration. So does typing a backslash and then Enter.' },
+    { text: 'Shift+Enter', why: 'It works natively only in some terminals. In others it sends the prompt, so it is not the safe choice.' },
+    { text: 'Enter held for a second', why: 'There is no long press. Enter sends the prompt.' },
+  ]}
+/>

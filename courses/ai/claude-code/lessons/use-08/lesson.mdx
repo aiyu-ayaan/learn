@@ -1,0 +1,166 @@
+---
+title: "Project: a feature without leaving the keyboard"
+question: Can you ask for a feature, review it, test it and undo it, all from the keyboard?
+description: Ask Claude Code to add a function and its tests, review the diff, run the tests yourself, and undo the turn.
+map:
+  - idea: Start clean
+    points: ["Tests pass before the prompt", "Everything is committed"]
+  - idea: A prompt with limits
+    points: ["Name the function and the file", "Ask for tests in the same turn", "Say how to check"]
+  - idea: Review
+    points: ["`/diff` or `git diff`", "Read the tests, not only the code"]
+  - idea: Edge cases
+    points: ["Claude names what it did not cover", "Check the empty list yourself"]
+sources:
+  - { title: "Best practices", url: "https://code.claude.com/docs/en/best-practices" }
+  - { title: "Checkpointing", url: "https://code.claude.com/docs/en/checkpointing" }
+  - { title: "CLI reference", url: "https://code.claude.com/docs/en/cli-reference" }
+---
+
+## Problem
+
+The project from the earlier lesson has `average` in `stats.py`, fixed to use `/`, and two passing tests. Your job: add a `median` function with tests, review it as you would review a colleague's change, and find what it does not handle. Use only the keyboard: the prompt, `/diff`, and the shell.
+
+## Checkpoint 1: start clean
+
+Commit everything, and run the tests so you know the starting point:
+
+```bash
+git status --short
+python3 -m unittest
+```
+
+```text
+Ran 2 tests in 0.000s
+
+OK
+```
+
+`git status --short` printed nothing, so there is nothing uncommitted. A clean tree makes the diff after the turn show only the turn.
+
+## Checkpoint 2: the prompt
+
+```text
+Add a function median(numbers) to stats.py and add a test for it to test_stats.py (one odd-length list, one even-length list). Run the tests to check.
+```
+
+It names the function and both files, says which cases the tests cover, and says to run them. It was run with:
+
+```bash
+claude -p "<the prompt above>" --permission-mode acceptEdits \
+  --allowedTools "Bash(python3 -m unittest:*)" --model haiku
+```
+
+Claude Code answered (one paragraph, about an approval step of this machine, is cut):
+
+~~~text
+I added `median(numbers)` to `stats.py` and two tests to `test_stats.py`, one for an odd-length list and one for an even-length list. All 4 tests pass.
+
+```python
+def median(numbers):
+    s = sorted(numbers)
+    mid = len(s) // 2
+    return s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
+```
+
+- **Odd length:** `median([3, 1, 2])` returns `2`.
+- **Even length:** `median([4, 1, 3, 2])` returns `2.5`.
+
+The function sorts a copy, so the caller's list is not changed.
+
+Not covered: an empty list raises `IndexError`, the same way `average([])` raises `ZeroDivisionError`. I did not add a test or handling for that because you did not ask for it.
+~~~
+
+## Checkpoint 3: review the diff
+
+In a session, `/diff` shows this. Here is the same with git:
+
+```bash
+git diff
+```
+
+```text
+diff --git a/stats.py b/stats.py
+index 7605176..c59e1a3 100644
+--- a/stats.py
++++ b/stats.py
+@@ -1,2 +1,8 @@
+ def average(numbers):
+     return sum(numbers) / len(numbers)
++
++
++def median(numbers):
++    s = sorted(numbers)
++    mid = len(s) // 2
++    return s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
+diff --git a/test_stats.py b/test_stats.py
+index 7fc39e4..cb4b7e7 100644
+--- a/test_stats.py
++++ b/test_stats.py
+@@ -1,5 +1,5 @@
+ import unittest
+-from stats import average
++from stats import average, median
+ 
+ 
+ class AverageTest(unittest.TestCase):
+@@ -10,5 +10,13 @@ class AverageTest(unittest.TestCase):
+         self.assertEqual(average([1, 2]), 1.5)
+ 
+ 
++class MedianTest(unittest.TestCase):
++    def test_odd_length(self):
++        self.assertEqual(median([3, 1, 2]), 2)
++
++    def test_even_length(self):
++        self.assertEqual(median([4, 1, 3, 2]), 2.5)
++
++
+ if __name__ == '__main__':
+     unittest.main()
+```
+
+Read the tests too. The odd test uses an unsorted list, so it checks that `median` sorts. The even test checks the average of the two middle values. `average` and its tests are untouched.
+
+```bash
+python3 -m unittest
+```
+
+```text
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.000s
+
+OK
+```
+
+## Checkpoint 4: check what it did not cover
+
+Claude Code itself said an empty list is not handled. Do not take the word, run it:
+
+```bash
+python3 -c "from stats import median; median([])"
+```
+
+```text
+  File "stats.py", line 8, in median
+    return s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
+                                      ~^^^^^^^^^
+IndexError: list index out of range
+```
+
+(The first lines of the traceback are cut, and the path is shortened.) It matches what Claude said. Whether `median([])` should raise this error, raise a clearer one, or return a value is your decision. You did not ask for it, and Claude Code did not guess. If you want it, that is the next prompt, and the next diff to read.
+
+To drop the whole turn, use `/rewind` and **Restore code**, or `git restore stats.py test_stats.py`.
+
+## Check
+
+<Ask
+  final
+  ask="All four tests pass and the diff looks fine. Claude said an empty list raises IndexError. What is the right next step?"
+  options={[
+    { text: 'Nothing: passing tests mean the code is complete', why: 'The tests cover the cases that were written. An empty list is a case nobody tested.' },
+    { text: 'Ignore it, because Claude would have added handling if it mattered', why: 'Claude said it left it out because it was not asked. What matters is your decision.' },
+    { text: 'Decide what an empty list should do, then ask for that as a new prompt with a test', right: true, why: 'The behaviour for an empty list is a design choice. Claude flagged it and did not guess. Ask for what you want, with a test, and read that diff too.' },
+  ]}
+/>

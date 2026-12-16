@@ -1,0 +1,83 @@
+---
+title: Commands
+question: How do you find the command you need among dozens of slash commands?
+description: Type a slash to list built-in commands, filter by letters, and complete a command in the middle of a prompt.
+map:
+  - idea: The slash menu
+    points: ["Type `/` to list", "Type letters to filter", "Lists commands, skills, plugin and MCP commands"]
+  - idea: Built-in commands
+    points: ["`/help`, `/clear`, `/compact`, `/context`", "`/model`, `/diff`, `/memory`"]
+  - idea: Mid-prompt completion
+    points: ["Type `/` after a space", "`Tab` inserts the top match"]
+  - idea: File paths
+    points: ["`/tmp/notes.md` is a path, not a command"]
+sources:
+  - { title: "Commands reference", url: "https://code.claude.com/docs/en/commands" }
+  - { title: "Interactive mode: commands", url: "https://code.claude.com/docs/en/interactive-mode" }
+---
+
+## Problem
+
+You remember there is a command to free up context, and another to switch model, and another for changes. You do not remember their names. Typing from memory is slow. The prompt box has a built-in index.
+
+## Predict
+
+<Ask
+  ask="You type / and nothing else. What is in the list?"
+  options={[
+    { text: 'Only the built-in commands', why: 'The list also has skills, and commands added by plugins and MCP servers.' },
+    { text: 'Built-in commands, skills, and commands from plugins and MCP servers', right: true, why: 'The documentation says the / menu lists built-in commands, bundled and user-written skills, and commands contributed by plugins and MCP servers.' },
+    { text: 'Only the commands you have used before', why: 'The menu shows everything that is available, not your history.' },
+  ]}
+/>
+
+## Some commands you will use
+
+From the commands reference, a few that you meet early:
+
+| Command | What it does |
+| --- | --- |
+| `/help` | Show help and available commands |
+| `/clear` | Start a new conversation with empty context |
+| `/compact [instructions]` | Free up context by summarizing the conversation so far |
+| `/context` | Visualize current context usage |
+| `/model [model]` | Switch the model and save it as your default for new sessions |
+| `/diff` | Review the changes in your working tree |
+| `/memory` | Edit `CLAUDE.md` files and auto memory |
+| `/btw [question]` | Ask a side question without adding to the conversation |
+| `/login` | Sign in to your Anthropic account |
+| `/exit` | Exit the CLI |
+
+The full list is on the commands page, and it grows with each release. The list in your session is the one that counts.
+
+## The rule
+
+<Rule>
+Type `/` to see every command available in this session, and type letters to filter it. The menu is the reference for your version.
+</Rule>
+
+## Break it
+
+A slash does not always start a command. The documentation says command completion in the middle of a prompt matches only commands whose names start with the letters you typed, so a file path such as `/tmp/notes.md` does not keep a list open. If you type a path, the list closes.
+
+## Change it
+
+Complete a command in the middle of a sentence. Type this and press `Tab` before the end:
+
+```text
+run the tests, then /com
+```
+
+The documentation says that outside fullscreen mode the rest of the top match appears as ghost text, with a count such as `+2` when more commands match. `Tab` inserts it, or opens the list when several match. Press `Tab` on a bare `/` in the middle of a prompt to list every command.
+
+## Check
+
+<Ask
+  final
+  ask="Your teammate added a skill named deploy-app inside a plugin called myplugin. You type /deploy and press Tab. What does Claude Code write?"
+  options={[
+    { text: '/deploy-app', why: 'That is the skill name alone. The skill belongs to a plugin, so its full name includes the plugin name.' },
+    { text: '/deploy, with no change', why: 'A skill name matches on its bare name, and Tab inserts the full name.' },
+    { text: '/myplugin:deploy-app', right: true, why: 'The documentation says a plugin skill matches on its bare name, so /deploy finds myplugin:deploy-app, and inserting the match writes the full /myplugin:deploy-app.' },
+  ]}
+/>

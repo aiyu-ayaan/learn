@@ -1,0 +1,79 @@
+---
+title: Side questions and the task list
+question: How do you ask something without derailing the work, and see what Claude plans to do?
+description: Ask a side question with /btw without changing the conversation, and read Claude's task checklist with Ctrl+T.
+map:
+  - idea: /btw
+    points: ["Asks about the current session", "Not added to the conversation history", "No tool access"]
+  - idea: While Claude works
+    points: ["`/btw` runs without interrupting the turn", "It cannot see the reply still being written"]
+  - idea: Task list
+    points: ["Claude's own to-do checklist", "`Ctrl+T` shows or hides it", "Up to five tasks at a time"]
+  - idea: Not the same as /tasks
+    points: ["`/tasks` lists running shells and subagents"]
+sources:
+  - { title: "Side questions with /btw", url: "https://code.claude.com/docs/en/interactive-mode" }
+  - { title: "Task list", url: "https://code.claude.com/docs/en/interactive-mode" }
+---
+
+## Problem
+
+Claude is halfway through a refactor. You cannot remember the name of the config file it read ten minutes ago. If you ask in the normal way, your question and its answer become part of the conversation and use up context. And you also want to know what Claude plans to do next.
+
+## Predict
+
+<Ask
+  ask="You run /btw what was the name of that config file again? A side question has no tool access. Where can Claude get the answer from?"
+  options={[
+    { text: 'From the conversation: your messages, its replies and the tool results it already has', right: true, why: 'The documentation says Claude answers a side question from what is already in the conversation. It does not run tools to look for more.' },
+    { text: 'From a new search of the project files', why: 'A side question has no tool access, so it cannot read or search files. It uses only what is already in context.' },
+    { text: 'From the internet', why: 'There is no tool access, so there is no web search either.' },
+  ]}
+/>
+
+## Side questions
+
+`/btw` asks about your current work without adding to the conversation history:
+
+```text
+/btw what was the name of that config file again?
+```
+
+The documentation lists how it behaves:
+
+* You can run it while Claude is working. It does not interrupt the main turn, and it sees everything so far except the reply Claude is still writing.
+* It has no tool access.
+* It gives a single response. For another question, run `/btw` again. To continue with full tools, press `f` to fork the question into a background subagent in a local session.
+* While the conversation's prompt cache is warm, it costs little beyond the answer.
+
+## The task list
+
+The task list is Claude's own checklist for multi-step work. It shows what is pending, in progress, or done. Press `Ctrl+T` to show or hide it. It shows up to five tasks at a time. When Claude has made no checklist items, the key has no visible effect, because there is nothing to show.
+
+It is not the background-task view. For running shells and subagents, use `/tasks`. To see all tasks or clear them, ask Claude directly.
+
+## The rule
+
+<Rule>
+Use `/btw` for a question about what is already in the conversation, without paying for it in context. Use `Ctrl+T` to see Claude's plan, and `/tasks` to see what is running.
+</Rule>
+
+## Break it
+
+A side question cannot do work. If you ask `/btw run the tests` the question has no tool access, so it cannot run anything. It can only answer from context. The documentation says to press `f` to fork the question into a background subagent, or to ask in the normal prompt, when you need tools.
+
+## Change it
+
+Compare the two checklists. With a task running, press `Ctrl+T` and read the list. Then type `/tasks`. The first view shows what Claude plans. The second shows what is running now, such as a dev server you backgrounded in the last lesson.
+
+## Check
+
+<Ask
+  final
+  ask="You want to know whether the dev server Claude started earlier is still running. Which view shows that?"
+  options={[
+    { text: 'Ctrl+T, the task checklist', why: 'The checklist is the plan for the work. The documentation says it is not the background-task view.' },
+    { text: '/btw, because it knows everything about the session', why: '/btw answers from the conversation only, and it has no tool access to check a process.' },
+    { text: '/tasks, the list of running shells and subagents', right: true, why: 'The documentation says to use /tasks to see running shells and subagents.' },
+  ]}
+/>

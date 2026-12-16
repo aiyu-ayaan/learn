@@ -1,0 +1,70 @@
+---
+title: Background commands and queued messages
+question: A build takes ten minutes. Must you wait, or can you keep typing?
+description: Run long commands in the background with Ctrl+B, and queue messages while Claude is still working.
+map:
+  - idea: Background commands
+    points: ["Run asynchronously, return a task ID", "`Ctrl+B` moves a running command", "Output goes to a file"]
+  - idea: Queued messages
+    points: ["Type and press `Enter` while Claude works", "Shown in gray until Claude starts on them"]
+  - idea: Sending sooner
+    points: ["`Ctrl+Enter` sends now", "`Esc` interrupts, the queue is kept"]
+  - idea: Limits
+    points: ["Cleaned up when Claude Code exits", "A `-p` run stops a command at its time limit"]
+sources:
+  - { title: "Background Bash commands", url: "https://code.claude.com/docs/en/interactive-mode" }
+  - { title: "Queue messages while Claude works", url: "https://code.claude.com/docs/en/interactive-mode" }
+---
+
+## Problem
+
+You ask Claude to start the dev server, run the full test suite, and then update the README. The tests take minutes. If Claude waits for them, nothing else happens. And while it works, you think of something else you want.
+
+## Predict
+
+<Ask
+  ask="Claude is running tool calls and you type a new message and press Enter. What happens to your message?"
+  options={[
+    { text: 'It interrupts Claude at once', why: 'Interrupting is Esc. Enter while Claude works queues the message.' },
+    { text: 'It is queued, and Claude gets it when the tool calls finish, within the same turn', right: true, why: 'The documentation says a message queued during tool calls is passed to Claude as soon as those calls finish. It does not interrupt the turn.' },
+    { text: 'It is thrown away, because Claude is busy', why: 'Messages typed while Claude works are kept in a queue and shown in gray until Claude starts on them.' },
+  ]}
+/>
+
+## How it works
+
+**Background commands.** Claude Code can run a Bash command asynchronously and get back a task ID at once, so it can answer new prompts while the command goes on. You can ask for it in the prompt, or press `Ctrl+B` to move a running command to the background. In tmux, press `Ctrl+B` twice, because tmux uses the same key as its prefix. When a command reaches its timeout, Claude Code moves it to the background instead of stopping it, unless it starts with `sleep`. Output is written to a file that Claude can read. Common examples are build tools, package managers, test runners, and dev servers.
+
+**Queued messages.** Typing and pressing `Enter` while Claude works adds your message to a queue. Messages go to Claude when the tool calls finish. Commands and `!` shell commands wait until the turn ends, and then run one at a time in the order you queued them.
+
+To send sooner, press `Ctrl+Enter`, or `Ctrl+X Ctrl+S` in a terminal that does not report extended keys. If Claude is running something that can move to the background, it moves there and goes on. If it is only writing, the turn is interrupted. `Esc` interrupts the turn without sending your draft, and keeps what you queued.
+
+## The rule
+
+<Rule>
+You do not have to wait. Long commands can run in the background, and messages you type while Claude works are queued and sent in order.
+</Rule>
+
+## Break it
+
+Background tasks do not outlive the session. The documentation says they are cleaned up automatically when Claude Code exits, and that a command in a `-p` run, which runs unattended, is stopped at its time limit. If you need a server to keep running after you leave, run it yourself in another terminal, not as a background task of the session.
+
+## Change it
+
+If background commands get in your way, you can turn them off. The documentation says setting the environment variable `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` to `1` does this, and that it also removes the `Ctrl+B` shortcut:
+
+```bash
+CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude
+```
+
+## Check
+
+<Ask
+  final
+  ask="You queued a normal message while Claude was only writing a response, then pressed Ctrl+Enter. What happens?"
+  options={[
+    { text: 'Nothing: the message waits until the turn ends', why: 'Ctrl+Enter sends the queue now. Without it, the message would go out when the turn ends.' },
+    { text: 'The command moves to the background and the message is read in the same turn', why: 'That happens when Claude is running something that can move to the background, such as a shell command. Writing a response cannot move.' },
+    { text: 'Claude Code interrupts the turn and sends your message next', right: true, why: 'The documentation says that when Claude is only writing a response, or running something that cannot move to the background, the turn is interrupted and your messages go next.' },
+  ]}
+/>

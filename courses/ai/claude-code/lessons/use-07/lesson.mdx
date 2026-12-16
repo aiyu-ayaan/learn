@@ -1,0 +1,108 @@
+---
+title: Terminal setup
+question: Shift+Enter submits and you get no notification. What do you change in your terminal?
+description: Fix multiline input in tmux, turn on the terminal bell, and write settings.json without breaking it.
+map:
+  - idea: Newlines
+    points: ["`\\` then `Enter` or `Ctrl+J` always work", "tmux needs `extended-keys` for `Shift+Enter`"]
+  - idea: Notifications
+    points: ["Set `preferredNotifChannel`", "`terminal_bell` sends the bell character"]
+  - idea: macOS
+    points: ["Set Option as Meta for `Alt` shortcuts"]
+  - idea: Settings files
+    points: ["`~/.claude/settings.json` is JSON", "A stray character breaks it"]
+sources:
+  - { title: "Terminal configuration", url: "https://code.claude.com/docs/en/terminal-config" }
+---
+
+## Problem
+
+You run Claude Code inside tmux. `Shift+Enter` sends your half-written prompt, and when Claude finishes a long task in another window you hear and see nothing. Both are terminal settings.
+
+## Predict
+
+<Ask
+  ask="You are in tmux with default settings. Which key combination still inserts a newline in the prompt?"
+  options={[
+    { text: 'Shift+Enter', why: 'The documentation says that inside tmux by default Shift+Enter submits instead of inserting a newline.' },
+    { text: 'Ctrl+J', right: true, why: 'Ctrl+J works in any terminal without configuration, so it works in tmux too.' },
+    { text: 'None: you must edit the tmux file first', why: 'You can fix tmux for Shift+Enter, but a backslash then Enter and Ctrl+J work without any change.' },
+  ]}
+/>
+
+## Fix tmux
+
+The documentation gives four lines for `~/.tmux.conf`:
+
+```bash
+set -g allow-passthrough on
+set -g focus-events on
+set -s extended-keys on
+set -as terminal-features 'xterm*:extkeys'
+```
+
+Then run `tmux source-file ~/.tmux.conf`. For `Shift+Enter`, keep the last two lines, detach, attach again, and restart Claude Code. For notifications to reach Ghostty, Kitty or iTerm2, keep the `allow-passthrough` line and restart Claude Code.
+
+## Get a notification
+
+When Claude finishes or waits for permission and you seem to be away, it fires a notification event. By default Ghostty, Kitty and iTerm2 get a desktop notification when Claude Code detects them, and other terminals get nothing. To send the bell character in any terminal, set `preferredNotifChannel` in `~/.claude/settings.json`:
+
+```json
+{
+  "preferredNotifChannel": "terminal_bell"
+}
+```
+
+On macOS, shortcuts with `Option` (`Alt+B`, `Alt+F`, `Alt+P` and so on) need Option to be configured as Meta in your terminal.
+
+## The rule
+
+<Rule>
+A key that does nothing, or the wrong thing, is usually a terminal setting and not a Claude Code bug. `Ctrl+J` always inserts a newline, and `settings.json` must be valid JSON.
+</Rule>
+
+## Break it
+
+Settings files are JSON, so a missing quote breaks them. This copy leaves the quotes off `terminal_bell`:
+
+```json
+{
+  "preferredNotifChannel": terminal_bell
+}
+```
+
+Checked with `python3 -m json.tool bads.json`:
+
+```text
+Expecting value: line 2 column 28 (char 29)
+```
+
+Read it: line 2, column 28 is where the value starts, and a bare word is not a valid JSON value. Put the word in double quotes.
+
+## Change it
+
+Write the good file and check it:
+
+```bash
+python3 -m json.tool settings.json
+```
+
+```text
+{
+    "preferredNotifChannel": "terminal_bell"
+}
+```
+
+No error means valid JSON. The tool prints it back with four spaces. Claude Code reports problems in a keybindings file to the debug log, so check JSON with a tool before you rely on it.
+
+## Check
+
+<Ask
+  final
+  ask="Your terminal is Apple Terminal and you want a bell when Claude finishes, whatever the profile says. What do you set?"
+  options={[
+    { text: 'preferredNotifChannel to "terminal_bell" in settings.json', right: true, why: 'The documentation says to set preferredNotifChannel to "terminal_bell" to send the bell character whatever the terminal or profile. In Apple Terminal, also turn on Audible bell in the profile if you want a sound.' },
+    { text: 'allow-passthrough in tmux.conf', why: 'That line lets notifications pass through tmux to Ghostty, Kitty or iTerm2. It is not a bell setting, and Apple Terminal is not one of them.' },
+    { text: 'Nothing: notifications are always on', why: 'By default other terminals get nothing, and Apple Terminal gets a silent bell character only in some profiles.' },
+  ]}
+/>

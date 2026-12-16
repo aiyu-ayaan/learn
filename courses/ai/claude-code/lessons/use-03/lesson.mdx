@@ -1,0 +1,109 @@
+---
+title: Shortcuts and Vim mode
+question: Which keys save the most time, and how do you change them?
+description: Learn the shortcuts you use every hour, edit your prompt with Vim keys, and rebind keys in keybindings.json.
+map:
+  - idea: Interrupt and exit
+    points: ["`Esc` stops Claude, work is kept", "`Ctrl+C` interrupts, clears, then exits", "`Ctrl+D` exits"]
+  - idea: Modes and views
+    points: ["`Shift+Tab` cycles permission modes", "`Ctrl+O` shows the transcript", "`Ctrl+R` searches history"]
+  - idea: Vim mode
+    points: ["Turn on in `/config`", "`Esc` for NORMAL, `i` for INSERT"]
+  - idea: Rebinding
+    points: ["`/keybindings` opens `~/.claude/keybindings.json`", "Changes apply without a restart"]
+sources:
+  - { title: "Interactive mode: keyboard shortcuts and Vim mode", url: "https://code.claude.com/docs/en/interactive-mode" }
+  - { title: "Customize keyboard shortcuts", url: "https://code.claude.com/docs/en/keybindings" }
+---
+
+## Problem
+
+You reach for the mouse to stop a long answer, to see what a tool did, and to change the permission mode. Each of those has a key. And if the defaults clash with your habits, you can change them in a file.
+
+## Predict
+
+<Ask
+  ask="Claude is in the middle of a long answer and you press Esc. What happens to the work done so far?"
+  options={[
+    { text: 'It is lost, and the session restarts', why: 'Esc does not restart anything. The conversation continues.' },
+    { text: 'Claude keeps it, and you can redirect', right: true, why: 'The documentation says Esc stops the current response or tool call mid-turn so you can redirect. Claude keeps the work done so far.' },
+    { text: 'Claude Code exits', why: 'Exiting is Ctrl+D, or Ctrl+C pressed twice when nothing is running.' },
+  ]}
+/>
+
+## Keys to know
+
+| Keys | What they do |
+| --- | --- |
+| `Esc` | Interrupt Claude, or close a dialog. Work done so far is kept |
+| `Esc` `Esc` | Clear a draft, or open the rewind menu when the box is empty |
+| `Ctrl+C` | Interrupt a running operation. With nothing running: first press clears the input, second exits |
+| `Ctrl+D` | Exit. A second press within 800 ms confirms |
+| `Shift+Tab` | Cycle permission modes (`default`, `acceptEdits`, `plan` and others) |
+| `Ctrl+O` | Toggle the transcript viewer, with tool details |
+| `Ctrl+R` | Search the command history |
+| `Ctrl+T` | Show or hide Claude's task checklist |
+| `Ctrl+G` | Edit the prompt in your text editor |
+| `Ctrl+L` | Redraw the screen |
+
+Shortcuts can differ between platforms and terminals. On macOS, `Option` shortcuts need Option set as Meta in your terminal.
+
+## Vim mode
+
+Turn it on in `/config`, under Editor mode. Then the prompt box edits like Vim. `Esc` (or `Ctrl+[`) enters NORMAL mode. `i` inserts before the cursor, `a` after it, `o` opens a line below, `O` above, and `v` starts a selection.
+
+## The rule
+
+<Rule>
+`Esc` stops without losing work. `Shift+Tab` changes the permission mode. Anything else can be rebound in `~/.claude/keybindings.json`, which Claude Code reloads while it runs.
+</Rule>
+
+## Break it
+
+Run `/keybindings` to open `~/.claude/keybindings.json`. It is JSON, so a stray comma breaks it. This copy of the documentation's example has a comma after the last entry:
+
+```json
+"ctrl+s": null,
+```
+
+Check it with a JSON tool, for example `python3 -m json.tool bad.json`:
+
+```text
+Illegal trailing comma before end of object: line 9 column 23 (char 263)
+```
+
+Read it: line 9 has a comma with nothing after it. The keybindings page says that Claude Code validates the file and writes a warning to the debug log for invalid JSON, invalid context names, and reserved shortcut conflicts. It does not stop you. A broken file does not do what you wanted.
+
+## Change it
+
+The documentation's example binds `Ctrl+E` to open an external editor in the chat context, and unbinds `Ctrl+S`:
+
+```json
+{
+  "$schema": "https://www.schemastore.org/claude-code-keybindings.json",
+  "$docs": "https://code.claude.com/docs/en/keybindings",
+  "bindings": [
+    {
+      "context": "Chat",
+      "bindings": {
+        "ctrl+e": "chat:externalEditor",
+        "ctrl+s": null
+      }
+    }
+  ]
+}
+```
+
+`python3 -m json.tool keybindings.json` printed the file back with no error, which means the JSON is valid. `null` means unbound. `Ctrl+C` and `Ctrl+D` are reserved and cannot be rebound.
+
+## Check
+
+<Ask
+  final
+  ask="You edit keybindings.json while a session is open. When does the change apply?"
+  options={[
+    { text: 'Only after you restart Claude Code', why: 'The documentation says changes to the keybindings file are detected and applied without restarting.' },
+    { text: 'Only after you run /clear', why: '/clear starts a new conversation. It has nothing to do with loading key settings.' },
+    { text: 'Right away, without a restart', right: true, why: 'The keybindings page says Claude Code detects changes to the file automatically.' },
+  ]}
+/>
