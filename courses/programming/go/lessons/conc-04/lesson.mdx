@@ -1,0 +1,98 @@
+---
+title: Buffered channels
+question: When does a buffered channel let a send finish without waiting for a receiver?
+description: Create buffered channels with make(chan T, cap), inspect len and cap, and see when sends block.
+map:
+  - idea: Capacity
+    points: ["`make(chan T, n)` holds up to `n` items", "`len(ch)` is queued items, `cap(ch)` is capacity"]
+  - idea: When it blocks
+    points: ["Send blocks only when the buffer is full", "Receive blocks only when the buffer is empty"]
+  - idea: What it hides
+    points: ["A send succeeding no longer proves a receiver ran", "Full buffers still deadlock without a receiver"]
+sources:
+  - { title: "Channel types (Go specification)", url: "https://go.dev/ref/spec#Channel_types" }
+  - { title: "Buffered Channels (A Tour of Go)", url: "https://go.dev/tour/concurrency/3" }
+---
+import BufferedSim from './BufferedSim.svelte';
+
+## Problem
+
+You want a goroutine to queue two numbers without waiting for the receiver on each send:
+
+```go
+ch := make(chan int, 2)
+ch <- 1
+ch <- 2
+fmt.Println(len(ch), cap(ch))
+fmt.Println(<-ch, <-ch)
+```
+
+## Predict
+
+<Ask
+  ask="Why can main send both 1 and 2 before any receive runs?"
+  options={[
+    { text: 'Because Go buffers every channel by default', why: 'make(chan int) has capacity 0 and would deadlock on the first send in main.' },
+    { text: 'Because the second argument 2 gives the channel a two-slot queue', right: true, why: 'With capacity 2, the first two sends fit into the buffer without waiting for a receiver.' },
+    { text: 'Because int channels never block', why: 'The element type does not change blocking. Only capacity and buffer fullness matter.' },
+  ]}
+/>
+
+## Watch it run
+
+Send and receive values with capacities 1, 2, and 3. Watch when sends succeed and when they block.
+
+<BufferedSim client:visible />
+
+## The rule
+
+<Rule>
+A **buffered channel** `make(chan T, cap)` stores up to `cap` values in first-in, first-out order. Sends block only when the buffer is full, and receives block only when it is empty.
+</Rule>
+
+```text
+2 2
+1 2
+```
+
+Notice what buffering hides: when `ch <- 1` returns, you no longer know whether a receiver took `1` or it is still sitting in the buffer. Do not use a buffer to guess away a race or a missing receiver—it only delays the block until the buffer fills.
+
+## Break it
+
+Send three values into a channel of capacity 2 with no receiver:
+
+```go
+func main() {
+	ch := make(chan int, 2)
+	ch <- 1
+	ch <- 2
+	ch <- 3
+}
+```
+
+```text
+fatal error: all goroutines are asleep - deadlock!
+
+goroutine 1 [chan send]:
+main.main()
+	/tmp/c04_brk.go:6 +0x56
+exit status 2
+```
+
+The first two sends succeeded and filled the two slots. The third send (`c04_brk.go:6`) blocked on a full buffer with no receiver to drain it, so the runtime reported a deadlock.
+
+## Change it
+
+Change `make(chan int, 2)` to `make(chan int, 3)` and print `len(ch)` after each send and receive. You will see `len(ch)` climb `1`, `2`, `3` and drop `2`, `1`, `0`, while `cap(ch)` stays `3`.
+
+## Check
+
+<Ask
+  final
+  ask="ch := make(chan string, 3) currently holds 1 item. A goroutine runs ch <- &quot;ok&quot;. Does it block?"
+  options={[
+    { text: 'Yes, until a receiver runs <-ch', why: 'That is true for an unbuffered channel, or when len(ch) == cap(ch). Here 2 slots are still free.' },
+    { text: 'Yes, if the previous item has not been read', why: 'A buffered channel holds up to cap items at once without waiting for earlier items to be read.' },
+    { text: 'No, it puts "ok" in the buffer and continues right away', right: true, why: 'Since len(ch) is 1 and cap(ch) is 3, there is room in the buffer so the send does not block.' },
+  ]}
+/>

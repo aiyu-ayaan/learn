@@ -1,0 +1,106 @@
+---
+title: Atomics and Once
+question: How do you update a counter or run one-time setup across goroutines without a full mutex?
+description: Use sync/atomic types for race-free counters and sync.Once for one-time lazy initialization in Go.
+map:
+  - idea: sync/atomic
+    points: ["`atomic.Int64`, `atomic.Bool`, `atomic.Pointer[T]`", "`Add`, `Load`, `Store` without a mutex"]
+  - idea: sync.Once
+    points: ["`once.Do(f)` runs `f` at most once", "Other callers wait until `f` returns"]
+  - idea: Never copy
+    points: ["Pass `*atomic.Int64` and `*sync.Once` by pointer"]
+sources:
+  - { title: "sync/atomic (Go standard library)", url: "https://pkg.go.dev/sync/atomic" }
+  - { title: "sync.Once (Go standard library)", url: "https://pkg.go.dev/sync#Once" }
+---
+import AtomicOnceSim from './AtomicOnceSim.svelte';
+
+## Problem
+
+Three goroutines each need to ensure a shared resource is initialized once, and each increments a counter:
+
+```go
+var count atomic.Int64
+var once sync.Once
+var wg sync.WaitGroup
+for i := 0; i < 3; i++ {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		once.Do(func() {
+			fmt.Println("init once")
+		})
+		count.Add(1)
+	}()
+}
+wg.Wait()
+fmt.Println("count:", count.Load())
+```
+
+## Predict
+
+<Ask
+  ask="How many times does init once print?"
+  options={[
+    { text: 'Once, because once.Do runs the function only on the first call', right: true, why: 'sync.Once guarantees the function executes once, and any concurrent caller waits until that call finishes.' },
+    { text: 'Three times, once per goroutine', why: 'All three goroutines share the same sync.Once variable, so only the first caller runs the function.' },
+    { text: 'Between one and three times depending on timing', why: 'Unlike a plain bool check, sync.Once synchronizes callers internally so races cannot run it twice.' },
+  ]}
+/>
+
+## Watch it run
+
+Step each goroutine through `once.Do(f)` and `count.Add(1)` in any order.
+
+<AtomicOnceSim client:visible />
+
+## The rule
+
+<Rule>
+Use `sync/atomic` types such as `atomic.Int64` for lock-free single-value operations (`Add`, `Load`, `Store`), and `sync.Once` (`once.Do(f)`) to run initialization exactly once while concurrent callers wait for it to finish.
+</Rule>
+
+```text
+init once
+count: 3
+```
+
+Prefer `atomic.Int64` over a plain `int64` with `atomic.AddInt64`: the typed wrapper prevents accidental un-atomic reads like `fmt.Println(count)`.
+
+## Break it
+
+Pass an `atomic.Int64` by value instead of by pointer:
+
+```go
+func bump(c atomic.Int64) { c.Add(1) }
+
+func main() {
+	var c atomic.Int64
+	bump(c)
+}
+```
+
+Run `go vet`:
+
+```text
+/tmp/c09_brk.go:3:13: bump passes lock by value: sync/atomic.Int64 contains sync/atomic.noCopy
+/tmp/c09_brk.go:6:7: call of bump copies lock value: sync/atomic.Int64 contains sync/atomic.noCopy
+```
+
+Like `sync.Mutex` and `sync.Once`, `atomic.Int64` must not be copied; `bump` would add to a local copy and leave `c` at `0`.
+
+## Change it
+
+Replace `once.Do(...)` with `sync.OnceFunc(func() { fmt.Println("init once") })` (added in Go 1.21) and call the returned function in each goroutine. It prints `init once` once and `count: 3` just the same.
+
+## Check
+
+<Ask
+  final
+  ask="Goroutine A is still inside once.Do(setup) when Goroutine B calls once.Do(setup). What does Goroutine B do?"
+  options={[
+    { text: 'It returns immediately without waiting for setup to finish', why: 'If B returned early, B might use state that setup has not finished writing yet.' },
+    { text: 'It blocks until Goroutine A finishes setup, then returns without running setup again', right: true, why: 'once.Do guarantees that when any call returns, the setup function has already completed.' },
+    { text: 'It runs setup a second time in parallel', why: 'sync.Once runs setup at most once across all callers.' },
+  ]}
+/>

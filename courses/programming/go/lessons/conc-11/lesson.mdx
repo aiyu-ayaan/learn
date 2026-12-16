@@ -1,0 +1,89 @@
+---
+title: Goroutine leaks
+question: What happens to a goroutine whose channel send nobody will ever receive?
+description: Spot goroutine leaks from abandoned channel sends in Go, and fix them with a buffer or cancel.
+map:
+  - idea: Why leaks happen
+    points: ["A blocked goroutine is never garbage-collected", "Its stack and channel stay in memory"]
+  - idea: Common cause
+    points: ["Timeout returns early from `select`", "Worker blocks on unbuffered `ch <- v` forever"]
+  - idea: Two fixes
+    points: ["`make(chan T, 1)` when one result is enough", "Or cancel the worker with `context`"]
+sources:
+  - { title: "Effective Go: Concurrency", url: "https://go.dev/doc/effective_go#concurrency" }
+  - { title: "runtime.NumGoroutine (Go standard library)", url: "https://pkg.go.dev/runtime#NumGoroutine" }
+---
+import LeakSim from './LeakSim.svelte';
+
+## Problem
+
+`firstResult` starts a worker and gives up after 5 ms if no answer arrives:
+
+```go
+func firstResult() int {
+	ch := make(chan int)
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		ch <- 42
+	}()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(5 * time.Millisecond):
+		return -1
+	}
+}
+```
+
+## Predict
+
+<Ask
+  ask="After firstResult() returns -1 and 30 ms pass, how many goroutines are still alive if main started with 1?"
+  options={[
+    { text: '1, because the garbage collector stops unused goroutines', why: 'Go never garbage-collects a blocked goroutine. A goroutine only ends when its function returns or the process exits.' },
+    { text: '2, because the worker is stuck forever on ch <- 42', right: true, why: 'firstResult left without receiving from ch, so the unbuffered send blocks forever and leaks the goroutine.' },
+    { text: '0, because the program deadlocks', why: 'main is still running, so the runtime does not report a deadlock—the worker leaks silently.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare `make(chan int)` and `make(chan int, 1)` when the caller times out at 5 ms.
+
+<LeakSim client:visible />
+
+## The rule
+
+<Rule>
+A blocked goroutine is never garbage-collected: it stays in memory until it returns or the process exits. Whenever a receiver can leave early, give the send a buffer (`make(chan T, 1)`) or a cancellation path (`select` with a done/context channel).
+</Rule>
+
+Calling `runtime.NumGoroutine()` before and after `firstResult()` proves the leak:
+
+```text
+before: 1
+result: -1
+after: 2
+```
+
+Every call that times out leaves one more goroutine stuck at `ch <- 42`. Over hours in a server, that consumes all memory.
+
+## Break it
+
+Call `firstResult()` in a loop 1,000 times. Each call returns `-1` in 5 ms, and `runtime.NumGoroutine()` climbs to `1001` because none of the 1,000 workers can ever unblock from `ch <- 42`.
+
+## Change it
+
+Change `ch := make(chan int)` to `ch := make(chan int, 1)`. Now when the worker finishes after 20 ms, `ch <- 42` puts `42` into the 1-slot buffer without blocking, the worker returns, and `after:` prints `1` (once the 20 ms sleep finishes).
+
+## Check
+
+<Ask
+  final
+  ask="Why does Go's garbage collector not free a goroutine that is blocked on ch <- v with no receiver?"
+  options={[
+    { text: 'Because the garbage collector cannot tell if another goroutine might still receive from ch later, and goroutines own live stacks', right: true, why: 'A goroutine is a root of live state; the runtime only frees it when its function returns.' },
+    { text: 'Because channels are never garbage-collected', why: 'Unused channels are collected normally once no goroutine holds a reference to them.' },
+    { text: 'Because buffered channels prevent garbage collection', why: 'A buffered channel of size 1 actually lets the worker finish so both the goroutine and channel can be freed.' },
+  ]}
+/>

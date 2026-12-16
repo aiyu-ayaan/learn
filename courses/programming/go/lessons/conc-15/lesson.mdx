@@ -1,0 +1,82 @@
+---
+title: The memory model
+question: When is a write in one goroutine guaranteed to be visible to a read in another?
+description: Understand Go's happens-before relation across goroutines, channels, mutexes, and sync.Once.
+map:
+  - idea: Happens before
+    points: ["Partial order on memory operations", "Within one goroutine, program order holds"]
+  - idea: Cross-goroutine edges
+    points: ["`go f()` happens before `f` starts", "Send or `close` happens before matching receive", "`Unlock()` happens before next `Lock()`"]
+  - idea: Without an edge
+    points: ["Reads and writes are concurrent (data race)", "Busy-waiting on a plain variable is broken"]
+sources:
+  - { title: "The Go Memory Model", url: "https://go.dev/ref/mem" }
+---
+import HappensBefore from './HappensBefore.svelte';
+
+## Problem
+
+One goroutine writes `msg = "hello"` and closes `done`. Another goroutine waits on `<-done` and prints `msg`:
+
+```go
+var msg string
+done := make(chan struct{})
+go func() {
+	msg = "hello"
+	close(done)
+}()
+<-done
+fmt.Println(msg)
+```
+
+## Predict
+
+<Ask
+  ask="Why is fmt.Println(msg) guaranteed to print hello and never an empty string?"
+  options={[
+    { text: 'Because Go makes every variable globally visible immediately after a write', why: 'Without synchronization, compilers and CPUs may reorder reads and writes across goroutines.' },
+    { text: 'Because close(done) happens before <-done, creating a happens-before chain from the write to the print', right: true, why: 'By transitivity: write msg -> close(done) -> <-done -> Println(msg).' },
+    { text: 'Because msg is a string and strings are atomic', why: 'A string header is two words (pointer and length); writing it without synchronization is a data race.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare the synchronized chain with an unsynchronized `bool` spin loop.
+
+<HappensBefore client:visible />
+
+## The rule
+
+<Rule>
+In Go's memory model, a read `r` is guaranteed to observe a write `w` only when `w` **happens before** `r` (and no other write intervenes). Channel sends/closes, `Mutex` unlock/lock, `Once.Do`, and `WaitGroup.Done/Wait` create happens-before edges across goroutines.
+</Rule>
+
+```text
+hello
+```
+
+Notice the key edges from the Go Memory Model:
+1. A `go` statement happens before the new goroutine starts.
+2. A send on a channel happens before the corresponding receive completes; `close(ch)` happens before a receive that returns a zero value because the channel is closed.
+3. For a `Mutex`, `Unlock()` happens before a subsequent `Lock()`.
+
+## Break it
+
+Replace `done` with a plain `ready := false` and spin `for !ready {}` before `fmt.Println(msg)`. Even if `ready` becomes `true`, there is no happens-before edge: `go run -race` reports a data race, and the compiler may even hoist `!ready` out of the loop so it spins forever.
+
+## Change it
+
+Change `done := make(chan struct{})` to `done := make(chan struct{}, 1)` and `close(done)` to `done <- struct{}{}`. The send still happens before the receive completes, so `hello` is still guaranteed and `-race` passes.
+
+## Check
+
+<Ask
+  final
+  ask="Goroutine 1 writes x = 42, then calls mu.Unlock(). Goroutine 2 calls mu.Lock(), then reads x. Can Goroutine 2 see x == 0?"
+  options={[
+    { text: 'No, because Unlock() happens before the next Lock(), so x = 42 happens before the read', right: true, why: 'By transitivity: x = 42 -> Unlock() -> Lock() -> read x.' },
+    { text: 'Yes, because Goroutine 2 did not wait on a channel', why: 'Mutex Unlock() and Lock() also establish a happens-before edge, like channels.' },
+    { text: 'Only if x was written inside Lock() / Unlock() in Goroutine 1', why: 'Even if x = 42 happened before Unlock() in Goroutine 1 (with no other concurrent writers), Unlock() -> Lock() orders it before Goroutine 2 reads x.' },
+  ]}
+/>

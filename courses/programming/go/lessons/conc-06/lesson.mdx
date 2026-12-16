@@ -1,0 +1,105 @@
+---
+title: select
+question: How do you wait on whichever channel is ready first, or stop waiting after a timeout?
+description: Use Go's select statement to wait on multiple channels, add timeouts with time.After, and use default.
+map:
+  - idea: Waiting on many
+    points: ["`select` blocks until one `case` is ready", "If several are ready, one is picked at random"]
+  - idea: Timeouts
+    points: ["`case <-time.After(d):` limits how long you wait"]
+  - idea: Non-blocking
+    points: ["`default:` runs immediately if no case is ready"]
+sources:
+  - { title: "Select statements (Go specification)", url: "https://go.dev/ref/spec#Select_statements" }
+  - { title: "Select (A Tour of Go)", url: "https://go.dev/tour/concurrency/5" }
+---
+import SelectSim from './SelectSim.svelte';
+
+## Problem
+
+A worker takes 50 ms to reply on `ch`, and you only want to wait 10 ms before giving up:
+
+```go
+ch := make(chan string)
+go func() {
+	time.Sleep(50 * time.Millisecond)
+	ch <- "ready"
+}()
+select {
+case msg := <-ch:
+	fmt.Println("got:", msg)
+case <-time.After(10 * time.Millisecond):
+	fmt.Println("timed out")
+}
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: 'got: ready', why: 'The worker sleeps 50 ms, while time.After(10 * time.Millisecond) fires after 10 ms.' },
+    { text: 'timed out', right: true, why: 'select runs whichever case becomes ready first. The 10 ms timer finishes before the 50 ms worker.' },
+    { text: 'Both timed out and got: ready', why: 'A single select statement executes only one case and then moves on.' },
+  ]}
+/>
+
+## Watch it run
+
+Toggle which cases are ready and whether `default` is present, then run `select`.
+
+<SelectSim client:visible />
+
+## The rule
+
+<Rule>
+`select` waits until one of its channel `case`s can proceed, and runs that branch. If several cases are ready at once, `select` picks one at random; if a `default` branch is present, it runs immediately when no channel is ready.
+</Rule>
+
+```text
+timed out
+```
+
+With `default`, `select` never blocks:
+
+```go
+ch := make(chan string)
+select {
+case msg := <-ch:
+	fmt.Println("got:", msg)
+default:
+	fmt.Println("nothing ready")
+}
+```
+
+```text
+nothing ready
+```
+
+## Break it
+
+Write an empty `select{}` with no cases:
+
+```go
+func main() {
+	select {}
+}
+```
+
+An empty `select{}` has no case that can ever become ready, so it blocks forever. If no other goroutine is running, the runtime crashes with `fatal error: all goroutines are asleep - deadlock!`.
+
+## Change it
+
+Change `time.After(10 * time.Millisecond)` to `time.After(100 * time.Millisecond)` in the first program. Now the worker finishes at 50 ms before the 100 ms timer fires, so the program prints `got: ready`.
+
+## Check
+
+<Ask
+  final
+  ask="Both c1 and c2 already hold a buffered value when a goroutine enters select { case <-c1: ... case <-c2: ... }. Which case runs?"
+  options={[
+    { text: 'Always c1, because it is listed first', why: 'Go intentionally avoids source-order bias so one channel cannot starve another.' },
+    { text: 'Both cases run one after the other', why: 'Each select statement executes at most one case.' },
+    { text: 'One of c1 or c2, chosen uniformly at random', right: true, why: 'When multiple cases are ready at the same time, select chooses one at random.' },
+  ]}
+/>

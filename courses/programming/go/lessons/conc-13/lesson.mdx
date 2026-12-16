@@ -1,0 +1,94 @@
+---
+title: Worker pools and pipelines
+question: How do you process many jobs concurrently while bounding the number of running workers?
+description: Build bounded worker pools and fan-out/fan-in pipelines in Go using channels and sync.WaitGroup.
+map:
+  - idea: Fan out, fan in
+    points: ["Fixed `N` workers read from one `jobs` channel", "All workers send to one `results` channel"]
+  - idea: Clean shutdown
+    points: ["Sender closes `jobs` when done", "`wg.Wait()` then `close(results)`"]
+  - idea: Bounded concurrency
+    points: ["`N` workers caps memory and CPU use"]
+sources:
+  - { title: "Go Concurrency Patterns: Pipelines and cancellation", url: "https://go.dev/blog/pipelines" }
+---
+import PoolSim from './PoolSim.svelte';
+
+## Problem
+
+You have jobs to process and want 2 workers sharing the queue, then collecting every result into one sum:
+
+```go
+jobs := make(chan int, 5)
+results := make(chan int, 5)
+var wg sync.WaitGroup
+for w := 0; w < 2; w++ {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for j := range jobs {
+			results <- j * 2
+		}
+	}()
+}
+for j := 1; j <= 4; j++ {
+	jobs <- j
+}
+close(jobs)
+wg.Wait()
+close(results)
+sum := 0
+for r := range results {
+	sum += r
+}
+fmt.Println("sum:", sum)
+```
+
+## Predict
+
+<Ask
+  ask="Why must wg.Wait() run before close(results)?"
+  options={[
+    { text: 'Because close(results) panics if results is non-empty', why: 'Closing a non-empty buffered channel is allowed; receivers still drain the buffered items.' },
+    { text: 'Because a worker might still be sending to results, which would panic on a closed channel', right: true, why: 'Only after wg.Wait() returns do we know every worker has exited its loop and stopped sending.' },
+    { text: 'Because close(jobs) also closes results automatically', why: 'Channels are independent; closing jobs stops the workers, not results.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose 1, 2, or 3 workers and step them through pulling from `jobs` and sending to `results`.
+
+<PoolSim client:visible />
+
+## The rule
+
+<Rule>
+In a **worker pool** (**fan-out / fan-in**), a fixed number of workers range over one `jobs` channel and send to one `results` channel. Close `jobs` when all inputs are queued, wait for all workers with `wg.Wait()`, and only then close `results`.
+</Rule>
+
+```text
+sum: 20
+```
+
+Bounding the pool to a fixed `N` workers prevents spawning thousands of goroutines at once when a burst of jobs arrives.
+
+## Break it
+
+Forget `close(jobs)` before `wg.Wait()`. Every worker finishes the 4 jobs and then blocks forever on `for j := range jobs`, so `wg.Wait()` never returns and Go crashes with `fatal error: all goroutines are asleep - deadlock!`.
+
+## Change it
+
+Start a separate goroutine `go func() { wg.Wait(); close(results) }()` and range over `results` directly in `main` without buffering all results first. That turns the pool into a streaming **pipeline** where `results` can be consumed as each job finishes.
+
+## Check
+
+<Ask
+  final
+  ask="Can a worker itself call close(results) as soon as its own for j := range jobs loop ends?"
+  options={[
+    { text: 'Yes, if it is the last line of the worker', why: 'Each worker finishes independently; if there are 2 workers, the first one to finish would close results while the second is still sending.' },
+    { text: 'Yes, as long as results is buffered', why: 'Sending on a closed channel always panics, buffered or not.' },
+    { text: 'No, because another worker may still be running and send on the closed channel', right: true, why: 'Only the coordinator after wg.Wait() knows all senders have finished.' },
+  ]}
+/>

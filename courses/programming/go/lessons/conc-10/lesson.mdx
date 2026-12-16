@@ -1,0 +1,111 @@
+---
+title: Deadlock
+question: How do goroutines get stuck waiting on each other forever, and what does Go print?
+description: Spot lock-order cycles and nil-channel deadlocks in Go, and read the runtime deadlock report.
+map:
+  - idea: Lock-order cycles
+    points: ["G1 holds A and wants B; G2 holds B and wants A", "Fix: always acquire locks in the same order"]
+  - idea: Nil channels
+    points: ["Send or receive on `nil` blocks forever", "Useful only to disable a `select` case"]
+  - idea: Runtime report
+    points: ["Triggers when every goroutine is asleep", "Partial deadlocks do not trigger it"]
+sources:
+  - { title: "Channel types (Go specification)", url: "https://go.dev/ref/spec#Channel_types" }
+  - { title: "Go diagnostics: runtime", url: "https://go.dev/doc/diagnostics" }
+---
+import DeadlockSim from './DeadlockSim.svelte';
+
+## Problem
+
+Two goroutines need both mutex `a` and mutex `b`, but acquire them in opposite order:
+
+```go
+var a, b sync.Mutex
+done := make(chan struct{})
+a.Lock()
+go func() {
+	b.Lock()
+	a.Lock()
+	done <- struct{}{}
+}()
+b.Lock()
+<-done
+```
+
+## Predict
+
+<Ask
+  ask="If main locks a, then the new goroutine locks b, what happens next?"
+  options={[
+    { text: 'main steals b from the goroutine so one can finish', why: 'Mutexes never steal ownership. A goroutine must wait until the holder calls Unlock().' },
+    { text: 'Both goroutines wait forever, and Go crashes with a deadlock', right: true, why: 'main waits for b (or done) while holding a, and the goroutine waits for a while holding b. Every goroutine is asleep.' },
+    { text: 'The compiler rejects locking two mutexes in different orders', why: 'The compiler does not track lock order; this fails at run time.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the lock cycle, the fixed same-order version, and a nil channel.
+
+<DeadlockSim client:visible />
+
+## The rule
+
+<Rule>
+A **deadlock** occurs when goroutines wait on each other in a cycle—or wait on a `nil` channel—so none can proceed. Go's runtime reports `fatal error: all goroutines are asleep - deadlock!` only when *every* goroutine in the program is blocked.
+</Rule>
+
+Here is the real runtime report for the cycle above:
+
+```text
+fatal error: all goroutines are asleep - deadlock!
+
+goroutine 1 [chan receive]:
+main.main()
+	/tmp/c10.go:13 +0xfc
+
+goroutine 17 [sync.Mutex.Lock]:
+sync.runtime_SemacquireMutex(0x0?, 0x0?, 0x0?)
+	/usr/lib/go-1.22/src/runtime/sema.go:77 +0x25
+sync.(*Mutex).lockSlow(0xc000118008)
+```
+
+Read each goroutine block from top to bottom: `goroutine 1` is stuck in `chan receive` at `c10.go:13`, and `goroutine 17` is stuck in `sync.Mutex.Lock`.
+
+## Break it
+
+Forget to `make` a channel before receiving from it:
+
+```go
+func main() {
+	var ch chan int
+	<-ch
+}
+```
+
+```text
+fatal error: all goroutines are asleep - deadlock!
+
+goroutine 1 [chan receive (nil chan)]:
+main.main()
+	/tmp/c10_nil.go:4 +0x17
+exit status 2
+```
+
+Notice `(nil chan)` right in the report: sending to or receiving from a `nil` channel blocks forever.
+
+## Change it
+
+In `main`, lock `b` only after releasing `a` (or have both goroutines lock `a` before `b` and unlock in reverse). With a single global lock order, no cycle can form and the program finishes cleanly.
+
+## Check
+
+<Ask
+  final
+  ask="Two goroutines deadlock on two mutexes, while a third goroutine runs an HTTP server loop. Does Go crash with 'all goroutines are asleep'?"
+  options={[
+    { text: 'No, because the server goroutine is still active, so those two stay stuck silently', right: true, why: 'The runtime only panics when all goroutines are asleep. Partial deadlocks hang quietly.' },
+    { text: 'Yes, Go detects any two goroutines in a cycle', why: 'The runtime check only triggers when zero goroutines are runnable or waiting on timers/network.' },
+    { text: 'Yes, after a 5-second timeout', why: 'Go has no built-in deadlock timeout for stuck goroutines.' },
+  ]}
+/>

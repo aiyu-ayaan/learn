@@ -1,0 +1,97 @@
+---
+title: Goroutines
+question: When you start a function with go, does main wait for it to finish?
+description: Start a goroutine in Go with go f(), see why main exits without waiting, and read the syntax error.
+map:
+  - idea: Starting a goroutine
+    points: ["`go f(args)` runs `f` concurrently", "Arguments are evaluated before `go` starts"]
+  - idea: Program exit
+    points: ["`main` returning stops the whole program", "Other goroutines are not waited for"]
+  - idea: Return values
+    points: ["`go` ignores any return value", "Use channels or shared state instead"]
+sources:
+  - { title: "Go statements (Go specification)", url: "https://go.dev/ref/spec#Go_statements" }
+  - { title: "Goroutines (A Tour of Go)", url: "https://go.dev/tour/concurrency/1" }
+---
+import GoroutineSim from './GoroutineSim.svelte';
+
+## Problem
+
+You want `greet("world")` to run concurrently in the background while `main` keeps going:
+
+```go
+func greet(name string) {
+	fmt.Println("hello", name)
+}
+
+func main() {
+	go greet("world")
+	fmt.Println("done")
+}
+```
+
+## Predict
+
+<Ask
+  ask="What does this program usually print?"
+  options={[
+    { text: 'hello world, then done', why: 'Starting a goroutine does not run greet before main continues. main moves straight to the next line.' },
+    { text: 'done, then hello world', why: 'greet is queued to run, but main exits right after printing done, before greet has a chance to print.' },
+    { text: 'done, and hello world never appears', right: true, why: 'When main returns, the program exits at once and stops every other goroutine.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through both variants to see how `main` and the new goroutine advance.
+
+<GoroutineSim client:visible />
+
+## The rule
+
+<Rule>
+Putting `go` in front of a function call starts a new **goroutine** that runs concurrently with the caller. When `main` returns, the whole program exits immediately without waiting for other goroutines to finish.
+</Rule>
+
+Go evaluates the function value and its arguments in the calling goroutine, then schedules the call to run in a new one.
+
+```text
+done
+```
+
+Notice that `hello world` did not print. Even if `greet` had been scheduled first, `main` does not wait for it.
+
+## Break it
+
+Try to capture a return value from a `go` statement:
+
+```go
+func add(a, b int) int { return a + b }
+
+func main() {
+	x := go add(1, 2)
+	fmt.Println(x)
+}
+```
+
+```text
+./c01_brk.go:5:7: syntax error: unexpected go, expected expression
+```
+
+`go` is a statement, not an expression, so it produces no value you can assign. To send results back from a goroutine, you need synchronization such as a channel.
+
+## Change it
+
+Add `time.Sleep(10 * time.Millisecond)` (importing `"time"`) right after `go greet("world")`. Now `hello world` prints before `done`, because `main` pauses long enough for the other goroutine to run. Sleeping is fragile on a busy machine, so the next lesson replaces it with `sync.WaitGroup`.
+
+## Check
+
+<Ask
+  final
+  ask="A goroutine is still writing to a log when main reaches its closing brace. What happens?"
+  options={[
+    { text: 'main blocks until the goroutine returns', why: 'Go never waits for background goroutines automatically when main ends.' },
+    { text: 'The program exits immediately and cuts the goroutine short', right: true, why: 'Returning from main terminates the entire process, regardless of any running goroutines.' },
+    { text: 'The compiler refuses to build unless you wait', why: 'The compiler allows fire-and-forget goroutines; waiting is up to your code.' },
+  ]}
+/>

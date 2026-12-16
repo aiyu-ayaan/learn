@@ -1,0 +1,97 @@
+---
+title: Data races
+question: Why can two goroutines incrementing the same counter lose updates?
+description: Understand data races in Go, see how unsynchronized count++ loses updates, and run go run -race.
+map:
+  - idea: What a data race is
+    points: ["Two goroutines touch the same variable", "At least one writes, with no synchronization"]
+  - idea: Why count++ breaks
+    points: ["It is three steps: read, add 1, write", "Interleaving overwrites one update"]
+  - idea: The race detector
+    points: ["`go run -race` and `go test -race`", "Reports the exact lines and goroutines"]
+sources:
+  - { title: "Data Race Detector (Go documentation)", url: "https://go.dev/doc/articles/race_detector" }
+---
+import RaceSim from './RaceSim.svelte';
+
+## Problem
+
+Two goroutines each add `1` to `count` a thousand times:
+
+```go
+count := 0
+var wg sync.WaitGroup
+for i := 0; i < 2; i++ {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for j := 0; j < 1000; j++ {
+			count++
+		}
+	}()
+}
+wg.Wait()
+fmt.Println(count)
+```
+
+## Predict
+
+<Ask
+  ask="Does this program always print 2000?"
+  options={[
+    { text: 'Yes, because count++ is a single statement', why: 'In machine code, count++ is three separate steps: read count, add 1, and write count back.' },
+    { text: 'No, it can print less than 2000 and vary between runs', right: true, why: 'Both goroutines can read the same value of count before either writes, overwriting one increment. Because of this data race, the output is not reliable.' },
+    { text: 'No, the compiler rejects sharing count across goroutines', why: 'Go compiles closures that capture local variables without error; it is up to you to synchronize access.' },
+  ]}
+/>
+
+## Watch it run
+
+Step G1 once (read `0`), then step G2 once (also read `0`), then finish both. See how both run `count++`, yet `count` ends at `1`.
+
+<RaceSim client:visible />
+
+## The rule
+
+<Rule>
+A **data race** happens when two goroutines access the same variable concurrently and at least one access is a write, with no synchronization between them. Programs with a data race have unreliable output and can corrupt memory.
+</Rule>
+
+## Break it
+
+Run the program with Go's race detector (`go run -race`):
+
+```text
+==================
+WARNING: DATA RACE
+Read at 0x00c0000c0018 by goroutine 8:
+  main.main.func1()
+      /tmp/c07.go:14 +0x99
+
+Previous write at 0x00c0000c0018 by goroutine 7:
+  main.main.func1()
+      /tmp/c07.go:14 +0xab
+
+Goroutine 8 (running) created at:
+  main.main()
+      /tmp/c07.go:11 +0x78
+...
+```
+
+The report tells you which two goroutines raced (`goroutine 8` reading and `goroutine 7` writing), the exact file and line (`c07.go:14`), and where each goroutine was started (`c07.go:11`). The race detector also exits with a non-zero status so `go test -race` fails in CI.
+
+## Change it
+
+Replace `count++` with sending `1` on a channel and summing in `main`, or protect `count++` with a `sync.Mutex` (the next lesson). Running `go run -race` then prints `2000` cleanly with no race warning.
+
+## Check
+
+<Ask
+  final
+  ask="Two goroutines only read a shared slice (nobody writes to it after it is created). Is that a data race?"
+  options={[
+    { text: 'No, concurrent reads with no concurrent writes are safe', right: true, why: 'A data race only occurs when two goroutines access the same memory concurrently and at least one of them writes.' },
+    { text: 'Yes, any shared variable across goroutines is a data race', why: 'Concurrent reads of unchanged data are safe. A race requires at least one write.' },
+    { text: 'Only if you do not pass -race', why: 'The -race flag detects races; it does not create or prevent them.' },
+  ]}
+/>

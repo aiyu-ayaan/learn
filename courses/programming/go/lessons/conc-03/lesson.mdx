@@ -1,0 +1,96 @@
+---
+title: Channels
+question: How do two goroutines pass a value and wait for each other at the same time?
+description: Create unbuffered channels in Go with make(chan T), see send and receive block, and read a deadlock.
+map:
+  - idea: Creating a channel
+    points: ["`ch := make(chan T)`", "Carries values of one type `T`"]
+  - idea: Send and receive
+    points: ["`ch <- v` sends `v`", "`x := <-ch` receives a value"]
+  - idea: Synchronization
+    points: ["Unbuffered channels hold 0 values", "Sender and receiver block until both meet"]
+sources:
+  - { title: "Channel types (Go specification)", url: "https://go.dev/ref/spec#Channel_types" }
+  - { title: "Channels (A Tour of Go)", url: "https://go.dev/tour/concurrency/2" }
+---
+import ChannelSim from './ChannelSim.svelte';
+
+## Problem
+
+You want a goroutine to compute a message and hand it to `main`, and you want `main` to wait until the message arrives:
+
+```go
+ch := make(chan string)
+go func() {
+	ch <- "ping"
+}()
+msg := <-ch
+fmt.Println(msg)
+```
+
+## Predict
+
+<Ask
+  ask="Suppose the goroutine reaches ch <- &quot;ping&quot; before main reaches msg := <-ch. What happens?"
+  options={[
+    { text: 'The send drops "ping" because nobody is listening', why: 'Channels never silently drop values. A send waits until a receiver takes the value.' },
+    { text: 'The goroutine waits until main executes <-ch', right: true, why: 'An unbuffered channel has no storage, so the sender pauses until a receiver is ready.' },
+    { text: 'The program panics immediately', why: 'Blocking on a channel is normal as long as another goroutine can still wake it up.' },
+  ]}
+/>
+
+## Watch it run
+
+Try sending first, or receiving first, on an unbuffered channel.
+
+<ChannelSim client:visible />
+
+## The rule
+
+<Rule>
+An **unbuffered channel** (`make(chan T)`) has no storage: a send (`ch <- v`) blocks until another goroutine receives (`<-ch`), and a receive blocks until another goroutine sends.
+</Rule>
+
+Because both sides must meet for the value to cross, a single unbuffered channel both transfers data and synchronizes the two goroutines.
+
+```text
+ping
+```
+
+## Break it
+
+Send on an unbuffered channel with no other goroutine running:
+
+```go
+func main() {
+	ch := make(chan string)
+	ch <- "ping"
+}
+```
+
+```text
+fatal error: all goroutines are asleep - deadlock!
+
+goroutine 1 [chan send]:
+main.main()
+	/tmp/c03_brk.go:4 +0x28
+exit status 2
+```
+
+`main` is the only goroutine, and it blocked on `ch <- "ping"`. Because no other goroutine exists to run `<-ch`, Go's runtime detects that every goroutine is asleep and crashes with a **deadlock** report pointing to the exact line (`c03_brk.go:4`).
+
+## Change it
+
+Send two values in the goroutine (`ch <- "one"` then `ch <- "two"`) and receive twice in `main` (`fmt.Println(<-ch, <-ch)`). The output is `one two`, in the exact order sent.
+
+## Check
+
+<Ask
+  final
+  ask="In main, you create ch := make(chan int), start no goroutines, and run x := <-ch. What happens?"
+  options={[
+    { text: 'The program deadlocks and crashes because no goroutine can send', right: true, why: '<-ch blocks waiting for a sender, and with no other goroutine running, Go reports all goroutines are asleep.' },
+    { text: 'x gets 0 immediately', why: 'Only a closed channel yields the zero value immediately. An open empty channel blocks.' },
+    { text: 'The compiler rejects receiving from an unbuffered channel in main', why: 'The compiler does not track which goroutine will send; this fails at run time.' },
+  ]}
+/>

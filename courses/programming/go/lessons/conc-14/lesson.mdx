@@ -1,0 +1,75 @@
+---
+title: The scheduler
+question: How does Go run thousands of goroutines on a handful of CPU cores?
+description: Understand Go's G-M-P scheduler (goroutines, OS threads, processors), GOMAXPROCS, and syscall handoff.
+map:
+  - idea: Three parts (G-M-P)
+    points: ["`G`: goroutine (tiny stack, ~2 KB start)", "`M`: OS thread", "`P`: logical processor holding a run queue"]
+  - idea: GOMAXPROCS
+    points: ["Sets the number of `P`s (default: `runtime.NumCPU()`)", "Caps how many goroutines run Go code at once"]
+  - idea: Blocking calls
+    points: ["Channel/mutex blocks park only `G`, not `M`", "Syscall blocks hand `P` to another `M`"]
+sources:
+  - { title: "Package runtime: GOMAXPROCS (Go standard library)", url: "https://pkg.go.dev/runtime#GOMAXPROCS" }
+  - { title: "Effective Go: Goroutines", url: "https://go.dev/doc/effective_go#goroutines" }
+---
+import SchedulerSim from './SchedulerSim.svelte';
+
+## Problem
+
+A Go server can hold 10,000 open connections—each in its own goroutine—on an 8-core machine. Inspecting the machine's CPU count and processor limit:
+
+```go
+fmt.Println("NumCPU:", runtime.NumCPU())
+fmt.Println("GOMAXPROCS:", runtime.GOMAXPROCS(0))
+```
+
+## Predict
+
+<Ask
+  ask="If 1,000 goroutines all block on <-ch at the same time on an 8-core machine, how many OS threads are blocked?"
+  options={[
+    { text: '1,000 OS threads, one per goroutine', why: 'Go multiplexes goroutines onto OS threads instead of creating one OS thread per goroutine.' },
+    { text: 'Zero OS threads stay blocked for <-ch; the scheduler parks the goroutines and reuses the threads for other work', right: true, why: 'Channel, mutex, and network waits park only the goroutine (G) in user space, leaving the OS thread (M) free.' },
+    { text: 'Exactly 8 OS threads block until <-ch unblocks', why: 'The 8 P processors detach from blocked work and run any other runnable goroutines.' },
+  ]}
+/>
+
+## Watch it run
+
+Toggle `GOMAXPROCS` between 1 and 2, and simulate a blocking OS syscall to see how `P` moves between threads.
+
+<SchedulerSim client:visible />
+
+## The rule
+
+<Rule>
+Go's scheduler maps **goroutines** (`G`) onto **OS threads** (`M`) through **logical processors** (`P`). `GOMAXPROCS` sets how many `P`s exist (defaulting to CPU count), and when one `G` blocks on a channel or syscall, its `P` runs another `G`.
+</Rule>
+
+```text
+NumCPU: 8
+GOMAXPROCS: 8
+```
+
+A goroutine starts with a small growable stack (a few kilobytes), so switching between goroutines happens in user space and is far cheaper than switching OS threads.
+
+## Break it
+
+Set `runtime.GOMAXPROCS(1)` in a program with two CPU-bound loops and no I/O or channel operations. Both goroutines still make progress—Go's scheduler preempts long-running goroutines—but they run on one core instead of two, taking roughly twice as long.
+
+## Change it
+
+Run the program above with `GOMAXPROCS=2 go run main.go` in your terminal. `NumCPU` still prints `8`, while `GOMAXPROCS` prints `2` because the environment variable overrides the default.
+
+## Check
+
+<Ask
+  final
+  ask="What is the difference between G, M, and P in Go's scheduler?"
+  options={[
+    { text: 'G is a goroutine, M is an OS thread, and P is a logical processor that holds runnable Gs and pairs with an M', right: true, why: 'M executes Go code only while holding a P; P limits active Go parallelism to GOMAXPROCS.' },
+    { text: 'G is a global lock, M is memory, and P is a pointer', why: 'G-M-P stands for Goroutine, Machine (OS thread), and Processor.' },
+    { text: 'P is an OS thread and M is a CPU core', why: 'M is the OS thread (Machine) and P is the Go runtime logical processor.' },
+  ]}
+/>

@@ -1,0 +1,102 @@
+---
+title: WaitGroup
+question: How do you wait for a group of goroutines to finish without guessing a sleep time?
+description: Use sync.WaitGroup in Go to wait for goroutines with Add, Done and Wait, and avoid negative counter panics.
+map:
+  - idea: The counter
+    points: ["`Add(n)` raises the counter before `go`", "`Done()` lowers it by 1 (use `defer`)", "`Wait()` blocks until the counter is 0"]
+  - idea: Common mistakes
+    points: ["Calling `Add` inside the goroutine races with `Wait`", "More `Done` calls than `Add` panics"]
+  - idea: Passing a WaitGroup
+    points: ["Pass `*sync.WaitGroup`, never a copy"]
+sources:
+  - { title: "sync.WaitGroup (Go standard library)", url: "https://pkg.go.dev/sync#WaitGroup" }
+---
+import WaitGroupSim from './WaitGroupSim.svelte';
+
+## Problem
+
+You start three workers and want `main` to print `"all done"` only after all three finish:
+
+```go
+var wg sync.WaitGroup
+for i := 1; i <= 3; i++ {
+	wg.Add(1)
+	go func(id int) {
+		defer wg.Done()
+		fmt.Println("worker", id)
+	}(i)
+}
+wg.Wait()
+fmt.Println("all done")
+```
+
+## Predict
+
+<Ask
+  ask="In what order can the four lines print?"
+  options={[
+    { text: 'Always worker 1, worker 2, worker 3, all done', why: 'The three goroutines run concurrently, so any of them can reach fmt.Println first.' },
+    { text: 'Workers in any order, with all done always last', right: true, why: 'wg.Wait() blocks main until all three workers call wg.Done(), so all done always comes after every worker.' },
+    { text: 'all done can print before worker 3', why: 'wg.Wait() cannot return while the counter is above zero, and each worker only calls wg.Done() after printing.' },
+  ]}
+/>
+
+## Watch it run
+
+Start a few workers, call `wg.Wait()`, and then finish each worker with `wg.Done()`.
+
+<WaitGroupSim client:visible />
+
+## The rule
+
+<Rule>
+A **`sync.WaitGroup`** tracks a counter of unfinished goroutines: call `Add` in the parent before `go`, call `Done` (usually with `defer`) when each goroutine finishes, and call `Wait` to block until the counter reaches zero.
+</Rule>
+
+Here is one run of the program above:
+
+```text
+worker 3
+worker 1
+worker 2
+all done
+```
+
+Notice why `wg.Add(1)` sits outside `go func`: if `Add(1)` ran inside the new goroutine, `main` could reach `wg.Wait()` before the goroutine even started, see `0`, and return too early.
+
+## Break it
+
+Call `wg.Done()` when the counter is already zero:
+
+```go
+var wg sync.WaitGroup
+wg.Done()
+```
+
+```text
+panic: sync: negative WaitGroup counter
+
+goroutine 1 [running]:
+sync.(*WaitGroup).Add(0x4d6248?, 0xc0000061c0?)
+	/usr/lib/go-1.22/src/sync/waitgroup.go:62 +0xd8
+sync.(*WaitGroup).Done(...)
+```
+
+`Done()` is `Add(-1)`. Pushing the counter below zero panics immediately. Always match each `Add(1)` with one `Done()`.
+
+## Change it
+
+Move the worker body into a helper `func work(id int, wg *sync.WaitGroup)` and pass `&wg`. Passing `wg` by value would copy the counter struct, so `wg.Done()` would decrement the copy while `main` waited forever on the original.
+
+## Check
+
+<Ask
+  final
+  ask="Why should wg.Add(1) be called before go worker(&wg) instead of as the first line inside worker?"
+  options={[
+    { text: 'Because WaitGroup methods cannot be called from another goroutine', why: 'Done() is always called from the child goroutine. The issue is timing, not permissions.' },
+    { text: 'Because wg.Add(1) does not compile inside a goroutine', why: 'The compiler allows it, so the bug would compile and fail intermittently.' },
+    { text: 'Because main might reach wg.Wait() before the new goroutine runs wg.Add(1)', right: true, why: 'If main reaches Wait() while the counter is still 0, Wait() returns immediately without waiting for the worker.' },
+  ]}
+/>

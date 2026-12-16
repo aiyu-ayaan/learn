@@ -1,0 +1,113 @@
+---
+title: Mutexes
+question: How do you protect a shared variable when only one goroutine may touch it at a time?
+description: Guard shared state in Go with sync.Mutex and sync.RWMutex, and use go vet to catch copied locks.
+map:
+  - idea: sync.Mutex
+    points: ["`Lock()` and `Unlock()` guard a critical section", "Only one goroutine holds the lock at once"]
+  - idea: sync.RWMutex
+    points: ["Many readers can hold `RLock()` together", "Writers use `Lock()` exclusively"]
+  - idea: Never copy a lock
+    points: ["Pass `*sync.Mutex` or a pointer to its struct", "`go vet` warns when a lock is copied"]
+sources:
+  - { title: "sync.Mutex (Go standard library)", url: "https://pkg.go.dev/sync#Mutex" }
+  - { title: "sync.RWMutex (Go standard library)", url: "https://pkg.go.dev/sync#RWMutex" }
+---
+import MutexSim from './MutexSim.svelte';
+
+## Problem
+
+In the previous lesson, two goroutines raced on `count++`. You want only one goroutine at a time to read and update `count`:
+
+```go
+var mu sync.Mutex
+count := 0
+var wg sync.WaitGroup
+for i := 0; i < 2; i++ {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for j := 0; j < 1000; j++ {
+			mu.Lock()
+			count++
+			mu.Unlock()
+		}
+	}()
+}
+wg.Wait()
+fmt.Println(count)
+```
+
+## Predict
+
+<Ask
+  ask="If Goroutine 1 calls mu.Lock() while Goroutine 2 is between mu.Lock() and mu.Unlock(), what does Goroutine 1 do?"
+  options={[
+    { text: 'It skips count++ and moves on', why: 'Lock() never skips the protected work; it waits until it can enter.' },
+    { text: 'It blocks at mu.Lock() until Goroutine 2 calls mu.Unlock()', right: true, why: 'A Mutex gives exclusive access: any other goroutine calling Lock() waits until Unlock() runs.' },
+    { text: 'It panics because the lock is already held', why: 'Contending on a Mutex is normal behavior, not an error.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between `sync.Mutex` and `sync.RWMutex` to see how exclusive locks and shared read locks behave.
+
+<MutexSim client:visible />
+
+## The rule
+
+<Rule>
+A **`sync.Mutex`** lets only one goroutine hold `Lock()` at a time until it calls `Unlock()`. A **`sync.RWMutex`** allows many concurrent `RLock()` readers, or one exclusive `Lock()` writer.
+</Rule>
+
+Running `go run -race` on the program above now passes with no race warning:
+
+```text
+2000
+```
+
+When you embed a `Mutex` inside a struct, keep the lock and the fields it protects together, and use pointer receivers on methods that lock it.
+
+## Break it
+
+Pass a `sync.Mutex` by value to a function:
+
+```go
+func take(mu sync.Mutex) {
+	mu.Lock()
+	mu.Unlock()
+}
+
+func main() {
+	var mu sync.Mutex
+	mu.Lock()
+	mu.Unlock()
+	take(mu)
+}
+```
+
+Run `go vet`:
+
+```text
+/tmp/c08_brk.go:3:14: take passes lock by value: sync.Mutex
+/tmp/c08_brk.go:11:7: call of take copies lock value: sync.Mutex
+```
+
+Copying a `Mutex` after first use copies its internal state, so the copy and original no longer protect the same thing. Always pass `*sync.Mutex` (or a pointer to the struct holding it).
+
+## Change it
+
+Add `defer mu.Unlock()` right after `mu.Lock()` inside a small helper function `inc()`. Using `defer` guarantees `Unlock()` still runs even if the body returns early or panics.
+
+## Check
+
+<Ask
+  final
+  ask="You have a map that 50 goroutines read often and 1 goroutine updates once a minute. Which lock lets the readers run concurrently?"
+  options={[
+    { text: 'sync.Mutex, because Lock() allows concurrent reads', why: 'sync.Mutex blocks every other caller of Lock(), even if they only want to read.' },
+    { text: 'No lock is needed because only one goroutine writes', why: 'Concurrent reads during a write are still a data race on a Go map and can crash the program.' },
+    { text: 'sync.RWMutex, using RLock() for readers and Lock() for the writer', right: true, why: 'Multiple goroutines can hold RLock() at the same time as long as no writer holds Lock().' },
+  ]}
+/>

@@ -1,0 +1,101 @@
+---
+title: "Project: web crawler"
+question: Can you fetch a list of URLs concurrently with a limit, a timeout, and zero leaked goroutines?
+description: Build a bounded concurrent web crawler in Go with a semaphore, context cancel, Mutex and WaitGroup.
+map:
+  - idea: Concurrency limit
+    points: ["Buffered channel `sem := make(chan struct{}, limit)`", "Send to acquire, receive in `defer` to release"]
+  - idea: Cancellation
+    points: ["`select` between `sem <- struct{}{}` and `<-ctx.Done()`", "Waiting goroutines exit cleanly on timeout"]
+  - idea: Collecting results
+    points: ["Guard shared slice with `sync.Mutex`", "`wg.Wait()` ensures all goroutines finished"]
+sources:
+  - { title: "Package context (Go standard library)", url: "https://pkg.go.dev/context" }
+  - { title: "Package sync (Go standard library)", url: "https://pkg.go.dev/sync" }
+---
+import CrawlerSim from './CrawlerSim.svelte';
+
+## Problem
+
+You need to crawl a list of URLs concurrently, but hitting all of them at once would overload the network or open too many sockets. You want:
+
+- at most `limit` fetches running at the same time,
+- cancellation via `context.Context`,
+- zero data races and zero leaked goroutines.
+
+## Step 1: the semaphore and WaitGroup
+
+A buffered channel of `struct{}` acts as a **semaphore** of size `limit`. Sending acquires a slot; receiving in `defer` releases it even if a fetch fails early:
+
+```go
+func crawl(ctx context.Context, urls []string, limit int) []string {
+	sem := make(chan struct{}, limit)
+	var mu sync.Mutex
+	var out []string
+	var wg sync.WaitGroup
+```
+
+## Step 2: select on cancellation
+
+Inside each goroutine, `select` waits for either a free semaphore slot or `<-ctx.Done()`:
+
+```go
+	for _, u := range urls {
+		wg.Add(1)
+		go func(url string) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+			mu.Lock()
+			out = append(out, url)
+			mu.Unlock()
+		}(u)
+	}
+	wg.Wait()
+	return out
+}
+```
+
+If the context expires while goroutines are waiting for a slot, they take `case <-ctx.Done(): return`, call `wg.Done()`, and exit without leaking.
+
+## Step 3: watch it
+
+Acquire slots up to the limit, finish active fetches, and try cancelling the context while URLs are still waiting.
+
+<CrawlerSim client:visible />
+
+## Step 4: run with the race detector
+
+```go
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	got := crawl(ctx, []string{"a", "b", "c", "d"}, 2)
+	fmt.Println("fetched:", len(got))
+}
+```
+
+Running `go run -race` prints:
+
+```text
+fetched: 4
+```
+
+With `-race` enabled, Go confirms that `mu.Lock()` / `mu.Unlock()` and `wg.Wait()` protect `out` with no data races.
+
+## Check
+
+<Ask
+  final
+  ask="Why does the crawler use select { case sem <- struct{}{}: ... case <-ctx.Done(): return } instead of a plain sem <- struct{}{}?"
+  options={[
+    { text: 'Because sem <- struct{}{} does not compile inside a goroutine', why: 'A plain channel send compiles fine, but it cannot wake up if the context is cancelled.' },
+    { text: 'So waiting goroutines can exit immediately when ctx is cancelled instead of blocking on a full semaphore', right: true, why: 'Without select on <-ctx.Done(), goroutines queued behind full slots stay blocked until earlier fetches release them.' },
+    { text: 'Because select makes the channel buffered', why: 'The buffer capacity comes from make(chan struct{}, limit), not from select.' },
+  ]}
+/>

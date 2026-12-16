@@ -1,0 +1,102 @@
+---
+title: Closing and ranging
+question: How do you tell a receiver that no more values are coming on a channel?
+description: Close channels in Go from the sender side, drain values with for range, and inspect v, ok := <-ch.
+map:
+  - idea: Who closes
+    points: ["Only the sender closes, never the receiver", "Closing twice or sending after close panics"]
+  - idea: Reading after close
+    points: ["Queued items come out first with `ok == true`", "Then `<-ch` returns zero value, `ok == false`"]
+  - idea: Ranging
+    points: ["`for v := range ch` loops until closed and drained"]
+sources:
+  - { title: "Close (Go specification)", url: "https://go.dev/ref/spec#Close" }
+  - { title: "Range and Close (A Tour of Go)", url: "https://go.dev/tour/concurrency/4" }
+---
+import CloseSim from './CloseSim.svelte';
+
+## Problem
+
+A producer sends `10` and `20`, then wants the consumer's loop to stop cleanly when there are no more values:
+
+```go
+ch := make(chan int, 3)
+ch <- 10
+ch <- 20
+close(ch)
+for v := range ch {
+	fmt.Println(v)
+}
+v, ok := <-ch
+fmt.Println(v, ok)
+```
+
+## Predict
+
+<Ask
+  ask="What does the last line fmt.Println(v, ok) print?"
+  options={[
+    { text: 'It never runs because <-ch blocks forever', why: 'Only an open empty channel blocks. A closed empty channel returns immediately.' },
+    { text: '0 false', right: true, why: 'After all queued values are drained, receiving from a closed channel returns the zero value and ok == false.' },
+    { text: 'It panics because the channel is closed', why: 'Sending to a closed channel panics, but receiving from a closed channel is always safe.' },
+  ]}
+/>
+
+## Watch it run
+
+Send, close, and receive with `v, ok := <-ch` to see how queued values drain before `ok` turns `false`.
+
+<CloseSim client:visible />
+
+## The rule
+
+<Rule>
+Only the sender should call `close(ch)` to signal that no more values will be sent. Receiving from a closed channel drains any buffered values first, then immediately returns the zero value with `ok == false`.
+</Rule>
+
+```text
+10
+20
+0 false
+```
+
+`for v := range ch` is a loop that receives from `ch` until the channel is closed and empty, so it stops right after printing `10` and `20`. You never have to close a channel to free memory—a channel with no references is garbage-collected whether closed or not. Close only when a receiver needs to know no more values are coming.
+
+## Break it
+
+Send to a channel after closing it:
+
+```go
+func main() {
+	ch := make(chan int, 1)
+	close(ch)
+	ch <- 1
+}
+```
+
+```text
+panic: send on closed channel
+
+goroutine 1 [running]:
+main.main()
+	/tmp/c05_brk.go:5 +0x3a
+exit status 2
+```
+
+Sending on a closed channel panics, and closing a channel that is already closed also panics. That is why the sender—not the receiver—is the one who closes.
+
+## Change it
+
+Remove `close(ch)` and run the program again. The `for v := range ch` loop prints `10` and `20`, then blocks waiting for a third value and crashes with a deadlock.
+
+## Check
+
+<Ask
+  final
+  ask="A buffered channel holds [5] and is then closed. What does the very next x, ok := <-ch return?"
+  options={[
+    { text: '5, true, and the receive after that returns 0, false', right: true, why: 'Queued values are still delivered with ok == true; only after the buffer is empty does <-ch return 0, false.' },
+    { text: '0, false, because closing discards buffered items', why: 'Closing never drops items already in the buffer. Receivers drain them first.' },
+    { text: '5, false, because the channel is closed', why: 'ok is true whenever a real sent value was received, even if the channel was closed afterward.' },
+  ]}
+/>

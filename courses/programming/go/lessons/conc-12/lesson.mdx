@@ -1,0 +1,80 @@
+---
+title: context
+question: How do you tell a tree of goroutines to stop work when a request is cancelled or times out?
+description: Propagate cancellation, timeouts and values across Go goroutines using context.Context and cancel.
+map:
+  - idea: Done channel
+    points: ["`<-ctx.Done()` closes on cancel or timeout", "`ctx.Err()` is `Canceled` or `DeadlineExceeded`"]
+  - idea: Propagation
+    points: ["Cancelling a parent cancels all children", "Cancelling a child leaves the parent active"]
+  - idea: Cleanup and values
+    points: ["Always `defer cancel()` to free timer resources", "Use `WithValue` only for request-scoped metadata"]
+sources:
+  - { title: "Package context (Go standard library)", url: "https://pkg.go.dev/context" }
+  - { title: "Go Concurrency Patterns: Context", url: "https://go.dev/blog/context" }
+---
+import ContextSim from './ContextSim.svelte';
+
+## Problem
+
+A handler starts work that takes 50 ms, but the caller only gives it 10 ms to finish:
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+defer cancel()
+select {
+case <-time.After(50 * time.Millisecond):
+	fmt.Println("finished")
+case <-ctx.Done():
+	fmt.Println("stopped:", ctx.Err())
+}
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: 'finished', why: 'The 10 ms deadline expires before the 50 ms timer.' },
+    { text: 'stopped: context deadline exceeded', right: true, why: 'When the timeout expires, ctx.Done() closes and ctx.Err() returns context.DeadlineExceeded.' },
+    { text: 'stopped: context canceled', why: 'context.Canceled is returned when cancel() is called manually; a timeout returns context.DeadlineExceeded.' },
+  ]}
+/>
+
+## Watch it run
+
+Trigger parent cancellation, a timeout, or child cancellation to see how `Done()` propagates down the tree.
+
+<ContextSim client:visible />
+
+## The rule
+
+<Rule>
+Pass a **`context.Context`** as the first argument (`ctx`) to functions that wait or do I/O. When `cancel()` runs or a deadline expires, `ctx.Done()` closes for that context and every child derived from it, and `ctx.Err()` tells you why.
+</Rule>
+
+```text
+stopped: context deadline exceeded
+```
+
+Always `defer cancel()` right after creating a cancellable or timed context so the runtime frees its internal timer even if the work finishes early. Use `context.WithValue` sparingly—only for request-scoped metadata like trace IDs, never for optional function parameters.
+
+## Break it
+
+Forget to check `ctx.Done()` inside a long loop, or pass `context.Background()` instead of the caller's `ctx`. The parent cancels and returns, while your goroutine ignores the signal and keeps running anyway—a context does not preemptively kill goroutines; your code must `select` on `<-ctx.Done()`.
+
+## Change it
+
+Replace `context.WithTimeout(...)` with `ctx, cancel := context.WithCancel(context.Background())`, call `cancel()`, and print `ctx.Err()`. It prints `context canceled`.
+
+## Check
+
+<Ask
+  final
+  ask="You derive childCtx, childCancel := context.WithCancel(parentCtx) and call childCancel(). What happens to parentCtx?"
+  options={[
+    { text: 'parentCtx stays active; only childCtx and its descendants are cancelled', right: true, why: 'A child context can stop its own subtree without affecting its parent or sibling contexts.' },
+    { text: 'parentCtx is also cancelled', why: 'Cancellation flows downward from parent to children, never upward.' },
+    { text: 'parentCtx panics if it was not cancelled first', why: 'Cancelling a child before its parent is completely normal and why defer cancel() is safe.' },
+  ]}
+/>
