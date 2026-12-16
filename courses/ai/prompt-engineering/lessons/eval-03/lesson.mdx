@@ -1,0 +1,90 @@
+---
+title: Grading
+question: How do you score 50 test outputs without reading every single one by hand?
+description: Choose between code-based, model-based, and human graders for your eval criteria.
+map:
+  - idea: Three graders
+    points: ["Code-based for exact, deterministic checks", "Model-based with a rubric for nuance", "Human grading to audit and calibrate"]
+  - idea: Combining them
+    points: ["Check structure with code first", "Score prose quality with a calibrated model"]
+sources:
+  - { title: "Define success and build tests (Claude docs)", url: "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests" }
+---
+import GraderComparison from './GraderComparison.svelte';
+
+## Problem
+
+Your test set has 50 cases. Some outputs must be valid JSON with an exact category key, while others are two-sentence summaries where tone and completeness matter. Reading all 50 outputs by hand after every prompt edit takes too long.
+
+## Predict
+
+<Ask
+  ask="You need to check 50 test outputs for valid JSON and exact category labels on every prompt edit. Which grader should you run first?"
+  options={[
+    { text: "Human grading, because people notice subtle errors", why: "Checking 50 JSON payloads by eye is slow and error-prone when code can verify syntax in milliseconds." },
+    { text: "Model-based grading, because another model understands JSON", why: "Using an LLM to check JSON syntax costs tokens and time when a standard parser is exact and free." },
+    { text: "Code-based grading, because programmatic checks are fast, repeatable, and free", right: true, why: "Code-based checks validate syntax, keys, and allowed labels in milliseconds with zero variance." },
+  ]}
+/>
+
+## Watch it run
+
+Pick a grading task or click each grader card to compare speed, cost, and where each one fits.
+
+<GraderComparison client:visible />
+
+## The rule
+
+<Rule>
+Match the <strong>grader</strong> to the criterion: use <strong>code-based grading</strong> for deterministic checks, <strong>model-based grading</strong> with a clear rubric for semantic quality, and <strong>human grading</strong> sparingly to calibrate your rubric and audit edge cases.
+</Rule>
+
+Prioritize the fastest, most repeatable grader that can score your criterion. Reserve human review for calibrating a model grader against a small sample and inspecting failures that code cannot explain.
+
+## Break it
+
+Code-based exact matching breaks when you apply it to open-ended prose that can be phrased in more than one valid way:
+
+```python
+expected = "Duplicate charge on invoice"
+output = "The invoice was paid twice"
+print("exact_match:", output == expected)
+```
+
+```text
+exact_match: False
+```
+
+Read `exact_match: False`: the summary means the same thing as `expected`, yet `==` rejects it because the words differ.
+
+## Change it
+
+Split the check in two: use code-based grading for the deterministic structure and label, and reserve a rubric-based model grader for the free-text `summary`:
+
+```python
+import json
+
+raw = '{"category": "billing", "summary": "The invoice was paid twice"}'
+data = json.loads(raw)
+format_ok = set(data.keys()) == {"category", "summary"}
+label_ok = data["category"] in {"billing", "bug", "feature"}
+print(f"format_ok: {format_ok}, label_ok: {label_ok}")
+```
+
+```text
+format_ok: True, label_ok: True
+```
+
+Code checks `format_ok` and `label_ok` instantly; a model grader with a 1–5 rubric can then score `data["summary"]`.
+
+## Check
+
+<Ask
+  final
+  ask="You set up a model-based grader to score empathy in support replies from 1 to 5. What should you do before trusting its scores across 500 cases?"
+  options={[
+    { text: "Check the model grader's scores against a small sample graded by humans to verify consistency", right: true, why: "Calibrating against human labels confirms your rubric is clear and the model grader agrees with your standards." },
+    { text: "Remove the rubric so the model grader can decide what empathy means", why: "Without a rubric, model scores drift and become inconsistent across runs." },
+    { text: "Run the prompt without any code checks even for required JSON fields", why: "Skipping code checks wastes tokens on things code can verify deterministically." },
+  ]}
+/>

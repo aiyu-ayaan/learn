@@ -1,0 +1,106 @@
+---
+title: One change at a time
+question: If you edit the prompt and swap test cases together, what did you actually measure?
+description: Compare a prompt edit fairly against a fixed baseline and identical test set.
+map:
+  - idea: Fair comparison
+    points: ["Keep a fixed baseline score", "Use the exact same test set and settings"]
+  - idea: Isolating edits
+    points: ["Change one variable per run", "Inspect per-case regressions, not only totals"]
+sources:
+  - { title: "Define success and build tests (Claude docs)", url: "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests" }
+---
+
+## Problem
+
+You rewrite your system prompt, add two examples, and swap in five new test cases in the same afternoon. The score moves from 75% to 80%. Next week, performance drops on real traffic, and you have no idea which change helped and which one broke something.
+
+## Predict
+
+<Ask
+  ask="You edit the prompt instructions and also replace half the test cases in the same run, and your score rises from 70% to 85%. What can you conclude?"
+  options={[
+    { text: "The new instructions improved accuracy by 15 percentage points", why: "You changed two variables at once, so the higher score could come from easier test cases." },
+    { text: "Nothing reliable, because changing the test set and prompt together hides what caused the score change", right: true, why: "A fair comparison requires holding the test set, model, and settings constant while changing one variable." },
+    { text: "The old test cases had bugs in their expected labels", why: "A score difference across two different test sets does not prove either set was wrong." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Change <strong>one variable at a time</strong> against a fixed <strong>baseline</strong> and the exact same <strong>test set</strong>. Otherwise you cannot tell whether a score moved because of your edit or because the test changed.
+</Rule>
+
+Keep the model, parameters, grader, and test set identical between your **baseline** run and your candidate run. That way, any shift in the score comes from the one edit you made.
+
+## Break it
+
+When `prompt_a` and `prompt_b` are evaluated on different slices of `cases`, the summary percentages mislead you:
+
+```python
+cases = [
+    ("Invoice total is wrong", "billing"),
+    ("App crashes on login", "bug"),
+    ("Add CSV export", "feature"),
+    ("", "unknown"),
+    ("Billed twice after crash", "needs_review"),
+]
+
+def prompt_a(text):
+    if not text: return "unknown"
+    if "invoice" in text.lower(): return "billing"
+    if "crash" in text.lower(): return "bug"
+    return "feature"
+
+def prompt_b(text):
+    if "billed" in text.lower() and "crash" in text.lower(): return "needs_review"
+    if "invoice" in text.lower(): return "billing"
+    if "crash" in text.lower(): return "bug"
+    return "feature"
+
+a_unfair = sum(prompt_a(t) == e for t, e in cases[:4])
+b_unfair = sum(prompt_b(t) == e for t, e in cases[1:])
+print(f"unfair -> A: {a_unfair}/4 ({a_unfair/4:.0%}), B: {b_unfair}/4 ({b_unfair/4:.0%})")
+```
+
+```text
+unfair -> A: 4/4 (100%), B: 3/4 (75%)
+```
+
+Read that output: `A` looks like `100%` and `B` looks like `75%`, because `A` skipped the hard `needs_review` case at the end while `B` skipped the first case and hit `""`.
+
+## Change it
+
+Run both prompts on the exact same 5 cases and print every case where their results differ:
+
+```python
+a_fair = sum(prompt_a(t) == e for t, e in cases)
+b_fair = sum(prompt_b(t) == e for t, e in cases)
+print(f"fair   -> A: {a_fair}/5 ({a_fair/5:.0%}), B: {b_fair}/5 ({b_fair/5:.0%})")
+for i, (t, e) in enumerate(cases, 1):
+    ra = "PASS" if prompt_a(t) == e else "FAIL"
+    rb = "PASS" if prompt_b(t) == e else "FAIL"
+    if ra != rb:
+        print(f"case {i}: {ra} -> {rb} ({t!r})")
+```
+
+```text
+fair   -> A: 4/5 (80%), B: 4/5 (80%)
+case 4: PASS -> FAIL ('')
+case 5: FAIL -> PASS ('Billed twice after crash')
+```
+
+Now you see the truth: both scored `4/5 (80%)`, and `B` gained case 5 while regressing on case 4.
+
+## Check
+
+<Ask
+  final
+  ask="You want to test whether adding three few-shot examples improves your JSON extractor. Which experiment gives a fair answer?"
+  options={[
+    { text: "Add the examples and switch to a larger model in the same run", why: "Switching the model at the same time makes it impossible to know whether the examples or the model helped." },
+    { text: "Run the old prompt on Monday's emails and the new prompt on Tuesday's emails", why: "Different days have different inputs, so the test sets are not comparable." },
+    { text: "Keep the model, settings, and test set identical, and compare the prompt with and without the three examples", right: true, why: "Isolating the three examples on the same test set and settings measures their exact effect." },
+  ]}
+/>

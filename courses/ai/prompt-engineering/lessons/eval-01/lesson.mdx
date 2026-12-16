@@ -1,0 +1,89 @@
+---
+title: Define success
+question: How do you know whether a prompt change actually improved the output?
+description: Set specific, measurable success criteria before testing or changing a prompt.
+map:
+  - idea: Success criteria
+    points: ["Specific to the task", "Measurable with a count or scale", "Achievable and relevant"]
+  - idea: Why feelings fail
+    points: ["\"Sounds helpful\" shifts between runs", "Exact checks give the same answer every time"]
+sources:
+  - { title: "Define success and build tests (Claude docs)", url: "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests" }
+---
+
+## Problem
+
+You write a prompt to sort support tickets into `billing`, `bug`, or `feature`. After a tweak, you read three replies and think, "This feels more helpful." Two look better, one looks worse, and you still cannot tell whether the edit helped.
+
+```python
+ALLOWED = {"billing", "bug", "feature"}
+reply = "I think this is a billing issue."
+print("valid:", reply in ALLOWED)
+```
+
+## Predict
+
+<Ask
+  ask="You ask a teammate whether the new prompt is better, and they say 'the replies sound more helpful.' What is wrong with that as a test criterion?"
+  options={[
+    { text: "It is too strict and rejects valid answers", why: "Vague goals are too loose, not too strict: different readers disagree on what 'helpful' means." },
+    { text: "It cannot be measured consistently across runs or prompts", right: true, why: "Without a specific metric or rubric, two people—or the same person tomorrow—will score the same reply differently." },
+    { text: "It only works on shorter prompts", why: "Prompt length does not fix a vague goal; every prompt needs a concrete target." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Before you write tests, define <strong>success criteria</strong> that are specific, measurable, achievable, and relevant to your task. A criterion you can score beats a gut feeling every time.
+</Rule>
+
+Good criteria match the job:
+
+- **Specific:** name the exact behaviour, such as "output one label from `billing`, `bug`, or `feature`" instead of "classify tickets well."
+- **Measurable:** use a count, pass/fail check, accuracy score, or a defined rating scale (such as 1 to 5 on a rubric).
+- **Achievable and relevant:** set targets that fit both the model and what users actually need—strict JSON validity for an API pipeline, or citation accuracy for a research summary.
+
+## Break it
+
+When your criterion is vague, a chatty reply slips through manual reading even though it breaks downstream code:
+
+```python
+ALLOWED = {"billing", "bug", "feature"}
+reply = "I think this is a billing issue."
+print("valid:", reply in ALLOWED)
+```
+
+```text
+valid: False
+```
+
+Read `valid: False`: the reply mentioned `"billing"`, so a human skimming it might call it "close enough," yet the membership check fails because the output is a full sentence instead of an exact label.
+
+## Change it
+
+Tighten both the criterion and the prompt so the model returns only one lowercase label from `ALLOWED`:
+
+```python
+ALLOWED = {"billing", "bug", "feature"}
+reply = "billing"
+print("valid:", reply in ALLOWED)
+```
+
+```text
+valid: True
+```
+
+Now every reply gets an unambiguous `True` or `False`, and you can track your pass rate across edits.
+
+## Check
+
+<Ask
+  final
+  ask="You are building a prompt that summarizes medical articles for doctors. Which success criterion is specific and measurable?"
+  options={[
+    { text: "Every summary cites only facts from the source article and stays under 150 words", right: true, why: "Citation faithfulness and word count are concrete checks you can verify on every output." },
+    { text: "The summaries are clear, accurate, and helpful for busy doctors", why: "'Clear' and 'helpful' have no defined threshold or scoring rule, so two reviewers will disagree." },
+    { text: "Doctors feel confident after reading the summary", why: "Reader confidence is hard to measure from the text alone and does not catch missing or invented facts." },
+  ]}
+/>

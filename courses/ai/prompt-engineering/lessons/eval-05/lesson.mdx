@@ -1,0 +1,120 @@
+---
+title: "Project: an eval harness"
+question: How do you run ten test cases against two prompt versions and read the score report?
+description: Build a ten-case Python eval harness to score two prompts and spot regressions.
+map:
+  - idea: Eval harness
+    points: ["Ten cases with normal and edge inputs", "Code-based grader checks exact labels"]
+  - idea: Score report
+    points: ["Baseline vs candidate totals", "Per-case diff shows fixes and regressions"]
+sources:
+  - { title: "Define success and build tests (Claude docs)", url: "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests" }
+---
+
+## Problem
+
+You have two versions of a ticket-classifier prompt (`v1` baseline and `v2` candidate) and ten test cases. Pasting messages into a chat window one by one will not give you a repeatable score or show you which edge cases changed.
+
+## 1. Define the ten test cases
+
+Put normal tickets and edge cases—empty strings, whitespace, uppercase text, mixed intent, and off-topic greetings—into one fixed list `CASES`:
+
+```python
+CASES = [
+    ("Invoice #402 shows a double charge", "billing"),
+    ("App crashes when I export a PDF", "bug"),
+    ("Please add keyboard shortcuts", "feature"),
+    ("", "unknown"),
+    ("   ", "unknown"),
+    ("REFUND REQUEST FOR ORDER 99", "billing"),
+    ("Charged twice after checkout crashed", "needs_review"),
+    ("Can you support dark mode?", "feature"),
+    ("Login button freezes on Safari", "bug"),
+    ("hello?", "unknown"),
+]
+```
+
+## 2. Write the grader
+
+Use a deterministic **code-based** grader that compares each output against the expected label:
+
+```python
+def grade(prompt_fn, cases):
+    results = []
+    for text, expected in cases:
+        got = prompt_fn(text)
+        results.append((text, expected, got, got == expected))
+    return results
+```
+
+## 3. Run baseline vs candidate
+
+Run both `run_prompt_v1` and `run_prompt_v2` against the exact same `CASES` list, then print the total score, net change, and every case that changed or failed:
+
+```python
+def run_prompt_v1(text):
+    t = text.strip().lower()
+    if not t:
+        return "unknown"
+    if "invoice" in t or "refund" in t:
+        return "billing"
+    if "crash" in t or "freeze" in t:
+        return "bug"
+    return "feature"
+
+def run_prompt_v2(text):
+    t = text.strip().lower()
+    if not t:
+        return "unknown"
+    billing = any(w in t for w in ("invoice", "refund", "charged"))
+    bug = any(w in t for w in ("crash", "freeze"))
+    if billing and bug:
+        return "needs_review"
+    if billing:
+        return "billing"
+    if bug:
+        return "bug"
+    if any(w in t for w in ("add", "support", "mode", "shortcut")):
+        return "feature"
+    return "unknown"
+
+r1 = grade(run_prompt_v1, CASES)
+r2 = grade(run_prompt_v2, CASES)
+
+s1 = sum(ok for _, _, _, ok in r1)
+s2 = sum(ok for _, _, _, ok in r2)
+print(f"v1 (baseline):  {s1}/{len(CASES)} ({s1/len(CASES):.0%})")
+print(f"v2 (candidate): {s2}/{len(CASES)} ({s2/len(CASES):.0%})")
+print(f"net change:     {s2 - s1:+d}")
+for i, ((text, exp, g1, ok1), (_, _, g2, ok2)) in enumerate(zip(r1, r2), 1):
+    if ok1 != ok2 or not ok2:
+        tag1 = "PASS" if ok1 else "FAIL"
+        tag2 = "PASS" if ok2 else "FAIL"
+        print(f"case {i:02d}: {tag1} -> {tag2} | expected={exp} v1={g1} v2={g2} | {text!r}")
+```
+
+## 4. Read the report
+
+Run the script and read the report from top to bottom:
+
+```text
+v1 (baseline):  8/10 (80%)
+v2 (candidate): 10/10 (100%)
+net change:     +2
+case 07: FAIL -> PASS | expected=needs_review v1=bug v2=needs_review | 'Charged twice after checkout crashed'
+case 10: FAIL -> PASS | expected=unknown v1=feature v2=unknown | 'hello?'
+```
+
+The candidate `v2` improved the score from `8/10 (80%)` to `10/10 (100%)` with `+2` net fixes and zero regressions on the other eight cases.
+
+## Check
+
+<Ask
+  final
+  ask="Your eval report shows v2 raised the overall score from 7/10 to 9/10, but case 04 (an empty-input edge case) changed from PASS to FAIL. What should you do next?"
+  options={[
+    { text: "Ship v2 immediately because 9/10 is higher than 7/10", why: "Shipping with a known regression breaks empty-input handling for users even if the average rose." },
+    { text: "Inspect why case 04 regressed, fix the prompt for empty inputs, and re-run all 10 cases", right: true, why: "Checking the per-case diff lets you fix the regression and confirm all 10 cases pass together." },
+    { text: "Delete case 04 from the test set so v2 scores 9/9", why: "Removing failing edge cases hides real bugs instead of fixing them." },
+  ]}
+/>

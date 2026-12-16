@@ -1,0 +1,100 @@
+---
+title: Build a test set
+question: Why do prompts that pass three sample inputs still break in production?
+description: Pair real inputs and edge cases with expected results to test prompts reliably.
+map:
+  - idea: Test set anatomy
+    points: ["Representative real inputs", "Expected results for each case"]
+  - idea: Edge cases
+    points: ["Empty or whitespace inputs", "Mixed intent and unusual formatting"]
+sources:
+  - { title: "Define success and build tests (Claude docs)", url: "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests" }
+---
+
+## Problem
+
+You test a ticket-routing prompt on three clean sentences—one billing question, one bug report, and one feature request—and get 3/3. Then real users send an empty message, an all-caps refund demand, and a ticket that mentions both a double charge and a crash.
+
+```python
+cases = [
+    ("My invoice is wrong", "billing"),
+    ("App crashes on save", "bug"),
+    ("Add dark mode", "feature"),
+    ("", "unknown"),
+    ("Charged twice after crash", "needs_review"),
+]
+```
+
+## Predict
+
+<Ask
+  ask="You build a test set using only clean, typical examples because those are what most users send. What happens when you evaluate a prompt change against it?"
+  options={[
+    { text: "Your score stays accurate because rare inputs do not matter", why: "Even rare failures cause real incidents when users hit them in production." },
+    { text: "The prompt looks 100% ready even while it breaks on messy real inputs", right: true, why: "A happy-path-only test set hides blind spots on empty, ambiguous, or weirdly formatted inputs." },
+    { text: "The model handles edge cases automatically if the normal cases pass", why: "Passing clean inputs does not tell you how the prompt behaves on missing data or mixed intent." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A <strong>test set</strong> pairs representative <strong>inputs</strong> with <strong>expected results</strong> and includes <strong>edge cases</strong>—empty, ambiguous, or oddly formatted inputs—rather than only clean examples.
+</Rule>
+
+Every case in a test set has two parts: the **input** you send to the prompt and the **expected result** (or rubric) you check against. To reflect real traffic, pull examples from actual logs or write tricky cases on purpose:
+
+- **Boundary inputs:** empty strings, whitespace only, or very long text.
+- **Ambiguous inputs:** a message that fits two categories at once.
+- **Messy formatting:** uppercase text, typos, or extra punctuation.
+
+## Break it
+
+Run a simple classifier over all five cases—three clean inputs plus two edge cases:
+
+```python
+def classify(text):
+    if "invoice" in text.lower():
+        return "billing"
+    if "crash" in text.lower():
+        return "bug"
+    return "feature"
+
+cases = [
+    ("My invoice is wrong", "billing"),
+    ("App crashes on save", "bug"),
+    ("Add dark mode", "feature"),
+    ("", "unknown"),
+    ("Charged twice after crash", "needs_review"),
+]
+passed = sum(1 for text, expected in cases if classify(text) == expected)
+print(f"passed {passed}/{len(cases)}")
+for text, expected in cases:
+    got = classify(text)
+    if got != expected:
+        print(f"FAIL: {text!r} -> got {got!r}, expected {expected!r}")
+```
+
+```text
+passed 3/5
+FAIL: '' -> got 'feature', expected 'unknown'
+FAIL: 'Charged twice after crash' -> got 'bug', expected 'needs_review'
+```
+
+Read those two `FAIL` lines: the first three cases passed, hiding the fact that `classify` falls back to `'feature'` on empty text and ignores `'Charged twice'` whenever `'crash'` appears.
+
+## Change it
+
+If you had kept only the first three cases, you would have seen `passed 3/3`. By keeping the two edge cases in `cases` with explicit expected labels (`"unknown"` and `"needs_review"`), every future prompt edit is forced to handle empty and mixed-intent tickets instead of silently misrouting them.
+
+## Check
+
+<Ask
+  final
+  ask="You are building a test set for an email-to-JSON order extractor. You already have 20 normal order confirmation emails. What should you add next?"
+  options={[
+    { text: "20 more normal order confirmation emails with different product names", why: "Repeating the same clean pattern adds volume without testing new failure modes." },
+    { text: "Only emails that the current prompt already extracts without errors", why: "Filtering out hard cases turns your test set into a rubber stamp." },
+    { text: "Emails with missing totals, multiple currencies, forwarded threads, and non-order spam", right: true, why: "Edge cases and out-of-scope inputs expose parsing and schema failures before users do." },
+  ]}
+/>
