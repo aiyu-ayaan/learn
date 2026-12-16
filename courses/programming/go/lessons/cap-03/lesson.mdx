@@ -1,0 +1,140 @@
+---
+title: "Project: chat server"
+question: How do you broadcast TCP messages to many clients and shut down without leaking goroutines?
+description: Build a TCP chat server in Go with a broadcast hub, per-client channels, and context shutdown.
+map:
+  - idea: Per-client writer
+    points: ["Buffered `out` channel per connection", "Non-blocking `select` drops slow clients instead of stalling all"]
+  - idea: Shutdown order
+    points: ["Cancel `ctx` -> close listener -> close conns -> `close(out)`"]
+sources:
+  - { title: "Package net (Go standard library)", url: "https://pkg.go.dev/net" }
+  - { title: "context.AfterFunc (Go standard library)", url: "https://pkg.go.dev/context#AfterFunc" }
+---
+import ChatHubSim from './ChatHubSim.svelte';
+
+## Problem
+
+Build a TCP chat server `chat.Hub` where every line sent by one client is broadcast to all other connected clients, and cancelling `ctx` closes every connection cleanly.
+
+<ChatHubSim client:visible />
+
+## Step 1: track clients and broadcast without blocking
+
+Each client gets its own buffered `chan string`. During `broadcast`, `select` with `default` ensures one slow client never stalls the whole hub:
+
+```go
+type Hub struct {
+	mu      sync.Mutex
+	clients map[net.Conn]chan string
+}
+
+func NewHub() *Hub {
+	return &Hub{clients: make(map[net.Conn]chan string)}
+}
+
+func (h *Hub) broadcast(sender net.Conn, msg string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c, ch := range h.clients {
+		if c == sender {
+			continue
+		}
+		select {
+		case ch <- msg:
+		default:
+		}
+	}
+}
+```
+
+## Step 2: accept and shut down with WaitGroup
+
+`Serve` closes the `net.Listener` when `ctx` is cancelled so `ln.Accept()` unblocks immediately, then waits for every active client handler to finish via `wg.Wait()`:
+
+```go
+func (h *Hub) Serve(ctx context.Context, ln net.Listener) {
+	var wg sync.WaitGroup
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			break
+		}
+		wg.Add(1)
+		go func(c net.Conn) {
+			defer wg.Done()
+			h.handle(ctx, c)
+		}(conn)
+	}
+	wg.Wait()
+}
+```
+
+## Step 3: drain the writer channel before returning
+
+`context.AfterFunc` closes `conn` when `ctx` is cancelled so `sc.Scan()` exits. Then `handle` removes the client, closes `out`, and waits on `<-done` so the writer goroutine always finishes before `wg.Done()` runs:
+
+```go
+func (h *Hub) handle(ctx context.Context, conn net.Conn) {
+	out := make(chan string, 16)
+	h.mu.Lock()
+	h.clients[conn] = out
+	h.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for msg := range out {
+			fmt.Fprintln(conn, msg)
+		}
+	}()
+
+	stopWatch := context.AfterFunc(ctx, func() {
+		conn.Close()
+	})
+	defer stopWatch()
+
+	sc := bufio.NewScanner(conn)
+	for sc.Scan() {
+		h.broadcast(conn, sc.Text())
+	}
+
+	h.mu.Lock()
+	delete(h.clients, conn)
+	close(out)
+	h.mu.Unlock()
+	conn.Close()
+	<-done
+}
+```
+
+## Step 4: test with real TCP on 127.0.0.1:0
+
+In `chat_test.go`, listen on `"127.0.0.1:0"`, dial two clients, send `"hello"` from `c1`, read it on `c2`, then cancel `ctx` and assert `Serve` returns:
+
+```sh
+go test -race -v
+```
+
+```text
+=== RUN   TestBroadcastAndShutdown
+--- PASS: TestBroadcastAndShutdown (0.02s)
+PASS
+ok  	chat	1.030s
+```
+
+## Check
+
+<Ask
+  final
+  ask="In handle, why must close(out) run before <-done?"
+  options={[
+    { text: 'Because close(out) sends a final newline to the client', why: 'Closing a channel sends no message; it only signals that no more values will arrive.' },
+    { text: 'Because the writer goroutine loops with for msg := range out and only closes done after out is closed', right: true, why: 'Waiting on <-done before closing out would deadlock because the writer goroutine would still be waiting for out to close.' },
+    { text: 'Because Go panics if you wait on a channel while a map still has keys', why: 'Go has no such rule; the deadlock comes from the writer goroutine waiting on range out.' },
+  ]}
+/>

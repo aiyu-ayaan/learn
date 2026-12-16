@@ -1,0 +1,160 @@
+---
+title: "Project: command-line task manager"
+question: How do you build a CLI tool that saves state safely and is easy to test?
+description: Build a command-line task manager in Go with JSON persistence, atomic file writes, wrapped errors, and tests.
+map:
+  - idea: Safe file saves
+    points: ["Write to a temp file, then `os.Rename`", "Missing file returns an empty list, not an error"]
+  - idea: Testable CLI
+    points: ["`run(path, args)` returns `(string, error)`", "`main` prints and sets exit code"]
+  - idea: Wrapped errors
+    points: ["`fmt.Errorf(\"...: %w\", err)` keeps context"]
+sources:
+  - { title: "os.Rename (Go standard library)", url: "https://pkg.go.dev/os#Rename" }
+  - { title: "errors.Is (Go standard library)", url: "https://pkg.go.dev/errors#Is" }
+---
+
+## Problem
+
+Build a command-line task manager that stores tasks in a JSON file, survives crashes mid-write, and returns clear exit codes:
+
+```text
+$ tasks add "buy milk"
+added #1: buy milk
+$ tasks list
+[ ] #1 buy milk
+$ tasks done 1
+done #1
+$ tasks list
+[x] #1 buy milk
+```
+
+Make a folder, run `go mod init tasks`, and create `main.go`.
+
+## Step 1: load and save atomically
+
+If `tasks.json` does not exist yet, treat it as an empty list. When saving, write to `tasks.json.tmp` first and rename it into place so a crash never leaves a half-written JSON file:
+
+```go
+type Task struct {
+	ID   int    `json:"id"`
+	Text string `json:"text"`
+	Done bool   `json:"done"`
+}
+
+func load(path string) ([]Task, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	var tasks []Task
+	if err := json.Unmarshal(data, &tasks); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", path, err)
+	}
+	return tasks, nil
+}
+
+func save(path string, tasks []Task) error {
+	data, err := json.MarshalIndent(tasks, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("write temp: %w", err)
+	}
+	return os.Rename(tmp, path)
+}
+```
+
+## Step 2: separate logic from main
+
+Keep `run(path string, args []string) (string, error)` free of `os.Exit` and `os.Stdout` so tests can call it directly with a temporary file:
+
+```go
+func run(path string, args []string) (string, error) {
+	if len(args) == 0 {
+		return "", errors.New("usage: tasks <add|list|done> [arg]")
+	}
+	tasks, err := load(path)
+	if err != nil {
+		return "", err
+	}
+	switch args[0] {
+	case "add":
+		if len(args) < 2 {
+			return "", errors.New("usage: tasks add <text>")
+		}
+		id := len(tasks) + 1
+		tasks = append(tasks, Task{ID: id, Text: args[1]})
+		if err := save(path, tasks); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("added #%d: %s\n", id, args[1]), nil
+	case "done":
+		if len(args) < 2 {
+			return "", errors.New("usage: tasks done <id>")
+		}
+		id, err := strconv.Atoi(args[1])
+		if err != nil {
+			return "", fmt.Errorf("invalid id %q", args[1])
+		}
+		for i := range tasks {
+			if tasks[i].ID == id {
+				tasks[i].Done = true
+				return fmt.Sprintf("done #%d\n", id), save(path, tasks)
+			}
+		}
+		return "", fmt.Errorf("task #%d not found", id)
+	case "list":
+		out := ""
+		for _, t := range tasks {
+			mark := " "
+			if t.Done {
+				mark = "x"
+			}
+			out += fmt.Sprintf("[%s] #%d %s\n", mark, t.ID, t.Text)
+		}
+		return out, nil
+	default:
+		return "", fmt.Errorf("unknown command %q", args[0])
+	}
+}
+```
+
+## Step 3: wire main and test with t.TempDir
+
+`main` passes `"tasks.json"` and `os.Args[1:]`, prints errors to `os.Stderr`, and exits with code 1 on failure. In `main_test.go`, `t.TempDir()` gives each test a clean directory that Go deletes automatically:
+
+```go
+func TestAddDoneList(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	if got, err := run(path, []string{"add", "write tests"}); err != nil || got != "added #1: write tests\n" {
+		t.Fatalf("add: got %q, err=%v", got, err)
+	}
+	if _, err := run(path, []string{"done", "1"}); err != nil {
+		t.Fatalf("done: %v", err)
+	}
+	got, err := run(path, []string{"list"})
+	if err != nil || got != "[x] #1 write tests\n" {
+		t.Fatalf("list: got %q, err=%v", got, err)
+	}
+}
+```
+
+Run `go test -v` to confirm it passes.
+
+## Check
+
+<Ask
+  final
+  ask="Why does save write to tasks.json.tmp and call os.Rename instead of writing directly to tasks.json?"
+  options={[
+    { text: 'os.WriteFile cannot overwrite an existing file', why: 'os.WriteFile truncates and overwrites an existing file, which is the problem if the process stops mid-write.' },
+    { text: 'If the program crashes mid-write, tasks.json stays intact until os.Rename swaps the complete file in', right: true, why: 'Writing a temp file first and renaming on the same filesystem prevents half-written JSON from corrupting saved tasks.' },
+    { text: 'os.Rename compresses the JSON file automatically', why: 'os.Rename only changes the directory entry; it does not alter file contents.' },
+  ]}
+/>

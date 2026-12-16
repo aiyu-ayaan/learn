@@ -1,0 +1,127 @@
+---
+title: "Project: key-value store"
+question: How do you combine fast in-memory reads with durable disk writes across goroutines?
+description: Build a concurrent key-value store in Go using an append-only log, an in-memory map index, and sync.RWMutex.
+map:
+  - idea: Append-only log
+    points: ["Writes append one JSON line", "Deletes append a tombstone"]
+  - idea: Startup replay
+    points: ["Scan the log from top to bottom to rebuild the map"]
+  - idea: Concurrent access
+    points: ["`RLock` for `Get`, `Lock` for `Put` and `Delete`"]
+sources:
+  - { title: "sync.RWMutex (Go standard library)", url: "https://pkg.go.dev/sync#RWMutex" }
+  - { title: "bufio.Scanner (Go standard library)", url: "https://pkg.go.dev/bufio#Scanner" }
+---
+import LogStoreSim from './LogStoreSim.svelte';
+
+## Problem
+
+Build an embedded key-value store package `kvstore` that survives restarts and handles concurrent goroutines safely under `go test -race`.
+
+<LogStoreSim client:visible />
+
+## Step 1: replay the log on Open
+
+Each line in the file is one JSON record (`entry`). `Open` scans every line in order to rebuild `index`:
+
+```go
+var ErrNotFound = errors.New("key not found")
+
+type entry struct {
+	Key     string `json:"k"`
+	Val     string `json:"v,omitempty"`
+	Deleted bool   `json:"del,omitempty"`
+}
+
+type Store struct {
+	mu    sync.RWMutex
+	file  *os.File
+	index map[string]string
+}
+
+func Open(path string) (*Store, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	idx := make(map[string]string)
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		var e entry
+		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+			f.Close()
+			return nil, err
+		}
+		if e.Deleted {
+			delete(idx, e.Key)
+		} else {
+			idx[e.Key] = e.Val
+		}
+	}
+	if err := sc.Err(); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return &Store{file: f, index: idx}, nil
+}
+```
+
+## Step 2: guard reads and writes with RWMutex
+
+`Put` and `Delete` take the exclusive write lock (`mu.Lock()`), append to disk first, and then update `index`. `Get` takes `mu.RLock()` so many readers can run at once:
+
+```go
+func (s *Store) Put(key, val string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	line, err := json.Marshal(entry{Key: key, Val: val})
+	if err != nil {
+		return err
+	}
+	if _, err := s.file.Write(append(line, '\n')); err != nil {
+		return err
+	}
+	s.index[key] = val
+	return nil
+}
+
+func (s *Store) Get(key string) (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v, ok := s.index[key]
+	if !ok {
+		return "", ErrNotFound
+	}
+	return v, nil
+}
+```
+
+`Delete` appends `entry{Key: key, Deleted: true}` and removes the key from `s.index`.
+
+## Step 3: test concurrency and restart with -race
+
+Write `store_test.go` that writes from 8 goroutines, deletes one key, closes the store, reopens it from the same file, and checks the values:
+
+```sh
+go test -race -v
+```
+
+```text
+=== RUN   TestStoreReplayAndConcurrency
+--- PASS: TestStoreReplayAndConcurrency (0.00s)
+PASS
+ok  	kvstore	1.012s
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does Put write to s.file before updating s.index?"
+  options={[
+    { text: 'So that if the disk write fails, s.index does not hold a value that was never saved', right: true, why: 'Keeping disk and memory in sync means returning the write error without leaving phantom data in s.index.' },
+    { text: 'Because Go maps cannot be written while holding sync.RWMutex', why: 'Go maps are safe to write while holding the exclusive mu.Lock().' },
+    { text: 'Because s.file.Write automatically locks the map', why: 'File writes do not lock Go data structures; s.mu.Lock() provides the synchronization.' },
+  ]}
+/>

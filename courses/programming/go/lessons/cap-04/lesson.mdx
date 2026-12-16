@@ -1,0 +1,126 @@
+---
+title: "Project: load balancer"
+question: How do you route HTTP traffic across backends and skip ones that fail health checks?
+description: Build an HTTP load balancer in Go with round-robin routing, atomic health checks, and httptest tests.
+map:
+  - idea: Reverse proxy
+    points: ["`httputil.NewSingleHostReverseProxy` forwards requests"]
+  - idea: Round-robin
+    points: ["`atomic.Uint64` index picks the next healthy backend"]
+  - idea: Health checks
+    points: ["Background ticker polls `/health` and updates `atomic.Bool`"]
+sources:
+  - { title: "httputil.NewSingleHostReverseProxy (Go standard library)", url: "https://pkg.go.dev/net/http/httputil#NewSingleHostReverseProxy" }
+  - { title: "sync/atomic (Go standard library)", url: "https://pkg.go.dev/sync/atomic" }
+---
+import BalancerSim from './BalancerSim.svelte';
+
+## Problem
+
+Build an HTTP load balancer `balancer.Balancer` that distributes requests round-robin across healthy backends, removes unhealthy backends automatically, and returns `503 Service Unavailable` when all are down.
+
+<BalancerSim client:visible />
+
+## Step 1: wrap each backend with ReverseProxy and atomic.Bool
+
+Each `Backend` holds a `httputil.ReverseProxy` and an `atomic.Bool` so health checks can update `Alive` concurrently with incoming requests:
+
+```go
+type Backend struct {
+	URL   *url.URL
+	Proxy *httputil.ReverseProxy
+	Alive atomic.Bool
+}
+
+type Balancer struct {
+	backends []*Backend
+	next     atomic.Uint64
+}
+
+func New(targets []*url.URL) *Balancer {
+	bs := make([]*Backend, len(targets))
+	for i, u := range targets {
+		b := &Backend{URL: u, Proxy: httputil.NewSingleHostReverseProxy(u)}
+		b.Alive.Store(true)
+		bs[i] = b
+	}
+	return &Balancer{backends: bs}
+}
+```
+
+## Step 2: pick the next healthy backend
+
+`pick` increments `next` atomically and scans at most `len(backends)` entries for an `Alive` backend:
+
+```go
+func (b *Balancer) pick() *Backend {
+	n := len(b.backends)
+	start := b.next.Add(1) - 1
+	for i := 0; i < n; i++ {
+		cand := b.backends[(int(start)+i)%n]
+		if cand.Alive.Load() {
+			return cand
+		}
+	}
+	return nil
+}
+
+func (b *Balancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	target := b.pick()
+	if target == nil {
+		http.Error(w, "no healthy backend", http.StatusServiceUnavailable)
+		return
+	}
+	target.Proxy.ServeHTTP(w, r)
+}
+```
+
+## Step 3: poll /health on a ticker
+
+`CheckOnce` queries `/health` with a timeout and stores `resp.StatusCode == http.StatusOK` into `be.Alive`. `StartHealthLoop` runs it on a `time.Ticker` until `ctx.Done()`:
+
+```go
+func (b *Balancer) CheckOnce(ctx context.Context, client *http.Client) {
+	for _, be := range b.backends {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, be.URL.String()+"/health", nil)
+		if err != nil {
+			be.Alive.Store(false)
+			continue
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			be.Alive.Store(false)
+			continue
+		}
+		resp.Body.Close()
+		be.Alive.Store(resp.StatusCode == http.StatusOK)
+	}
+}
+```
+
+## Step 4: test round-robin and failover with httptest
+
+In `balancer_test.go`, start two `httptest.NewServer` backends where `s2` returns `500` on `/health`, verify alternating `"one"` and `"two"`, run `CheckOnce`, and verify all traffic routes to `"one"`:
+
+```sh
+go test -race -v
+```
+
+```text
+=== RUN   TestRoundRobinAndHealthCheck
+--- PASS: TestRoundRobinAndHealthCheck (0.01s)
+PASS
+ok  	balancer	1.019s
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does Backend use atomic.Bool for Alive instead of a plain bool?"
+  options={[
+    { text: 'Because plain bool variables cannot be stored in structs', why: 'Structs can hold plain bool fields, but concurrent reads and writes without synchronization are a data race.' },
+    { text: 'Because atomic.Bool is smaller than a plain bool', why: 'Both use one byte or word; atomic.Bool is used for thread safety, not size.' },
+    { text: 'Because the health loop writes Alive while HTTP handler goroutines read it concurrently', right: true, why: 'Using atomic.Bool prevents a data race between CheckOnce and ServeHTTP without needing a mutex.' },
+  ]}
+/>
