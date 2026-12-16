@@ -152,8 +152,9 @@
     display: flex;
   }
   .chip {
-    background: var(--paper);
-    color: var(--paper-ink);
+    background: var(--raised);
+    color: var(--ink);
+    border: 1px solid var(--focus);
     font-weight: 700;
     font-size: 0.8rem;
     padding: 0.15rem 0.55rem;
@@ -175,8 +176,9 @@
     overflow-wrap: anywhere;
   }
   .plan-line.hl {
-    background: var(--paper);
-    color: var(--paper-ink);
+    background: var(--raised);
+    color: var(--ink);
+    border-left: 3px solid var(--focus);
     font-weight: 700;
   }
   .comment-box {

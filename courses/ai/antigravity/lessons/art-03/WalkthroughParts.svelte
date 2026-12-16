@@ -106,9 +106,9 @@
     gap: 0.25rem;
   }
   .section.active {
-    background: var(--paper);
-    color: var(--paper-ink);
-    border-color: var(--paper);
+    background: var(--raised);
+    color: var(--ink);
+    border-color: var(--focus);
   }
   .sec-title {
     font-weight: 700;
@@ -120,7 +120,7 @@
     overflow-wrap: anywhere;
   }
   .section.active .sec-body {
-    color: var(--paper-ink);
+    color: var(--ink);
   }
   .media-row {
     display: flex;
@@ -135,6 +135,6 @@
     font-size: 0.8rem;
   }
   .section.active .media-box {
-    border-color: var(--paper-rule);
+    border-color: var(--soft);
   }
 </style>
