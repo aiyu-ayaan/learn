@@ -1,0 +1,106 @@
+---
+title: Classes and instances
+question: Where do an object's attributes live, and what is self?
+description: See how Python creates an instance, passes self to __init__, and stores attributes in __dict__.
+map:
+  - idea: Class and instance
+    points: ["A class is a blueprint", "Calling it makes an instance"]
+  - idea: "`__init__` and `self`"
+    points: ["`__init__` sets up a new instance", "`self` is the instance being built"]
+  - idea: "`__dict__`"
+    points: ["Each instance holds its own attribute dict", "Setting `d.x = 1` writes into `d.__dict__`"]
+sources:
+  - { title: "Classes (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/classes.html" }
+  - { title: "Class and Instance Variables (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/classes.html#class-and-instance-variables" }
+  - { title: "Customising object creation: __init__ (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#object.__init__" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You need several dogs in a program, and each dog has a name. Keeping separate lists of names gets messy fast. You want one object per dog:
+
+```python
+class Dog:
+    def __init__(self, name):
+        self.name = name
+
+a = Dog('Rex')
+b = Dog('Dot')
+print(a.name, b.name)
+```
+
+## Predict
+
+<Ask
+  ask="After b = Dog('Dot'), what is a.name?"
+  options={[
+    { text: "'Dot', because Dog only has one name", why: 'A class is not a single container. Each call to Dog(...) makes a separate object.' },
+    { text: "'Rex'", right: true, why: 'a and b refer to two different Dog objects. Setting self.name in the second call writes only to b.' },
+    { text: "An error, because __init__ has two parameters but Dog('Dot') passes one", why: 'Python passes the new Dog object as the first argument, self, automatically.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Two instances and __dict__" choose="Choose a program" focus={1} />
+
+## The rule
+
+<Rule>
+Calling a class makes a new **instance**, then calls `__init__` with that instance as `self`. Each instance keeps its own attributes in its `__dict__`.
+</Rule>
+
+## How `self` works
+
+`self` is not a keyword. It is the usual name for the first parameter of `__init__` and other methods. When you call `Dog('Rex')`, Python:
+
+1. Allocates a fresh `Dog` object with an empty `__dict__`.
+2. Calls `Dog.__init__(new_dog, 'Rex')`, so `self` refers to that new object.
+3. Returns the new object and binds `a` to it.
+
+Inside `__init__`, `self.name = name` adds the key `'name'` to that object's `__dict__`. You can even add attributes later with `d.age = 4`, and they go into the same dict.
+
+## Break it
+
+Leave `self` out of `__init__`:
+
+```python
+class Dog:
+    def __init__(name):
+        pass
+
+Dog('Rex')
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    Dog('Rex')
+TypeError: Dog.__init__() takes 1 positional argument but 2 were given
+```
+
+You wrote one argument (`'Rex'`), so why does Python say 2 were given? Because Python always passes the new instance first, and then `'Rex'`. With only one parameter, there is no room for both.
+
+## Change it
+
+In the second trace, add a line after `d.age = 4`:
+
+```python
+d.__dict__['name'] = 'Max'
+print(d.name)
+```
+
+It prints `Max`. Reading and writing `d.name` is reading and writing an entry in `d.__dict__`.
+
+## Check
+
+<Ask
+  final
+  ask="You create a = Dog('Rex') and b = Dog('Dot'), then run a.age = 5. What happens if you read b.age?"
+  options={[
+    { text: '5, because both are Dog instances', why: 'Setting a.age only writes to the __dict__ of a. Other instances are not touched.' },
+    { text: 'None', why: 'Python does not return None for a missing attribute; it raises an error.' },
+    { text: "AttributeError: 'Dog' object has no attribute 'age'", right: true, why: 'age was added only to a.__dict__. b.__dict__ has no age key.' },
+  ]}
+/>

@@ -1,0 +1,100 @@
+---
+title: Closures
+question: How does an inner function remember outer variables after the outer call ends?
+description: See what a closure keeps in memory and why closures built inside a loop share the loop variable.
+map:
+  - idea: What a closure keeps
+    points: ["A reference to the outer cell, not a snapshot", "Outlives the outer frame"]
+  - idea: Late-binding loop
+    points: ["Every iteration shares one loop variable cell", "Functions read it when called"]
+  - idea: Capturing a value
+    points: ["Use a default argument `i=i`", "Evaluated when `def` or `lambda` runs"]
+sources:
+  - { title: "Why do lambdas defined in a loop have the same value? (Python FAQ)", url: "https://docs.python.org/3/faq/programming.html#why-do-lambdas-defined-in-a-loop-with-different-values-all-return-the-same-result" }
+  - { title: "Resolution of names (Python Language Reference)", url: "https://docs.python.org/3/reference/executionmodel.html#resolution-of-names" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You build three functions in a `for` loop, expecting them to return `0`, `1`, and `2`:
+
+```python
+funcs = []
+for i in range(3):
+    def f():
+        return i
+    funcs.append(f)
+
+print([fn() for fn in funcs])
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: "[0, 1, 2]", why: "Each function keeps a reference to the variable i, not a copy of the number i held when f was defined." },
+    { text: "[2, 2, 2]", right: true, why: "All three closures look up the same loop variable i when called, and by then the loop has left i at 2." },
+    { text: "NameError, because the loop finished", why: "i stays bound in the enclosing scope, and closures keep captured variables alive." },
+  ]}
+/>
+
+## Watch it run
+
+First watch how `make_adder` keeps a cell alive after returning. Then switch to the loop trace and its fix.
+
+<Trace traces={traces} name="Closures and cells" choose="Choose a trace" focus={1} />
+
+## The rule
+
+<Rule>
+A **closure** is a function that keeps references to variables from enclosing scopes; it looks up each captured variable's current value when the closure is called, not when it is created.
+</Rule>
+
+Because Python looks up `i` at call time (**late binding**), every function created in the loop reads the final value of `i`. Using `def f(i=i):` evaluates the default `i` immediately when `def` runs, giving each function its own local value.
+
+## Break it
+
+Rebinding a captured variable without `nonlocal` fails with `UnboundLocalError`:
+
+```python
+def make_counter():
+    n = 0
+    def step():
+        n = n + 1
+        return n
+    return step
+
+c = make_counter()
+print(c())
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 9, in <module>
+    print(c())
+          ~^^
+  File "main.py", line 4, in step
+    n = n + 1
+        ^
+UnboundLocalError: cannot access local variable 'n' where it is not associated with a value
+```
+
+Assigning `n = n + 1` makes `n` local to `step` instead of using the outer `n`. Add `nonlocal n` at the top of `step` to rebind the outer cell.
+
+## Change it
+
+Replace `def f():` in the loop with `def f(i=i):` (or `lambda i=i: i`). Running `[fn() for fn in funcs]` now prints `[0, 1, 2]`.
+
+## Check
+
+<Ask
+  final
+  ask="You call a = make_adder(10) and b = make_adder(20). What does a(5) + b(5) return?"
+  options={[
+    { text: "30", why: "Each call to make_adder makes its own frame and cell; b does not keep 10." },
+    { text: "50", why: "b = make_adder(20) creates a separate cell for n, so a's cell stays at 10." },
+    { text: "40", right: true, why: "Each call to make_adder creates its own cell for n, so a(5) is 15 and b(5) is 25." },
+  ]}
+/>

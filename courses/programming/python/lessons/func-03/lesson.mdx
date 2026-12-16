@@ -1,0 +1,94 @@
+---
+title: Scope and name lookup
+question: When a function reads a name, in what order does Python search?
+description: Understand Python's LEGB name lookup order and how global and nonlocal rebind outer names.
+map:
+  - idea: LEGB order
+    points: ["Local", "Enclosing", "Global", "Built-in"]
+  - idea: Rebinding outer names
+    points: ["`global` targets module scope", "`nonlocal` targets an enclosing function"]
+  - idea: Shadowing
+    points: ["An inner name hides an outer one", "Avoid naming locals `len` or `list`"]
+sources:
+  - { title: "Python scopes and namespaces (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/classes.html#python-scopes-and-namespaces" }
+  - { title: "Resolution of names (Python Language Reference)", url: "https://docs.python.org/3/reference/executionmodel.html#resolution-of-names" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A nested function reads `msg` from its outer function, `tax` from the module, and `len` from Python's built-ins. None of them are passed as arguments, yet Python finds each one.
+
+```python
+tax = 0.2
+
+def make_line(price):
+    def total():
+        return price + price * tax
+    return total()
+```
+
+How does Python know which scope each name comes from?
+
+## Predict
+
+<Ask
+  ask="In a module where x = 1, outer sets x = 2, and inner sets x = 3, what does inner print for x?"
+  options={[
+    { text: "1", why: "Global scope is checked only if local and enclosing scopes do not have x." },
+    { text: "3", right: true, why: "Python checks the local scope first, finds x = 3 in inner, and stops." },
+    { text: "2", why: "Enclosing scope is checked only when x is missing from inner's local scope." },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14.6. Choose one to trace how Python resolves each name.
+
+<Cases client:visible cases={cases} label="Choose a scope case." result="Output" />
+
+## The rule
+
+<Rule>
+Python looks up names in **LEGB** order: **local**, **enclosing**, **global**, then **built-in**, and stops at the first scope that defines the name.
+</Rule>
+
+Reading a name can find it in any outer scope. Assigning to a name always binds it in the local scope unless you declare `global` (for module scope) or `nonlocal` (for an enclosing function's scope).
+
+## Break it
+
+Declaring `global` after already reading the name in the same function is a syntax error:
+
+```python
+count = 0
+def bump():
+    print(count)
+    global count
+    count += 1
+```
+
+```text
+  File "main.py", line 4
+    global count
+    ^^^^^^^^^^^^
+SyntaxError: name 'count' is used prior to global declaration
+```
+
+Put `global count` at the top of the function before any line that reads or assigns `count`.
+
+## Change it
+
+If a global name refers to a list, `items.append(1)` works without `global items` because `append` mutates the list object without rebinding the name `items`.
+
+## Check
+
+<Ask
+  final
+  ask="Inside a module with x = 10, a function f() defines y = 5 and calls len([x, y]). Which scope provides each name?"
+  options={[
+    { text: "y is local, x is global, len is built-in", right: true, why: "y is bound in f, x is bound at module level, and len comes from Python's built-in scope." },
+    { text: "y is local, x is enclosing, len is global", why: "Enclosing scope applies only to nested functions, and len is a built-in." },
+    { text: "All three are local once f runs", why: "Reading x or len does not make them local to f." },
+  ]}
+/>

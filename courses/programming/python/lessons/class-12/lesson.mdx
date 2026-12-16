@@ -1,0 +1,183 @@
+---
+title: "Project: bank ledger"
+question: Can you build a bank account ledger that enforces invariants, equality, and clean text output?
+description: "Build a Python bank ledger with dataclasses, enums, properties, invariants, equality, and __str__ output."
+map:
+  - idea: Entries
+    points: ["`Enum` for deposit or withdraw", "`@dataclass(frozen=True, slots=True)`", "`__post_init__` checks positive amount"]
+  - idea: Account invariants
+    points: ["Read-only `@property` balance", "Reject overdrafts in `withdraw`"]
+  - idea: Special methods
+    points: ["`__eq__` compares owner and entries", "`__str__` formats the statement", "`__repr__` aids debugging"]
+sources:
+  - { title: "Data model — Special method names (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#special-method-names" }
+  - { title: "dataclasses (Python Standard Library)", url: "https://docs.python.org/3/library/dataclasses.html" }
+  - { title: "decimal (Python Standard Library)", url: "https://docs.python.org/3/library/decimal.html" }
+---
+
+## Problem
+
+You need a bank account ledger that records deposits and withdrawals. Money must stay exact (`Decimal`, lesson `data-02`), entries must never change once recorded, negative amounts and overdrafts must be rejected, and printing an account must show a tidy statement:
+
+```text
+Ledger for Ada
+  +  100.00 (pay)
+  -   24.50 (books)
+------------------------
+  balance     75.50
+```
+
+This project brings together `@dataclass`, `Enum`, `@property`, `__slots__`, and special methods (`__str__`, `__repr__`, `__eq__`, `__len__`, `__iter__`).
+
+## Step 1: immutable entries
+
+Use an `Enum` for the entry kind so `'deposit'` cannot be misspelled, and a frozen, slotted `@dataclass` for each `Entry`. Check the invariant in `__post_init__`:
+
+```python
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import Enum
+
+class Kind(Enum):
+    DEPOSIT = 'deposit'
+    WITHDRAW = 'withdraw'
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    kind: Kind
+    amount: Decimal
+    note: str = ''
+
+    def __post_init__(self):
+        if self.amount <= 0:
+            raise ValueError('amount must be positive')
+
+    def signed_amount(self) -> Decimal:
+        if self.kind is Kind.DEPOSIT:
+            return self.amount
+        return -self.amount
+
+    def __str__(self) -> str:
+        sign = '+' if self.kind is Kind.DEPOSIT else '-'
+        label = f' ({self.note})' if self.note else ''
+        return f'{sign}{self.amount:>8.2f}{label}'
+```
+
+Creating `Entry(Kind.DEPOSIT, Decimal('-5.00'))` fails at once:
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 86, in <module>
+    Entry(Kind.DEPOSIT, Decimal('-5.00'))
+  File "<string>", line 6, in __init__
+  File "main.py", line 17, in __post_init__
+    raise ValueError('amount must be positive')
+ValueError: amount must be positive
+```
+
+Because `frozen=True` is set, no one can mutate `entry.amount` after creation either.
+
+## Step 2: account invariants
+
+Store `_entries` on `Account` and compute `balance` with a read-only `@property` so the balance can never drift out of sync with the entries:
+
+```python
+class Account:
+    def __init__(self, owner: str) -> None:
+        self.owner = owner
+        self._entries: list[Entry] = []
+
+    @property
+    def balance(self) -> Decimal:
+        total = Decimal('0.00')
+        for entry in self._entries:
+            total += entry.signed_amount()
+        return total
+
+    def deposit(self, amount: Decimal, note: str = '') -> None:
+        self._entries.append(Entry(Kind.DEPOSIT, amount, note))
+
+    def withdraw(self, amount: Decimal, note: str = '') -> None:
+        entry = Entry(Kind.WITHDRAW, amount, note)
+        if amount > self.balance:
+            raise ValueError('insufficient funds')
+        self._entries.append(entry)
+```
+
+Withdrawing more than `self.balance` raises `ValueError: insufficient funds` before appending the entry, leaving the ledger untouched.
+
+## Step 3: equality and text output
+
+Add `__len__`, `__iter__`, `__eq__`, `__repr__`, and `__str__` to `Account`:
+
+```python
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def __iter__(self):
+        return iter(self._entries)
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Account):
+            return NotImplemented
+        return self.owner == other.owner and self._entries == other._entries
+
+    def __repr__(self) -> str:
+        return f'Account(owner={self.owner!r}, balance={self.balance!r})'
+
+    def __str__(self) -> str:
+        lines = [f'Ledger for {self.owner}']
+        for entry in self._entries:
+            lines.append(f'  {entry}')
+        lines.append('-' * 24)
+        lines.append(f'  balance  {self.balance:>8.2f}')
+        return '\n'.join(lines)
+```
+
+Returning `NotImplemented` in `__eq__` when `other` is not an `Account` lets Python try `other.__eq__(self)` before falling back to `False`.
+
+## Step 4: putting it together
+
+Run the full ledger:
+
+```python
+acc = Account('Ada')
+acc.deposit(Decimal('100.00'), 'pay')
+acc.withdraw(Decimal('24.50'), 'books')
+print(acc)
+print(repr(acc))
+print('entries:', len(acc))
+
+other = Account('Ada')
+other.deposit(Decimal('100.00'), 'pay')
+other.withdraw(Decimal('24.50'), 'books')
+print('equal:', acc == other)
+```
+
+```text
+Ledger for Ada
+  +  100.00 (pay)
+  -   24.50 (books)
+------------------------
+  balance     75.50
+Account(owner='Ada', balance=Decimal('75.50'))
+entries: 2
+equal: True
+```
+
+## Go further
+
+- Add a `transfer(target, amount, note)` method that withdraws from `self` and deposits into `target` only after checking `amount <= self.balance`.
+- Add a `Statement` `Protocol` with `def __str__(self) -> str: ...` and a helper that prints any statement.
+
+## Check
+
+<Ask
+  final
+  ask="Why does Account compute balance in a @property instead of storing self.balance as a plain attribute?"
+  options={[
+    { text: 'Because @property makes Decimal arithmetic faster', why: 'Re-summing _entries is actually slightly slower than reading a stored number. The benefit is correctness, not speed.' },
+    { text: 'Because a plain attribute could be overwritten or drift out of sync with _entries', right: true, why: 'A read-only @property derives balance directly from _entries and rejects external assignment like acc.balance = 9999.' },
+    { text: 'Because Decimal values cannot be stored in __dict__', why: 'Decimal objects are normal Python objects and can be stored anywhere; _entries already holds them.' },
+  ]}
+/>

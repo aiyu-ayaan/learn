@@ -1,0 +1,96 @@
+---
+title: Docstrings and annotations
+question: Does a type annotation stop Python from passing the wrong type?
+description: Learn how docstrings feed help() and why type annotations document a function without runtime checks.
+map:
+  - idea: Docstrings
+    points: ["First string literal in `def`", "Stored in `__doc__` and shown by `help()`"]
+  - idea: Type annotations
+    points: ["`param: type` and `-> return_type`", "Stored in `__annotations__`"]
+  - idea: At run time
+    points: ["Python does not enforce annotations", "Checkers like mypy or pyright read them"]
+sources:
+  - { title: "Documentation strings (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#documentation-strings" }
+  - { title: "Function annotations (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#function-annotations" }
+---
+
+## Problem
+
+You write a helper with type annotations and a docstring:
+
+```python
+def scale(value: float, factor: float) -> float:
+    """Multiply value by factor and return the result."""
+    return value * factor
+
+print(scale("hi", 3))
+```
+
+You expect `scale("hi", 3)` to fail because `"hi"` is a `str`, not a `float`.
+
+## Predict
+
+<Ask
+  ask="What does print(scale('hi', 3)) do at run time?"
+  options={[
+    { text: "TypeError, because 'hi' is not a float", why: "Python stores annotations for tools and readers; it does not check them when calling the function." },
+    { text: "Prints hihihi", right: true, why: "Annotations are ignored at run time, and 'hi' * 3 is valid Python string repetition." },
+    { text: "SyntaxError on -> float", why: "-> float is valid Python 3 return-annotation syntax." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A **docstring** is the first string literal in a function body, stored on `__doc__` for `help()`, while **type annotations** (`: type`, `-> type`) are stored on `__annotations__` and are never enforced by Python at run time.
+</Rule>
+
+Type annotations exist for humans, editors, and static type checkers (which check your code before you run it). Python's interpreter only records them and runs the body as usual.
+
+## Break it
+
+Passing two strings fails only because Python itself cannot multiply two strings, not because of the `float` annotation:
+
+```python
+def scale(value: float, factor: float) -> float:
+    """Multiply value by factor and return the result."""
+    return value * factor
+
+print(scale("hi", "bye"))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    print(scale("hi", "bye"))
+          ~~~~~^^^^^^^^^^^^^
+  File "main.py", line 3, in scale
+    return value * factor
+           ~~~~~~^~~~~~~~
+TypeError: can't multiply sequence by non-int of type 'str'
+```
+
+Notice the error happens on line 3 (`value * factor`), inside the body, rather than when `scale` was called.
+
+## Change it
+
+Inspect what Python stored on the function object:
+
+```python
+print(scale.__doc__)
+print(scale.__annotations__)
+```
+
+It prints `Multiply value by factor and return the result.` and `{'value': <class 'float'>, 'factor': <class 'float'>, 'return': <class 'float'>}`. Calling `help(scale)` formats both together.
+
+## Check
+
+<Ask
+  final
+  ask="Where does Python store a function's docstring so help(fn) can display it?"
+  options={[
+    { text: "In fn.__doc__", right: true, why: "The first string literal in the function body is bound to fn.__doc__." },
+    { text: "In fn.__annotations__", why: "__annotations__ holds parameter and return type hints, not the docstring." },
+    { text: "It discards it after checking syntax", why: "Python keeps the docstring string object on fn.__doc__ at run time." },
+  ]}
+/>

@@ -1,0 +1,102 @@
+---
+title: The iterator protocol
+question: How does a Python for loop know which item comes next, and when to stop?
+description: "How Python iter() creates an iterator, next() pulls one item, and StopIteration ends a loop."
+map:
+  - idea: Iterable vs iterator
+    points: ["An **iterable** can produce an iterator via `iter(obj)`", "An **iterator** tracks a position and yields one item on `next(it)`"]
+  - idea: The protocol
+    points: ["`iter(obj)` calls `__iter__`", "`next(it)` calls `__next__`", "`StopIteration` signals the end"]
+  - idea: Shared target
+    points: ["An iterator points to the collection, not a copy", "Each `iter(obj)` call starts at its own index"]
+sources:
+  - { title: "Iterator Types (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#iterator-types" }
+  - { title: "iter() and next() (Python Built-in Functions)", url: "https://docs.python.org/3/library/functions.html#iter" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to pull items from a list one at a time, or understand what `for x in nums:` actually does behind the scenes.
+
+```python
+nums = [10, 20]
+it = iter(nums)
+nums[0] = 99
+print(next(it))
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: "10", why: "iter(nums) does not copy the list. The iterator holds a reference to nums and an index starting at 0." },
+    { text: "99", right: true, why: "it points to the same list object as nums. Changing nums[0] to 99 updates that list, so next(it) reads 99." },
+    { text: "RuntimeError, because the list changed", why: "Changing an element in place does not break a list iterator. Only dicts and sets fail if their size changes during iteration." },
+  ]}
+/>
+
+## Watch it run
+
+Step through the first trace, then switch to the other versions to see how an iterator shares the list and keeps its own index.
+
+<Trace traces={traces} name="Iterators in memory" choose="Choose a program" focus={0} />
+
+## The rule
+
+<Rule>
+An **iterable** supports `iter(obj)` to return an **iterator**. Calling `next(it)` returns the next item until the iterator raises `StopIteration`.
+</Rule>
+
+## How `for` uses the protocol
+
+When you write `for x in nums:`, Python does three things for you:
+
+1. Calls `iter(nums)` once to get an iterator.
+2. Calls `next(it)` before each iteration and binds the result to `x`.
+3. Catches `StopIteration` and exits the loop cleanly.
+
+That is why `for` works on lists, strings, dicts, files, and any custom object that implements `__iter__` and `__next__`.
+
+## Break it
+
+Calling `next(it)` after the last item raises `StopIteration`:
+
+```python
+nums = [10, 20]
+it = iter(nums)
+print(next(it))
+print(next(it))
+print(next(it))
+```
+
+```text
+10
+20
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    print(next(it))
+          ~~~~^^^^
+StopIteration
+```
+
+`StopIteration` is how an iterator tells Python there are no more items. You can pass a second argument to `next(it, default)` when you want a fallback value instead of an error.
+
+Calling `next` on a list directly also fails with `TypeError: 'list' object is not an iterator`, because a list has `__iter__` but not `__next__`.
+
+## Change it
+
+Replace line 5 with `print(next(it, 'done'))`. Now the program prints `10`, `20`, and `done` without raising `StopIteration`.
+
+## Check
+
+<Ask
+  final
+  ask="After nums = [4, 5]; a = iter(nums); b = iter(nums); next(a), what does print(next(b)) show?"
+  options={[
+    { text: "5", why: "Each call to iter(nums) creates a separate iterator with its own position. Advancing a does not move b." },
+    { text: "StopIteration", why: "Neither iterator is at the end yet, and b has not been advanced at all." },
+    { text: "4", right: true, why: "b is its own iterator starting at index 0, so its first next(b) returns 4." },
+  ]}
+/>

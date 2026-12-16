@@ -1,0 +1,104 @@
+---
+title: Class attributes and instance attributes
+question: Why does appending to one instance's list change every other instance?
+description: See how Python class attributes are shared across instances, and how to avoid the shared mutable list bug.
+map:
+  - idea: Class attribute
+    points: ["Defined in the `class` body", "Shared by every instance", "Good for constants and defaults"]
+  - idea: Instance attribute
+    points: ["Set on `self` in `__init__`", "Lives in the instance's own `__dict__`"]
+  - idea: Lookup and assignment
+    points: ["Reading checks instance, then class", "Writing `a.x = ...` always writes to `a`"]
+sources:
+  - { title: "Class and Instance Variables (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/classes.html#class-and-instance-variables" }
+  - { title: "Class definitions (Python Language Reference)", url: "https://docs.python.org/3/reference/compound_stmts.html#class-definitions" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want each team to start with an empty list of members, so you put `members = []` inside `class Team:`:
+
+```python
+class Team:
+    members = []
+
+a = Team()
+b = Team()
+a.members.append('Ada')
+print(b.members)
+```
+
+## Predict
+
+<Ask
+  ask="What does print(b.members) show?"
+  options={[
+    { text: "['Ada']", right: true, why: 'members = [] ran once when the class was defined. Both a and b find that same list on Team.' },
+    { text: '[]', why: 'That would happen if each Team() call made a new list. Here members was made once on the class.' },
+    { text: 'An error, because b has no members attribute', why: 'When an attribute is missing on b, Python looks on its class, Team.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Class attributes and instance attributes" choose="Choose a program" focus={0} />
+
+## The rule
+
+<Rule>
+Attributes defined in the `class` body belong to the **class** and are shared by all instances. Put mutable per-instance data on `self` inside `__init__`.
+</Rule>
+
+## Reading vs writing
+
+When you read `a.kind`, Python checks `a.__dict__` first. If `'kind'` is not there, it checks `Team.__dict__`.
+
+When you assign `a.kind = 'warn'`, Python does not touch the class. It always writes `'kind'` into `a.__dict__`. That **shadows** the class attribute for `a`, while `b.kind` still reads `'note'` from the class.
+
+Calling `a.members.append('Ada')` is not an assignment to `a.members`. It reads `a.members` (which finds the list on `Team`) and mutates that one list in place.
+
+## Break it
+
+Try to delete a class attribute through an instance that never shadowed it:
+
+```python
+class Tag:
+    kind = 'note'
+
+t = Tag()
+del t.kind
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    del t.kind
+        ^^^^^^
+AttributeError: 'Tag' object has no attribute 'kind'
+```
+
+`del t.kind` only looks in `t.__dict__`. Because `'kind'` lives on `Tag`, not on `t`, Python refuses to delete it through `t`.
+
+## Change it
+
+In the third trace, add `del a.kind` after `a.kind = 'warn'`, then print `a.kind`:
+
+```python
+del a.kind
+print(a.kind)
+```
+
+It prints `note`. Removing `'kind'` from `a.__dict__` lets `a.kind` fall back to `Tag.kind` again.
+
+## Check
+
+<Ask
+  final
+  ask="A class Counter has count = 0 in the class body. After c = Counter(); c.count += 1, what is Counter.count?"
+  options={[
+    { text: '1, because c.count reads and updates the class attribute', why: 'c.count += 1 is equivalent to c.count = c.count + 1. The assignment writes a new 1 into c.__dict__, leaving Counter.count at 0.' },
+    { text: '0', right: true, why: 'c.count + 1 reads 0 from Counter, then c.count = 1 stores 1 on the instance c. Counter.count is unchanged.' },
+    { text: 'An error, because integers cannot be changed', why: 'Ints are immutable, so += makes a new int 1 and assigns it to c.count.' },
+  ]}
+/>

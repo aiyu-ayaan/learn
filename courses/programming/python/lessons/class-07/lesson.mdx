@@ -1,0 +1,122 @@
+---
+title: Method resolution order
+question: When a class has two parents that share a grandparent, which method runs first?
+description: "See how Python's C3 method resolution order (MRO) picks methods in multiple inheritance and super()."
+map:
+  - idea: MRO
+    points: ["`cls.__mro__` lists the lookup order", "Children come before parents", "Bases stay left to right"]
+  - idea: Cooperative `super()`
+    points: ["`super()` calls the next class in `__mro__`", "Shared ancestors run once"]
+  - idea: C3 check
+    points: ["Conflicting base orders raise `TypeError`"]
+sources:
+  - { title: "Multiple Inheritance (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/classes.html#multiple-inheritance" }
+  - { title: "type.__mro__ (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#type.__mro__" }
+  - { title: "The Python 2.3 Method Resolution Order", url: "https://docs.python.org/3/howto/mro.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You build a class `D` from two mixins, `B` and `C`, that both inherit from `A`. Every class adds its own name to a list and passes the call upward:
+
+```python
+class A:
+    def who(self):
+        return ['A']
+
+class B(A):
+    def who(self):
+        return ['B'] + super().who()
+
+class C(A):
+    def who(self):
+        return ['C'] + super().who()
+
+class D(B, C):
+    def who(self):
+        return ['D'] + super().who()
+
+print(D().who())
+```
+
+## Predict
+
+<Ask
+  ask="What does print(D().who()) show?"
+  options={[
+    { text: "['D', 'B', 'A']", why: "That assumes super() in B jumps straight to B's parent A and stops. super() follows D's full lookup order, so C still runs." },
+    { text: "['D', 'B', 'A', 'C', 'A']", why: "That happens only when B and C call A.who(self) directly. Cooperative super() visits A once." },
+    { text: "['D', 'B', 'C', 'A']", right: true, why: "Python computes one linear order for D: D, B, C, A, object. Each super() moves one step along that list." },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to compare `super()`, direct parent calls, `__mro__`, and base order.
+
+<Cases client:visible cases={cases} label="Choose a hierarchy." result="Output" />
+
+## The rule
+
+<Rule>
+Python builds a single **method resolution order** (**MRO**) for every class using C3 linearization: subclasses come before their bases, and bases stay in left-to-right order. `super()` calls the next class in the instance's MRO, not necessarily the class's direct parent.
+</Rule>
+
+## Reading `cls.__mro__`
+
+Every class stores its lookup tuple on `__mro__` (and `cls.mro()` returns it as a list). When Python looks up `d.who()`, it walks `D.__mro__` from left to right and picks the first class whose dictionary defines `who`.
+
+Because `B` appears before `C` in `class D(B, C):`, `B` comes before `C` in `D.__mro__`. Inside `B.who`, `super()` looks at `type(self).__mro__` (`D.__mro__`), finds `B`, and moves to the next entry: `C`. That is why `C` runs before `A`, and `A` runs only once.
+
+## Break it
+
+If no linear order can keep subclasses before bases and bases left-to-right, Python rejects the class definition at once:
+
+```python
+class A:
+    pass
+
+class B(A):
+    pass
+
+class Bad(A, B):
+    pass
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 7, in <module>
+    class Bad(A, B):
+TypeError: Cannot create a consistent method resolution order (MRO) for bases A, B
+```
+
+Read the last line: `Bad(A, B)` asks for `A` before `B`, while `B(A)` requires `B` before `A`. No list can satisfy both rules, so `class Bad` fails before you even create an instance.
+
+## Change it
+
+Swap the base order in `D`:
+
+```python
+class E(C, B):
+    def who(self):
+        return ['E'] + super().who()
+
+print([cls.__name__ for cls in E.__mro__])
+print(E().who())
+```
+
+It prints `['E', 'C', 'B', 'A', 'object']` and `['E', 'C', 'B', 'A']`. Changing the base list flips `B` and `C`, while `A` stays after both.
+
+## Check
+
+<Ask
+  final
+  ask="In class D(B, C) where B(A) and C(A), you remove who() from B. What does D().who() return?"
+  options={[
+    { text: "['D', 'C', 'A']", right: true, why: "D calls super().who(), which checks B next. B has no who(), so lookup continues along D.__mro__ to C, then A." },
+    { text: "['D', 'A']", why: "B inherits from A, so lookup does not skip C. D.__mro__ is still (D, B, C, A, object), so C comes before A." },
+    { text: "An AttributeError because B has no who()", why: "Python walks the whole MRO until it finds the attribute. Missing it on B only moves the search to C." },
+  ]}
+/>

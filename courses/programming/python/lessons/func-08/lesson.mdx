@@ -1,0 +1,103 @@
+---
+title: Recursion
+question: What happens to the call stack when a function calls itself?
+description: See recursive frames stack and unwind, why missing a base case hits RecursionError, and how @cache helps.
+map:
+  - idea: Recursive calls
+    points: ["Each call pushes a new frame", "Needs a **base case** that stops without calling itself"]
+  - idea: Stack limit
+    points: ["Python limits stack depth (`sys.getrecursionlimit()`)", "Infinite recursion raises `RecursionError`"]
+  - idea: Memoisation
+    points: ["`@functools.cache` stores `(args) -> result`", "Repeated subproblems return at once"]
+sources:
+  - { title: "sys.getrecursionlimit (Python Standard Library)", url: "https://docs.python.org/3/library/sys.html#sys.getrecursionlimit" }
+  - { title: "functools.cache (Python Standard Library)", url: "https://docs.python.org/3/library/functools.html#functools.cache" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You write a factorial function by defining `fact(n)` in terms of `fact(n - 1)`:
+
+```python
+def fact(n):
+    if n == 0:
+        return 1
+    return n * fact(n - 1)
+
+print(fact(3))
+```
+
+Each call has its own `n`, and none of the outer calls can finish until the inner call returns.
+
+## Predict
+
+<Ask
+  ask="When fact(3) runs, how many fact frames are on the stack at the deepest point?"
+  options={[
+    { text: "1, because fact reuses its own frame", why: "Each call gets a separate frame so n = 3, 2, 1, 0 stay intact while waiting." },
+    { text: "4 (for n = 3, 2, 1, and 0)", right: true, why: "fact(3) waits for fact(2), which waits for fact(1), which waits for fact(0), making 4 active fact frames." },
+    { text: "3 (for n = 3, 2, and 1)", why: "fact(1) still calls fact(0), which pushes a fourth frame before returning 1." },
+  ]}
+/>
+
+## Watch it run
+
+Watch `fact(3)` stack four frames and unwind, then switch to `@functools.cache` to see how caching avoids repeating work.
+
+<Trace traces={traces} name="Recursive frames and caching" choose="Choose a trace" focus={0} />
+
+## The rule
+
+<Rule>
+Every recursive call pushes another frame onto the call stack until a **base case** returns without recursing; without a reachable base case, Python stops at its recursion limit with `RecursionError`.
+</Rule>
+
+When a recursive function solves the same subproblem many times (like naive Fibonacci), `@functools.cache` remembers each `(args)` result so repeated calls return from the cache without recursing again.
+
+## Break it
+
+Leaving out the base case makes `fact` call itself forever until Python's stack limit (1000 frames by default) stops it:
+
+```python
+def fact(n):
+    return n * fact(n - 1)
+
+print(fact(3))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    print(fact(3))
+          ~~~~^^^
+  File "main.py", line 2, in fact
+    return n * fact(n - 1)
+               ~~~~^^^^^^^
+  File "main.py", line 2, in fact
+    return n * fact(n - 1)
+               ~~~~^^^^^^^
+  File "main.py", line 2, in fact
+    return n * fact(n - 1)
+               ~~~~^^^^^^^
+  [Previous line repeated 996 more times]
+RecursionError: maximum recursion depth exceeded
+```
+
+Python collapses the repeated frames in the traceback and tells you the recursion depth limit was hit.
+
+## Change it
+
+Check the current limit with `import sys; print(sys.getrecursionlimit())` (it prints `1000` by default). For `fib`, try `fib(10)` with `@functools.cache` — it prints `55` instantly because each `fib(k)` runs once.
+
+## Check
+
+<Ask
+  final
+  ask="Why does @functools.cache speed up recursive fib(35)?"
+  options={[
+    { text: "It turns recursion into a loop automatically", why: "fib still recurses on the first visit to each n, pushing frames as usual." },
+    { text: "It raises sys.getrecursionlimit()", why: "The recursion limit stays 1000; @cache reduces how many calls happen, not the limit." },
+    { text: "It saves each returned value by arguments so repeated fib(k) calls return immediately", right: true, why: "Without caching, fib(35) recomputes small values like fib(5) millions of times; @cache computes each k once." },
+  ]}
+/>

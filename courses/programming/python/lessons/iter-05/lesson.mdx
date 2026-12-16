@@ -1,0 +1,96 @@
+---
+title: Pipelines
+question: How do you chain several data-processing steps without building a list between each step?
+description: "Build pull-based generator pipelines in Python by chaining generators and delegating with yield from."
+map:
+  - idea: Chaining
+    points: ["Pass one generator into the next", "Values are pulled one item at a time through every stage"]
+  - idea: "`yield from`"
+    points: ["`yield from sub` yields each item from `sub`", "Replaces `for x in sub: yield x`"]
+sources:
+  - { title: "PEP 380: Syntax for Delegating to a Subgenerator", url: "https://peps.python.org/pep-0380/" }
+  - { title: "Yield expressions (Python Language Reference)", url: "https://docs.python.org/3/reference/expressions.html#yield-expressions" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to double each number and then add one, in two reusable stages, without storing intermediate lists:
+
+```python
+def double(nums):
+    for n in nums:
+        print('double', n)
+        yield n * 2
+
+def add_one(nums):
+    for n in nums:
+        print('add', n)
+        yield n + 1
+
+pipe = add_one(double([1, 2]))
+print('got', next(pipe))
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: "double 1, double 2, add 2, add 4, got 3", why: "double does not finish the whole list before add_one starts. Generators pull one item at a time." },
+    { text: "double 1, add 2, got 3", right: true, why: "next(pipe) asks add_one for one item, which asks double for one item. Only 1 moves through the pipeline; 2 is untouched." },
+    { text: "add 1, double 2, got 3", why: "add_one wraps double, so add_one must call next() on double before it can print or add." },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14.6. Choose one to see how pipelines pull items and how `yield from` delegates to another iterable.
+
+<Cases client:visible cases={cases} label="Choose a case." result="Output" />
+
+## The rule
+
+<Rule>
+Chaining generators builds a **pull-based pipeline**: asking the last stage for one item pulls one item through every earlier stage. `yield from` delegates directly to another iterable.
+</Rule>
+
+## Break it
+
+`yield from` expects an iterable. Passing a single number raises `TypeError`:
+
+```python
+def bad():
+    yield from 42
+
+print(list(bad()))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    print(list(bad()))
+          ~~~~^^^^^^^
+  File "main.py", line 2, in bad
+    yield from 42
+TypeError: 'int' object is not iterable
+```
+
+Python checks `iter(42)` when `bad()` reaches `yield from 42`, and integers are not iterable.
+
+## Change it
+
+In `chain_two`, replace `yield from a` and `yield from b` with `yield a` and `yield b`. Instead of `[1, 2, 3, 4]`, `list(chain_two([1, 2], [3, 4]))` prints `[[1, 2], [3, 4]]` because `yield` emits each list whole.
+
+## Check
+
+<Ask
+  final
+  ask="Given def flatten(groups): for g in groups: yield from g, what is list(flatten([[1, 2], [3]]))?"
+  options={[
+    { text: "[1, 2, 3]", right: true, why: "yield from g delegates to each inner list in turn, producing a single flat list." },
+    { text: "[[1, 2], [3]]", why: "yield g would emit each inner list as one item. yield from g emits each item inside g." },
+    { text: "TypeError: 'list' object is not a generator", why: "yield from works with any iterable, including lists, tuples, strings, and generators." },
+  ]}
+/>

@@ -1,0 +1,105 @@
+---
+title: Calls and frames
+question: Where do a function's variables live while another function runs?
+description: See how Python creates a stack frame for each function call, keeps locals apart, and returns a value.
+map:
+  - idea: Stack frames
+    points: ["Each call creates a new frame", "Frames sit on the call stack", "Returning removes the frame"]
+  - idea: Local names
+    points: ["Each frame has its own locals", "Same name in two frames, two bindings"]
+  - idea: Return values
+    points: ["`return` hands an object back", "Without `return`, a call gives `None`"]
+sources:
+  - { title: "Defining functions (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#defining-functions" }
+  - { title: "Execution model (Python Language Reference)", url: "https://docs.python.org/3/reference/executionmodel.html#structure-of-a-program" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You write a helper function and a caller that both use a variable named `x`:
+
+```python
+def bump(x):
+    x = x + 1
+    return x
+
+x = 10
+y = bump(x)
+print(x, y)
+```
+
+If both functions use `x`, does `x = x + 1` inside `bump` change the `x` outside?
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: "11 11", why: "bump has its own x. Rebinding x inside bump does not touch the x outside." },
+    { text: "10 11", right: true, why: "Each call gets its own frame with its own local names, so x outside stays 10 and y gets the returned 11." },
+    { text: "An error, because x is defined twice", why: "Two functions can use the same parameter or variable name without clashing." },
+  ]}
+/>
+
+## Watch it run
+
+Step through the first trace to see frames stack and unwind. Then switch to the second trace to watch two `x` names stay separate.
+
+<Trace traces={traces} name="The call stack" choose="Choose a trace" focus={1} />
+
+## The rule
+
+<Rule>
+Every function call pushes a new **frame** onto the **call stack** to hold its **local** names, and `return` removes that frame and hands a value back to the caller.
+</Rule>
+
+When `bill` calls `add_tax`, `bill`'s frame pauses where it is while `add_tax`'s frame sits on top. When `add_tax` finishes, its frame and all its local names disappear. If a function reaches the end without a `return` statement, it returns `None`.
+
+## Break it
+
+A local name belongs only to its frame. Trying to read `tax` after `add_tax` returns fails:
+
+```python
+def add_tax(price):
+    tax = price * 0.1
+    return price + tax
+
+print(add_tax(20))
+print(tax)
+```
+
+```text
+22.0
+Traceback (most recent call last):
+  File "main.py", line 6, in <module>
+    print(tax)
+          ^^^
+NameError: name 'tax' is not defined. Did you mean: 'max'?
+```
+
+`add_tax` returned `22.0`, so line 5 printed `22.0`. By line 6, `add_tax`'s frame is gone, and `main` never had a name `tax`.
+
+## Change it
+
+Change `bump` so it does not assign `y = bump(x)`, and call `bump(x)` on its own line:
+
+```python
+x = 10
+bump(x)
+print(x)
+```
+
+It prints `10`. The returned `11` was not bound to any name, so it was discarded.
+
+## Check
+
+<Ask
+  final
+  ask="A function double(n) computes total = n * 2 and returns total. After result = double(4), which names exist in the caller?"
+  options={[
+    { text: "Only result", right: true, why: "n and total lived in double's frame, which was removed when double returned." },
+    { text: "result, n, and total", why: "Parameters and local variables stay inside the callee's frame and vanish on return." },
+    { text: "result and total, because total was returned", why: "return hands back the object 8, not the variable name total." },
+  ]}
+/>

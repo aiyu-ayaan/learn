@@ -1,0 +1,96 @@
+---
+title: Special methods
+question: How do your own classes work with print, ==, len() and []?
+description: Implement __repr__, __eq__, __len__ and __getitem__ so your Python classes plug into built-in syntax.
+map:
+  - idea: Dunder methods
+    points: ["Double-underscore names called by syntax", "Never call them directly in normal code"]
+  - idea: Display and equality
+    points: ["`__repr__` for `repr()` and `print()`", "`__eq__` for `==`", "Return `NotImplemented` for unknown types"]
+  - idea: Container syntax
+    points: ["`__len__` for `len()` and `bool()`", "`__getitem__` for `obj[i]` and slicing"]
+sources:
+  - { title: "Special method names (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#special-method-names" }
+  - { title: "Basic customization (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#basic-customization" }
+  - { title: "Emulating container types (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#emulating-container-types" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You write a `Point(2, 3)` class. Then you compare two points with `Point(2, 3) == Point(2, 3)` and get `False`. You want `==`, `print()`, `len()` and `[]` to work on your objects just as they do on lists.
+
+```python
+class RawPoint:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+print(RawPoint(2, 3) == RawPoint(2, 3))
+```
+
+```text
+False
+```
+
+## Predict
+
+<Ask
+  ask="Why is RawPoint(2, 3) == RawPoint(2, 3) False?"
+  options={[
+    { text: 'Because the two points were created on different lines', why: 'The line number does not matter. Even [1] == [1] on different lines is True.' },
+    { text: 'Because __init__ does not return self', why: '__init__ always returns None; Python returns the new object for you.' },
+    { text: 'Because without __eq__, == checks if they are the exact same object', right: true, why: 'The default __eq__ inherited from object compares identity (is), and each call makes a new object.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a special method." result="Output" />
+
+## The rule
+
+<Rule>
+Built-in functions and operators call **special methods** (dunder methods) on your objects. Define `__repr__`, `__eq__`, `__len__` and `__getitem__` to support `repr()`, `==`, `len()` and `[]`.
+</Rule>
+
+## Returning `NotImplemented`
+
+In `__eq__`, if `other` is not a `Point`, return `NotImplemented` instead of `False`. That tells Python: "I do not know how to compare with this type; ask the other object's `__eq__`." If neither knows, Python falls back to `False`.
+
+## Break it
+
+Call `len()` on an object whose class has no `__len__`:
+
+```python
+class Box:
+    pass
+
+print(len(Box()))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    print(len(Box()))
+TypeError: object of type 'Box' has no len()
+```
+
+`len()` does not count attributes in `__dict__`. It looks specifically for `__len__` on the class.
+
+## Change it
+
+In the `Shelf` example, add `def __len__(self): return len(self.items)` or remove it. Without `__len__`, `bool(Shelf([]))` becomes `True`, because any object without `__bool__` or `__len__` is truthy by default.
+
+## Check
+
+<Ask
+  final
+  ask="A class defines __len__ returning 0, and does not define __bool__. What is bool(obj)?"
+  options={[
+    { text: 'True, because every instance of a class is truthy unless __bool__ is defined', why: 'Python checks __bool__ first, and if it is missing, falls back to __len__.' },
+    { text: 'False, because Python falls back to __len__ and sees 0', right: true, why: 'When __bool__ is not defined, bool(obj) calls __len__() and returns False if the length is 0.' },
+    { text: 'TypeError, because __bool__ is missing', why: 'Python never requires __bool__ when __len__ is present.' },
+  ]}
+/>

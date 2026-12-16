@@ -1,0 +1,108 @@
+---
+title: Methods
+question: What is the difference between a bound method, a classmethod and a staticmethod?
+description: "See how Python binds self on a method, passes cls to classmethod, and leaves staticmethod unbound."
+map:
+  - idea: Bound method
+    points: ["`u.greet` binds `u` as `self`", "Can be stored in a variable and called later"]
+  - idea: "`@classmethod`"
+    points: ["Receives the class as `cls`", "Used for alternative constructors"]
+  - idea: "`@staticmethod`"
+    points: ["Receives neither `self` nor `cls`", "A plain function living on the class"]
+sources:
+  - { title: "Method Objects (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/classes.html#method-objects" }
+  - { title: "classmethod (Python Standard Library)", url: "https://docs.python.org/3/library/functions.html#classmethod" }
+  - { title: "staticmethod (Python Standard Library)", url: "https://docs.python.org/3/library/functions.html#staticmethod" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to save `u.greet` in a variable and call it later without writing `u` again. You also want `User.guest()` to build a default user, and `User.clean("  Ada  ")` to tidy a name without needing any user object at all.
+
+```python
+class User:
+    def __init__(self, name):
+        self.name = name
+
+    def greet(self):
+        return f"Hi, {self.name}"
+
+u = User("Ada")
+f = u.greet
+print(f())
+```
+
+## Predict
+
+<Ask
+  ask="f = u.greet stores a method without calling it. What happens when f() runs?"
+  options={[
+    { text: 'TypeError, because self was not passed to f()', why: 'u.greet is not the raw function. Python already attached u to it when you read u.greet.' },
+    { text: 'Hi, Ada', right: true, why: 'Reading u.greet creates a bound method that remembers u as __self__. Calling f() calls User.greet(u).' },
+    { text: 'It prints the function object instead of calling it', why: 'f() has parentheses, so Python calls the bound method and returns the string.' },
+  ]}
+/>
+
+## Watch it run
+
+Here is what Python passes automatically for each kind of method:
+
+```text
+  u.greet()           ──► User.greet(u)         binds instance as self
+  User.guest()        ──► guest(User)           binds class as cls  (@classmethod)
+  User.clean(" Ada ") ──► clean(" Ada ")        binds nothing       (@staticmethod)
+```
+
+<Cases client:visible cases={cases} label="Choose a method call." result="Output" />
+
+## The rule
+
+<Rule>
+Reading a regular method on an instance creates a **bound method** that passes `self`. `@classmethod` binds the class as `cls`, and `@staticmethod` binds nothing.
+</Rule>
+
+## When to use each
+
+- **Regular method**: needs the instance's attributes (`self.name`).
+- **`@classmethod`**: builds or inspects the class itself (`cls("Guest")`). If a subclass calls it, `cls` is the subclass, not `User`.
+- **`@staticmethod`**: belongs with the class for organisation, but reads neither `self` nor `cls`.
+
+## Break it
+
+Write a helper method inside a class without `self` and without `@staticmethod`:
+
+```python
+class User:
+    def clean(text):
+        return text.strip()
+
+u = User()
+u.clean("  Ada  ")
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 6, in <module>
+    u.clean("  Ada  ")
+TypeError: User.clean() takes 1 positional argument but 2 were given
+```
+
+Because `clean` has no `@staticmethod`, `u.clean` binds `u` as the first argument and `"  Ada  "` as the second. Two arguments arrive for one parameter `text`.
+
+## Change it
+
+Add `@staticmethod` above `def clean(text):` and run the same `u.clean("  Ada  ")` call again. Now Python passes only `"  Ada  "`, and it returns `Ada`.
+
+## Check
+
+<Ask
+  final
+  ask="You have class Admin(User): pass and call Admin.guest() on the @classmethod from this lesson. What is cls?"
+  options={[
+    { text: 'Admin', right: true, why: 'A classmethod receives the class you called it on, so Admin.guest() returns an Admin instance.' },
+    { text: 'User, because guest was defined inside User', why: 'cls is not hardcoded to the defining class. It is whichever class the method was called through.' },
+    { text: 'None, because Admin has no __init__ of its own', why: 'Admin inherits __init__ from User, and cls is still the Admin class.' },
+  ]}
+/>
