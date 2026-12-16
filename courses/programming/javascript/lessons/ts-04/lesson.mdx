@@ -1,0 +1,112 @@
+---
+title: "unknown, any, never"
+question: How do you handle a value whose type you do not know yet?
+description: "Compare unknown, any and never in TypeScript to handle untyped values safely at compile time."
+map:
+  - idea: "`unknown`"
+    points: ["Accepts any value", "Must be narrowed before use"]
+  - idea: "`any`"
+    points: ["Turns off type checking", "Lets runtime crashes slip through"]
+  - idea: "`never`"
+    points: ["Impossible value", "Proves a `switch` handles every case"]
+sources:
+  - { title: "unknown (TypeScript Handbook)", url: "https://www.typescriptlang.org/docs/handbook/2/functions.html#unknown" }
+  - { title: "The never type (TypeScript Handbook)", url: "https://www.typescriptlang.org/docs/handbook/2/narrowing.html#the-never-type" }
+---
+import TopBottomDiagram from './TopBottomDiagram.svelte';
+
+## Problem
+
+You write a helper that formats an arbitrary value from a log or a `catch (err)` block:
+
+```ts
+function label(value: unknown): string {
+  if (typeof value === 'string') return value.toUpperCase();
+  if (typeof value === 'number') return value.toFixed(1);
+  return String(value);
+}
+
+console.log(label('hi'), label(3.14), label(true));
+```
+
+```text
+HI 3.1 true
+```
+
+Using `unknown` lets callers pass any value, while TypeScript still forces `label` to check what `value` actually is.
+
+## Predict
+
+<Ask
+  ask="What happens when you compile const raw: any = 42; console.log(raw.toUpperCase()); and run it with Node?"
+  options={[
+    { text: 'tsc rejects raw.toUpperCase() because 42 is a number', why: 'Annotating raw as any disables TypeScript checks on raw, even though 42 is a number.' },
+    { text: 'It compiles cleanly and prints "42"', why: 'Numbers do not have a toUpperCase method at runtime.' },
+    { text: 'It compiles cleanly, then throws TypeError at runtime in Node', right: true, why: 'any turns off compile-time checks, so tsc allows the call and Node throws TypeError: raw.toUpperCase is not a function.' },
+  ]}
+/>
+
+## Watch it run
+
+Select `unknown`, `any`, or `never` to inspect what assigns in, what assigns out, and what happens on `.toUpperCase()`.
+
+<TopBottomDiagram client:visible />
+
+## The rule
+
+<Rule>
+Use `unknown` for values whose type is not known yet: TypeScript requires narrowing before you use them. Avoid `any`, which disables checking, and use `never` for states that cannot occur.
+</Rule>
+
+`never` sits at the bottom of the type system. A function that always throws returns `never`, and passing a `switch` default branch to `fail(x: never)` lets TypeScript verify at compile time that no union member was missed:
+
+```ts
+type Dir = 'up' | 'down';
+function fail(x: never): never {
+  throw new Error(`Unexpected: ${x}`);
+}
+function step(d: Dir): number {
+  switch (d) {
+    case 'up': return 1;
+    case 'down': return -1;
+    default: return fail(d);
+  }
+}
+console.log(step('up'), step('down'));
+```
+
+```text
+1 -1
+```
+
+## Break it
+
+Try to call a method on `unknown` without narrowing first:
+
+```ts
+function shout(value: unknown): string {
+  return value.toUpperCase();
+}
+```
+
+```text
+ts04_break.ts:2:10 - error TS18046: 'value' is of type 'unknown'.
+```
+
+`TS18046` means TypeScript is protecting you from calling `.toUpperCase()` on something that might be a number or `null`.
+
+## Change it
+
+Change `value: unknown` to `value: any` in `shout`, and call `shout(42)`. `tsc` emits no error, and Node crashes with `TypeError: raw.toUpperCase is not a function`.
+
+## Check
+
+<Ask
+  final
+  ask="You add 'left' to Dir = 'up' | 'down' | 'left', but forget to add case 'left' in step(d). What does default: return fail(d) cause?"
+  options={[
+    { text: 'Nothing changes at compile time; fail throws at runtime if "left" arrives', why: 'Because fail expects never, TypeScript checks whether d is really never in the default branch.' },
+    { text: 'A compile-time error because "left" is not assignable to never', right: true, why: 'In the default branch, d has type "left", which cannot be passed to fail(x: never).' },
+    { text: 'tsc automatically adds a case "left" branch', why: 'TypeScript never generates missing switch branches for you.' },
+  ]}
+/>

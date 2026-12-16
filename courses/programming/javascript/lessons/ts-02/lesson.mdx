@@ -1,0 +1,94 @@
+---
+title: Unions and narrowing
+question: How does TypeScript know which branch of a union you hold?
+description: "Narrow union types with typeof, in and discriminated unions so TypeScript checks every branch."
+map:
+  - idea: Union types
+    points: ["Written `A | B`", "Only shared members work before narrowing"]
+  - idea: Control flow analysis
+    points: ["`typeof`, `in`, and `===` shrink the type", "Early `return` narrows what follows"]
+  - idea: Discriminated unions
+    points: ["Shared literal tag like `kind`", "`switch` checks every case"]
+sources:
+  - { title: "Narrowing (TypeScript Handbook)", url: "https://www.typescriptlang.org/docs/handbook/2/narrowing.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A function accepts either a string id or a numeric id:
+
+```ts
+function format(id: string | number): string {
+  if (typeof id === 'string') {
+    return id.toUpperCase();
+  }
+  return id.toFixed(0);
+}
+console.log(format('ab'), format(7));
+```
+
+```text
+AB 7
+```
+
+Both `toUpperCase` and `toFixed` are called on `id`, even though `number` has no `toUpperCase` and `string` has no `toFixed`.
+
+## Predict
+
+<Ask
+  ask="Why does id.toFixed(0) compile on line 5 without an else block?"
+  options={[
+    { text: 'Control flow analysis sees the early return, so id can only be number after the if', right: true, why: 'TypeScript tracks every path through the function. Because string returns early, only number reaches line 5.' },
+    { text: 'Because number is the second type listed in string | number', why: 'The order of types in a union does not matter. Removing the return would make line 5 fail.' },
+    { text: 'Because toFixed exists on both string and number', why: 'toFixed is only on number. Calling it on string | number fails without narrowing.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to see how TypeScript narrows unions or reports an unnarrowed call.
+
+<Cases client:visible cases={cases} label="Which narrowing case?" result="Output or tsc" />
+
+## The rule
+
+<Rule>
+A **union type** (`A | B`) holds one of several types. **Narrowing** uses runtime checks like `typeof`, `in`, or a literal tag property so **control flow analysis** knows the exact type in each branch.
+</Rule>
+
+For object unions, a **discriminated union** gives every member a shared literal property such as `kind: 'circle' | 'square'`. Checking `s.kind` in a `switch` lets TypeScript unlock the fields of that specific branch and catch missing branches when you add a new variant.
+
+## Break it
+
+Call a string method on `string | number` before narrowing:
+
+```ts
+function format(id: string | number): string {
+  return id.toUpperCase();
+}
+```
+
+```text
+ts02_break.ts:2:13 - error TS2339: Property 'toUpperCase' does not exist on type 'string | number'.
+  Property 'toUpperCase' does not exist on type 'number'.
+```
+
+The second line of the error tells you which member of the union lacks `toUpperCase`: `number`. Add `if (typeof id === 'string')` before calling it.
+
+## Change it
+
+Add `| { kind: 'line'; len: number }` to `Shape` in the `switch` example without adding `case 'line':`. TypeScript reports `TS2366` because `area` no longer returns a `number` on every path.
+
+## Check
+
+<Ask
+  final
+  ask="You have type Result = { ok: true; value: string } | { ok: false; error: Error }. How do you safely read value?"
+  options={[
+    { text: 'return r.value;', code: true, why: 'Without checking r.ok first, TypeScript reports TS2339 because the ok: false branch has no value.' },
+    { text: 'if (r.ok) return r.value;', code: true, right: true, why: 'Checking the literal tag ok narrows r to { ok: true; value: string }.' },
+    { text: 'if (typeof r === "object") return r.value;', code: true, why: 'Both branches are objects, so typeof r === "object" does not narrow Result.' },
+  ]}
+/>

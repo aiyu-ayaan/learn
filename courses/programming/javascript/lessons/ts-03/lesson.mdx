@@ -1,0 +1,95 @@
+---
+title: Generics
+question: How do you write one function that keeps the caller's exact type?
+description: "Write generic functions in TypeScript with type inference, extends constraints and keyof."
+map:
+  - idea: Type parameters
+    points: ["`<T>` acts as a placeholder type", "Inferred from arguments when called"]
+  - idea: Constraints
+    points: ["`T extends Shape` limits allowed types", "Lets the body use `Shape` members"]
+  - idea: "`keyof`"
+    points: ["`K extends keyof T` checks property names", "Return type `T[K]` keeps value type"]
+sources:
+  - { title: "Generics (TypeScript Handbook)", url: "https://www.typescriptlang.org/docs/handbook/2/generics.html" }
+  - { title: "Keyof Type Operator (TypeScript Handbook)", url: "https://www.typescriptlang.org/docs/handbook/2/keyof-types.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You write a helper that returns the first item of any array:
+
+```ts
+function first<T>(items: T[]): T | undefined {
+  return items[0];
+}
+
+const n = first([10, 20, 30]);
+const s = first(['a', 'b']);
+console.log(n, s);
+```
+
+```text
+10 a
+```
+
+Without `<T>`, you would either repeat the function for every type or lose the item type and get `unknown`.
+
+## Predict
+
+<Ask
+  ask="In the code above, what type does TypeScript infer for n?"
+  options={[
+    { text: 'T | undefined', why: 'T is a placeholder inside first. At the call site, TypeScript replaces T with the element type of the array.' },
+    { text: 'number | undefined', right: true, why: 'Passing [10, 20, 30] lets TypeScript infer T = number, so the return type becomes number | undefined.' },
+    { text: 'number[]', why: 'first returns a single element or undefined, not the whole array.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to see generic inference, `extends` constraints, and `keyof` checks.
+
+<Cases client:visible cases={cases} label="Which generic case?" result="Output or tsc" />
+
+## The rule
+
+<Rule>
+A **generic** adds a **type parameter** like `<T>` that TypeScript fills in from the call's arguments. Add a **constraint** with `extends` when the function body needs specific properties on `T`.
+</Rule>
+
+Constraints work in two directions: they let the function body read properties like `.length`, and they stop callers from passing types that lack them. Combining `<T, K extends keyof T>` links two parameters so `key` must be a real property name of `obj`, and `T[K]` gives the exact type of that property.
+
+## Break it
+
+Call `longest` with numbers, which have no `length` property:
+
+```ts
+function longest<T extends { length: number }>(a: T, b: T): T {
+  return a.length >= b.length ? a : b;
+}
+console.log(longest(10, 20));
+```
+
+```text
+ts03_break.ts:4:21 - error TS2345: Argument of type 'number' is not assignable to parameter of type '{ length: number; }'.
+```
+
+TypeScript checks `10` against `{ length: number }` at the call site and rejects it immediately.
+
+## Change it
+
+Try `console.log(longest([1, 2], [3]));`. Both arguments are `number[]`, which has `length: number`, so it compiles and prints `[ 1, 2 ]`.
+
+## Check
+
+<Ask
+  final
+  ask="You write function wrap<T>(x: T): { value: T } { return { value: x }; }. What is the type of wrap('hi')?"
+  options={[
+    { text: '{ value: unknown }', why: 'T is inferred from the argument "hi", not widened to unknown.' },
+    { text: '{ value: T }', why: 'T is resolved to string at the call site.' },
+    { text: '{ value: string }', right: true, why: 'TypeScript infers T = string from "hi" and substitutes string into { value: T }.' },
+  ]}
+/>

@@ -1,0 +1,105 @@
+---
+title: Why types
+question: If JavaScript has no types at runtime, what does TypeScript actually check?
+description: "See how TypeScript checks object shapes at compile time and erases all types before JavaScript runs."
+map:
+  - idea: Structural types
+    points: ["Compatibility comes from shape, not name", "Extra fields on variables are allowed"]
+  - idea: Type erasure
+    points: ["`interface`, `type` and `: T` vanish before running", "No runtime cost, no runtime check"]
+  - idea: Fresh literals
+    points: ["Direct object literals reject unknown properties"]
+sources:
+  - { title: "TypeScript for JavaScript Programmers", url: "https://www.typescriptlang.org/docs/handbook/typescript-in-5-minutes.html" }
+  - { title: "The Basics (TypeScript Handbook)", url: "https://www.typescriptlang.org/docs/handbook/2/basic-types.html" }
+---
+import StructuralDiagram from './StructuralDiagram.svelte';
+
+## Problem
+
+You write two separate interfaces in TypeScript:
+
+```ts
+interface Point { x: number; y: number; }
+interface NamedPoint { x: number; y: number; name: string; }
+
+function distance(p: Point): number {
+  return Math.hypot(p.x, p.y);
+}
+
+const np: NamedPoint = { x: 3, y: 4, name: 'home' };
+console.log(distance(np));
+```
+
+```text
+5
+```
+
+`distance` asks for a `Point`, and you pass a `NamedPoint`. TypeScript accepts it without complaint, and Node prints `5`.
+
+## Predict
+
+<Ask
+  ask="After tsc compiles the program above, what remains of interface Point in the emitted JavaScript?"
+  options={[
+    { text: 'A Point class or constructor function', why: 'Interfaces describe shapes for the compiler. TypeScript does not turn them into classes or functions.' },
+    { text: 'Nothing at all; all type annotations are erased', right: true, why: 'TypeScript performs type erasure: interface declarations and : Type annotations are removed completely.' },
+    { text: 'A runtime check inside distance that verifies p.x and p.y', why: 'TypeScript never inserts runtime validation code. Checks happen only while compiling.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between structural matching, a fresh object literal, and the emitted JavaScript.
+
+<StructuralDiagram client:visible />
+
+## The rule
+
+<Rule>
+TypeScript uses **structural typing**: two types match when their shapes match, even if their names differ. When TypeScript compiles to JavaScript, it performs **type erasure** and removes every type annotation.
+</Rule>
+
+Because types are erased, TypeScript adds zero bytes and zero checks when your code runs in Node or a browser. Its job is to catch mismatches in your editor and during `tsc` before the code ever runs.
+
+## Break it
+
+Try to use an interface at runtime with `instanceof`:
+
+```ts
+interface Point { x: number; y: number; }
+const p = { x: 1, y: 2 };
+console.log(p instanceof Point);
+```
+
+```text
+ts01_erasure_err.ts:3:26 - error TS2693: 'Point' only refers to a type, but is being used as a value here.
+```
+
+Read the error from left to right: the file, line `3`, column `26`, and the reason. `Point` exists only at compile time, so `instanceof Point` has nothing to check at runtime.
+
+Passing a fresh object literal with an extra property also fails:
+
+```ts
+console.log(distance({ x: 3, y: 4, name: 'home' }));
+```
+
+```text
+ts01_break.ts:7:36 - error TS2353: Object literal may only specify known properties, and 'name' does not exist in type 'Point'.
+```
+
+## Change it
+
+Put the literal in a variable `const np = { x: 3, y: 4, name: 'home' };` and pass `distance(np)`. It compiles and prints `5`, because `np` has `x: number` and `y: number`.
+
+## Check
+
+<Ask
+  final
+  ask="You have interface Box { w: number } and const item = { w: 10, color: 'red' }. What happens if you call measure(item) where measure expects Box?"
+  options={[
+    { text: 'It fails to compile because color is not in Box', why: 'Excess property checks apply to fresh object literals passed directly, not to variables like item.' },
+    { text: 'It fails at runtime because item is not an instance of Box', why: 'Box is erased at runtime, and JavaScript objects do not track TypeScript interfaces.' },
+    { text: 'It compiles and runs because item has w: number', right: true, why: 'Structural typing checks that every property required by Box is present with a matching type.' },
+  ]}
+/>

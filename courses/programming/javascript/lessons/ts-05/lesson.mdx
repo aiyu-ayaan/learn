@@ -1,0 +1,93 @@
+---
+title: Mapped and conditional types
+question: How do you compute a new type from an existing type without repeating fields?
+description: "Build new TypeScript types from existing ones using mapped types, keyof and conditional types."
+map:
+  - idea: Mapped types
+    points: ["`{ [K in keyof T]: ... }` transforms every field", "Add `?` or `readonly` once"]
+  - idea: Conditional types
+    points: ["`T extends U ? X : Y` branches on types", "`infer E` names a matched inner type"]
+  - idea: Distribution
+    points: ["Unions split across `T extends ...`", "`never` removes unwanted members"]
+sources:
+  - { title: "Mapped Types (TypeScript Handbook)", url: "https://www.typescriptlang.org/docs/handbook/2/mapped-types.html" }
+  - { title: "Conditional Types (TypeScript Handbook)", url: "https://www.typescriptlang.org/docs/handbook/2/conditional-types.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have a `User` type and need a patch object where every field is optional:
+
+```ts
+type User = { id: number; name: string; active: boolean };
+type Draft<T> = { [K in keyof T]?: T[K] };
+
+const patch: Draft<User> = { name: 'Ada' };
+console.log(patch);
+```
+
+```text
+{ name: 'Ada' }
+```
+
+If you copy `User` by hand into a second type, adding a field to `User` later leaves the copy out of date.
+
+## Predict
+
+<Ask
+  ask="Given type Elem<T> = T extends (infer E)[] ? E : T, what is Elem<boolean[]>?"
+  options={[
+    { text: 'boolean', right: true, why: 'boolean[] matches (infer E)[] with E = boolean, so the true branch returns boolean.' },
+    { text: 'boolean[]', why: 'boolean[] is an array, so it takes the first branch (E) rather than falling back to T.' },
+    { text: 'never', why: 'boolean[] extends (infer E)[], so the condition succeeds and extracts boolean.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to see mapped types, `readonly` enforcement, and conditional types with `infer`.
+
+<Cases client:visible cases={cases} label="Which type computation?" result="Output or tsc" />
+
+## The rule
+
+<Rule>
+A **mapped type** (`{ [K in keyof T]: ... }`) builds a new object type by transforming every key of `T`. A **conditional type** (`T extends U ? X : Y`) picks a type based on a subtype check, and distributes over unions.
+</Rule>
+
+TypeScript ships built-in utility types made this way: `Partial<T>` (like `Draft<T>`), `Readonly<T>` (like `Frozen<T>`), and `NonNullable<T>` (like `NonEmpty<T>`). Because they compute from `T`, any change to `T` updates them automatically.
+
+## Break it
+
+Try to mutate a property on a `Frozen<User>` value:
+
+```ts
+type User = { id: number; name: string };
+type Frozen<T> = { readonly [K in keyof T]: T[K] };
+const fixed: Frozen<User> = { id: 1, name: 'Ada' };
+fixed.name = 'Grace';
+```
+
+```text
+ts05_break.ts:4:7 - error TS2540: Cannot assign to 'name' because it is a read-only property.
+```
+
+The `readonly` modifier added by `Frozen<T>` stops the assignment during compilation.
+
+## Change it
+
+Change `Draft<T>` to `{ [K in keyof T]: string }` and try `const labels: Draft<User> = { id: 1, name: 'Ada', active: true };`. TypeScript rejects `id: 1` and `active: true` because every property type was mapped to `string`.
+
+## Check
+
+<Ask
+  final
+  ask="Given type KeepString<T> = T extends string ? T : never, what is KeepString<'a' | 1 | 'b'>?"
+  options={[
+    { text: 'never', why: 'Conditional types distribute over unions, testing each member separately rather than the whole union at once.' },
+    { text: "'a' | 1 | 'b'", why: '1 does not extend string, so it maps to never and is removed from the union.' },
+    { text: "'a' | 'b'", right: true, why: "'a' and 'b' extend string and stay; 1 becomes never, which drops out of the union." },
+  ]}
+/>

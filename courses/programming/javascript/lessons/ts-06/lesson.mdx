@@ -1,0 +1,119 @@
+---
+title: Checking data at the border
+question: If TypeScript checks your types, why can JSON.parse still crash at runtime?
+description: "See why TypeScript assertions do not validate JSON and how runtime type guards protect borders."
+map:
+  - idea: Type assertions
+    points: ["`as User` tells `tsc` to trust you", "Erased before running"]
+  - idea: Border data
+    points: ["`JSON.parse`, `fetch`, and storage arrive at runtime", "Type them as `unknown`"]
+  - idea: Type guards
+    points: ["`v is User` runs real JavaScript checks", "Narrows `unknown` for `tsc` too"]
+sources:
+  - { title: "Type Assertions (TypeScript Handbook)", url: "https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#type-assertions" }
+  - { title: "Using Type Predicates (TypeScript Handbook)", url: "https://www.typescriptlang.org/docs/handbook/2/narrowing.html#using-type-predicates" }
+---
+import BorderCheckDiagram from './BorderCheckDiagram.svelte';
+
+## Problem
+
+You parse JSON from a network response and tell TypeScript it is a `User`:
+
+```ts
+type User = { name: string; age: number };
+
+const raw = JSON.parse('{"name": 42}') as User;
+console.log(raw.name.toUpperCase());
+```
+
+`tsc` compiles this with zero errors. Then Node runs it and crashes:
+
+```text
+TypeError: raw.name.toUpperCase is not a function
+```
+
+TypeScript checked your code, yet `raw.name` was a number at runtime.
+
+## Predict
+
+<Ask
+  ask="Why did tsc allow raw.name.toUpperCase() when the JSON string had name: 42?"
+  options={[
+    { text: 'tsc only reads the JSON string when it is in a separate file', why: 'tsc does not parse JSON strings at compile time, whether inline or in another file.' },
+    { text: 'as User overrides tsc without adding any runtime check', right: true, why: 'A type assertion only changes what TypeScript believes at compile time and is erased in JavaScript.' },
+    { text: 'JSON.parse always returns unknown, which has toUpperCase', why: 'JSON.parse returns any, and unknown does not allow calling toUpperCase without narrowing.' },
+  ]}
+/>
+
+## Watch it run
+
+Toggle the payload and the border check to see what happens at compile time and in Node.
+
+<BorderCheckDiagram client:visible />
+
+## The rule
+
+<Rule>
+TypeScript types vanish before your code runs, so a **type assertion** (`as T`) never validates external data. Treat input from `JSON.parse`, `fetch`, or `localStorage` as `unknown` and check it at the border with a **type guard** (`v is T`).
+</Rule>
+
+A type guard is a normal JavaScript function whose return type is a **type predicate** (`v is User`):
+
+```ts
+type User = { name: string; age: number };
+
+function isUser(v: unknown): v is User {
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    'name' in v &&
+    typeof v.name === 'string' &&
+    'age' in v &&
+    typeof v.age === 'number'
+  );
+}
+
+const data: unknown = JSON.parse('{"name": 42}');
+if (isUser(data)) {
+  console.log(data.name.toUpperCase());
+} else {
+  console.log('Invalid user data');
+}
+```
+
+```text
+Invalid user data
+```
+
+At runtime, `isUser` rejects bad data right at the border. At compile time, `if (isUser(data))` narrows `data` from `unknown` to `User`.
+
+## Break it
+
+Remove `if (isUser(data))` and read `data.name` directly on `data: unknown`:
+
+```ts
+const data: unknown = JSON.parse('{"name": 42}');
+console.log(data.name);
+```
+
+```text
+error TS18046: 'data' is of type 'unknown'.
+```
+
+Typing `data` as `unknown` instead of `as User` turns a silent runtime crash into a compile-time reminder to check the data first.
+
+## Change it
+
+Replace `'{"name": 42}'` with `'{"name": "Ada", "age": 36}'` in the `isUser` program. Now `isUser(data)` returns `true` and Node prints `ADA`.
+
+## Check
+
+<Ask
+  final
+  ask="You receive data from await res.json(). Which approach prevents bad server data from crashing later code?"
+  options={[
+    { text: 'const user = (await res.json()) as User;', code: true, why: 'as User is erased at compile time and performs no check on the response.' },
+    { text: 'const user: User = await res.json();', code: true, why: 'res.json() returns Promise<any>, so assigning it to User still skips runtime validation.' },
+    { text: 'const raw: unknown = await res.json(); if (!isUser(raw)) throw new Error("Bad user");', code: true, right: true, why: 'Assigning to unknown and checking with isUser validates the fields at runtime before the rest of your code uses them.' },
+  ]}
+/>
