@@ -1,0 +1,79 @@
+---
+title: Computer use
+question: A bug lives in a native app with no API. How can Claude click through it, and how far should you trust that?
+description: Let Claude use your screen from the CLI on macOS, approve apps per session, and know the trust boundary.
+map:
+  - idea: What it does
+    points: ["Opens apps, clicks, types, and sees the screen", "Built-in MCP server `computer-use`, off by default", "CLI: macOS 14 or later, interactive session"]
+  - idea: When Claude picks it
+    points: ["After MCP, Bash and Chrome", "The broadest and slowest tool"]
+  - idea: Guardrails
+    points: ["Per-app approval for this session", "Terminal left out of screenshots", "One session holds the lock", "`Esc` stops the turn"]
+  - idea: Trust boundary
+    points: ["Runs on your real desktop, not a sandbox"]
+sources:
+  - { title: "Let Claude use your computer from the CLI", url: "https://code.claude.com/docs/en/computer-use" }
+  - { title: "Desktop: let Claude use your computer", url: "https://code.claude.com/docs/en/desktop#let-claude-use-your-computer" }
+---
+
+## Problem
+
+A small macOS menu bar app crashes when you open its preferences. It has no API and no command line. A test needs someone to click. **Computer use** lets Claude do that: it sees your screen, moves and clicks like you.
+
+## Predict
+
+<Ask
+  ask="A Slack MCP server is connected, and you ask Claude to post a message. Which tool does Claude try first?"
+  options={[
+    { text: 'Computer use: open the Slack app and type', why: 'Computer use is the broadest and slowest tool. Claude uses it only when nothing more precise fits.' },
+    { text: 'The Slack MCP server', right: true, why: 'The documentation says that if you have an MCP server for the service, Claude uses that first.' },
+    { text: 'Claude in Chrome: open Slack in the browser', why: 'Chrome comes after MCP and Bash. It is for browser work when no MCP server or shell command fits.' },
+  ]}
+/>
+
+## Watch it run
+
+This lesson is from the documentation. Computer use needs a macOS screen and was not run here.
+
+The documentation gives this order. Claude uses the first that fits:
+
+1. An MCP server for the service.
+2. Bash, for a shell task.
+3. Claude in Chrome, for browser work.
+4. Computer use, for everything else: native apps, simulators such as the iOS Simulator, tools without an API.
+
+To turn it on, run `/mcp`, select `computer-use` (shown as disabled), choose **Enable**, then grant macOS **Accessibility** and **Screen Recording**. A session then asks per app: **Allow for this session** or **Deny**.
+
+## The rule
+
+<Rule>
+Computer use is the last choice. Enabling the server does not approve any app: you approve each app for each session.
+</Rule>
+
+Guardrails, from the documentation:
+
+* Apps that can run commands (terminals, IDEs), change files (Finder) or change settings (System Settings) show an extra warning.
+* Control level varies: view only for browsers and trading platforms, click only for terminals and IDEs, full access for most other apps.
+* Other visible apps are hidden while Claude works. Your terminal stays visible and is left out of screenshots.
+* Only one session can use the computer. The lock is released when that session exits, not when its task ends.
+* `Esc` stops the turn and restores hidden apps. If Claude keeps going, press `Ctrl+C`.
+
+## Break it
+
+Unlike the sandboxed Bash tool, computer use runs on your actual desktop. The documentation says Claude flags possible prompt injection from on-screen content, but "the trust boundary is different". Approving a terminal for computer use lets Claude click in it. Approve Finder only when you want Claude to click the desktop or the Dock. A second session that starts computer use while one holds the lock fails with an error that names the session holding it.
+
+## Change it
+
+Ask: `Build the app target, launch it, and click through each tab to make sure nothing crashes. Screenshot any error states you find.` Expect a prompt that lists the apps Claude wants, any clipboard access, and how many other apps will be hidden. Deny the terminal and see Claude say it cannot continue with it. Not run here.
+
+## Check
+
+<Ask
+  final
+  ask="You enabled `computer-use` in /mcp last week. Today Claude wants to click in Finder. What do you see?"
+  options={[
+    { text: 'Nothing: enabling the server approved every app for good', why: 'Enabling the server does not grant access to every app. Approval is per app and per session.' },
+    { text: 'A one-time macOS prompt that never returns', why: 'The macOS permissions are asked once. App approval is a separate prompt each session.' },
+    { text: 'A prompt for this session, with a warning that Finder can open, change or delete any file', right: true, why: 'The first time Claude needs an app in a session, the terminal shows which apps, extra permissions, and warnings for broad apps like Finder.' },
+  ]}
+/>

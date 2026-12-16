@@ -1,0 +1,80 @@
+---
+title: IDE extensions
+question: Claude edits your files. How do you review the diff and share your selection without leaving the editor?
+description: "Use Claude Code in VS Code and JetBrains: chat panel, diff review, selection sharing and connecting with /ide."
+map:
+  - idea: VS Code
+    points: ["A chat panel next to your files", "Works in Cursor and other VS Code editors", "Review a plan and each proposed edit"]
+  - idea: Context
+    points: ["`@file` and `@app.ts#5-10` references", "Open file and selection are shared by default", "Two settings turn that off"]
+  - idea: JetBrains
+    points: ["A plugin that runs `claude` in the IDE terminal", "`Cmd+Esc` or `Ctrl+Esc` opens it", "Diffs open in the IDE diff viewer"]
+  - idea: Connect
+    points: ["`/ide` links an outside terminal to the IDE", "`claude --ide` connects on startup"]
+sources:
+  - { title: "Use Claude Code in VS Code", url: "https://code.claude.com/docs/en/vs-code" }
+  - { title: "Use the VS Code extension", url: "https://code.claude.com/docs/en/vs-code-guide" }
+  - { title: "JetBrains IDEs", url: "https://code.claude.com/docs/en/jetbrains" }
+---
+
+## Problem
+
+You read code in your editor and ask Claude in a terminal. Every question needs a file name and line numbers copied by hand, and every diff is read as text. An **IDE extension** links the two: Claude sees what you select, and shows edits as a diff in the editor.
+
+## Predict
+
+<Ask
+  ask="In VS Code you select lines 5 to 10 of app.ts and ask a question in the chat panel. What does Claude see by default?"
+  options={[
+    { text: 'Only the question. You must paste the lines.', why: 'The extension shares context for you. Claude sees the file you have open and the text you select.' },
+    { text: 'The whole project folder, read at once', why: 'Claude does not read the whole folder. It sees the open file and selection, plus what you add and what it reads with tools.' },
+    { text: 'Your open file and the selected text', right: true, why: 'By default Claude sees which file you have open and the text you select. Two settings, Attach Selection and Attach Open File, turn each off.' },
+  ]}
+/>
+
+## Watch it run
+
+This lesson is from the documentation. Editors were not run here.
+
+The flag is real. In Claude Code 2.1.349, `claude --help` lists:
+
+```text
+  --ide                                 Automatically connect to IDE on startup
+                                        if exactly one valid IDE is available
+```
+
+**VS Code.** Install the extension, sign in, and open the chat panel (the Claude icon, or **Claude Code: Open in New Tab** in the Command Palette). In the prompt box:
+
+* `@auth` matches `auth.js` and `AuthService.ts`.
+* `Option+K` (Mac) or `Alt+K` (Windows or Linux) inserts a reference such as `@app.ts#5-10`.
+* `@terminal:` and a terminal's title add terminal output.
+
+**JetBrains** (IntelliJ IDEA, PyCharm, WebStorm, GoLand, PhpStorm, Android Studio). Install the CLI first, then the plugin from the JetBrains Marketplace. The plugin runs `claude` in the IDE's terminal. From an outside terminal, run `/ide`. On success Claude Code prints a message like `Connected to IntelliJ IDEA.`
+
+## The rule
+
+<Rule>
+An IDE extension shares your open file and selection with Claude, and shows its edits in the editor. Keep the project root the same, so Claude and the IDE see the same files.
+</Rule>
+
+In JetBrains, the **Diff tool** setting in `/config` is `auto` for IDE diffs and `terminal` to keep them in the terminal. It appears only when Claude Code is connected to the IDE. Selection sharing respects `Read` deny rules: files that match are not shared.
+
+## Break it
+
+The JetBrains plugin does not bundle the CLI. If `claude` is not on the PATH of your IDE, the plugin shows a "Cannot launch Claude Code" notification. Set the full path in the plugin's **Claude command** setting, or install the CLI as in the quickstart. Not run here.
+
+## Change it
+
+In VS Code, turn off the **Attach Selection** setting, select two lines and ask again. Expect the question to arrive without them: the documentation says the selection is no longer sent automatically, and you can still add it with `Option+K`. Not run here.
+
+## Check
+
+<Ask
+  final
+  ask="You work in an outside terminal, but you want Claude to use your JetBrains IDE for diffs. What do you do?"
+  options={[
+    { text: 'Run /ide in that session, then keep Diff tool on auto', right: true, why: '/ide connects Claude Code to the IDE from an outside terminal. The Diff tool entry appears only after the connection.' },
+    { text: 'Reinstall the plugin', why: 'The plugin is not the problem. The terminal is not connected yet.' },
+    { text: 'Set Diff tool to terminal in /config', why: 'That does the opposite: it keeps diffs in the terminal.' },
+  ]}
+/>

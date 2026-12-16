@@ -1,0 +1,81 @@
+---
+title: Artifacts
+question: Claude's result is a chart and a diff. Why paste it as text when it can be a page you can share?
+description: Publish Claude Code output as a live page on claude.ai, update it, share it, and know what a page cannot do.
+map:
+  - idea: Artifact
+    points: ["A live page published from your session", "Private to you until you share it", "Updates in place at the same URL"]
+  - idea: Create and reopen
+    points: ["Ask for one in plain words", "`Ctrl+]` reopens the latest", "`/artifacts` lists this session's"]
+  - idea: Share
+    points: ["Share control in the page header", "Within your organization, or a public link", "Team and Enterprise: an Owner enables public links"]
+  - idea: Limits
+    points: ["Static page: no backend", "Strict content security policy", "Needs a `/login` session on Anthropic's API"]
+sources:
+  - { title: "Share session output as artifacts", url: "https://code.claude.com/docs/en/artifacts" }
+---
+
+## Problem
+
+Claude finished an investigation of last week's deploy failures. The answer is a table of numbers, a chart by service and a list of causes. In the terminal it is paragraphs. A teammate who was not there cannot read it. An **artifact** is the same work as a page.
+
+## Predict
+
+<Ask
+  ask="Claude publishes an artifact from your session. Who can open it?"
+  options={[
+    { text: 'Anyone with the link, at once', why: 'A new artifact is private. Public links need you to share it, and on Team and Enterprise an Owner must allow public sharing.' },
+    { text: 'Only you, until you share it', right: true, why: 'The documentation says an artifact stays private to you until you share it from the page header.' },
+    { text: 'Everyone in your organization', why: 'Sharing within an organization is a choice you make in the share dialog. It is not the default.' },
+  ]}
+/>
+
+## Watch it run
+
+This lesson is from the documentation. Publishing needs a claude.ai session and was not run here.
+
+Ask in plain words:
+
+```text
+Make an artifact that walks through this PR with the diff annotated inline.
+```
+
+Claude prints the URL and your browser opens it. Then:
+
+```text
+Add a per-region breakdown below the summary chart and republish.
+```
+
+The same URL updates in place. To update from another session, give Claude the URL or attach it with `/artifacts`.
+
+## The rule
+
+<Rule>
+An artifact is a captured page, not an app. It is one static page, private until you share it, and it updates at one URL.
+</Rule>
+
+From the documentation:
+
+* **Requirements**: a Pro, Max, Ultra, Team or Enterprise plan; a session signed in with `/login`; the Anthropic API (not Bedrock, Google Cloud's Agent Platform or Foundry); no CMEK, HIPAA or Zero Data Retention on the organization. When a condition fails, Claude writes a local HTML file or says it cannot publish.
+* **Page constraints**: a strict content security policy. Scripts load only from allowed CDN hosts, and a `fetch` to your own API fails. Rendered size is at most 23 MiB. Source files are `.html`, `.htm` or `.md`.
+* **Turn off**: `"enableArtifact": false` in settings, `CLAUDE_CODE_DISABLE_ARTIFACT=1`, or `Artifact` in `permissions.deny`.
+
+## Break it
+
+An artifact that calls your own API breaks. The page is served under a strict policy, so a `fetch`, XHR or WebSocket request to a server that is not allowed fails. The documentation says Claude therefore inlines other CSS and JavaScript, embeds images as data, and loads libraries only from allowed CDNs. For live data, a page can use MCP connectors, which asks you before publishing. A page cannot be a hosted tool with a backend: deploy that yourself. Not run here.
+
+## Change it
+
+Ask for a specific title and tab icon, and ask for a link to each tab of a dashboard. The documentation says the links use an anchor such as `#overview`. Not run here.
+
+## Check
+
+<Ask
+  final
+  ask="You want a teammate in your company to see the artifact, but not the whole internet. What do you do?"
+  options={[
+    { text: 'Copy the URL: the link is open to the organization already', why: 'A new artifact is visible only to you. Copying the link gives a teammate nothing until you share it.' },
+    { text: 'Publish it publicly and ask them not to pass it on', why: 'A public link can be opened by anyone with the URL. It is the wider option, and an Owner must enable it on Team and Enterprise.' },
+    { text: 'Share it within your organization from the page header', right: true, why: 'On Team and Enterprise plans you can grant access to specific people or everyone in the organization. They sign in to claude.ai to see it.' },
+  ]}
+/>

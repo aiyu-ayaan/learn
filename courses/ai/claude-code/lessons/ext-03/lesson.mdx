@@ -1,0 +1,85 @@
+---
+title: The desktop app
+question: You want many sessions side by side, a remote machine and a daily task. Is there a window for that?
+description: Use the Code tab of the Claude desktop app for parallel sessions, worktrees, SSH sessions and scheduled tasks.
+map:
+  - idea: The Code tab
+    points: ["Claude Code inside the Claude desktop app", "Each conversation is a session in the sidebar", "Diff review, app preview, terminal and editor panes"]
+  - idea: Sessions
+    points: ["`Cmd+N` or `Ctrl+N` starts another", "Split view or a window of its own", "**Worktree** gives a session its own copy"]
+  - idea: SSH
+    points: ["Claude Code runs on a remote machine", "Desktop is the interface", "Connect only to machines you trust"]
+  - idea: Scheduled tasks
+    points: ["Local: needs the app open and the computer awake", "Cloud: runs with your computer off"]
+sources:
+  - { title: "Claude Code Desktop", url: "https://code.claude.com/docs/en/desktop" }
+  - { title: "SSH sessions in Claude Desktop", url: "https://code.claude.com/docs/en/desktop-ssh" }
+  - { title: "Scheduled tasks in Desktop", url: "https://code.claude.com/docs/en/desktop-scheduled-tasks" }
+---
+
+## Problem
+
+In a terminal, three tasks mean three terminals, three `claude` commands and a lot of `cd`. The desktop app puts the same agent in a window with a sidebar, a diff view and a preview.
+
+## Predict
+
+<Ask
+  ask="You schedule a local task in the desktop app to run every morning at 8:00. Your laptop is shut at 8:00. What happens?"
+  options={[
+    { text: 'It runs anyway, because the schedule lives on Anthropic servers', why: 'That describes a cloud task. A local task runs on your machine.' },
+    { text: 'It is deleted, because the time passed', why: 'A scheduled task persists across restarts. It does not delete itself.' },
+    { text: 'It does not run: a local task fires only while the app is open and the computer is awake', right: true, why: 'The documentation says exactly this. For work that must run with your machine off, use a cloud task.' },
+  ]}
+/>
+
+## Watch it run
+
+This lesson is from the documentation. The desktop app is a graphical program and was not run here.
+
+In the **Code** tab, the sidebar lists sessions. The row under the prompt box holds the environment, the project folder, the permission mode and the model. Press `Cmd+N` (macOS) or `Ctrl+N` (Windows) for a new session, and `Ctrl+Tab` to switch.
+
+Three places a session can run, chosen in the environment selector: your machine, the cloud, or a remote machine over SSH.
+
+How the three scheduling options differ, from the documentation:
+
+| | Cloud | Desktop | `/loop` |
+| --- | --- | --- | --- |
+| Runs on | Cloud | Your machine | Your machine |
+| Needs machine on | No | Yes | Yes |
+| Needs open session | No | No | Yes |
+| Local files | No (fresh clone) | Yes | Yes |
+| Minimum interval | 1 hour | 1 minute when Claude sets it, 1 hour in the forms | 1 minute |
+
+## The rule
+
+<Rule>
+The Code tab is Claude Code with a window. Pick where it runs: local for your files, SSH for another machine, cloud for work that must not depend on your computer.
+</Rule>
+
+Notes from the documentation:
+
+* **Worktree**: turn it on before you start a session in a Git repository to give it an isolated copy, stored in `<project-root>/.claude/worktrees/` by default. Git is required.
+* **SSH**: the remote machine needs a login you can use with `ssh`, SFTP, about 1 GB free in the home directory, and a shell that runs commands sent over SSH. The first connection installs Claude Code under `~/.claude/remote/`.
+* **Scheduled tasks**: local tasks use whatever state the folder is in, including uncommitted changes, unless you select **Worktree** in the task's edit form.
+
+## Break it
+
+Do not run an SSH session against a machine you do not trust. The documentation warns that someone who has taken over the remote machine can act as you in Claude through the open connection. In Auto or Bypass permissions mode, they can also use some of Claude's tools on your own computer.
+
+Some CLI features do not exist in the Code tab: scripting with `--print` and the Agent SDK, agent teams, and Code Mode. A command with no argument form, such as `/permissions`, replies with `isn't available in this environment`. Edit the settings files instead.
+
+## Change it
+
+Compare two plans for a daily dependency check. A local task keeps access to your files but stops on a closed laptop. A cloud task runs on a fresh clone, so it sees no uncommitted work. Pick by the question: does the task need your local files? Not run here.
+
+## Check
+
+<Ask
+  final
+  ask="A nightly task must run even when your laptop is off, and it only needs the pushed code. Which fits?"
+  options={[
+    { text: 'A local task in the Code tab', why: 'It fires only while the app is open and the computer is awake.' },
+    { text: 'A cloud scheduled task', right: true, why: 'It runs when your machine is off, on a fresh clone of the repository, with a minimum interval of one hour.' },
+    { text: '/loop in an open session', why: '/loop needs an open session on your machine.' },
+  ]}
+/>

@@ -1,0 +1,82 @@
+---
+title: Chrome
+question: Claude changed your login form. How does it check the result in a real browser?
+description: Connect Claude Code to your Chrome with --chrome, test local pages, read console errors, set site permissions.
+map:
+  - idea: What it is
+    points: ["The Claude in Chrome extension plus Claude Code", "Claude opens new tabs in a visible window", "It shares your browser's login state"]
+  - idea: Turn it on
+    points: ["`claude --chrome` for one session", "`/chrome` to check, reconnect or set the default", "`claude --no-chrome` for one session without it"]
+  - idea: Needs
+    points: ["Chrome or Edge, extension 1.0.36 or later", "A `/login` session, not an API key", "Not in WSL, not on third-party providers"]
+  - idea: Cost
+    points: ["On by default keeps browser tools in context"]
+sources:
+  - { title: "Use Claude Code with Chrome", url: "https://code.claude.com/docs/en/chrome" }
+  - { title: "CLI reference", url: "https://code.claude.com/docs/en/cli-reference" }
+---
+
+## Problem
+
+You asked Claude to change the validation of a login form on `localhost:3000`. The tests pass. You still do not know whether the error messages appear on the page. Without a browser tool, Claude can read the code but cannot see the page.
+
+## Predict
+
+<Ask
+  ask="Claude uses Chrome to open your internal dashboard, where you are already signed in. What happens at the sign-in step?"
+  options={[
+    { text: 'Claude asks for your password in the terminal and types it in', why: 'Claude does not need your password. The browser already holds your session, and a fresh login or CAPTCHA is left for you.' },
+    { text: 'Claude is already signed in, because it shares your login state', right: true, why: 'The documentation says Claude opens new tabs and shares your login state. If it meets a login page or CAPTCHA it pauses and asks you to handle it.' },
+    { text: 'Claude opens a private browser with no sign-ins', why: 'The point of the integration is your own Chrome, with its sign-ins. It runs in a visible window.' },
+  ]}
+/>
+
+## Watch it run
+
+This lesson is from the documentation, apart from the flags below. The Chrome extension and a browser session cannot be run from the terminal this course was written in.
+
+The flags are real. In Claude Code 2.1.349, `claude --help` lists:
+
+```text
+  --chrome                              Turn on Claude in Chrome
+  --no-chrome                           Turn off Claude in Chrome
+```
+
+The steps from the documentation:
+
+1. Install the Claude in Chrome extension (version 1.0.36 or later) and sign in to Claude Code with `/login`.
+2. Start with `claude --chrome`. A one-time dialog explains site permissions.
+3. Ask: `Go to code.claude.com/docs, click on the search box, type "hooks", and tell me what results appear`.
+4. Approve the prompt that starts with `Claude in Chrome wants to`. You can allow all actions on that site for the session.
+
+Run `/chrome` at any time to check the connection, manage permissions, reconnect the extension or choose a browser.
+
+## The rule
+
+<Rule>
+With Chrome connected, Claude drives your own browser in new tabs, with your sign-ins, and asks you before it acts on a site.
+</Rule>
+
+What it gives you: reading console errors and the DOM, testing forms and flows, pulling data from pages, uploading files (up to 10 MB in total per upload, and only files the session may read), and recording GIFs.
+
+Limits from the documentation: Chrome and Edge work, and other Chromium browsers are detected. WSL is not supported. An API key or a `claude setup-token` token keeps Chrome off, even with `--chrome`. Amazon Bedrock, Google Cloud's Agent Platform and Microsoft Foundry are not supported. With Zero Data Retention, `/chrome` reports `Claude in Chrome is disabled by your organization's policy`.
+
+## Break it
+
+Turn Chrome on by default, then watch your context. The documentation warns that the browser tools and their instructions stay loaded, so context use grows. The fix is to turn the default off and connect only when needed, with `--chrome`. To skip it for one session while the default stays on, start with `claude --no-chrome`. Not run here.
+
+## Change it
+
+Ask for a narrower task: `Open the dashboard page and check the console for any errors when the page loads.` The documentation says to name the patterns to look for, because console logs can be verbose. Expect Claude to report only matching messages. Not run here.
+
+## Check
+
+<Ask
+  final
+  ask="You launch with `claude --chrome`, but you signed in with an API key from your environment. What do you get?"
+  options={[
+    { text: 'Chrome works, because the flag overrides the key', why: 'The flag does not override it. The extension cannot authenticate with an API key.' },
+    { text: 'Claude asks you to install Chrome', why: 'The problem is the credential, not a missing browser.' },
+    { text: 'Chrome integration stays off. Sign in with /login instead.', right: true, why: 'The documentation says API-key and long-lived-token sessions keep Chrome integration off, even with --chrome.' },
+  ]}
+/>
