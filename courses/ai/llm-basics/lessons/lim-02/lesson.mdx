@@ -1,0 +1,116 @@
+---
+title: The knowledge cutoff
+question: Why does a model not know what happened yesterday, even if it can answer almost anything else?
+description: A model's weights freeze after training, so it has no knowledge of events or facts after its cutoff.
+map:
+  - idea: Frozen weights
+    points: ["Training stops at a set date", "The model's numbers do not update on their own"]
+  - idea: Knowledge cutoff
+    points: ["The latest date covered by training data", "Events after it were never seen"]
+  - idea: Bridging the gap
+    points: ["Put new facts in the context window", "Or connect tools such as web search"]
+sources:
+  - { title: "Models overview (Claude Platform)", url: "https://platform.claude.com/docs/en/models/overview" }
+  - { title: "Glossary (Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+---
+
+## Problem
+
+A pretrained model stores what it learned in its weights, and those weights are frozen once training finishes. The latest date covered by its training data is its **knowledge cutoff**. Anything that happens after that date was never in the training corpus. Here is a tiny model trained on version numbers from 2022 to 2024:
+
+```python
+from collections import Counter, defaultdict
+
+corpus = (
+    'in 2022 came 3.11 . '
+    'in 2023 came 3.12 . '
+    'in 2024 came 3.13 .'
+)
+words = corpus.split()
+counts = defaultdict(Counter)
+for a, b, c in zip(words, words[1:], words[2:]):
+    counts[(a, b)][c] += 1
+
+def predict(w1, w2):
+    options = counts[(w1, w2)]
+    return max(options, key=options.get)
+
+print('2023 ->', predict('2023', 'came'))
+print('2024 ->', predict('2024', 'came'))
+```
+
+The model records every three-word pattern `(w1, w2) -> w3` from `corpus` and stops. Its cutoff is 2024.
+
+## Predict
+
+<Ask
+  ask="If you freeze counts after training on corpus, what does predict('2024', 'came') return, and why?"
+  options={[
+    { text: "'3.11', because the model always picks the first version it saw", why: 'The key is the pair (2024, came), which only ever preceded 3.13 in the corpus.' },
+    { text: "'3.14', because the model counts up by 0.01 each year", why: 'The model only counts tokens that appeared in corpus; it does not extrapolate a formula.' },
+    { text: "'3.13', because that pair appeared in the training corpus before the cutoff", right: true, why: 'The pair (2024, came) is in counts with 3.13, so the frozen table returns it.' },
+  ]}
+/>
+
+## The result
+
+```text
+2023 -> 3.12
+2024 -> 3.13
+```
+
+The model answers accurately for 2023 and 2024 because both years were in `corpus` when `counts` was built.
+
+## The rule
+
+<Rule>
+A model's weights are frozen when training ends, at its **knowledge cutoff**. It cannot know events or facts after that date unless you supply them in the prompt or through a tool.
+</Rule>
+
+On the Claude Platform models overview, every model lists its own training data cutoff. To answer questions about newer events, an application must pass recent text into the context window or give the model a tool such as search.
+
+## Break it
+
+Ask the frozen model about a year after its cutoff, `print('2026 ->', predict('2026', 'came'))`:
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 17, in <module>
+    print('2026 ->', predict('2026', 'came'))
+                     ~~~~~~~^^^^^^^^^^^^^^^^
+  File "main.py", line 15, in predict
+    return max(options, key=options.get)
+ValueError: max() iterable argument is empty
+```
+
+Read the last line: `counts[('2026', 'came')]` has no entries, because `'2026'` was never in `corpus`. In a real LLM, the prompt is still split into known tokens, so instead of raising an error the model either states that it cannot verify recent events or guesses from older patterns (a hallucination).
+
+## Change it
+
+Supply the post-cutoff fact as extra context at query time, without changing the original `corpus`:
+
+```python
+context = 'in 2026 came 3.15 .'
+words = (corpus + ' ' + context).split()
+```
+
+Run it again:
+
+```text
+2024 -> 3.13
+2026 -> 3.15
+```
+
+Adding the new text to the context gives the model the missing fact right away. In real applications, this is how retrieval and search tools keep a frozen model up to date.
+
+## Check
+
+<Ask
+  final
+  ask="A model with a 2024 knowledge cutoff is asked for the winner of a 2026 race, with no search tools or pasted articles. What can it rely on?"
+  options={[
+    { text: 'Its weights, which update automatically from the internet', why: 'Model weights are frozen after training and do not update from the internet on their own.' },
+    { text: 'Only the patterns in its frozen weights and whatever is in your prompt', right: true, why: 'Without tools or pasted context, the model only has its pre-cutoff weights and the prompt text.' },
+    { text: 'It will always raise a ValueError when asked about 2026', why: 'A real LLM tokenizes 2026 as ordinary tokens and continues predicting, so it can either decline or hallucinate.' },
+  ]}
+/>

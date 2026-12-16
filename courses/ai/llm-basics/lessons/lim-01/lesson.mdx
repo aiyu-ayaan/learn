@@ -1,0 +1,126 @@
+---
+title: Made-up answers
+question: A model answers in clear, confident sentences. Why can the facts still be wrong?
+description: Next-token prediction picks likely words, not true facts, so fluent answers can still be false.
+map:
+  - idea: Pattern over truth
+    points: ["Next-token prediction picks likely words", "It has no built-in fact check"]
+  - idea: Hallucinations
+    points: ["Fluent, confident text that is false", "Built from real patterns in the training text"]
+  - idea: Why it happens
+    points: ["Local patterns overlap across sentences", "Changing one count can break another fact"]
+  - idea: What helps
+    points: ["Allow the model to say it does not know", "Ground answers in provided quotes"]
+sources:
+  - { title: "Glossary (Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+  - { title: "Reduce hallucinations (Claude Platform)", url: "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations" }
+---
+
+## Problem
+
+A language model writes smooth, grammatical sentences even when it states something false. In the Claude documentation, a **hallucination** is text that is factually wrong, invented, or inconsistent with the given context, presented in the same confident tone as verified facts. This happens because the model only predicts the next token from patterns in its training text. Here is a tiny next-word model trained on three true sentences:
+
+```python
+from collections import Counter, defaultdict
+
+text = (
+    'ada lovelace wrote the first program . '
+    'alan turing built the bombe . '
+    'grace hopper wrote the first compiler .'
+)
+words = text.split()
+counts = defaultdict(Counter)
+for a, b in zip(words, words[1:]):
+    counts[a][b] += 1
+
+def generate(start, steps):
+    out = [start]
+    for _ in range(steps):
+        nxt = max(counts[out[-1]], key=counts[out[-1]].get)
+        if nxt == '.':
+            break
+        out.append(nxt)
+    return ' '.join(out)
+
+print(generate('alan', 8))
+print(generate('grace', 8))
+```
+
+Every word pair in `text` is true. `generate` always picks the most common next word after the last word it wrote.
+
+## Predict
+
+<Ask
+  ask="Starting from 'alan', what does generate('alan', 8) print?"
+  options={[
+    { text: "'alan turing built the bombe', because that sentence is in the text", why: "The model does not store whole sentences. After 'the', it sees 'first' twice and 'bombe' once." },
+    { text: "'alan turing built the first program', a fluent sentence that is false", right: true, why: "After 'the', 'first' appears twice while 'bombe' appears once. After 'first', 'program' comes before 'compiler', so max picks 'program'." },
+    { text: "It stops after 'alan turing built the' because it has no fact for what comes next", why: 'The model has a table of next-word counts, not a fact check. It always picks the highest-count next word.' },
+  ]}
+/>
+
+## The result
+
+```text
+alan turing built the first program
+grace hopper wrote the first program
+```
+
+Both outputs are grammatical, and both are false. Every single transition (`alan` to `turing`, `turing` to `built`, `built` to `the`, `the` to `first`, `first` to `program`) came from true sentences in the training text. Because the model only looks at likely continuations, it blends two true facts into a false claim.
+
+## The rule
+
+<Rule>
+A model predicts likely next tokens from patterns in its training text, not from a table of verified facts. When patterns overlap, it can write a **hallucination**: fluent, confident text that is false.
+</Rule>
+
+The Claude Platform guide on reducing hallucinations lists three practical defences: give the model permission to say "I don't know" when information is missing, ask it to extract direct quotes from provided text before answering, and verify claims against those quotes.
+
+## Break it
+
+Ask the model about a name that was never in its training text, such as `print(generate('marie', 8))`:
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 23, in <module>
+    print(generate('marie', 8))
+          ~~~~~~~~^^^^^^^^^^^^
+  File "main.py", line 16, in generate
+    nxt = max(counts[out[-1]], key=counts[out[-1]].get)
+ValueError: max() iterable argument is empty
+```
+
+Read the last line: `counts['marie']` is empty, so `max` has no candidates. A real LLM has a subword vocabulary so it does not crash on an unknown name; instead, it falls back to general patterns and guesses a plausible-sounding continuation anyway.
+
+## Change it
+
+Try repeating `'alan turing built the bombe . '` three times in `text` so `'bombe'` outnumbers `'first'` after `'the'`:
+
+```python
+text = (
+    'ada lovelace wrote the first program . '
+    + 'alan turing built the bombe . ' * 3
+    + 'grace hopper wrote the first compiler .'
+)
+```
+
+Now run `print(generate('alan', 8))` and `print(generate('ada', 8))`:
+
+```text
+alan turing built the bombe
+ada lovelace wrote the bombe
+```
+
+Fixing `alan` broke `ada`. Because `'the'` shares one row of counts, raising `'bombe'` after `'the'` pulls every sentence that uses `'the'` toward `'bombe'`.
+
+## Check
+
+<Ask
+  final
+  ask="Why can a language model state a false fact in a confident, grammatical sentence?"
+  options={[
+    { text: 'It picks tokens that fit the local pattern of its training text, without checking whether the combined claim is true', right: true, why: 'Next-token prediction scores how likely each token is to follow the context, not whether the resulting statement matches reality.' },
+    { text: 'Its training data contained only false sentences', why: 'In the program above, every training sentence was true, yet the model still combined them into a false claim.' },
+    { text: 'The temperature was set to zero, which forces the model to invent facts', why: 'Greedy selection (temperature 0) picks the single most likely continuation, and that continuation can still be false.' },
+  ]}
+/>

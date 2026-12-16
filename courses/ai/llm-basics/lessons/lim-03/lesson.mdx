@@ -1,0 +1,149 @@
+---
+title: "Project: a tiny language model"
+question: How do tokens, training, sampling, stopping and limits fit together in one small program?
+description: Build and run a complete bigram language model in Python, from training loop to sampling and limits.
+map:
+  - idea: The pipeline
+    points: ["Tokenize into a vocabulary and pairs", "Train scores with softmax and loss"]
+  - idea: Generation
+    points: ["Scale scores by temperature", "Keep top-k and stop at <end> or max_new"]
+  - idea: The limits
+    points: ["Overlapping pairs create false claims", "Unknown words are outside the vocabulary"]
+sources:
+  - { title: "Glossary (Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+  - { title: "Handling stop reasons (Claude Platform)", url: "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons" }
+---
+
+## Problem
+
+Across this course you saw each part of a language model on its own: tokens, score tables, softmax, temperature, top-k, stop tokens and limits. In this project you put all of them into one 45-line Python program: a **bigram** model that predicts each word from the one word before it, trains its own score table, generates new text, and shows the same limits you saw in the last two lessons.
+
+## 1. Tokenize and pair
+
+Start with a training text where each sentence ends with `<end>`. Split it into words, build the sorted vocabulary `vocab`, map each word to an integer id in `ix`, and collect every adjacent pair `(a, b)`:
+
+```python
+import math
+import random
+
+text = (
+    'ada lovelace wrote the first program <end> '
+    'alan turing built the bombe <end> '
+    'grace hopper wrote the first compiler <end>'
+)
+words = text.split()
+vocab = sorted(set(words))
+ix = {w: i for i, w in enumerate(vocab)}
+V = len(vocab)
+W = [[0.0] * V for _ in range(V)]
+pairs = [(ix[a], ix[b]) for a, b in zip(words, words[1:])]
+
+print('vocab:', V, 'pairs:', len(pairs))
+```
+
+Run this first part. It prints:
+
+```text
+vocab: 14 pairs: 19
+```
+
+`W` is a `14 x 14` table of scores, all `0.0` at the start.
+
+## 2. Train the score table
+
+Add `probs` (softmax with a `temp` parameter) and `loss`, then run 200 steps of training with learning rate `0.1`:
+
+```python
+def probs(row, temp=1.0):
+    scaled = [x / temp for x in row]
+    m = max(scaled)
+    e = [math.exp(x - m) for x in scaled]
+    return [x / sum(e) for x in e]
+
+def loss():
+    return sum(-math.log(probs(W[a])[b]) for a, b in pairs) / len(pairs)
+
+for step in range(201):
+    if step in (0, 50, 200):
+        print(f'step {step:3}  loss {loss():.3f}')
+    for a, b in pairs:
+        p = probs(W[a])
+        for j in range(V):
+            W[a][j] -= 0.1 * (p[j] - (1 if j == b else 0))
+```
+
+The loss drops as the table learns which words follow which:
+
+```text
+step   0  loss 2.639
+step  50  loss 0.546
+step 200  loss 0.297
+```
+
+## 3. Sample with temperature and stop
+
+Now add `generate`: at each step it computes probabilities with `temp`, keeps the `top_k` highest-scoring tokens, samples one, and stops when it draws `<end>` or reaches `max_new`:
+
+```python
+def generate(start, temp=1.0, top_k=3, max_new=8):
+    out = [start]
+    for _ in range(max_new):
+        p = probs(W[ix[out[-1]]], temp=temp)
+        top = sorted(range(V), key=lambda i: p[i], reverse=True)[:top_k]
+        choice = random.choices(top, [p[i] for i in top])[0]
+        word = vocab[choice]
+        if word == '<end>':
+            return ' '.join(out), 'end token'
+        out.append(word)
+    return ' '.join(out), 'length limit'
+
+random.seed(0)
+print('temp 0.5:', generate('alan', temp=0.5))
+random.seed(0)
+print('temp 1.5:', generate('alan', temp=1.5))
+random.seed(5)
+print('short   :', generate('alan', temp=0.5, max_new=3))
+```
+
+Running it with fixed seeds prints:
+
+```text
+temp 0.5: ('alan turing built the first compiler', 'end token')
+temp 1.5: ('alan turing built the first program', 'end token')
+short   : ('alan turing built the', 'length limit')
+```
+
+Both `temp 0.5` and `temp 1.5` produced fluent, false sentences (`alan turing built the first compiler` and `alan turing built the first program`), because `the` is followed by `first` twice in the training text. With `max_new=3`, generation stopped mid-sentence with `'length limit'`.
+
+## 4. Test its limits
+
+Finally, call `generate('marie')` with a name that was never in `text`:
+
+```python
+print('unknown :', generate('marie'))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 53, in <module>
+    print('unknown :', generate('marie'))
+                       ~~~~~~~~^^^^^^^^^
+  File "main.py", line 38, in generate
+    p = probs(W[ix[out[-1]]], temp=temp)
+                ~~^^^^^^^^^
+KeyError: 'marie'
+```
+
+The model only knows the 14 words in `vocab` from its training run. Everything else is outside what it has seen.
+
+## Check
+
+<Ask
+  final
+  ask="In this project, why did generate('alan', temp=0.5) output 'alan turing built the first compiler' instead of 'alan turing built the bombe'?"
+  options={[
+    { text: 'Training failed because the loss stopped at 0.297 instead of 0.0', why: 'The loss cannot reach 0.0 because some words, like the and first, have multiple valid next words in the training text.' },
+    { text: 'temp=0.5 forced the model to pick the rarest word at each step', why: 'Lower temperature sharpens the distribution toward higher-probability tokens, not rarer ones.' },
+    { text: 'In the training text, the is followed by first twice and bombe once, so first has higher probability after the', right: true, why: 'The bigram model only looks at the previous word. Because first follows the twice in the training text, the model favours first over bombe and blends the sentences.' },
+  ]}
+/>
