@@ -1,0 +1,75 @@
+---
+title: "Project: pick a pattern for three tasks"
+question: Can you match three real engineering tasks to the simplest pattern that fits, and run one?
+description: "Choose and justify patterns for three tasks, then run a gated prompt chain in Python."
+map:
+  - idea: Pick by structure
+    points: ["Fixed steps -> prompt chaining", "Distinct categories -> routing", "Unknown file list -> orchestrator or agent"]
+  - idea: Verify with a run
+    points: ["Run the chain and check the gate output"]
+sources:
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+  - { title: "Choosing an agent pattern (Antigravity)", url: "https://antigravity.google/docs/learn/choosing-an-agent-pattern/" }
+---
+
+## Problem
+
+Three requests land on your desk:
+
+1. Turn a list of git commits into release notes, verify a version prefix is present, and format bullet points.
+2. Sort incoming user tickets into billing, bug report, or general feedback so each gets the right prompt.
+3. Refactor a helper function across whichever files in a repo call it, then make all tests pass.
+
+Picking an autonomous multi-agent loop for all three wastes quota and adds failure modes. Pick the simplest pattern for each task, justify why, and run the first one.
+
+## Task 1: release notes from commits
+
+The steps are known in advance: draft the notes, check the version prefix in code, and format bullets. **Prompt chaining** with a programmatic **gate** fits best because each step is focused and the gate catches a missing version before formatting.
+
+Run this chain in Python to see the gate and final output:
+
+```python
+def draft_notes(commits):
+    return "v1.4.0: " + "; ".join(commits)
+
+def gate_has_version(text):
+    if not text.startswith("v"):
+        raise ValueError("Gate failed: missing version prefix")
+    return text
+
+def format_bullets(text):
+    version, rest = text.split(": ", 1)
+    items = [f"- {item}" for item in rest.split("; ")]
+    return f"{version}\n" + "\n".join(items)
+
+commits = ["fix timeout in client", "add --json flag"]
+draft = draft_notes(commits)
+checked = gate_has_version(draft)
+print(format_bullets(checked))
+```
+
+```text
+v1.4.0
+- fix timeout in client
+- add --json flag
+```
+
+## Task 2: sort incoming support tickets
+
+Each ticket belongs to a distinct category that needs different instructions and a different model size. **Routing** fits best: classify the ticket once, send billing tickets to a fast model with refund rules, send bug reports to a stronger model, and keep a fallback handler for unknown labels.
+
+## Task 3: refactor a helper across unknown files
+
+You do not know which files call the helper or what tests will fail after the signature changes. An **orchestrator-workers** setup or an **agent** loop fits best: inspect the repo first, split disjoint file edits, and run the test suite for ground truth until every test passes.
+
+## Check
+
+<Ask
+  final
+  ask="You need to run the same 4-point compliance checklist on 50 independent Markdown files and collect one structured JSON line per file. Which pattern is the simplest fit?"
+  options={[
+    { text: 'Evaluator and optimizer, looping 5 times per file', why: 'A fixed checklist across independent files does not need iterative critique loops.' },
+    { text: 'Parallel sectioning (or a scripted workflow), running the checklist independently on each file', right: true, why: 'Because the 50 files do not depend on each other and follow a fixed checklist, parallel sectioning handles them concurrently and collects structured results.' },
+    { text: 'Routing, sending all 50 files to one chat', why: 'Routing chooses one handler per input; it does not fan out a fixed checklist across 50 independent files.' },
+  ]}
+/>

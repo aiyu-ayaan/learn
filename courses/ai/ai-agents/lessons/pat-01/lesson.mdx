@@ -1,0 +1,83 @@
+---
+title: The augmented model
+question: What turns a plain language model into the building block of an agent?
+description: "See how retrieval, tools, and memory turn a plain model into an augmented model."
+map:
+  - idea: Plain model limits
+    points: ["Knows only its training weights and prompt", "Guesses when live data is missing"]
+  - idea: Three augmentations
+    points: ["Retrieval pulls relevant docs into context", "Tools call functions and read real results", "Memory saves and loads facts across turns"]
+sources:
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+---
+import AugmentedModel from './AugmentedModel.svelte';
+
+## Problem
+
+You ask a language model to list the open bugs in your repository's `issues.json` file. A plain model call sees only your prompt and its training weights, so it cannot read the file or check what you decided yesterday.
+
+```python
+tools = {"read_issues": lambda: ["bug-12", "bug-19"]}
+
+def run_augmented(tool_name):
+    return tools[tool_name]()
+
+print("pat-01 ok:", run_augmented("read_issues"))
+```
+
+```text
+pat-01 ok: ['bug-12', 'bug-19']
+```
+
+## Predict
+
+<Ask
+  ask="You send 'How many open bugs are in issues.json?' to a plain model with no tools, no retrieval, and no memory. What can it rely on?"
+  options={[
+    { text: 'It reads issues.json from disk automatically before replying', why: 'A plain model has no filesystem access unless you give it a tool or retrieve the file contents into its prompt.' },
+    { text: 'Only the words in your prompt and patterns from its training weights', right: true, why: 'Without retrieval, tools, or memory, a model cannot inspect live files or recall past runs.' },
+    { text: 'It remembers the file from your previous chat session', why: 'Each plain call starts fresh unless you attach memory that loads prior notes into context.' },
+  ]}
+/>
+
+## Watch it run
+
+Click each button to see what **retrieval**, **tools**, and **memory** add around the model.
+
+<AugmentedModel client:visible />
+
+## The rule
+
+<Rule>
+The building block of every agentic system is an <strong>augmented model</strong>: a model paired with <strong>retrieval</strong> to search, <strong>tools</strong> to act, and <strong>memory</strong> to keep facts across turns.
+</Rule>
+
+## Break it
+
+When the model tries to call a tool name that is not registered in its tool map, the call fails with a lookup error:
+
+```python
+print(run_augmented("delete_file"))
+```
+
+```text
+KeyError('delete_file')
+```
+
+The error names the missing key (`'delete_file'`). Because only `read_issues` is registered, the model cannot invent new actions outside the tool schema you provide.
+
+## Change it
+
+Give the model a second registered entry in `tools`—for example `"count_issues": lambda: len(tools["read_issues"]())`—and call `run_augmented("count_issues")`. You will see `2` returned directly from the live list instead of a guess.
+
+## Check
+
+<Ask
+  final
+  ask="Which augmentation lets a model run a test command and read the real exit code instead of guessing?"
+  options={[
+    { text: 'Tools', right: true, why: 'Tools let the model invoke external functions or commands and read real outputs back into its context.' },
+    { text: 'Memory', why: 'Memory stores notes across turns, rather than executing live commands.' },
+    { text: 'Training weights', why: 'Training weights are fixed before your session starts and cannot run commands.' },
+  ]}
+/>

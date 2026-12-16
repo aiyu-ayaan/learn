@@ -1,0 +1,85 @@
+---
+title: Prompt chaining
+question: How do you make a multi-step task more reliable without giving up control?
+description: "Break a task into fixed model steps with a programmatic gate check between them."
+map:
+  - idea: Fixed sequence
+    points: ["Each step handles one smaller job", "Output of one call feeds the next"]
+  - idea: Gate check
+    points: ["Code verifies output before the next call", "Stops early when a check fails"]
+  - idea: Trade-off
+    points: ["Trades higher latency for higher accuracy"]
+sources:
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+---
+import PromptChain from './PromptChain.svelte';
+
+## Problem
+
+You want to turn raw commit messages into translated release notes. Asking one model call to summarize commits, verify the version tag, and translate into Japanese at the same time often drops the version tag or mistranslates technical terms.
+
+```python
+def gate_has_version(text):
+    if "v2.4" not in text:
+        raise ValueError("Gate failed: missing version tag")
+    return text
+
+print("pat-02 ok:", gate_has_version("Release v2.4: faster parser"))
+```
+
+```text
+pat-02 ok: Release v2.4: faster parser
+```
+
+## Predict
+
+<Ask
+  ask="Why insert a programmatic gate between Step 1 (draft) and Step 2 (translate) in a prompt chain?"
+  options={[
+    { text: 'To let the model decide on its own which step to run next', why: 'Prompt chaining uses a fixed code path; dynamic step selection belongs to an agent loop or orchestrator.' },
+    { text: 'To run both steps at the same time', why: 'Step 2 depends on Step 1 output, so the calls run in sequence rather than in parallel.' },
+    { text: 'To catch a bad draft in code before paying for the second model call', right: true, why: 'A programmatic gate verifies criteria like required tags or format and stops early if Step 1 failed.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through **prompt chaining** to see how a **gate** sits between two focused model calls.
+
+<PromptChain client:visible />
+
+## The rule
+
+<Rule>
+<strong>Prompt chaining</strong> splits a task into a fixed sequence of model calls, where each call processes the previous output and a programmatic <strong>gate</strong> can check the result before continuing.
+</Rule>
+
+## Break it
+
+If the draft from Step 1 omits `"v2.4"`, the gate stops the chain before Step 2 runs:
+
+```python
+print(gate_has_version("Release: faster parser"))
+```
+
+```text
+Gate failed: missing version tag
+```
+
+Read the message from the inside out: `ValueError` tells you the gate rejected the input, and `missing version tag` tells you which check failed so you can retry Step 1 or fix the prompt.
+
+## Change it
+
+Pass `"Release v2.4: faster parser"` to `gate_has_version`. The gate returns the text unchanged, and Step 2 translates a verified draft.
+
+## Check
+
+<Ask
+  final
+  ask="Which task is the best fit for prompt chaining?"
+  options={[
+    { text: 'Fixing an unknown bug where each test failure decides the next file to inspect', why: 'When the steps are not known in advance, a fixed chain cannot adapt.' },
+    { text: 'Generating an outline, checking it against required sections in code, then writing the full doc', right: true, why: 'The subtasks are fixed and sequential, with a clear programmatic check between them.' },
+    { text: 'Running three independent code reviews at the same time', why: 'Independent tasks that do not depend on each other fit parallel work better than a sequential chain.' },
+  ]}
+/>

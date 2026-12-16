@@ -1,0 +1,86 @@
+---
+title: Evaluator and optimizer
+question: How do you improve an output when quality takes more than one pass?
+description: "Pair a generator model with an evaluator model that critiques and loops until done."
+map:
+  - idea: Two roles in a loop
+    points: ["Optimizer writes and revises drafts", "Evaluator scores and gives feedback"]
+  - idea: Stopping condition
+    points: ["Exit when approved or at max rounds"]
+sources:
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+---
+import EvaluatorLoop from './EvaluatorLoop.svelte';
+
+## Problem
+
+You need to translate a subtle error message or write a concise API summary where the first draft often misses tone or edge cases. A single pass is not enough, and a fixed checklist cannot judge nuance on its own.
+
+```python
+def eval_loop(max_rounds):
+    draft = "v1"
+    for r in range(1, max_rounds + 1):
+        if r == 2:
+            return f"approved on round {r}: {draft}"
+        draft = f"v{r+1}"
+    raise RuntimeError(f"Exceeded max_rounds={max_rounds} without approval")
+
+print("pat-06 ok:", eval_loop(3))
+```
+
+```text
+pat-06 ok: approved on round 2: v2
+```
+
+## Predict
+
+<Ask
+  ask="When does the evaluator-optimizer pattern add real value over a single model call?"
+  options={[
+    { text: 'When there are clear evaluation criteria and iterative feedback improves the draft', right: true, why: 'If a model can give specific critique and the generator can act on it, looping improves quality measurably.' },
+    { text: 'Whenever you want to run three independent tasks faster', why: 'Running independent tasks faster is parallel sectioning, not an iterative critique loop.' },
+    { text: 'When there is no way to tell a good output from a bad one', why: 'If the evaluator has no clear criteria, extra rounds waste tokens without converging.' },
+  ]}
+/>
+
+## Watch it run
+
+Click through the **evaluator and optimizer** loop to see how feedback flows back into the next revision.
+
+<EvaluatorLoop client:visible />
+
+## The rule
+
+<Rule>
+In the <strong>evaluator-optimizer</strong> pattern, one model call generates a draft while another evaluates it and sends feedback in a loop until the output is approved or hits a round limit.
+</Rule>
+
+## Break it
+
+If `max_rounds` is too low—or missing altogether—an evaluator that rejects the first draft triggers an error or an endless loop:
+
+```python
+print(eval_loop(1))
+```
+
+```text
+Exceeded max_rounds=1 without approval
+```
+
+Always cap the loop with `max_rounds` so a strict evaluator cannot burn your quota indefinitely.
+
+## Change it
+
+Increase `max_rounds` to `3` and pass the evaluator's critique into the optimizer's next prompt. The loop converges on round 2 and returns `approved on round 2: v2`.
+
+## Check
+
+<Ask
+  final
+  ask="You are translating a technical blog post where a reviewer model can spot awkward phrasing and suggest fixes, and each revision gets noticeably better. Which pattern fits best?"
+  options={[
+    { text: 'Routing', why: 'Routing sorts inputs once into different handlers rather than refining one draft in a loop.' },
+    { text: 'Sectioning', why: 'Sectioning splits independent parts to run once in parallel, without a critique-and-revise cycle.' },
+    { text: 'Evaluator and optimizer', right: true, why: 'Clear critique from an evaluator model feeds back into the optimizer until the translation meets the bar.' },
+  ]}
+/>

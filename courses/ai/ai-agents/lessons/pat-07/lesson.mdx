@@ -1,0 +1,91 @@
+---
+title: "Workflow or agent?"
+question: When should you write a fixed workflow in code, and when should you let an agent loop decide?
+description: "Choose a deterministic workflow when steps are known, or an autonomous agent when they are not."
+map:
+  - idea: Workflows
+    points: ["Predefined code paths", "Predictable cost and latency", "Best when steps are known"]
+  - idea: Agents
+    points: ["Model directs its own tool loop", "Reads ground truth at each step", "Best for open-ended tasks"]
+sources:
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+  - { title: "Choosing an agent pattern (Antigravity)", url: "https://antigravity.google/docs/learn/choosing-an-agent-pattern/" }
+---
+
+## Problem
+
+You have two tasks today: (1) generate a nightly changelog from git commits in a fixed format, and (2) track down why a test started flaking after a dependency upgrade. One has known steps from start to finish; the other depends on what each command reveals.
+
+```python
+def agent_loop(max_steps=4):
+    failures = ["missing import", "wrong return type", None]
+    for step in range(1, max_steps + 1):
+        err = failures[step - 1]
+        if err is None:
+            return f"passed on step {step}"
+    raise RuntimeError("step limit reached")
+
+print("pat-07 ok:", agent_loop())
+```
+
+```text
+pat-07 ok: passed on step 3
+```
+
+## Predict
+
+<Ask
+  ask="What is the core architectural difference between a workflow and an agent?"
+  options={[
+    { text: 'Workflows use tools; agents never use tools', why: 'Both workflows and agents use augmented models with tools.' },
+    { text: 'Workflows follow predefined code paths; agents dynamically direct their own steps and tool calls', right: true, why: 'In a workflow, your code controls the sequence; in an agent, the model inspects tool results and chooses the next step.' },
+    { text: 'Agents are always faster and cheaper than workflows', why: 'Agents often trade higher latency and token cost for flexibility on open-ended tasks.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Use a <strong>workflow</strong> when the steps are known and can be written as predefined code paths; use an <strong>agent</strong> when the number of steps is unpredictable and the model must steer from real tool feedback.
+</Rule>
+
+## Comparing workflows and agents
+
+- **Start simple:** If a single augmented model call or a short prompt chain solves the task, stop there. Extra layers add latency and cost.
+- **Workflows** (prompt chaining, routing, parallelization) give predictable behavior and consistent structure for well-defined tasks.
+- **Agents** run an open loop—inspecting files, calling tools, reading **ground truth** from test or command output, and adjusting until the task is done or a step limit stops them.
+
+## Break it
+
+Forcing an open-ended bug fix into a rigid 2-step workflow (`edit -> test`) fails when the first edit uncovers a second error:
+
+```python
+def fixed_workflow():
+    tests_pass = False
+    if not tests_pass:
+        raise AssertionError("test still failing after fixed 2-step workflow")
+
+fixed_workflow()
+```
+
+```text
+AssertionError: test still failing after fixed 2-step workflow
+```
+
+Because the fixed workflow has no loop back to inspect the new failure, it stops after one attempt even though the test output tells it what broke next.
+
+## Change it
+
+Replace the fixed 2-step sequence with `agent_loop(max_steps=4)`. On step 1 it sees `"missing import"`, on step 2 it sees `"wrong return type"`, and on step 3 the check passes (`passed on step 3`).
+
+## Check
+
+<Ask
+  final
+  ask="Every morning at 08:00, you want to fetch yesterday's merged PR titles, classify them into Features or Fixes, and format a Markdown list. Should you build a workflow or an open-ended agent?"
+  options={[
+    { text: 'A workflow, because the steps are known and fixed from start to finish', right: true, why: 'Fetching PRs, classifying them, and formatting a list is a known sequence where a workflow is faster, cheaper, and more predictable.' },
+    { text: 'An open-ended agent, because it is a coding repository', why: 'The repository does not make the task unpredictable; the steps are completely fixed.' },
+    { text: 'An evaluator-optimizer loop with 10 rounds', why: 'Formatting a list of PR titles does not need 10 rounds of critique.' },
+  ]}
+/>

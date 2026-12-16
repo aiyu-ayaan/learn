@@ -1,0 +1,92 @@
+---
+title: Routing
+question: How do you handle inputs that need different prompts, tools, or models?
+description: "Classify each input first and send it to a specialized prompt, toolset, or model."
+map:
+  - idea: Classify then dispatch
+    points: ["Router labels the incoming input", "Specialized handler runs for that category"]
+  - idea: Why split handlers
+    points: ["Keeps each prompt focused", "Sends easy cases to faster, cheaper models"]
+  - idea: Safe fallback
+    points: ["Always handle unknown labels"]
+sources:
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+---
+import RouterFlow from './RouterFlow.svelte';
+
+## Problem
+
+Your support inbox receives billing refund requests, code bug reports, and outage alerts. Putting instructions for all three in one giant prompt confuses the model, and running a frontier reasoning model on simple refund questions wastes quota.
+
+```python
+HANDLERS = {
+    "billing": lambda q: f"[billing-model] {q}",
+    "code": lambda q: f"[code-model] {q}",
+}
+print("pat-03 ok:", HANDLERS["billing"]("Refund #402"))
+```
+
+```text
+pat-03 ok: [billing-model] Refund #402
+```
+
+## Predict
+
+<Ask
+  ask="What is the main benefit of routing routine billing questions to a smaller model and complex bugs to a larger model?"
+  options={[
+    { text: 'Every input is answered by both models and merged together', why: 'Routing sends each input to one chosen handler, rather than running all models on every input.' },
+    { text: 'Each category gets a focused prompt and the right cost-capability trade-off', right: true, why: 'Routing separates concerns so simple inputs stay fast and cheap while hard inputs get stronger models and tools.' },
+    { text: 'It removes the need to classify the user input', why: 'Routing relies on classifying the input first so it knows which handler to call.' },
+  ]}
+/>
+
+## Watch it run
+
+Select each incoming input to see how the **router** dispatches it to a specialized handler.
+
+<RouterFlow client:visible />
+
+## The rule
+
+<Rule>
+<strong>Routing</strong> classifies an input and directs it to a specialized prompt, toolset, or model, keeping each handler focused without hurting performance on other categories.
+</Rule>
+
+## Break it
+
+If the classifier returns a category that is not in `HANDLERS`, indexing directly into the map crashes:
+
+```python
+print(HANDLERS["general"]("Hello"))
+```
+
+```text
+KeyError: 'general'
+```
+
+The `KeyError` shows the exact label (`'general'`) that had no matching handler. Model classifiers can emit unexpected labels unless you constrain them or guard the lookup.
+
+## Change it
+
+Use `.get()` with a default fallback handler so unknown categories still receive a safe response:
+
+```python
+print("pat-03 fallback:", HANDLERS.get("general", lambda q: f"[fallback] {q}")("Hello"))
+```
+
+```text
+pat-03 fallback: [fallback] Hello
+```
+
+## Check
+
+<Ask
+  final
+  ask="You have three distinct user request types—SQL queries, chart requests, and general chat—that need different system prompts. Which pattern fits best?"
+  options={[
+    { text: 'Routing', right: true, why: 'Routing classifies the request type once and sends it to the matching specialized prompt.' },
+    { text: 'Evaluator and optimizer', why: 'Evaluator-optimizer refines one output in a loop rather than sorting distinct input types.' },
+    { text: 'Voting', why: 'Voting runs the same prompt multiple times to reach consensus, not to pick between specialized prompts.' },
+  ]}
+/>

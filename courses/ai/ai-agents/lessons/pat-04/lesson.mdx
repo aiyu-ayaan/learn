@@ -1,0 +1,85 @@
+---
+title: Parallel work
+question: When should model calls run side by side instead of one after another?
+description: "Use sectioning to split independent subtasks and voting to raise confidence on one check."
+map:
+  - idea: Sectioning
+    points: ["Split a task into independent subtasks", "Run concurrently and merge results"]
+  - idea: Voting
+    points: ["Run the same task multiple times", "Use an odd number of voters to avoid ties"]
+sources:
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+---
+import ParallelWork from './ParallelWork.svelte';
+
+## Problem
+
+You want to check a pull request for security issues, style issues, and missing tests. Running all three in one prompt mixes concerns, while running them one after another takes three times as long. Separately, you want high confidence on a safety check where one model call might miss an edge case.
+
+```python
+def vote(results):
+    yes = results.count("safe")
+    no = results.count("unsafe")
+    if yes == no:
+        raise ValueError(f"Tie: {yes} safe vs {no} unsafe")
+    return "safe" if yes > no else "unsafe"
+
+print("pat-04 ok:", vote(["safe", "unsafe", "safe"]))
+```
+
+```text
+pat-04 ok: safe
+```
+
+## Predict
+
+<Ask
+  ask="How do sectioning and voting differ when running model calls in parallel?"
+  options={[
+    { text: 'Sectioning runs different subtasks at once; voting runs the same task multiple times for consensus', right: true, why: 'Sectioning splits work into independent parts for speed and focus, while voting repeats one check to raise confidence.' },
+    { text: 'Sectioning runs sequentially; voting runs in parallel', why: 'Both sectioning and voting run their model calls in parallel before aggregating results in code.' },
+    { text: 'Voting is only for translating text into multiple languages', why: 'Voting compares multiple answers to the same question, such as safety or code review checks.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between **sectioning**, **voting**, and a **tie** to compare how parallel calls combine.
+
+<ParallelWork client:visible />
+
+## The rule
+
+<Rule>
+<strong>Parallelization</strong> runs model calls at the same time and combines their outputs in code: use <strong>sectioning</strong> for independent subtasks and <strong>voting</strong> when multiple runs of the same check give higher confidence.
+</Rule>
+
+## Break it
+
+Running **voting** with an even number of voters (`2`) can end in a tie with no winner:
+
+```python
+print(vote(["safe", "unsafe"]))
+```
+
+```text
+Tie: 1 safe vs 1 unsafe
+```
+
+When two voters disagree, the aggregator cannot pick a majority without a tie-breaker rule.
+
+## Change it
+
+Pass an odd number of votes—such as `["safe", "unsafe", "safe"]`—or set a strict threshold (for example, flag as unsafe if any voter says `"unsafe"`). With three votes, `vote` returns `safe`.
+
+## Check
+
+<Ask
+  final
+  ask="You want to scan a 500-line diff for SQL injection, PII leaks, and missing unit tests at the same time, with each check using its own focused prompt. Which form of parallelization is this?"
+  options={[
+    { text: 'Voting', why: 'Voting repeats the exact same prompt multiple times to get consensus, rather than running three different checks.' },
+    { text: 'Sectioning', right: true, why: 'Sectioning splits the review into independent subtasks that run concurrently and merge into one report.' },
+    { text: 'Prompt chaining', why: 'Prompt chaining runs dependent steps one after another, not independent checks in parallel.' },
+  ]}
+/>

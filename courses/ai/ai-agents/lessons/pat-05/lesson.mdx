@@ -1,0 +1,86 @@
+---
+title: Orchestrator and workers
+question: How do you split a task across workers when you do not know the subtasks in advance?
+description: "Use an orchestrator model to plan subtasks dynamically, delegate to workers, and merge."
+map:
+  - idea: Dynamic planning
+    points: ["Orchestrator decides subtasks from the input", "Cannot be hard-coded ahead of time"]
+  - idea: Workers and synthesis
+    points: ["Workers handle disjoint parts", "Orchestrator combines worker outputs"]
+sources:
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+---
+import OrchestratorFlow from './OrchestratorFlow.svelte';
+
+## Problem
+
+You ask an agent to rename `getUser` to `fetchUser` across your codebase. Before reading the repository, you do not know which files call `getUser` or how many files need edits, so you cannot hard-code the subtasks as fixed **sectioning**.
+
+```python
+def assign_workers(files):
+    seen = set()
+    for f in files:
+        if f in seen:
+            raise ValueError(f"Overlapping edit on {f}")
+        seen.add(f)
+    return [f"updated {f}" for f in files]
+
+print("pat-05 ok:", assign_workers(["auth.ts", "api.ts", "auth.test.ts"]))
+```
+
+```text
+pat-05 ok: ['updated auth.ts', 'updated api.ts', 'updated auth.test.ts']
+```
+
+## Predict
+
+<Ask
+  ask="What makes orchestrator-workers different from parallel sectioning?"
+  options={[
+    { text: 'Orchestrator-workers never runs workers in parallel', why: 'Workers can still run concurrently; the difference is how the subtasks are chosen.' },
+    { text: 'The subtasks are decided dynamically by a central model based on the input', right: true, why: 'In sectioning, the subtasks are fixed in code. In orchestrator-workers, the orchestrator inspects the input and chooses the subtasks at runtime.' },
+    { text: 'Workers vote on the same prompt and pick the majority', why: 'Voting repeats one task; orchestrator-workers delegates different parts of a complex task.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the three phases of **orchestrator and workers**.
+
+<OrchestratorFlow client:visible />
+
+## The rule
+
+<Rule>
+In the <strong>orchestrator-workers</strong> pattern, a central model dynamically breaks down a task, assigns subtasks to worker models, and synthesizes their results into one output.
+</Rule>
+
+## Break it
+
+If the orchestrator assigns the same file to two workers, their edits collide:
+
+```python
+print(assign_workers(["auth.ts", "auth.ts"]))
+```
+
+```text
+Overlapping edit on auth.ts
+```
+
+The error points directly to `auth.ts`. When workers run side by side, each worker needs disjoint ownership or an isolated copy so edits do not overwrite each other.
+
+## Change it
+
+Give each worker a distinct file path (`["auth.ts", "api.ts", "auth.test.ts"]`) and pass all three outputs back to the orchestrator to verify the combined change.
+
+## Check
+
+<Ask
+  final
+  ask="A user asks for a new feature that might touch 2 files or 12 files depending on how the codebase is structured. Which pattern fits best?"
+  options={[
+    { text: 'Orchestrator and workers', right: true, why: 'Because the files and subtasks depend on the codebase, a central orchestrator can inspect it first and delegate dynamically.' },
+    { text: 'Prompt chaining', why: 'Prompt chaining follows a fixed, pre-written sequence and cannot adapt the number of file subtasks dynamically.' },
+    { text: 'Voting', why: 'Voting runs identical copies of one check rather than splitting work across changing files.' },
+  ]}
+/>
