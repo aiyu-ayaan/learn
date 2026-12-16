@@ -1,0 +1,106 @@
+---
+title: "Project: tiny UI framework"
+question: How do fine-grained signals know which effects to re-run when a value changes?
+description: "Build a minimal reactive signals and effects library, track dependencies, and skip unchanged updates."
+map:
+  - idea: "`signal(initial)`"
+    points: ["`get()` registers `activeEffect`", "`set()` notifies subscribers"]
+  - idea: "`effect(fn)`"
+    points: ["Sets `activeEffect` while running", "Clears it in `finally`"]
+  - idea: Equality guard
+    points: ["Skip `set` when `Object.is` matches", "Avoid needless re-renders"]
+sources:
+  - { title: "TC39 Signals proposal", url: "https://github.com/tc39/proposal-signals" }
+  - { title: "Object.is (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/is" }
+---
+import SignalsSim from './SignalsSim.svelte';
+
+## Problem
+
+In a UI, you want text on the page to update automatically whenever state changes, without manually calling `render()` after every assignment. How do modern frameworks know *which* pieces of the UI depend on *which* variables without you listing dependencies by hand?
+
+Build a reactive core in 30 lines using a module-level `activeEffect` pointer.
+
+<SignalsSim client:visible />
+
+## Checkpoint 1: `signal(initial)`
+
+A signal holds `value` and a `Set` of subscriber functions. Whenever `get()` runs while an effect is active, it adds that effect to `subscribers`. Whenever `set(next)` receives a different value, it updates `value` and runs every subscriber:
+
+```js
+let activeEffect = null;
+
+function signal(initial) {
+  let value = initial;
+  const subscribers = new Set();
+
+  return {
+    get() {
+      if (activeEffect) subscribers.add(activeEffect);
+      return value;
+    },
+    set(next) {
+      if (Object.is(value, next)) return;
+      value = next;
+      for (const fn of [...subscribers]) fn();
+    },
+  };
+}
+```
+
+We iterate over `[...subscribers]` (a shallow copy) so adding or removing subscribers during a run cannot cause an infinite loop.
+
+## Checkpoint 2: `effect(fn)`
+
+`effect(fn)` wraps `fn` in a runner that sets `activeEffect = run` before calling `fn()`, and always resets `activeEffect = null` in `finally` — even if `fn()` throws:
+
+```js
+function effect(fn) {
+  const run = () => {
+    activeEffect = run;
+    try {
+      fn();
+    } finally {
+      activeEffect = null;
+    }
+  };
+  run();
+}
+```
+
+## Checkpoint 3: derived values and rendering
+
+A derived value is a function that reads signals inside an effect. Calling `count.set(2)` twice in a row only triggers the effect once because `Object.is(2, 2)` is `true`:
+
+```js
+const count = signal(1);
+const doubled = () => count.get() * 2;
+
+effect(() => {
+  console.log(`render: count=${count.get()}, doubled=${doubled()}`);
+});
+
+count.set(2);
+count.set(2);
+count.set(5);
+```
+
+```text
+render: count=1, doubled=2
+render: count=2, doubled=4
+render: count=5, doubled=10
+```
+
+In the browser, replace `console.log(...)` with `el.textContent = ...` to update only the DOM node that reads `count.get()`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does effect() reset activeEffect = null inside a finally block?"
+  options={[
+    { text: 'So a stray signal.get() outside an effect or after an error never subscribes the wrong effect', right: true, why: 'If fn() throws without finally, activeEffect would stay set and later unrelated get() calls would subscribe to it.' },
+    { text: 'Because JavaScript forbids reassigning module variables inside try blocks', why: 'You can assign inside try, but finally guarantees cleanup even when fn() throws.' },
+    { text: 'To delete all subscribers from the Set after the first run', why: 'Subscribers must stay in the Set so future set() calls re-run the effect.' },
+  ]}
+/>

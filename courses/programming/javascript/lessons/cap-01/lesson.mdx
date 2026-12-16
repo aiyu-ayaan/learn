@@ -1,0 +1,133 @@
+---
+title: "Project: kanban board"
+question: Can you build a board where cards move by drag or keyboard and survive a page reload?
+description: "Build a kanban board with immutable updates, drag and keyboard controls, and safe localStorage."
+map:
+  - idea: State
+    points: ["Immutable `moveCard` updates", "One source of truth"]
+  - idea: Accessibility
+    points: ["Drag-and-drop alone blocks keyboard users", "Provide Move left/right buttons"]
+  - idea: Storage
+    points: ["`JSON.stringify` on save", "`try / catch` around `JSON.parse` on load"]
+sources:
+  - { title: "HTML Drag and Drop API (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/HTML_Drag_and_Drop_API" }
+  - { title: "Window.localStorage (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage" }
+---
+
+## Problem
+
+A kanban board has three columns (`todo`, `doing`, `done`). If you only wire mouse drag-and-drop (`draggable="true"`), keyboard and screen-reader users cannot move any cards. And if `localStorage` holds corrupt JSON, calling `JSON.parse` without `try / catch` breaks the whole page on load.
+
+Build the board in three checkpoints: pure state transitions, drag + keyboard controls, and safe persistence.
+
+## Checkpoint 1: pure state and safe storage
+
+Keep the card array as plain data so both drag events and keyboard buttons call the exact same `moveCard` function. Wrap `JSON.parse` in `try / catch` so corrupt storage falls back to an empty board:
+
+```js
+const COLUMNS = ['todo', 'doing', 'done'];
+
+function moveCard(cards, cardId, targetCol) {
+  if (!COLUMNS.includes(targetCol)) return cards;
+  return cards.map((card) =>
+    card.id === cardId ? { ...card, col: targetCol } : card,
+  );
+}
+
+function stepColumn(col, delta) {
+  const idx = COLUMNS.indexOf(col);
+  const next = idx + delta;
+  if (next < 0 || next >= COLUMNS.length) return col;
+  return COLUMNS[next];
+}
+
+function loadBoard(raw) {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+let board = [
+  { id: '1', title: 'Write tests', col: 'todo' },
+  { id: '2', title: 'Fix bug', col: 'doing' },
+];
+
+board = moveCard(board, '1', stepColumn('todo', 1));
+console.log('after move:', board);
+const saved = JSON.stringify(board);
+console.log('reloaded:', loadBoard(saved));
+console.log('corrupt:', loadBoard('{bad json'));
+```
+
+```text
+after move: [
+  { id: '1', title: 'Write tests', col: 'doing' },
+  { id: '2', title: 'Fix bug', col: 'doing' }
+]
+reloaded: [
+  { id: '1', title: 'Write tests', col: 'doing' },
+  { id: '2', title: 'Fix bug', col: 'doing' }
+]
+corrupt: []
+```
+
+## Checkpoint 2: drag and keyboard controls
+
+When rendering each card in the browser, give it `draggable="true"` and store its `id` in `dataTransfer` on `dragstart`. On each column, call `e.preventDefault()` in `dragover` (otherwise the browser refuses the drop) and call `moveCard` on `drop`.
+
+Then add real `<button>` controls inside each card that call `moveCard(board, card.id, stepColumn(card.col, -1))` and `stepColumn(card.col, 1)` so any user can move cards with Tab and Enter:
+
+```js
+function renderCard(card, onMove) {
+  const li = document.createElement('li');
+  li.draggable = true;
+  li.textContent = card.title;
+  li.addEventListener('dragstart', (e) => {
+    e.dataTransfer.setData('text/plain', card.id);
+  });
+
+  const left = document.createElement('button');
+  left.type = 'button';
+  left.textContent = 'Move left';
+  left.disabled = card.col === COLUMNS[0];
+  left.addEventListener('click', () => onMove(card.id, stepColumn(card.col, -1)));
+
+  const right = document.createElement('button');
+  right.type = 'button';
+  right.textContent = 'Move right';
+  right.disabled = card.col === COLUMNS[COLUMNS.length - 1];
+  right.addEventListener('click', () => onMove(card.id, stepColumn(card.col, 1)));
+
+  li.append(left, right);
+  return li;
+}
+```
+
+## Checkpoint 3: persist on every change
+
+After every `moveCard` update, write the new array to `localStorage` and re-render:
+
+```js
+const STORAGE_KEY = 'kanban-board-v1';
+
+function saveBoard(cards) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
+}
+```
+
+Announce moves in an `aria-live="polite"` status region so screen-reader users hear which column the card moved into.
+
+## Check
+
+<Ask
+  final
+  ask="You wire dragstart on a card and drop on a column, but dropping a card does nothing. What is the most common cause?"
+  options={[
+    { text: 'You forgot to call e.preventDefault() inside the column dragover listener', right: true, why: 'Browsers block drops by default unless dragover calls preventDefault().' },
+    { text: 'localStorage.setItem cannot be called inside a drop handler', why: 'localStorage works synchronously in any event handler.' },
+    { text: 'dataTransfer.setData only accepts JSON objects, not strings', why: 'dataTransfer.setData expects string data such as text/plain.' },
+  ]}
+/>

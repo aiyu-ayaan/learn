@@ -1,0 +1,123 @@
+---
+title: Files and paths
+question: Why does a relative file path break when you run a script from another folder?
+description: "Read and write files with node:fs/promises, build safe paths with node:path, and open streams."
+map:
+  - idea: Paths
+    points: ["`path.join` normalises slashes", "`import.meta.dirname` anchors to the file"]
+  - idea: "`node:fs/promises`"
+    points: ["`readFile` and `writeFile`", "Handle `ENOENT` for missing files"]
+  - idea: Streams
+    points: ["`createReadStream` reads in chunks", "No need to buffer huge files"]
+sources:
+  - { title: "File system (Node.js)", url: "https://nodejs.org/api/fs.html" }
+  - { title: "Path (Node.js)", url: "https://nodejs.org/api/path.html" }
+  - { title: "ESM import.meta.dirname (Node.js)", url: "https://nodejs.org/api/esm.html#importmetadirname" }
+---
+import PathDiagram from './PathDiagram.svelte';
+
+## Problem
+
+You write a script at `/app/src/index.mjs` that reads `note.txt` right next to it:
+
+```js
+import { readFile } from 'node:fs/promises';
+
+const text = await readFile('note.txt', 'utf8');
+```
+
+It works when you run `node index.mjs` inside `/app/src`, then fails with `ENOENT` when you run `node /app/src/index.mjs` from your home folder.
+
+## Predict
+
+<Ask
+  ask="Which folder does readFile('note.txt', 'utf8') look inside?"
+  options={[
+    { text: 'Always the folder that holds the script file', why: 'Node does not anchor plain relative strings to the script; it uses the working directory of the process.' },
+    { text: 'The current working directory where you launched node', right: true, why: 'Plain relative paths resolve against process.cwd(), which changes with your terminal folder.' },
+    { text: 'The root of the package where package.json sits', why: 'Node never searches upward for package.json when resolving a file path for fs.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the four modes to see how Node resolves paths and reads files.
+
+<PathDiagram client:visible />
+
+## The rule
+
+<Rule>
+Build file paths with `path.join` and `import.meta.dirname` when a file belongs to your script, and use `node:fs/promises` for async reads and writes.
+</Rule>
+
+**`path.join`** glues segments together with the separator of the current operating system and resolves `..` segments. **`import.meta.dirname`** is the absolute path of the folder containing the current ES module:
+
+```js
+import path from 'node:path';
+import { readFile, writeFile, rm } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+
+console.log('joined:', path.join('/app', 'data/', '../config.json'));
+
+const file = path.join(import.meta.dirname, 'note.txt');
+await writeFile(file, 'hello node\n', 'utf8');
+const text = await readFile(file, 'utf8');
+console.log('read:', JSON.stringify(text));
+
+const stream = createReadStream(file, { encoding: 'utf8', highWaterMark: 5 });
+for await (const chunk of stream) {
+  console.log('chunk:', JSON.stringify(chunk));
+}
+
+await rm(file);
+```
+
+```text
+joined: /app/config.json
+read: "hello node\n"
+chunk: "hello"
+chunk: " node"
+chunk: "\n"
+```
+
+Use `readFile` when a file is small and you want the whole text or buffer at once. Use `createReadStream` when a file is large so you process one chunk at a time.
+
+## Break it
+
+Reading a file that does not exist rejects with an error whose `code` property is `'ENOENT'`:
+
+```js
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+try {
+  await readFile(path.join(import.meta.dirname, 'missing.txt'), 'utf8');
+} catch (err) {
+  console.log(err.code);
+  console.log(err.message);
+}
+```
+
+```text
+ENOENT
+ENOENT: no such file or directory, open '/tmp/js-node-test/missing.txt'
+```
+
+Read `err.code` first, not `err.message`. Error codes like `ENOENT` (no such file) and `EACCES` (permission denied) stay stable across systems.
+
+## Change it
+
+Replace `highWaterMark: 5` in `createReadStream` with `highWaterMark: 64`. Now `"hello node\n"` fits inside one buffer, so the `for await` loop runs once instead of three times.
+
+## Check
+
+<Ask
+  final
+  ask="Your script at /srv/app/load.mjs needs to read /srv/app/data/items.json no matter which folder the user runs node from. What should you pass to readFile?"
+  options={[
+    { text: "path.join(import.meta.dirname, 'data', 'items.json')", code: true, right: true, why: 'import.meta.dirname stays /srv/app regardless of process.cwd(), and path.join builds the nested path safely.' },
+    { text: "'./data/items.json'", code: true, why: 'A relative string resolves against process.cwd(), so it breaks when launched from another folder.' },
+    { text: "import.meta.dirname + '/data/items.json'", code: true, why: 'Manual slash concatenation is fragile across platforms and does not normalise extra slashes.' },
+  ]}
+/>

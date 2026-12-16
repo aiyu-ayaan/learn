@@ -1,0 +1,123 @@
+---
+title: "Project: chat"
+question: Can you build a WebSocket chat client that queues messages offline and reconnects with backoff?
+description: "Build a WebSocket chat client with an outbox queue, exponential backoff, and clean resets."
+map:
+  - idea: Outbox queue
+    points: ["Buffer messages while closed", "Flush in order on `open`"]
+  - idea: Backoff
+    points: ["Double the delay on each failure", "Cap at a maximum wait"]
+  - idea: Reset on open
+    points: ["Set `attempt = 0` when connected", "Avoid hammering the server"]
+sources:
+  - { title: "WebSocket (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/WebSocket" }
+  - { title: "Writing WebSocket client applications (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API/Writing_WebSocket_client_applications" }
+---
+import ChatReconnectSim from './ChatReconnectSim.svelte';
+
+## Problem
+
+A real-time chat connection drops whenever a laptop sleeps or a server restarts. If every client reconnects immediately in a tight loop, they flood the server at once. If a user types while disconnected and you call `socket.send()` directly, the message is lost or throws.
+
+Build a client wrapper that queues outgoing messages while offline, reconnects with **exponential backoff**, and flushes the outbox once the socket opens.
+
+<ChatReconnectSim client:visible />
+
+## Checkpoint 1: backoff calculation
+
+Write `nextDelay(attempt, baseMs, maxMs)` so each failed attempt doubles the wait (`500`, `1000`, `2000`, ...) up to a cap (`8000` ms):
+
+```js
+function nextDelay(attempt, baseMs = 500, maxMs = 8000) {
+  return Math.min(maxMs, baseMs * 2 ** attempt);
+}
+```
+
+In production, add a small random jitter so thousands of clients do not retry at the exact same millisecond.
+
+## Checkpoint 2: outbox and state machine
+
+Track `state` (`'closed'`, `'connecting'`, `'open'`), `attempt`, and an `outbox` array. Reset `attempt = 0` and flush `outbox` inside `onOpen`:
+
+```js
+function createChatClient(connectFn) {
+  let state = 'closed';
+  let attempt = 0;
+  const outbox = [];
+  let socket = null;
+
+  function flush() {
+    while (state === 'open' && outbox.length > 0) {
+      socket.send(outbox.shift());
+    }
+  }
+
+  function connect() {
+    state = 'connecting';
+    socket = connectFn({
+      onOpen() {
+        state = 'open';
+        attempt = 0;
+        flush();
+      },
+      onClose() {
+        state = 'closed';
+        const wait = nextDelay(attempt++);
+        console.log(`closed; retry #${attempt} in ${wait} ms`);
+      },
+    });
+  }
+
+  function send(msg) {
+    if (state === 'open') socket.send(msg);
+    else {
+      outbox.push(msg);
+      console.log('queued while', state + ':', msg);
+    }
+  }
+
+  return { connect, send, getState: () => state };
+}
+```
+
+## Checkpoint 3: test the lifecycle
+
+Simulate sending before `onOpen`, sending while open, and two consecutive drops:
+
+```js
+const sent = [];
+let handlers;
+const client = createChatClient((h) => {
+  handlers = h;
+  return { send: (m) => sent.push(m) };
+});
+
+client.connect();
+client.send('hi');
+handlers.onOpen();
+client.send('how are you?');
+console.log('sent:', sent);
+handlers.onClose();
+handlers.onClose();
+```
+
+```text
+queued while connecting: hi
+sent: [ 'hi', 'how are you?' ]
+closed; retry #1 in 500 ms
+closed; retry #2 in 1000 ms
+```
+
+Notice `'hi'` was queued while `'connecting'` and arrived in order right before `'how are you?'`.
+
+## Check
+
+<Ask
+  final
+  ask="Why must onOpen reset attempt back to 0?"
+  options={[
+    { text: 'Otherwise the next disconnect hours later would start at a long backoff delay', right: true, why: 'Each healthy session should start fresh from the shortest retry delay if it drops later.' },
+    { text: 'Because JavaScript numbers overflow after 10 retries', why: '64-bit floats do not overflow at 10, and Math.min already caps the delay.' },
+    { text: 'Because WebSocket.send() refuses messages when attempt is non-zero', why: 'WebSocket has no knowledge of your attempt counter; it is purely your reconnect state.' },
+  ]}
+/>

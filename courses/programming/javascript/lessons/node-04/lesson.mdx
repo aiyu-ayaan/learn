@@ -1,0 +1,123 @@
+---
+title: Processes and environment
+question: How does a Node program read command-line flags, environment variables, and stop cleanly?
+description: "Read CLI flags with parseArgs, read strings from process.env, and handle SIGINT or SIGTERM."
+map:
+  - idea: Arguments
+    points: ["`process.argv.slice(2)` holds user args", "`parseArgs` parses flags"]
+  - idea: Environment
+    points: ["`process.env` values are strings or `undefined`", "Convert numbers explicitly"]
+  - idea: Exit and signals
+    points: ["Set `process.exitCode` on error", "Listen for `SIGINT` / `SIGTERM` to close"]
+sources:
+  - { title: "Process (Node.js)", url: "https://nodejs.org/api/process.html" }
+  - { title: "util.parseArgs (Node.js)", url: "https://nodejs.org/api/util.html#utilparseargsconfig" }
+---
+
+## Problem
+
+You run a server script with `PORT=3000 node server.mjs --verbose serve`, and need to read `--verbose`, `serve`, and `PORT` without hardcoding settings or leaving open sockets when the user presses Ctrl+C.
+
+## Predict
+
+<Ask
+  ask="You start Node with PORT=3000 node app.mjs. What does process.env.PORT === 3000 evaluate to?"
+  options={[
+    { text: 'true, because 3000 is digits only', why: 'Environment variables are always passed as text by the operating system.' },
+    { text: 'false, because process.env.PORT is the string "3000"', right: true, why: 'Every defined entry on process.env is a string, so compare or convert with Number() first.' },
+    { text: 'undefined, because Node only reads .env files automatically', why: 'process.env holds the environment variables set by the shell or parent process.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Read flags with `parseArgs` from `node:util`, treat every `process.env` value as a string or `undefined`, set `process.exitCode` for failures, and close resources on `SIGINT` or `SIGTERM`.
+</Rule>
+
+`process.argv` starts with `[nodePath, scriptPath, ...]`, so user arguments begin at `process.argv.slice(2)`. `parseArgs` handles flags and positional arguments for you:
+
+```js
+import { parseArgs } from 'node:util';
+
+const { values, positionals } = parseArgs({
+  args: process.argv.slice(2),
+  options: {
+    port: { type: 'string', short: 'p', default: '3000' },
+    verbose: { type: 'boolean', short: 'v', default: false },
+  },
+  allowPositionals: true,
+});
+
+console.log('values:', values);
+console.log('positionals:', positionals);
+console.log('env PORT:', process.env.PORT ?? '(unset)');
+
+const port = Number(process.env.PORT ?? values.port);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  console.error('Invalid port:', process.env.PORT ?? values.port);
+  process.exitCode = 1;
+} else {
+  console.log('using port:', port);
+}
+```
+
+Running with `PORT=8080 node app.mjs --verbose serve`:
+
+```text
+values: [Object: null prototype] { verbose: true, port: '3000' }
+positionals: [ 'serve' ]
+env PORT: 8080
+using port: 8080
+```
+
+Setting `process.exitCode = 1` instead of calling `process.exit(1)` lets Node finish flushing stdout and stderr before exiting with code `1`.
+
+When a long-running server receives `SIGINT` (Ctrl+C) or `SIGTERM` (a stop signal from a process manager), close open servers and files cleanly:
+
+```js
+function shutdown() {
+  server.close(() => {
+    process.exitCode = 0;
+  });
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+```
+
+## Break it
+
+Passing an unknown flag to `parseArgs` throws `ERR_PARSE_ARGS_UNKNOWN_OPTION` by default:
+
+```js
+import { parseArgs } from 'node:util';
+
+try {
+  parseArgs({ args: ['--unknown'], options: { port: { type: 'string' } } });
+} catch (err) {
+  console.log(err.code, err.message);
+}
+```
+
+```text
+ERR_PARSE_ARGS_UNKNOWN_OPTION Unknown option '--unknown'
+```
+
+Catching this and setting `process.exitCode = 1` prints a clean message for the user instead of a stack trace.
+
+## Change it
+
+Run the main script with `PORT=abc node app.mjs`. `Number('abc')` is `NaN`, so `Number.isInteger(port)` is `false`, `process.exitCode` becomes `1`, and the shell sees exit status `1`.
+
+## Check
+
+<Ask
+  final
+  ask="Why is setting process.exitCode = 1 usually better than calling process.exit(1)?"
+  options={[
+    { text: 'process.exitCode = 1 lets pending console output and cleanup finish before exiting', right: true, why: 'process.exit(1) stops the process at once and can cut off buffered output or open handles.' },
+    { text: 'process.exit(1) ignores non-zero exit codes on Linux', why: 'process.exit(1) does return exit code 1, but it exits immediately.' },
+    { text: 'process.exit(1) throws an uncaught exception in ES modules', why: 'process.exit(1) terminates the process directly without throwing.' },
+  ]}
+/>

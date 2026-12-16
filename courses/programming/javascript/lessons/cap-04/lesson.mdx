@@ -1,0 +1,172 @@
+---
+title: "Project: small interpreter"
+question: How does an interpreter turn raw source text into tokens, a syntax tree, and a final value?
+description: "Build a three-stage JavaScript interpreter with a tokenizer, parser, and evaluator."
+map:
+  - idea: Tokenizer
+    points: ["Turns characters into `{ type, value }`", "Skips whitespace"]
+  - idea: Parser
+    points: ["Builds an AST", "Higher precedence sits deeper (`term` inside `expr`)"]
+  - idea: Evaluator
+    points: ["Walks the AST recursively", "Stores `let` bindings in a `Map`"]
+sources:
+  - { title: "Map (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map" }
+  - { title: "SyntaxError (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SyntaxError" }
+---
+import InterpreterSim from './InterpreterSim.svelte';
+
+## Problem
+
+Evaluating `'2 + 3 * 4'` left-to-right gives `20`, which is wrong. Multiplication has higher precedence than addition, parentheses override it, and `let x = 5; x * 2 + 1` needs variables.
+
+Split the interpreter into three small, clean stages: **tokenize**, **parse**, and **evaluate**.
+
+<InterpreterSim client:visible />
+
+## Checkpoint 1: `tokenize(src)`
+
+Scan the input string character by character and group digits into numbers, letters into identifiers (or the `'let'` keyword), and single-character operators:
+
+```js
+function tokenize(src) {
+  const tokens = [];
+  let i = 0;
+  while (i < src.length) {
+    if (/\s/.test(src[i])) { i++; continue; }
+    if (/\d/.test(src[i])) {
+      let num = '';
+      while (i < src.length && /\d/.test(src[i])) num += src[i++];
+      tokens.push({ type: 'num', value: Number(num) });
+      continue;
+    }
+    if (/[a-z]/i.test(src[i])) {
+      let id = '';
+      while (i < src.length && /[a-z0-9_]/i.test(src[i])) id += src[i++];
+      tokens.push({ type: id === 'let' ? 'let' : 'id', value: id });
+      continue;
+    }
+    if ('+-*/=();'.includes(src[i])) {
+      tokens.push({ type: src[i], value: src[i] });
+      i++;
+      continue;
+    }
+    throw new SyntaxError(`Unexpected character: ${src[i]}`);
+  }
+  return tokens;
+}
+```
+
+## Checkpoint 2: `parse(tokens)`
+
+A **recursive-descent parser** encodes precedence in its function hierarchy: `expr` handles `+` and `-` by calling `term`, and `term` handles `*` and `/` by calling `primary` (numbers, variables, and `(...)`):
+
+```js
+function parse(tokens) {
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const eat = (type) => {
+    if (peek()?.type !== type) throw new SyntaxError(`Expected ${type}`);
+    return tokens[pos++];
+  };
+
+  function primary() {
+    const t = peek();
+    if (t?.type === 'num') { pos++; return { kind: 'num', value: t.value }; }
+    if (t?.type === 'id') { pos++; return { kind: 'var', name: t.value }; }
+    if (t?.type === '(') {
+      eat('(');
+      const inner = expr();
+      eat(')');
+      return inner;
+    }
+    throw new SyntaxError(`Unexpected token: ${t?.type ?? 'EOF'}`);
+  }
+
+  function term() {
+    let node = primary();
+    while (peek()?.type === '*' || peek()?.type === '/') {
+      const op = tokens[pos++].type;
+      node = { kind: 'bin', op, left: node, right: primary() };
+    }
+    return node;
+  }
+
+  function expr() {
+    let node = term();
+    while (peek()?.type === '+' || peek()?.type === '-') {
+      const op = tokens[pos++].type;
+      node = { kind: 'bin', op, left: node, right: term() };
+    }
+    return node;
+  }
+
+  const stmts = [];
+  while (pos < tokens.length) {
+    if (peek().type === 'let') {
+      eat('let');
+      const name = eat('id').value;
+      eat('=');
+      stmts.push({ kind: 'let', name, expr: expr() });
+    } else {
+      stmts.push(expr());
+    }
+    if (peek()?.type === ';') eat(';');
+  }
+  return stmts;
+}
+```
+
+## Checkpoint 3: `evaluate(stmts, env)`
+
+Walk each AST node recursively. Keep variable bindings in a `Map` so names like `'toString'` never collide with `Object.prototype` properties:
+
+```js
+function evaluate(stmts, env = new Map()) {
+  function evalNode(n) {
+    if (n.kind === 'num') return n.value;
+    if (n.kind === 'var') {
+      if (!env.has(n.name)) throw new ReferenceError(`${n.name} is not defined`);
+      return env.get(n.name);
+    }
+    if (n.kind === 'let') {
+      const val = evalNode(n.expr);
+      env.set(n.name, val);
+      return val;
+    }
+    const l = evalNode(n.left);
+    const r = evalNode(n.right);
+    if (n.op === '+') return l + r;
+    if (n.op === '-') return l - r;
+    if (n.op === '*') return l * r;
+    return l / r;
+  }
+
+  let last;
+  for (const s of stmts) last = evalNode(s);
+  return last;
+}
+
+for (const src of ['2 + 3 * 4', '(2 + 3) * 4', 'let x = 5; x * 2 + 1']) {
+  const tokens = tokenize(src);
+  const ast = parse(tokens);
+  console.log(src, '=>', evaluate(ast));
+}
+```
+
+```text
+2 + 3 * 4 => 14
+(2 + 3) * 4 => 20
+let x = 5; x * 2 + 1 => 11
+```
+
+## Check
+
+<Ask
+  final
+  ask="In the parser, why does term() (handling * and /) get called by expr() (handling + and -) instead of the other way around?"
+  options={[
+    { text: 'Because + and - have higher precedence than * and /', why: '* and / bind tighter than + and -, so they must be grouped first.' },
+    { text: 'Because calling term() inside expr() puts * and / deeper in the tree so they evaluate first', right: true, why: 'In a tree, child nodes are evaluated before their parent, so deeper operations run first.' },
+    { text: 'Because expr() only runs after all semicolons are parsed', why: 'Both expr() and term() run during the same parse pass for each statement.' },
+  ]}
+/>

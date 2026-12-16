@@ -1,0 +1,127 @@
+---
+title: An HTTP server
+question: How does a Node server read a URL, route a request, and avoid hanging or crashing?
+description: "Build an HTTP server with node:http, parse routes and query strings with URL, and handle 404 and 500 errors."
+map:
+  - idea: "`http.createServer`"
+    points: ["Runs your callback per request", "Always call `res.end()`"]
+  - idea: Routing
+    points: ["Check `req.method` and `url.pathname`", "Parse `req.url` with `new URL()`"]
+  - idea: Errors
+    points: ["Return 404 for unknown routes", "Catch throws to send 500 instead of crashing"]
+sources:
+  - { title: "HTTP (Node.js)", url: "https://nodejs.org/api/http.html" }
+  - { title: "URL (Node.js)", url: "https://nodejs.org/api/url.html" }
+---
+import HttpFlow from './HttpFlow.svelte';
+
+## Problem
+
+You create an HTTP server with `node:http`, visit `/hello?name=Ada` in a browser, and your `if (req.url === '/hello')` branch does not match. Worse, if no branch runs and you forget to end `res`, the browser spins forever.
+
+## Predict
+
+<Ask
+  ask="Why does req.url === '/hello' fail when the client requests /hello?name=Ada?"
+  options={[
+    { text: 'req.url includes the query string (?name=Ada), not only the path', right: true, why: 'req.url is the raw path and query string together, so /hello?name=Ada does not equal /hello.' },
+    { text: 'req.url includes the full http://localhost:3000 origin', why: 'In Node, req.url omits the scheme and host; it starts at the leading slash.' },
+    { text: 'Node strips query strings unless you enable a parser option', why: 'Node leaves req.url intact and expects you to parse it with new URL().' },
+  ]}
+/>
+
+## Watch it run
+
+Pick a request to see how `new URL()` extracts `pathname` and what the server writes back.
+
+<HttpFlow client:visible />
+
+## The rule
+
+<Rule>
+Parse `req.url` with `new URL(req.url, 'http://localhost')`, match on `req.method` and `url.pathname`, and end every request path with `res.end()`.
+</Rule>
+
+Using `listen(0, '127.0.0.1')` asks the operating system for a free port, which is handy for scripts and tests:
+
+```js
+import http from 'node:http';
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+
+  if (req.method === 'GET' && url.pathname === '/health') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/hello') {
+    const name = url.searchParams.get('name') ?? 'world';
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end(`Hello, ${name}\n`);
+    return;
+  }
+
+  res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+  res.end('Not found\n');
+});
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const base = `http://127.0.0.1:${port}`;
+
+for (const path of ['/health', '/hello?name=Ada', '/missing']) {
+  const res = await fetch(base + path);
+  console.log(path, '->', res.status, await res.text());
+}
+
+server.close();
+```
+
+```text
+/health -> 200 {"ok":true}
+/hello?name=Ada -> 200 Hello, Ada
+
+/missing -> 404 Not found
+```
+
+Every branch ends with `res.end(...)` followed by `return` so execution never falls through to the 404 response.
+
+## Break it
+
+Throwing inside the request callback without a `try / catch` does not return a 500 response — it crashes the entire Node process:
+
+```js
+import http from 'node:http';
+
+const server = http.createServer((req, res) => {
+  if (req.url === '/boom') throw new Error('bad handler');
+  res.end('ok');
+});
+```
+
+```text
+Error: bad handler
+    at Server.<anonymous> (server.mjs:4:36)
+    at Server.emit (node:events:514:20)
+    at parserOnIncoming (node:_http_server:1394:12)
+```
+
+Read the top frame first: `bad handler` came from your request listener, and `node:events` could not catch it for you. Wrap async or throwing route work in `try / catch` and write `500` if `res.headersSent` is still `false`.
+
+## Change it
+
+Wrap the body of `createServer` in `try { ... } catch { res.writeHead(500); res.end('Server error\n'); }`. Now requesting `/boom` returns status `500` and keeps the server alive for the next visitor.
+
+## Check
+
+<Ask
+  final
+  ask="You add a new route in createServer, but forget to put return after res.end('ok'). What happens when a client hits that route?"
+  options={[
+    { text: 'Node automatically stops the callback when res.end() is called', why: 'res.end() finishes the HTTP response, not your JavaScript function.' },
+    { text: 'Execution continues to the 404 branch and throws ERR_HTTP_HEADERS_SENT on res.writeHead(404)', right: true, why: 'Once res.end() sends the headers and body, a second res.writeHead() throws.' },
+    { text: 'The browser receives both bodies joined together', why: 'You cannot write headers or body again after res.end() has closed the stream.' },
+  ]}
+/>

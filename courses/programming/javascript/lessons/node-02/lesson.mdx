@@ -1,0 +1,115 @@
+---
+title: Streams
+question: What happens when a fast reader feeds a slow writer in Node?
+description: "Process data chunk by chunk with Node streams, handle backpressure, and wire streams with pipeline."
+map:
+  - idea: Chunks
+    points: ["Process pieces, not the whole file", "Memory stays small"]
+  - idea: Backpressure
+    points: ["`write()` returns `false` when full", "Wait for `'drain'` before sending more"]
+  - idea: "`pipeline`"
+    points: ["Forwards backpressure automatically", "Cleans up on error"]
+sources:
+  - { title: "Stream (Node.js)", url: "https://nodejs.org/api/stream.html" }
+  - { title: "stream/promises pipeline (Node.js)", url: "https://nodejs.org/api/stream.html#streampromisessource-transforms-destination-options" }
+---
+import StreamSim from './StreamSim.svelte';
+
+## Problem
+
+You copy a 2 GB log file to a slow disk. Reading the whole file into a string or buffer first can crash the process with an out-of-memory error. Writing chunks in a tight loop without waiting for the disk has the same problem: the unread chunks pile up in memory.
+
+## Predict
+
+<Ask
+  ask="You call slow.write(chunk) on a Writable stream whose buffer is already at its highWaterMark. What does write() do?"
+  options={[
+    { text: 'It throws a BufferFullError right away', why: 'write() still accepts the chunk; it signals the caller instead of throwing.' },
+    { text: 'It pauses the whole JavaScript thread until the disk catches up', why: 'Node streams are non-blocking and never block the event loop.' },
+    { text: 'It buffers the chunk and returns false to tell you to pause sending', right: true, why: 'Returning false is the backpressure signal: wait for the drain event before writing more.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through how **backpressure** keeps memory bounded when the writer is slower than the reader.
+
+<StreamSim client:visible />
+
+## The rule
+
+<Rule>
+A stream moves data in **chunks**. When `write()` returns `false`, stop sending until `'drain'` fires, or use `pipeline()` to handle backpressure and cleanup for you.
+</Rule>
+
+**`pipeline`** from `node:stream/promises` connects a readable stream, optional transforms, and a writable stream, and awaits completion:
+
+```js
+import { Readable, Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+
+const source = Readable.from(['chunk-1 ', 'chunk-2 ', 'chunk-3 ']);
+const chunks = [];
+const sink = new Writable({
+  highWaterMark: 8,
+  write(chunk, _enc, callback) {
+    chunks.push(chunk.toString());
+    setTimeout(callback, 10);
+  },
+});
+
+await pipeline(source, sink);
+console.log('done:', chunks.join(''));
+```
+
+```text
+done: chunk-1 chunk-2 chunk-3 
+```
+
+`pipeline` pauses `source` whenever `sink` reports backpressure and destroys all streams if any step rejects or errors.
+
+## Break it
+
+Ignoring the `false` return value of `write()` lets the internal buffer grow past `highWaterMark`. Watch `write()` flip from `true` to `false` when the 8-byte buffer fills:
+
+```js
+import { Writable } from 'node:stream';
+
+const slow = new Writable({
+  highWaterMark: 8,
+  write(_chunk, _enc, cb) {
+    setTimeout(cb, 20);
+  },
+});
+
+console.log('first:', slow.write('abcd'));
+console.log('second:', slow.write('efgh'));
+slow.once('drain', () => {
+  console.log('drained');
+  slow.end();
+});
+```
+
+```text
+first: true
+second: false
+drained
+```
+
+`first` stays below 8 bytes so `write` returns `true`. `second` reaches 8 bytes so `write` returns `false`. A well-behaved producer pauses there until `'drain'` fires.
+
+## Change it
+
+Change `highWaterMark: 8` to `highWaterMark: 4` in the snippet above. Now even `'abcd'` fills the 4-byte limit, so both `first` and `second` print `false`.
+
+## Check
+
+<Ask
+  final
+  ask="Why should you prefer pipeline(src, dest) over calling src.on('data', (chunk) => dest.write(chunk))?"
+  options={[
+    { text: 'pipeline forwards backpressure and destroys both streams if either fails', right: true, why: 'A raw data listener ignores false from dest.write() and leaves streams open on error.' },
+    { text: 'pipeline merges all chunks into one string before writing', why: 'pipeline still streams chunk by chunk so memory stays small.' },
+    { text: 'data listeners cannot read binary Buffer chunks', why: 'data listeners receive Buffers too; the missing pieces are backpressure and error cleanup.' },
+  ]}
+/>
