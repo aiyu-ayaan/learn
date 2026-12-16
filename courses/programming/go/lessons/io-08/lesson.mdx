@@ -1,0 +1,97 @@
+---
+title: TCP
+question: How does a Go TCP server handle many clients at once?
+description: Accept TCP connections with net.Listen and handle each net.Conn in its own goroutine.
+map:
+  - idea: Listening
+    points: ["`ln, err := net.Listen(\"tcp\", addr)`", "Loop calling `ln.Accept()`"]
+  - idea: One goroutine per conn
+    points: ["`go handle(c)` keeps `Accept()` free", "`defer c.Close()` inside `handle`"]
+  - idea: Closing the listener
+    points: ["`ln.Close()` unblocks `Accept()` with an error"]
+sources:
+  - { title: "net package (Go standard library)", url: "https://pkg.go.dev/net" }
+  - { title: "net.Listen (Go standard library)", url: "https://pkg.go.dev/net#Listen" }
+---
+import TcpSim from './TcpSim.svelte';
+
+## Problem
+
+You want a TCP echo server that answers multiple clients concurrently without blocking the next caller:
+
+```go
+func handle(c net.Conn) {
+	defer c.Close()
+	line, err := bufio.NewReader(c).ReadString('\n')
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(c, "echo: %s", line)
+}
+
+ln, err := net.Listen("tcp", "127.0.0.1:0")
+if err != nil {
+	panic(err)
+}
+for {
+	c, err := ln.Accept()
+	if err != nil {
+		fmt.Println("accept:", err)
+		return
+	}
+	go handle(c)
+}
+```
+
+## Predict
+
+<Ask
+  ask="If you write handle(c) instead of go handle(c), what happens when Client 1 connects and stays silent?"
+  options={[
+    { text: 'The Go runtime still switches to Client 2 automatically', why: 'The Accept loop is a single goroutine; it never calls ln.Accept() again until handle(c) returns.' },
+    { text: 'net.Listen panics on the second client', why: 'The OS queues incoming TCP handshakes in the listen backlog without panicking.' },
+    { text: 'Client 2 waits in the queue until Client 1 sends a newline or disconnects', right: true, why: 'ReadString blocks the loop goroutine, so ln.Accept() is not called for Client 2.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare `go handle(c)` with calling `handle(c)` inline when two clients connect.
+
+<TcpSim client:visible />
+
+## The rule
+
+<Rule>
+A Go TCP server loops on `ln.Accept()` and starts **one goroutine per connection** (`go handle(c)`), with each handler responsible for `defer c.Close()`.
+</Rule>
+
+Because goroutines are cheap and the Go network poller parks blocked `Read` calls without tying up an OS thread, one goroutine per `net.Conn` scales to thousands of connections while keeping the code sequential.
+
+## Break it
+
+Call `ln.Close()` while the accept loop is waiting in `ln.Accept()`:
+
+```text
+echo: one
+echo: two
+accept: accept tcp 127.0.0.1:40745: use of closed network connection
+```
+
+Closing the listener unblocks `ln.Accept()` with an error (`net.ErrClosed`). Check `errors.Is(err, net.ErrClosed)` if you want to exit the loop quietly during shutdown.
+
+## Change it
+
+Have `handle` loop over `ReadString('\n')` until `err != nil` instead of returning after one line. A single client can then send many lines over the same TCP connection before closing it.
+
+## Check
+
+<Ask
+  final
+  ask="Where should defer c.Close() live in a TCP server?"
+  options={[
+    { text: 'Inside handle(c), so each connection closes when its goroutine finishes', right: true, why: 'The accept loop immediately moves on to the next client; only handle(c) knows when work on c is done.' },
+    { text: 'Inside the for loop right after go handle(c)', why: 'Defer runs when the enclosing function returns, not at the end of a for loop iteration.' },
+    { text: 'Nowhere, because ln.Close() closes all accepted connections', why: 'Closing the listener stops new connections but leaves already-accepted net.Conn values open.' },
+  ]}
+/>

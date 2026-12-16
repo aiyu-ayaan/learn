@@ -1,0 +1,88 @@
+---
+title: HTTP client
+question: Why must you set a Timeout on http.Client and close every response body?
+description: Set timeouts on Go's http.Client and drain and close response bodies so connections reuse.
+map:
+  - idea: Client timeouts
+    points: ["`http.DefaultClient` has no timeout", "`&http.Client{Timeout: 5 * time.Second}`"]
+  - idea: Response body
+    points: ["Always `defer resp.Body.Close()`", "Drain and close so the pool reuses TCP"]
+  - idea: Timeouts cover the body
+    points: ["`Client.Timeout` includes dial, headers, body"]
+sources:
+  - { title: "net/http package (Go standard library)", url: "https://pkg.go.dev/net/http" }
+  - { title: "http.Client (Go standard library)", url: "https://pkg.go.dev/net/http#Client" }
+---
+import ClientConn from './ClientConn.svelte';
+
+## Problem
+
+You call an external HTTP service with a client that has a 50 ms timeout:
+
+```go
+client := &http.Client{Timeout: 50 * time.Millisecond}
+
+resp, err := client.Get(srv.URL + "/fast")
+if err != nil {
+	panic(err)
+}
+body, err := io.ReadAll(resp.Body)
+resp.Body.Close()
+fmt.Printf("fast: %d %q err=%v\n", resp.StatusCode, string(body), err)
+```
+
+## Predict
+
+<Ask
+  ask="Why should you create &http.Client{Timeout: ...} instead of calling http.Get directly?"
+  options={[
+    { text: 'http.Get does not follow redirects', why: 'http.DefaultClient follows up to 10 redirects by default.' },
+    { text: 'http.Get panics on 404 or 500 status codes', why: 'A non-2xx response is still returned with err == nil and a resp.StatusCode.' },
+    { text: 'http.DefaultClient has Timeout set to 0, so a stalled server blocks forever', right: true, why: 'A zero Timeout means no timeout at all, leaving the goroutine waiting indefinitely.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare what happens to the underlying TCP connection pool when `resp.Body` is closed, left open, or times out.
+
+<ClientConn client:visible />
+
+## The rule
+
+<Rule>
+Always use an `http.Client` with a non-zero `Timeout`, and always drain and close `resp.Body` (`defer resp.Body.Close()`) when `err == nil` so the connection returns to the pool.
+</Rule>
+
+Note that checking `if err != nil` comes *before* `defer resp.Body.Close()`. When `Get` returns an error, `resp` may be `nil`, and calling `resp.Body.Close()` on a `nil` response panics.
+
+## Break it
+
+Send a request to `/slow`, which sleeps for 150 ms while `client.Timeout` is 50 ms:
+
+```go
+_, err = client.Get(srv.URL + "/slow")
+fmt.Println("slow:", err)
+```
+
+```text
+slow: Get "http://127.0.0.1:44771/slow": context deadline exceeded (Client.Timeout exceeded while awaiting headers)
+```
+
+`Client.Timeout` cancels the request's internal context and wraps `context.DeadlineExceeded`.
+
+## Change it
+
+Increase `Timeout` on `client` to `200 * time.Millisecond` and call `/slow` again. The 150 ms handler finishes inside the 200 ms budget and returns `200 "ok" err=<nil>`.
+
+## Check
+
+<Ask
+  final
+  ask="A handler returns 404 Not Found with a small body, and you skip reading and closing resp.Body. What happens?"
+  options={[
+    { text: 'The TCP connection is not returned to the idle pool and leaks', right: true, why: 'The Transport only reuses a connection after the body is read to EOF and closed, regardless of status code.' },
+    { text: '4xx responses have no body, so nothing needs closing', why: 'Servers routinely send error bodies on 4xx and 5xx responses, and Go still requires Close().' },
+    { text: 'http.Client closes the body automatically on non-200 status codes', why: 'The caller owns resp.Body for every non-error response.' },
+  ]}
+/>

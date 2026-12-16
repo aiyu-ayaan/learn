@@ -1,0 +1,95 @@
+---
+title: Command-line tools
+question: How do you parse flags and return clean exit codes without calling os.Exit inside helpers?
+description: Parse command-line flags with flag.NewFlagSet and return clean exit codes from Go CLI tools.
+map:
+  - idea: Flag sets
+    points: ["`flag.NewFlagSet(name, flag.ContinueOnError)`", "Avoids global `flag.CommandLine` state in tests"]
+  - idea: Exit codes
+    points: ["Return an `int` from `run(args)`", "Call `os.Exit(code)` only in `main`"]
+  - idea: Usage errors
+    points: ["`Parse` returns an error for unknown flags", "Non-zero exit code tells shells it failed"]
+sources:
+  - { title: "flag package (Go standard library)", url: "https://pkg.go.dev/flag" }
+  - { title: "os.Exit (Go standard library)", url: "https://pkg.go.dev/os#Exit" }
+---
+
+## Problem
+
+You want a command-line tool that parses `-name` and `-n`, returns exit code `0` on success, returns `2` on bad flags, and can be unit-tested without killing the test binary:
+
+```go
+func run(args []string) int {
+	fs := flag.NewFlagSet("greet", flag.ContinueOnError)
+	var errBuf bytes.Buffer
+	fs.SetOutput(&errBuf)
+	name := fs.String("name", "world", "who to greet")
+	count := fs.Int("n", 1, "times to print")
+
+	if err := fs.Parse(args); err != nil {
+		fmt.Fprint(os.Stderr, errBuf.String())
+		return 2
+	}
+	for i := 0; i < *count; i++ {
+		fmt.Printf("hello, %s\n", *name)
+	}
+	return 0
+}
+```
+
+## Predict
+
+<Ask
+  ask="Why does run create a flag.NewFlagSet with flag.ContinueOnError instead of using flag.String and flag.Parse?"
+  options={[
+    { text: 'So tests can call run with different argument slices without exiting the test process', right: true, why: 'The global flag.CommandLine uses ExitOnError by default, which calls os.Exit(2) on bad flags and aborts go test.' },
+    { text: 'Because flag.Parse cannot read -name and -n together', why: 'flag.Parse handles multiple flags, but it reads os.Args and uses global state.' },
+    { text: 'Because flag.String returns a string instead of a *string', why: 'Both flag.String and fs.String return *string.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Put your CLI logic in a function like `run(args []string) int` using `flag.NewFlagSet`, and call `os.Exit(run(os.Args[1:]))` only in `main`.
+</Rule>
+
+Remember `os.Exit` terminates the process immediately without running deferred functions. Returning an exit code from `run` lets `defer` clean up inside `run` before `main` exits.
+
+## Break it
+
+Pass an unknown flag `-nope` to `run`:
+
+```text
+flag provided but not defined: -nope
+Usage of greet:
+  -n int
+    	times to print (default 1)
+  -name string
+    	who to greet (default "world")
+exit: 2
+```
+
+`fs.Parse` writes the error and usage text to `errBuf`, returns a non-nil error, and `run` prints it to `os.Stderr` and returns exit code `2`.
+
+## Change it
+
+Call `run([]string{"-name", "Ada", "-n", "2"})`. It prints two greetings and returns `0`:
+
+```text
+hello, Ada
+hello, Ada
+exit: 0
+```
+
+## Check
+
+<Ask
+  final
+  ask="A helper function opens a temporary file with defer os.Remove(name) and then calls os.Exit(1) on an error. Does defer os.Remove(name) run?"
+  options={[
+    { text: 'Yes, Go runs all defers before os.Exit terminates', why: 'os.Exit bypasses deferred calls.' },
+    { text: 'No, os.Exit ends the process immediately without running deferred functions', right: true, why: 'Return an error or exit code to main instead, so deferred cleanup runs before os.Exit.' },
+    { text: 'Only if os.Exit is called with 0', why: 'os.Exit skips deferred functions for every exit code, including 0.' },
+  ]}
+/>

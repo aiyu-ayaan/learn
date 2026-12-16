@@ -1,0 +1,87 @@
+---
+title: HTTP server
+question: How do ServeMux routing and middleware compose in Go?
+description: Route HTTP requests with Go 1.22 ServeMux patterns, read PathValue, and wrap handlers in middleware.
+map:
+  - idea: Handlers
+    points: ["`http.Handler` has `ServeHTTP(w, r)`", "`http.HandlerFunc` adapts a function"]
+  - idea: ServeMux routing
+    points: ["`\"GET /items/{id}\"` matches method and path", "`r.PathValue(\"id\")` reads the segment"]
+  - idea: Middleware
+    points: ["`func(http.Handler) http.Handler` wraps a handler"]
+sources:
+  - { title: "net/http.ServeMux (Go standard library)", url: "https://pkg.go.dev/net/http#ServeMux" }
+  - { title: "Routing Enhancements for Go 1.22 (The Go Blog)", url: "https://go.dev/blog/routing-enhancements" }
+---
+import MuxSim from './MuxSim.svelte';
+
+## Problem
+
+You want a server that reads a path parameter on `GET /items/{id}` and adds an `X-App` header to every response, including errors:
+
+```go
+func withHeader(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-App", "demo")
+		next.ServeHTTP(w, r)
+	})
+}
+
+mux := http.NewServeMux()
+mux.HandleFunc("GET /items/{id}", func(w http.ResponseWriter, r *http.Request) {
+	fmt.Fprintf(w, "item=%s", r.PathValue("id"))
+})
+h := withHeader(mux)
+```
+
+## Predict
+
+<Ask
+  ask="If a client sends POST /items/42 to h, does the response include X-App: demo?"
+  options={[
+    { text: 'No, because the route only matches GET', why: 'withHeader wraps the entire mux, so it runs before the mux inspects the method.' },
+    { text: 'Yes, because withHeader sets the header before calling mux.ServeHTTP', right: true, why: 'Middleware runs on the way in, sets X-App, and then lets ServeMux return 405 Method Not Allowed.' },
+    { text: 'No, because 405 responses strip custom headers', why: 'ServeMux adds Allow and writes the 405 status, leaving headers already set on w intact.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch HTTP method, path, and middleware to see what `withHeader(mux)` produces.
+
+<MuxSim client:visible />
+
+## The rule
+
+<Rule>
+Register method-and-path patterns like `"GET /items/{id}"` on `http.NewServeMux()`, read segments with `r.PathValue("id")`, and compose cross-cutting logic as **middleware** (`func(http.Handler) http.Handler`).
+</Rule>
+
+Wrapping the outer `mux` with middleware applies it to every route and every 404 or 405 response; wrapping an individual handler applies it only to that route.
+
+## Break it
+
+Send `POST /items/42` to `h` when only `GET /items/{id}` is registered:
+
+```text
+GET: 200 "item=42" Allow="" X-App="demo"
+POST: 405 "Method Not Allowed\n" Allow="GET, HEAD" X-App="demo"
+```
+
+Because `/items/{id}` matched the path, `ServeMux` replies `405 Method Not Allowed` with `Allow: GET, HEAD` instead of `404`. (Registering `GET` automatically allows `HEAD`.)
+
+## Change it
+
+Register `mux.HandleFunc("POST /items/{id}", ...)` or remove `GET ` from `"GET /items/{id}"` and re-run the `POST` request. Now `POST /items/42` returns `200` instead of `405`.
+
+## Check
+
+<Ask
+  final
+  ask="When does a middleware need to call w.Header().Set(...)?"
+  options={[
+    { text: 'After next.ServeHTTP(w, r) returns', why: 'Once next writes the body or calls WriteHeader, headers have already been sent.' },
+    { text: 'Only on 200 OK responses', why: 'Headers can be set before any response status is written.' },
+    { text: 'Before calling next.ServeHTTP(w, r)', right: true, why: 'HTTP headers must be set before the handler writes the status code or body.' },
+  ]}
+/>

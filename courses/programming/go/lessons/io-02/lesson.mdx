@@ -1,0 +1,105 @@
+---
+title: Files
+question: How do you replace a file so a crash never leaves it half-written?
+description: Read and write files in Go, and replace a file atomically with CreateTemp, Sync, and Rename.
+map:
+  - idea: Whole-file helpers
+    points: ["`os.ReadFile(path)` returns `[]byte`", "`os.WriteFile(path, data, perm)` truncates first"]
+  - idea: Atomic replacement
+    points: ["`os.CreateTemp(dir, pattern)` in same dir", "`Write`, `Sync`, `Close`, then `os.Rename`"]
+  - idea: Cleanup
+    points: ["`defer os.Remove(tmpName)` removes leftovers"]
+sources:
+  - { title: "os package (Go standard library)", url: "https://pkg.go.dev/os" }
+  - { title: "os.CreateTemp (Go standard library)", url: "https://pkg.go.dev/os#CreateTemp" }
+---
+import AtomicWrite from './AtomicWrite.svelte';
+
+## Problem
+
+You want to update `config.txt` on disk. If you overwrite it directly and the process crashes mid-write, another reader sees a truncated file. Writing to a temporary file in the same directory and renaming it avoids that:
+
+```go
+func writeAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
+}
+```
+
+## Predict
+
+<Ask
+  ask="Why does writeAtomic pass filepath.Dir(path) instead of '' to os.CreateTemp?"
+  options={[
+    { text: 'os.CreateTemp rejects an empty directory string', why: 'Passing "" uses os.TempDir(), which is valid.' },
+    { text: 'os.Rename needs source and target on the same filesystem to be atomic', right: true, why: 'The system temp directory is often a separate mount, where Rename fails with an invalid cross-device link error.' },
+    { text: 'Files in /tmp cannot be read by os.ReadFile', why: 'Any file with read permission can be read by os.ReadFile.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a direct `os.WriteFile` that crashes mid-write with an atomic write-and-rename sequence.
+
+<AtomicWrite client:visible />
+
+## The rule
+
+<Rule>
+Use `os.ReadFile` and `os.WriteFile` for small files, and write to a same-directory temporary file followed by `Sync`, `Close`, and `os.Rename` for **atomic replacement**.
+</Rule>
+
+Once `os.Rename` succeeds, `tmpName` no longer exists, so the `defer os.Remove(tmpName)` is a harmless no-op. If any earlier step returns an error, that `defer` cleans up the partial temporary file.
+
+## Break it
+
+Read a path that does not exist with `os.ReadFile`:
+
+```go
+_, err := os.ReadFile(filepath.Join(dir, "missing.txt"))
+fmt.Println("missing:", err)
+```
+
+```text
+missing: open /tmp/io02-2931917898/missing.txt: no such file or directory
+```
+
+`os.ReadFile` wraps the OS error in `*os.PathError`, including the operation (`open`) and the path. Use `errors.Is(err, os.ErrNotExist)` to check for a missing file without matching strings.
+
+## Change it
+
+Write `port=8080\n` with `writeAtomic(target, []byte("port=8080\n"))` and read it back with `os.ReadFile(target)`. The output is:
+
+```text
+read: "port=8080\n" err=<nil>
+```
+
+## Check
+
+<Ask
+  final
+  ask="What happens if writeAtomic returns an error during tmp.Sync()?"
+  options={[
+    { text: 'The old file at path stays intact and defer removes the temporary file', right: true, why: 'os.Rename never ran, so path still points to the old file while defer os.Remove deletes the temp file.' },
+    { text: 'The old file at path is already truncated to zero bytes', why: 'Nothing opened path for writing; only the temporary file was written.' },
+    { text: 'os.Rename runs automatically on close', why: 'Closing a file never renames it.' },
+  ]}
+/>

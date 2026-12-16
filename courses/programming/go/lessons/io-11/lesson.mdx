@@ -1,0 +1,159 @@
+---
+title: "Project: JSON API"
+question: Can you build and test a small JSON HTTP service in Go?
+description: Build a JSON notes API in Go with concurrent-safe storage, ServeMux routes, and httptest tests.
+map:
+  - idea: Storage
+    points: ["`sync.RWMutex` protects the `map[string]Note`", "`Put` locks for writing, `Get` uses `RLock`"]
+  - idea: HTTP handlers
+    points: ["`POST /notes` decodes JSON, returns `201`", "`GET /notes/{id}` reads `r.PathValue(\"id\")`"]
+  - idea: Testing
+    points: ["`httptest.NewRequest` and `httptest.NewRecorder`", "Test handlers without opening a port"]
+sources:
+  - { title: "net/http/httptest package (Go standard library)", url: "https://pkg.go.dev/net/http/httptest" }
+  - { title: "net/http.ServeMux (Go standard library)", url: "https://pkg.go.dev/net/http#ServeMux" }
+---
+
+## Problem
+
+Build an HTTP service that stores short notes in memory and speaks JSON:
+
+- `POST /notes` accepts `{"id":"1","text":"buy milk"}`, saves it, and answers `201 Created`.
+- `GET /notes/{id}` answers `200 OK` with the JSON note, or `404 Not Found` if missing.
+- Multiple requests can arrive concurrently, so the store must be safe for concurrent reads and writes.
+
+Create a directory, run `go mod init notesapi`, and build `main.go` and `main_test.go` in three steps.
+
+## Step 1: concurrent-safe storage
+
+Because `http.Server` runs each request in its own goroutine, a plain `map` would cause a data race. Guard the map with `sync.RWMutex`:
+
+```go
+type Note struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+type Store struct {
+	mu    sync.RWMutex
+	notes map[string]Note
+}
+
+func NewStore() *Store {
+	return &Store{notes: make(map[string]Note)}
+}
+
+func (s *Store) Put(n Note) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notes[n.ID] = n
+}
+
+func (s *Store) Get(id string) (Note, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	n, ok := s.notes[id]
+	return n, ok
+}
+```
+
+## Step 2: handlers and routing
+
+Separate `newMux(s *Store)` from `main()` so tests can call the router directly without binding a TCP port:
+
+```go
+func newMux(s *Store) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /notes", func(w http.ResponseWriter, r *http.Request) {
+		var n Note
+		if err := json.NewDecoder(r.Body).Decode(&n); err != nil || n.ID == "" {
+			http.Error(w, "invalid note", http.StatusBadRequest)
+			return
+		}
+		s.Put(n)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(n)
+	})
+	mux.HandleFunc("GET /notes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		n, ok := s.Get(r.PathValue("id"))
+		if !ok {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(n)
+	})
+	return mux
+}
+
+func main() {
+	http.ListenAndServe(":8080", newMux(NewStore()))
+}
+```
+
+Notice `w.Header().Set(...)` and `w.WriteHeader(http.StatusCreated)` both come before `json.NewEncoder(w).Encode(n)`, because headers and status codes cannot be changed once the body begins.
+
+## Step 3: test with httptest
+
+In `main_test.go`, feed requests into `newMux(NewStore())` using `httptest.NewRequest` and `httptest.NewRecorder`:
+
+```go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestNotesAPI(t *testing.T) {
+	h := newMux(NewStore())
+
+	req := httptest.NewRequest("POST", "/notes", strings.NewReader(`{"id":"1","text":"buy milk"}`))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST status = %d, want 201", rec.Code)
+	}
+
+	req = httptest.NewRequest("GET", "/notes/1", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"text":"buy milk"`) {
+		t.Fatalf("unexpected body: %s", rec.Body.String())
+	}
+
+	req = httptest.NewRequest("GET", "/notes/99", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing GET status = %d, want 404", rec.Code)
+	}
+}
+```
+
+Run `go test -v ./...`:
+
+```text
+=== RUN   TestNotesAPI
+--- PASS: TestNotesAPI (0.00s)
+PASS
+ok  	notesapi	0.002s
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does newMux return http.Handler instead of calling http.ListenAndServe inside it?"
+  options={[
+    { text: 'Because http.ListenAndServe cannot serve JSON', why: 'ListenAndServe serves any http.Handler, including JSON APIs.' },
+    { text: 'So tests can call h.ServeHTTP(rec, req) directly with httptest without opening a TCP port', right: true, why: 'Keeping ServeMux setup separate from ListenAndServe makes every route fast and deterministic to test.' },
+    { text: 'Because Go forbids calling ListenAndServe outside main', why: 'Any function can call ListenAndServe, though doing so in a constructor blocks the caller.' },
+  ]}
+/>

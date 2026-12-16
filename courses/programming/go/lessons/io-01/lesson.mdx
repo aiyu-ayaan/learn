@@ -1,0 +1,90 @@
+---
+title: Readers and writers
+question: How do small streams connect without loading all bytes into memory?
+description: Compose io.Reader and io.Writer streams in Go and see when buffered bytes wait for Flush.
+map:
+  - idea: Small interfaces
+    points: ["`io.Reader`: `Read(p []byte) (int, error)`", "`io.Writer`: `Write(p []byte) (int, error)`"]
+  - idea: Composing streams
+    points: ["`io.Copy(dst, src)` moves chunks", "`io.LimitReader(r, n)` caps bytes read"]
+  - idea: Buffering
+    points: ["`bufio.Writer` batches small writes", "Bytes stay in the buffer until `Flush()`"]
+sources:
+  - { title: "io package (Go standard library)", url: "https://pkg.go.dev/io" }
+  - { title: "bufio package (Go standard library)", url: "https://pkg.go.dev/bufio" }
+---
+import Stream from './Stream.svelte';
+
+## Problem
+
+You want to copy the first 12 bytes of a stream into a buffer without reading the whole input into a slice first:
+
+```go
+r := strings.NewReader("hello, world from a stream")
+limited := io.LimitReader(r, 12)
+var out bytes.Buffer
+n, err := io.Copy(&out, limited)
+fmt.Println(n, err, out.String())
+```
+
+## Predict
+
+<Ask
+  ask="What does the program print?"
+  options={[
+    { text: '12 <nil> hello, world', right: true, why: 'io.LimitReader stops after 12 bytes and returns io.EOF, which io.Copy treats as normal completion and returns err == nil.' },
+    { text: '12 EOF hello, world', why: 'io.Copy reads until io.EOF and returns nil for err, not io.EOF.' },
+    { text: '26 <nil> hello, world from a stream', why: 'io.LimitReader wraps r and refuses to read past byte 12.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through reading chunks into a buffered writer, and watch when bytes reach the destination.
+
+<Stream client:visible />
+
+## The rule
+
+<Rule>
+A **stream** in Go implements `io.Reader` or `io.Writer`, so wrappers like `io.LimitReader` and `bufio.Writer` plug together without copying the whole input into memory.
+</Rule>
+
+`io.Copy` allocates a temporary buffer, loops calling `Read` on the source and `Write` on the destination, and returns the byte count with `nil` when it reaches `io.EOF`. Because `bufio.Writer` holds small writes in memory to cut down system calls, the destination only receives those bytes once the buffer fills or you call `Flush`.
+
+## Break it
+
+Wrap a `bytes.Buffer` in `bufio.NewWriter` and read the destination before flushing:
+
+```go
+var raw bytes.Buffer
+bw := bufio.NewWriter(&raw)
+bw.WriteString("buffered")
+fmt.Println("before flush:", raw.Len(), raw.String())
+```
+
+```text
+before flush: 0 
+```
+
+The default buffer size in `bufio` is 4096 bytes. Eight bytes fit inside that buffer, so `raw` stays empty.
+
+## Change it
+
+Call `bw.Flush()` after `bw.WriteString("buffered")` and print `raw.Len()` and `raw.String()` again. You will see:
+
+```text
+after flush: 8 buffered
+```
+
+## Check
+
+<Ask
+  final
+  ask="You wrap an open file in bufio.NewWriter, write three lines, and close the file without calling Flush. What happens?"
+  options={[
+    { text: 'Close on the file flushes bufio.Writer for you', why: 'The file has no pointer back to the bufio.Writer wrapping it.' },
+    { text: 'The program panics at exit', why: 'Go does not panic when a bufio.Writer goes out of scope unflushed.' },
+    { text: 'The buffered bytes in memory are lost', right: true, why: 'Unless the 4096-byte buffer filled up, those bytes never left memory for the OS file.' },
+  ]}
+/>

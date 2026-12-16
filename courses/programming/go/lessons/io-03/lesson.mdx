@@ -1,0 +1,112 @@
+---
+title: JSON
+question: How do struct tags, zero values, and missing fields behave in Go JSON?
+description: Use Go struct tags, pointers for missing vs zero fields, and json.NewDecoder for streams.
+map:
+  - idea: Struct tags
+    points: ["`json:\"name,omitempty\"` renames and skips zero", "Unexported fields are ignored"]
+  - idea: Missing vs zero
+    points: ["A plain `int` cannot tell `0` from missing", "`*int` gives `nil` when missing or `null`"]
+  - idea: Streaming
+    points: ["`json.NewDecoder(r).Decode(&v)` reads from an `io.Reader`"]
+sources:
+  - { title: "encoding/json package (Go standard library)", url: "https://pkg.go.dev/encoding/json" }
+  - { title: "JSON and Go (The Go Blog)", url: "https://go.dev/blog/json" }
+---
+import JsonSim from './JsonSim.svelte';
+
+## Problem
+
+You need to encode a `User` struct to JSON while keeping `"secret"` out of the output, omitting an empty `Role`, and still sending `score: 0`:
+
+```go
+type User struct {
+	Name  string `json:"name"`
+	Role  string `json:"role,omitempty"`
+	Score *int   `json:"score"`
+	token string
+}
+
+score := 0
+u := User{Name: "Ada", Role: "", Score: &score, token: "secret"}
+b, err := json.Marshal(u)
+fmt.Println(string(b), err)
+```
+
+## Predict
+
+<Ask
+  ask="What does json.Marshal(u) produce?"
+  options={[
+    { text: '{"name":"Ada","role":"","score":0,"token":"secret"} <nil>', why: 'omitempty drops empty strings, and encoding/json skips unexported fields like token.' },
+    { text: '{"name":"Ada"} <nil>', why: 'Score is a non-nil *int pointing to 0 and has no omitempty tag, so it is included.' },
+    { text: '{"name":"Ada","score":0} <nil>', right: true, why: 'Role is empty with omitempty so it is skipped, token is unexported so it is ignored, and Score points to 0 so it is written.' },
+  ]}
+/>
+
+## Watch it run
+
+Toggle `Role`, `omitempty`, and `Score` to see how `encoding/json` encodes the struct.
+
+<JsonSim client:visible />
+
+## The rule
+
+<Rule>
+`encoding/json` inspects only exported fields, renames them with **struct tags** like `json:"name,omitempty"`, and uses pointers like `*int` when you need to tell a missing field (`nil`) apart from a zero value (`0`).
+</Rule>
+
+When reading a stream of JSON objects from an `io.Reader` (such as a request body or a newline-delimited log), `json.NewDecoder(r)` decodes one value per `Decode(&item)` call without loading the entire input into a `[]byte` first:
+
+```go
+dec := json.NewDecoder(strings.NewReader(`{"name":"Lin"} {"name":"Ken"}`))
+for dec.More() {
+	var item User
+	if err := dec.Decode(&item); err != nil {
+		fmt.Println("decode:", err)
+		break
+	}
+	fmt.Println("streamed:", item.Name)
+}
+```
+
+```text
+streamed: Lin
+streamed: Ken
+```
+
+## Break it
+
+Pass a struct value instead of a pointer to `json.Unmarshal`:
+
+```go
+var u3 User
+err3 := json.Unmarshal([]byte(`{"name":"Grace"}`), u3)
+fmt.Println("non-pointer:", err3)
+```
+
+```text
+non-pointer: json: Unmarshal(non-pointer main.User)
+```
+
+`json.Unmarshal` needs a pointer so it can write into the caller's variable; passing `u3` by value makes a copy it cannot return.
+
+## Change it
+
+Pass `&u2` instead of `u3` to ``json.Unmarshal([]byte(`{"name":"Grace"}`), &u2)`` and print `u2.Name, u2.Score, err2`. Because `"score"` is missing from the JSON, `u2.Score` stays `nil`:
+
+```text
+Grace <nil> <nil>
+```
+
+## Check
+
+<Ask
+  final
+  ask={'You unmarshal {"count": 0} and {} into a struct with Count *int. How do the two results differ?'}
+  options={[
+    { text: 'Both leave Count as nil', why: 'When "count": 0 is present, Unmarshal allocates an int(0) and sets Count to point to it.' },
+    { text: '{"count": 0} sets Count to a pointer to 0; {} leaves Count as nil', right: true, why: 'A pointer field separates an explicit zero in the JSON from an omitted field.' },
+    { text: '{} fails with an error because count is required', why: 'encoding/json ignores missing fields and leaves them at their zero value.' },
+  ]}
+/>

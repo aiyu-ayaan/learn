@@ -1,0 +1,85 @@
+---
+title: Graceful shutdown
+question: How do you stop an HTTP server without cutting off requests in flight?
+description: Stop an HTTP server cleanly with signal.NotifyContext and Shutdown so in-flight requests drain.
+map:
+  - idea: Signal context
+    points: ["`signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)`"]
+  - idea: Draining
+    points: ["`srv.Shutdown(ctx)` closes listener first", "Waits for active handlers until `ctx` expires"]
+  - idea: Serve error
+    points: ["`Serve` returns `http.ErrServerClosed` on shutdown"]
+sources:
+  - { title: "http.Server.Shutdown (Go standard library)", url: "https://pkg.go.dev/net/http#Server.Shutdown" }
+  - { title: "signal.NotifyContext (Go standard library)", url: "https://pkg.go.dev/os/signal#NotifyContext" }
+---
+import ShutdownSim from './ShutdownSim.svelte';
+
+## Problem
+
+When your server receives `SIGTERM`, calling `os.Exit` or `srv.Close()` drops any request that is halfway through writing a response. Instead, you pair `signal.NotifyContext` with `srv.Shutdown(ctx)`:
+
+```go
+go func() {
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		fmt.Println("serve:", err)
+	}
+}()
+
+// ... after a signal arrives:
+ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+defer cancel()
+err := srv.Shutdown(ctx)
+```
+
+## Predict
+
+<Ask
+  ask="When srv.Shutdown(ctx) starts, what does srv.Serve(ln) return?"
+  options={[
+    { text: 'http.ErrServerClosed immediately', right: true, why: 'Shutdown closes the listener right away, so Serve stops accepting and returns http.ErrServerClosed.' },
+    { text: 'nil after all requests finish', why: 'Serve always returns a non-nil error; on Shutdown it returns http.ErrServerClosed.' },
+    { text: 'context.DeadlineExceeded if requests are still running', why: 'ctx belongs to Shutdown, not Serve. Serve returns http.ErrServerClosed.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through `srv.Shutdown(ctx)` when the handler finishes inside the budget versus when the budget expires first.
+
+<ShutdownSim client:visible />
+
+## The rule
+
+<Rule>
+Listen for OS signals with `signal.NotifyContext`, then call `srv.Shutdown(ctx)` with a bounded timeout so new connections stop and active handlers can **drain**.
+</Rule>
+
+Because `srv.Serve` runs in its own goroutine and returns `http.ErrServerClosed` as soon as `Shutdown` starts, `main` must wait for `srv.Shutdown(ctx)` to return before exiting.
+
+## Break it
+
+Run a 200 ms handler while giving `Shutdown` only a 30 ms timeout:
+
+```text
+delay=60ms timeout=200ms -> shutdown=<nil>, client="done"
+delay=200ms timeout=30ms -> shutdown=context deadline exceeded, client="done"
+```
+
+When the 30 ms budget runs out, `Shutdown` stops waiting and returns `context deadline exceeded`. Notice that `Shutdown` does not forcibly close active connections when `ctx` expires; if `main` exits right after, those connections are dropped.
+
+## Change it
+
+Give `Shutdown` a 250 ms timeout for the 200 ms handler. `Shutdown` waits until the handler writes `"done"` and returns `<nil>`.
+
+## Check
+
+<Ask
+  final
+  ask="Why do you pass context.WithTimeout(context.Background(), 5*time.Second) to srv.Shutdown instead of the cancelled signal context?"
+  options={[
+    { text: 'signal.NotifyContext does not work with HTTP servers', why: 'NotifyContext works well for waiting on the signal, though not as the drain budget.' },
+    { text: 'The signal context is already cancelled, so Shutdown would return immediately without draining', right: true, why: 'An already-cancelled context tells Shutdown to stop waiting at once.' },
+    { text: 'srv.Shutdown panics if passed a context from os/signal', why: 'It does not panic; it returns context.Canceled right away.' },
+  ]}
+/>

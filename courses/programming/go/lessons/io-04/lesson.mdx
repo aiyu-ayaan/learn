@@ -1,0 +1,89 @@
+---
+title: Time
+question: Why does Go format dates with 2006-01-02 instead of YYYY-MM-DD?
+description: Format and parse dates with Go's reference time layout, compute durations, and convert zones.
+map:
+  - idea: Reference time
+    points: ["`Mon Jan 2 15:04:05 MST 2006` (1 2 3 4 5 6 7)", "Year `2006`, month `01`, day `02`, hour `15`"]
+  - idea: Durations
+    points: ["`time.Duration` is nanoseconds (`int64`)", "`t.Add(90 * time.Minute)` returns a new `time.Time`"]
+  - idea: Zones
+    points: ["`t.In(loc)` changes display zone, not instant"]
+sources:
+  - { title: "time package (Go standard library)", url: "https://pkg.go.dev/time" }
+  - { title: "time.Time.Format (Go standard library)", url: "https://pkg.go.dev/time#Time.Format" }
+---
+import LayoutSim from './LayoutSim.svelte';
+
+## Problem
+
+You want to format a timestamp, add 90 minutes, and display it in another time zone:
+
+```go
+t := time.Date(2026, 3, 15, 14, 5, 9, 0, time.UTC)
+fmt.Println(t.Format("2006-01-02 15:04:05 MST"))
+fmt.Println(t.Add(90 * time.Minute).Format(time.RFC3339))
+
+plus2 := time.FixedZone("UTC+2", 2*60*60)
+fmt.Println(t.In(plus2).Format("15:04 -0700"))
+```
+
+## Predict
+
+<Ask
+  ask="What does the third line print?"
+  options={[
+    { text: '16:05 +0200', right: true, why: '14:05 UTC is the same instant as 16:05 in UTC+2, and -0700 formats the numeric offset.' },
+    { text: '14:05 +0200', why: 'In(plus2) converts the wall-clock hour to the target zone rather than keeping 14:05.' },
+    { text: '15:35 +0200', why: 't.Add(90 * time.Minute) returned a new time.Time without mutating t.' },
+  ]}
+/>
+
+## Watch it run
+
+Pick different parts of Go's reference time and switch between UTC and UTC+2.
+
+<LayoutSim client:visible />
+
+## The rule
+
+<Rule>
+Go formats and parses timestamps using a **reference time** (`Mon Jan 2 15:04:05 MST 2006`) instead of `%Y-%m-%d` codes, while `time.Duration` represents elapsed nanoseconds and `In` converts a `time.Time` to another `time.Location`.
+</Rule>
+
+In the reference time, the numbers increase in order: month `01` (Jan), day `02`, hour `03` (or `15` in 24-hour time), minute `04`, second `05`, year `2006`, zone `-0700`.
+
+## Break it
+
+Swap month (`01`) and day (`02`) in the layout string when parsing `"2026-03-15"`:
+
+```go
+_, err := time.Parse("2006-02-01", "2026-03-15")
+fmt.Println("parse err:", err)
+```
+
+```text
+parse err: parsing time "2026-03-15": month out of range
+```
+
+Because `01` means month, `2006-02-01` tells `time.Parse` to read `15` as the month, which fails.
+
+## Change it
+
+Change `"2006-02-01"` to `"2006-01-02"` and run `time.Parse` again. The error disappears and Go parses March 15 in UTC:
+
+```text
+parsed: 2026-03-15 00:00:00 +0000 UTC <nil>
+```
+
+## Check
+
+<Ask
+  final
+  ask="Which layout string formats 9:05 AM as 09:05 instead of 9:05?"
+  options={[
+    { text: '3:04', why: '3 formats the hour without a leading zero in 12-hour time.' },
+    { text: '04:05', why: '04 is minutes and 05 is seconds, not hours and minutes.' },
+    { text: '15:04', right: true, why: '15 is 24-hour clock with a leading zero, and 04 is zero-padded minutes.' },
+  ]}
+/>

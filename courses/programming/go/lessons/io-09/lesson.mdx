@@ -1,0 +1,95 @@
+---
+title: SQL
+question: How do connection pools, transactions, and query parameters work in database/sql?
+description: Use database/sql connection pools, transactions with defer Rollback, and parameterized queries.
+map:
+  - idea: Connection pool
+    points: ["`*sql.DB` is a pool, safe for many goroutines", "Open once at startup, `defer db.Close()`"]
+  - idea: Transactions
+    points: ["`tx, err := db.BeginTx(ctx, nil)`", "`defer tx.Rollback()` then `tx.Commit()`"]
+  - idea: Parameters
+    points: ["Pass values as `$1, $2` or `?` arguments", "Never build SQL with `fmt.Sprintf`"]
+sources:
+  - { title: "database/sql package (Go standard library)", url: "https://pkg.go.dev/database/sql" }
+  - { title: "Executing transactions (go.dev/doc)", url: "https://go.dev/doc/database/execute-transactions" }
+---
+import PoolDraw from './PoolDraw.svelte';
+
+## Problem
+
+You want to transfer money between two rows in one transaction, passing user values safely without string concatenation:
+
+```go
+tx, err := db.BeginTx(ctx, nil)
+if err != nil {
+	return err
+}
+defer tx.Rollback()
+
+if _, err := tx.ExecContext(ctx,
+	"UPDATE accounts SET balance = balance - $1 WHERE id = $2", 50, 1); err != nil {
+	return err
+}
+return tx.Commit()
+```
+
+## Predict
+
+<Ask
+  ask="Why is defer tx.Rollback() safe even when tx.Commit() succeeds?"
+  options={[
+    { text: 'tx.Commit cancels the deferred call so Rollback never runs', why: 'Go always runs deferred calls when the function returns.' },
+    { text: 'After Commit succeeds, Rollback sees the transaction is already done and does nothing', right: true, why: 'database/sql marks the Tx as done on Commit, so the deferred Rollback returns sql.ErrTxDone without rolling back.' },
+    { text: 'Rollback only runs if the function returns a non-nil error', why: 'defer has no knowledge of the return value.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a single query on `*sql.DB` with committed and rolled-back transactions on the pool.
+
+<PoolDraw client:visible />
+
+## The rule
+
+<Rule>
+Keep one `*sql.DB` **connection pool** for the whole program, wrap multi-step writes in `db.BeginTx` with `defer tx.Rollback()`, and pass values as query parameters instead of `fmt.Sprintf`.
+</Rule>
+
+Passing `50` and `1` as separate arguments to `ExecContext` keeps SQL syntax separate from user data, preventing SQL injection and letting the driver reuse prepared statements.
+
+## Break it
+
+Open a database with a driver name that was never registered (for example, forgetting the blank `_ "driver"` import):
+
+```go
+_, err := sql.Open("missing", "")
+fmt.Println("missing driver:", err)
+```
+
+```text
+missing driver: sql: unknown driver "missing" (forgotten import?)
+```
+
+`database/sql` defines the pool and interfaces in the standard library, while the actual wire protocol lives in a driver package registered via `sql.Register`.
+
+## Change it
+
+Replace the `"missing"` driver with a registered driver (such as `"mem"` in a test harness) and run `tx.ExecContext` followed by `tx.Commit()`. The driver receives the SQL template and the arguments separately:
+
+```text
+exec: UPDATE accounts SET balance = balance - $1 WHERE id = $2 args=[{ 1 50} { 2 1}]
+tx: committed
+```
+
+## Check
+
+<Ask
+  final
+  ask="Should a web handler call sql.Open on every incoming HTTP request?"
+  options={[
+    { text: 'Yes, so each request gets a clean connection', why: 'Opening a new pool per request wastes sockets and skips connection reuse.' },
+    { text: 'Yes, because *sql.DB is not safe for concurrent use', why: '*sql.DB is designed to be shared concurrently across goroutines.' },
+    { text: 'No; open *sql.DB once at startup and pass it to handlers', right: true, why: '*sql.DB already manages a pool of connections safely across all request goroutines.' },
+  ]}
+/>
