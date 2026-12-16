@@ -1,0 +1,96 @@
+---
+title: Output styles
+question: Claude answers at length when you want one line. Can you change how it answers without repeating yourself?
+description: Change how Claude Code answers with built-in and custom output styles, and see what a style costs.
+map:
+  - idea: Built-in styles
+    points: ["Default, Proactive, Concise, Explanatory, Learning", "Each keeps the coding instructions and adds its own"]
+  - idea: Switch
+    points: ["`/output-style concise`, or `/config`", "Saved to `.claude/settings.local.json`"]
+  - idea: Custom style
+    points: ["A Markdown file in `.claude/output-styles`", "`keep-coding-instructions: true` keeps coding behavior"]
+  - idea: Cost
+    points: ["A style adds input tokens each request", "Concise shortens output, Explanatory lengthens it"]
+sources:
+  - { title: "Output styles", url: "https://code.claude.com/docs/en/output-styles" }
+---
+
+## Problem
+
+You ask a yes-or-no question and get five paragraphs. You could write "be brief" in every prompt. An **output style** changes the instructions that Claude Code sends with every request, so you say it once.
+
+## Predict
+
+<Ask
+  ask="You write a custom output style file that says Answer every question with exactly one lowercase word, and you select it. You ask What colour is the sky on a clear day? What is the answer?"
+  options={[
+    { text: "A full sentence, because the style only changes tone", why: "The style adds instructions to every request. A clear instruction about format is followed." },
+    { text: "An error, because custom styles are not allowed to limit length", why: "Nothing blocks it. A custom style is only a Markdown file with instructions." },
+    { text: "One word", right: true, why: "The style's instructions go to Claude with every request, so the answer follows them." },
+  ]}
+/>
+
+## Watch it run
+
+A style file at `.claude/output-styles/one-word.md` (Claude Code 2.1.349, `haiku`, scratchpad repository):
+
+```markdown
+---
+name: One word
+description: Answer with one word
+keep-coding-instructions: true
+---
+
+Answer every question with exactly one lowercase word and no punctuation.
+```
+
+Without the style, and with the style selected by `--settings '{"outputStyle":"One word"}'`:
+
+```text
+$ claude -p --model haiku "What colour is the sky on a clear day?"
+The sky is blue on a clear day. Sunlight scatters off air molecules, and shorter blue wavelengths ...
+
+$ claude -p --model haiku --settings '{"outputStyle":"One word"}' "What colour is the sky on a clear day?"
+blue
+```
+
+The first answer is cut after one line. The second is the whole answer.
+
+## The rule
+
+<Rule>
+An output style changes the instructions Claude Code sends with each request. Choose one with `/output-style`, `/config` or the `outputStyle` field.
+</Rule>
+
+* Built in: Default (no style), **Proactive**, **Concise**, **Explanatory** and **Learning**.
+* `/output-style concise` switches style. With no argument it lists the styles and marks the current one. The choice is saved to `.claude/settings.local.json`. A new style applies from your next message.
+* To set a default across projects, put `outputStyle` in `~/.claude/settings.json`. In the field, match the letter case of the name, such as `Concise`.
+* A custom style is a Markdown file in `~/.claude/output-styles` or `.claude/output-styles`. The file name is the style name unless you set `name`. A style that does not set `keep-coding-instructions: true` leaves out Claude Code's built-in software engineering instructions.
+* Styles apply to the main conversation and to a fork, not to other subagents.
+* Switching to Proactive does not change your permission mode. Permission prompts appear as before.
+
+## Break it
+
+Name a style that does not exist. With `--settings '{"outputStyle":"one-word-typo"}'`, the same run printed the long answer, as if no style was set:
+
+```text
+The sky is blue on a clear day. Sunlight scatters off air molecules, and shorter blue wavelengths scatter much more than red ones ...
+```
+
+The run printed no error in the part of the output that was read. If a style seems to do nothing, check the name and its letter case against `/output-style`.
+
+## Change it
+
+Compare lengths. One run each of "Explain what a git branch is." (Claude Code 2.1.349, `haiku`): the default style printed 289 words, and `--settings '{"outputStyle":"Concise"}'` printed 110 words. This is one sample, with the extra instructions of this computer in both runs, so your numbers will differ.
+
+## Check
+
+<Ask
+  final
+  ask="You want to turn Claude into a writing coach that does not write code. Which front matter line decides whether Claude Code's coding instructions stay?"
+  options={[
+    { text: "keep-coding-instructions: true", right: true, why: "Setting it keeps the software engineering instructions. Leave it out when Claude will not be coding." },
+    { text: "description: ...", why: "The description is shown in the list of styles. It does not change the instructions." },
+    { text: "name: ...", why: "The name only names the style." },
+  ]}
+/>

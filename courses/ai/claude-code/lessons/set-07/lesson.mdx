@@ -1,0 +1,80 @@
+---
+title: Costs and usage
+question: A long session costs more than a short one. How do you see the numbers, and what lowers them?
+description: Read your token usage and estimated cost in Claude Code, and lower it with /clear, model choice and subagents.
+map:
+  - idea: See it
+    points: ["`/usage` shows the Session block", "`--output-format json` gives `total_cost_usd`"]
+  - idea: What the number is
+    points: ["Computed locally from token counts at list price", "On a subscription it is not your bill"]
+  - idea: Why it climbs
+    points: ["Every message re-sends the conversation", "Stale context costs on every turn"]
+  - idea: Lower it
+    points: ["`/clear` between tasks", "A smaller model, lower effort", "Subagents for verbose work"]
+sources:
+  - { title: "Manage costs effectively", url: "https://code.claude.com/docs/en/costs" }
+---
+
+## Problem
+
+A team member asks why their bill grew. Nothing in their prompts changed. The answer lies in what each message carries with it.
+
+## Predict
+
+<Ask
+  ask="You work on one task for two hours, then start an unrelated task in the same session. How do the old messages affect the cost of the new task?"
+  options={[
+    { text: "They cost nothing, because the cache stores them for free", why: "A cache lowers the price of repeated input. It does not remove it, and a cold cache costs more." },
+    { text: "They stay in context and cost tokens on every later message", right: true, why: "The documentation says stale context wastes tokens on every subsequent message, so use /clear when you switch to unrelated work." },
+    { text: "They are dropped automatically when the topic changes", why: "Claude Code does not detect a topic change. Compaction or /clear changes the context." },
+  ]}
+/>
+
+## Watch it run
+
+One headless run with JSON output (Claude Code 2.1.349, `haiku`, a one-word prompt). Fields cut to the ones about cost:
+
+```text
+$ claude -p --model haiku --output-format json "Say hi"
+total_cost_usd: 0.00695066
+usage.input_tokens: 2
+usage.cache_creation_input_tokens: 33760
+usage.cache_read_input_tokens: 12996
+usage.output_tokens: 137
+```
+
+A two-word prompt used 33,760 tokens written to the cache. That is the standing context of this computer (system prompt, tools, memory files, hooks, plugins). Your number will differ. This is what a session carries before you type, as in lesson `mem-01`.
+
+## The rule
+
+<Rule>
+Cost follows tokens: what each request carries plus what Claude writes. Keep the context small and match the model to the task.
+</Rule>
+
+* `/usage` shows the current session's token usage under the Session heading. Claude Code computes the dollar figure locally at list price, so on Pro, Max and Ultra the figure is not your bill.
+* Totals reset when `/clear` starts a new session.
+* `/clear` between unrelated tasks. `/compact Focus on ...` to guide what a summary keeps.
+* Use Opus for complex work and Sonnet for lighter tasks. A subagent can set `model: haiku`.
+* Extended thinking is on by default and billed as output tokens. Lower the effort level for simple tasks.
+* MCP tool definitions are deferred by default, so only tool names enter context until a tool is used. Disable servers you do not use with `/mcp`.
+* Delegate verbose operations, such as running tests, to subagents so the output stays out of the main context.
+
+## Break it
+
+Cost numbers can mislead. The documentation says the figure is computed client-side at list price and may differ from your actual bill, and that data residency rates multiply it by 1.1. A figure from `/usage` is a guide for comparing sessions, not an invoice. Use your organization's billing page for money.
+
+## Change it
+
+Run `/usage` in an interactive session, then `/clear`, then `/usage` again. Expect the second total to start at zero. This was not run, because `/usage` is interactive. Compare it with the JSON of a headless run, whose total is for that run only.
+
+## Check
+
+<Ask
+  final
+  ask="You fix a bug in the morning and now want to write an unrelated blog outline in the same session. What lowers cost the most?"
+  options={[
+    { text: "Turn off prompt caching", why: "Caching lowers cost. Turning it off raises it." },
+    { text: "Ask Claude to answer in fewer words", why: "That shortens output, but the old context is still sent each time." },
+    { text: "/clear before the new task", right: true, why: "The bug-fixing context would be re-sent on every message of the new task. /clear starts a fresh context." },
+  ]}
+/>

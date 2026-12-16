@@ -1,0 +1,104 @@
+---
+title: Status line
+question: How do you keep the model, the folder and the context size in view all the time?
+description: Show session data under the prompt with a Claude Code status line script, and test it by hand.
+map:
+  - idea: How it works
+    points: ["Claude Code runs your command", "JSON session data arrives on stdin", "Whatever it prints on stdout is shown"]
+  - idea: Set up
+    points: ["`/statusline <what you want>`", "Or a `statusLine` field with `type: command`"]
+  - idea: Updates
+    points: ["After each assistant message and other events", "`refreshInterval` adds a timer"]
+  - idea: Cost
+    points: ["It runs locally and uses no API tokens"]
+sources:
+  - { title: "Customize your status line", url: "https://code.claude.com/docs/en/statusline" }
+---
+
+## Problem
+
+You forget which model a session uses, and you only learn that the context is nearly full when Claude starts to forget. A **status line** is a small bar under the prompt that your own script fills.
+
+## Predict
+
+<Ask
+  ask="Your status line script prints two echo lines. What does the status line show?"
+  options={[
+    { text: "Only the first line", why: "The documentation says each echo or print statement displays as a separate row." },
+    { text: "Two rows, one for each line", right: true, why: "A script can print multiple lines, and each one is a row." },
+    { text: "Nothing, because a status line must print exactly one line", why: "There is no such limit." },
+  ]}
+/>
+
+## Watch it run
+
+A script that reads the JSON from stdin and prints one line (`jq` installed). It is `~/.claude/statusline.sh`:
+
+```bash
+#!/bin/bash
+input=$(cat)
+MODEL=$(echo "$input" | jq -r '.model.display_name')
+DIR=$(echo "$input" | jq -r '.workspace.current_dir')
+PCT=$(echo "$input" | jq -r '.context_window.used_percentage // 0' | cut -d. -f1)
+echo "[$MODEL] ${DIR##*/} | ${PCT}% context"
+```
+
+Test it by hand. The JSON below is made up with the field names from the documentation, because Claude Code sends many more fields:
+
+```text
+$ echo '{"model":{"display_name":"Haiku 5.5"},"workspace":{"current_dir":"/home/ana/shop"},"context_window":{"used_percentage":23.7}}' | ./statusline.sh
+[Haiku 5.5] shop | 23% context
+```
+
+Turn it on in `~/.claude/settings.json`:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "~/.claude/statusline.sh",
+    "padding": 2
+  }
+}
+```
+
+The status line itself needs an interactive session, so it was not shown here.
+
+## The rule
+
+<Rule>
+A status line is a command. Claude Code writes session JSON to its stdin and shows what it prints.
+</Rule>
+
+* Fields in the data include `model.display_name`, `workspace.current_dir`, `context_window.used_percentage` and `cost.total_cost_usd`, which is an estimate computed at list price.
+* Your script runs when a session starts and again on update triggers: a new assistant message, `/compact` finishing, a permission mode change, and others. Updates are debounced at 300 ms. Set `refreshInterval` (minimum 1 second) for time-based data such as a clock.
+* Output can have several lines, ANSI colours and links. Keep a line at least four columns narrower than `COLUMNS`, or it is cut with `…`.
+* `/statusline show model name and context percentage` has Claude write the script for you. `/statusline delete` removes it.
+* The status line hides during some interface moments, such as the help menu and permission prompts.
+
+## Break it
+
+Fields can be missing. With the same script and an empty object, nothing fails, but the line is useless:
+
+```text
+$ echo '{}' | ./statusline.sh
+[null] null | 0% context
+```
+
+`jq` prints `null` for a missing field. The `// 0` in the percentage line is what made the third value `0`. Use a default for every field that may be absent, such as `context_window.used_percentage` before the first response.
+
+## Change it
+
+Remove the `cut -d. -f1` part and test again with the same JSON. Expect `23.7% context` instead of `23% context`.
+
+## Check
+
+<Ask
+  final
+  ask="Your status line shows the clock from date. After you stop typing, the time stops moving. What do you add?"
+  options={[
+    { text: "refreshInterval in the statusLine settings", right: true, why: "Event triggers can go quiet while the session is idle. refreshInterval re-runs the command every N seconds." },
+    { text: "padding", why: "Padding adds spacing. It does not re-run the command." },
+    { text: "hideVimModeIndicator", why: "That field hides the Vim mode text." },
+  ]}
+/>
