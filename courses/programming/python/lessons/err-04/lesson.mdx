@@ -1,0 +1,151 @@
+---
+title: Your own exceptions
+question: How do you define a clear error type for your code without losing the original cause?
+description: "Subclass Exception, chain causes with raise ... from, hide details with from None, and use add_note."
+map:
+  - idea: Custom class
+    points: ["Subclass `Exception`, never `BaseException`", "Add attributes for extra data if needed"]
+  - idea: Chaining
+    points: ["`raise NewError() from err` sets `__cause__`", "`raise NewError() from None` hides the old traceback"]
+  - idea: Context
+    points: ["`err.add_note(...)` prints extra lines on the error"]
+sources:
+  - { title: "User-defined Exceptions (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/errors.html#user-defined-exceptions" }
+  - { title: "Exception Chaining (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/errors.html#exception-chaining" }
+  - { title: "Enriching Exceptions with Notes (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/errors.html#enriching-exceptions-with-notes" }
+---
+
+## Problem
+
+Your config loader calls `int(raw)` and fails on `"abc"`. Callers of your config loader want to catch a single `ConfigError`—not guess whether `int()`, `dict`, or file I/O failed inside—while you still want to see the original `ValueError` in the traceback:
+
+```python
+class ConfigError(Exception):
+    pass
+
+def parse_port(raw):
+    try:
+        return int(raw)
+    except ValueError as err:
+        raise ConfigError(f"bad port: {raw!r}") from err
+
+parse_port("abc")
+```
+
+## Predict
+
+<Ask
+  ask="What does Python print when parse_port('abc') runs?"
+  options={[
+    { text: "Only ConfigError: bad port: 'abc'; the ValueError is replaced", why: "Because of from err, Python keeps the original ValueError and prints it above ConfigError." },
+    { text: "Both tracebacks: ValueError first, then 'The above exception was the direct cause of' ConfigError", right: true, why: "raise ... from err links ValueError as the __cause__ of ConfigError, so Python prints both." },
+    { text: "Both tracebacks, with 'During handling of the above exception, another exception occurred'", why: "That message appears when you raise without from (an accidental error during except). Explicit from err says 'direct cause'." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Define your own **custom exception** by subclassing `Exception`. Use `raise NewError(...) from err` to record the original cause, `from None` to hide internal details, and `add_note()` to attach context without replacing the error type.
+</Rule>
+
+## Reading the chain and adding notes
+
+Here is the real output of `parse_port("abc")`:
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 6, in parse_port
+    return int(raw)
+ValueError: invalid literal for int() with base 10: 'abc'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "main.py", line 10, in <module>
+    parse_port("abc")
+    ~~~~~~~~~~^^^^^^^
+  File "main.py", line 8, in parse_port
+    raise ConfigError(f"bad port: {raw!r}") from err
+ConfigError: bad port: 'abc'
+```
+
+When you want to attach extra facts—such as which file failed—without inventing a new message string, call `add_note()` on the exception before raising it:
+
+```python
+class ConfigError(Exception):
+    pass
+
+def load(path, raw):
+    try:
+        return int(raw)
+    except ValueError as err:
+        e = ConfigError("invalid config")
+        e.add_note(f"file: {path}")
+        raise e from err
+
+load("app.conf", "abc")
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 6, in load
+    return int(raw)
+ValueError: invalid literal for int() with base 10: 'abc'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "main.py", line 12, in <module>
+    load("app.conf", "abc")
+    ~~~~^^^^^^^^^^^^^^^^^^^
+  File "main.py", line 10, in load
+    raise e from err
+ConfigError: invalid config
+file: app.conf
+```
+
+## Break it
+
+Subclass `BaseException` instead of `Exception` by mistake:
+
+```python
+class BadInput(BaseException):
+    pass
+
+try:
+    raise BadInput("bad")
+except Exception:
+    print("caught")
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    raise BadInput("bad")
+BadInput: bad
+```
+
+`except Exception:` never catches `BadInput`, because `BadInput` is a sibling of `Exception`, not a subclass of it (lesson `err-03`). Always subclass `Exception` (or a more specific subclass such as `ValueError`).
+
+## Change it
+
+Replace `from err` with `from None` in `parse_port`:
+
+```python
+raise ConfigError(f"bad port: {raw!r}") from None
+```
+
+Now Python suppresses the `ValueError` chain and prints only the `ConfigError` traceback, which is useful when the lower-level error is an implementation detail you do not want callers to see.
+
+## Check
+
+<Ask
+  final
+  ask="You catch KeyError as err and want to raise MissingSetting('port') while hiding the KeyError traceback. Which line do you write?"
+  options={[
+    { text: "raise MissingSetting('port') from None", right: true, why: "from None clears the displayed cause chain so only MissingSetting('port') is shown." },
+    { text: "raise MissingSetting('port') from err", why: "from err keeps the KeyError and prints it above MissingSetting." },
+    { text: "raise MissingSetting('port')", why: "Raising inside except without from still keeps KeyError as __context__ and prints 'During handling of the above exception...'." },
+  ]}
+/>

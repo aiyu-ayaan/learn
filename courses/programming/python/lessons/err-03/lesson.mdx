@@ -1,0 +1,132 @@
+---
+title: Catch the right thing
+question: Why should you name the exact exception type instead of writing a bare except?
+description: "Use Python's exception hierarchy, avoid bare except, order except clauses, and bind errors with as."
+map:
+  - idea: Hierarchy
+    points: ["`BaseException` sits at the root", "`Exception` is for program errors", "`KeyboardInterrupt` and `SystemExit` sit outside `Exception`"]
+  - idea: Matching
+    points: ["First matching `except` wins", "Put specific subclasses before parents", "Tuple `(A, B)` catches either"]
+  - idea: "`except ... as err`"
+    points: ["Binds the exception object to `err`", "`err` is deleted when the block ends"]
+sources:
+  - { title: "Built-in Exceptions (Python Standard Library)", url: "https://docs.python.org/3/library/exceptions.html#exception-hierarchy" }
+  - { title: "Handling Exceptions (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/errors.html#handling-exceptions" }
+---
+
+## Problem
+
+You read a user's age from a dict and convert it to `int`. Two things can go wrong with the input: `"age"` might be missing (`KeyError`), or its value might not be a number (`ValueError`). You want to catch those two problems and inspect the error object, without hiding bugs like a typo or stopping Ctrl+C:
+
+```python
+def read_age(data):
+    try:
+        return int(data["age"])
+    except (KeyError, ValueError) as err:
+        print("bad input:", type(err).__name__, err)
+        return None
+
+print(read_age({}))
+print(read_age({"age": "abc"}))
+```
+
+```text
+bad input: KeyError 'age'
+None
+bad input: ValueError invalid literal for int() with base 10: 'abc'
+None
+```
+
+## Predict
+
+<Ask
+  ask="Why is bare except: (with no exception type) dangerous here?"
+  options={[
+    { text: "It catches everything—including TypeError bugs and KeyboardInterrupt (Ctrl+C)", right: true, why: "A bare except: matches BaseException, so it swallows typos, wrong types, and even signals meant to stop the program." },
+    { text: "It is a SyntaxError in Python 3", why: "Bare except: is valid syntax, which is why people still write it by mistake." },
+    { text: "It only catches ValueError and KeyError", why: "Without a type, except matches every exception in the hierarchy." },
+  ]}
+/>
+
+## Watch it run
+
+Exceptions form an inheritance tree (lesson `class-06`). An `except` clause matches the named class and any subclass below it:
+
+```text
+BaseException
+├── SystemExit           (sys.exit)
+├── KeyboardInterrupt    (Ctrl+C)
+└── Exception            ◄── catch from here down, or narrower
+    ├── LookupError
+    │   ├── IndexError
+    │   └── KeyError
+    ├── ValueError
+    └── TypeError
+```
+
+Because `KeyboardInterrupt` and `SystemExit` inherit from `BaseException` directly, `except Exception:` leaves them alone, while a bare `except:` catches them too.
+
+## The rule
+
+<Rule>
+Catch the narrowest **exception class** you expect, and use `as err` when you need the error object. Never use bare `except:`, and put specific subclasses before broader parent classes.
+</Rule>
+
+## Order matters
+
+Python checks `except` clauses from top to bottom and runs only the first match. If you put a parent class like `LookupError` first, `KeyError` below it is unreachable:
+
+```python
+try:
+    {}["missing"]
+except LookupError:
+    print("caught LookupError")
+except KeyError:
+    print("caught KeyError")
+```
+
+```text
+caught LookupError
+```
+
+`KeyError` is a subclass of `LookupError`, so the first `except` matches it. Swap the two clauses if you want special handling for `KeyError`.
+
+## Break it
+
+Try to read the `as err` variable after the `except` block finishes:
+
+```python
+try:
+    int("x")
+except ValueError as err:
+    print("inside:", err)
+
+print("outside:", err)
+```
+
+```text
+inside: invalid literal for int() with base 10: 'x'
+Traceback (most recent call last):
+  File "main.py", line 6, in <module>
+    print("outside:", err)
+                      ^^^
+NameError: name 'err' is not defined
+```
+
+Python automatically deletes `err` when the `except` block exits. An exception object holds a reference to its traceback (and its stack frames), so clearing `err` lets memory be freed right away. If you need the error later, save `saved = err` inside the `except` block.
+
+## Change it
+
+In `read_age`, pass `[1, 2]` instead of `{}`: `read_age([1, 2])`. A list raises `TypeError` for `data["age"]`. Because `TypeError` is not in `(KeyError, ValueError)`, `read_age` does not hide the bug—it raises `TypeError` right away.
+
+## Check
+
+<Ask
+  final
+  ask="You write except Exception: before except ValueError:. What happens when int('abc') raises ValueError?"
+  options={[
+    { text: "except ValueError: runs because it is more specific", why: "Python does not pick the most specific clause. It picks the first clause that matches." },
+    { text: "Python raises SyntaxError for unreachable except clauses", why: "Python allows this order without a syntax error, even though the second clause can never match." },
+    { text: "except Exception: runs and except ValueError: is skipped", right: true, why: "ValueError is a subclass of Exception, and Python tests except clauses from top to bottom." },
+  ]}
+/>

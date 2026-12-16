@@ -1,0 +1,133 @@
+---
+title: with and context managers
+question: How does Python guarantee cleanup runs when a block exits, even if an exception happens?
+description: "See how Python's with statement calls __enter__ and __exit__, and build context managers with contextlib."
+map:
+  - idea: Protocol
+    points: ["`__enter__` runs on entry; its return value binds to `as`", "`__exit__` always runs on exit"]
+  - idea: Errors in `__exit__`
+    points: ["Receives `(exc_type, exc, tb)` or `(None, None, None)`", "Return `False` to let errors travel up; `True` suppresses them"]
+  - idea: "`contextlib`"
+    points: ["`@contextmanager` turns a generator into a context manager", "Put cleanup in `finally:` around `yield`"]
+sources:
+  - { title: "The with statement (Python Language Reference)", url: "https://docs.python.org/3/reference/compound_stmts.html#the-with-statement" }
+  - { title: "With Statement Context Managers (Python Data Model)", url: "https://docs.python.org/3/reference/datamodel.html#context-managers" }
+  - { title: "contextlib — Utilities for with-statement contexts (Python Standard Library)", url: "https://docs.python.org/3/library/contextlib.html#contextlib.contextmanager" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You open a file, lock, or connection and need to close it when you finish—even if an exception unwinds out of the middle of your code. Writing `try ... finally` at every call site is noisy and easy to forget. Python's `with` statement moves that cleanup into the resource itself:
+
+```python
+class Box:
+    def __init__(self):
+        self.open = False
+
+    def __enter__(self):
+        self.open = True
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.open = False
+        return False
+
+b = Box()
+with b as handle:
+    print("inside:", handle.open)
+print("after:", b.open)
+```
+
+## Predict
+
+<Ask
+  ask="If 1 / 0 raises ZeroDivisionError inside the with block, does b.__exit__ still run?"
+  options={[
+    { text: "No, the exception unwinds past with and skips __exit__", why: "The whole point of with is to guarantee cleanup even when an exception happens." },
+    { text: "Yes, only if __exit__ catches ZeroDivisionError with try", why: "Python calls __exit__ automatically and passes the exception details as arguments." },
+    { text: "Yes, Python calls __exit__ with the error before unwinding", right: true, why: "with always calls __exit__(exc_type, exc, tb) when leaving the block, then lets the error keep unwinding unless __exit__ returns a truthy value." },
+  ]}
+/>
+
+## Watch it run
+
+Step through both cases: normal exit and exit on an exception.
+
+<Trace traces={traces} name="Context managers" choose="Choose a program" focus={0} />
+
+## The rule
+
+<Rule>
+A **context manager** is an object with `__enter__` and `__exit__`. `with` calls `__enter__` on entry, binds its return value to the `as` name, and always calls `__exit__` on the way out.
+</Rule>
+
+## Writing one with `@contextmanager`
+
+For simple cases, you do not need a class. Decorate a generator function (lesson `iter-03`) with `@contextmanager` from `contextlib`:
+
+```python
+from contextlib import contextmanager
+
+@contextmanager
+def managed(label):
+    print("enter", label)
+    try:
+        yield label.upper()
+    finally:
+        print("exit", label)
+
+with managed("db") as value:
+    print("using", value)
+```
+
+```text
+enter db
+using DB
+exit db
+```
+
+Everything before `yield` acts like `__enter__`, the yielded value binds to `as value`, and everything in `finally:` acts like `__exit__`.
+
+## Break it
+
+Forget `try ... finally` around `yield` in `@contextmanager`:
+
+```python
+from contextlib import contextmanager
+
+@contextmanager
+def managed():
+    print("open")
+    yield "res"
+    print("close")
+
+try:
+    with managed() as r:
+        raise RuntimeError("boom")
+except RuntimeError as e:
+    print("caught:", e)
+```
+
+```text
+open
+caught: boom
+```
+
+`close` never printed. When `with` exits with an error, `@contextmanager` throws that error into the generator at `yield`. Without `try ... finally`, the generator unwinds immediately and skips `print("close")`.
+
+## Change it
+
+In the second trace (`Exit on exception`), change `return False` in `Box.__exit__` to `return True`. Now `exit saw: ZeroDivisionError` prints, and `ZeroDivisionError` is suppressed—so `except ZeroDivisionError:` never runs. Use `return True` only when you intentionally want to swallow an exception.
+
+## Check
+
+<Ask
+  final
+  ask="In with make_thing() as x:, what is x bound to?"
+  options={[
+    { text: "Always the object returned by make_thing()", why: "Often __enter__ returns self, so they match—but Python binds x to whatever __enter__ returns." },
+    { text: "The return value of make_thing().__enter__()", right: true, why: "with evaluates make_thing(), calls __enter__() on it, and binds the return value of __enter__() to x." },
+    { text: "The return value of make_thing().__exit__()", why: "__exit__ runs at the end of the block, and its return value only controls whether an exception is suppressed." },
+  ]}
+/>

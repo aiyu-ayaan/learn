@@ -1,0 +1,100 @@
+---
+title: try in full
+question: How do else and finally work with try and except, and in what order do they run?
+description: "See the four parts of Python try statements—try, except, else, and finally—and the order they run."
+map:
+  - idea: "`else`"
+    points: ["Runs only when `try` raises nothing", "Keeps `try` small so `except` does not catch later code"]
+  - idea: "`finally`"
+    points: ["Runs on every exit: normal, `return`, or exception", "Runs before an uncaught error unwinds"]
+  - idea: Order
+    points: ["`try` -> `else` or `except` -> `finally`"]
+sources:
+  - { title: "The try statement (Python Language Reference)", url: "https://docs.python.org/3/reference/compound_stmts.html#the-try-statement" }
+  - { title: "Defining Clean-up Actions (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/errors.html#defining-clean-up-actions" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to parse an integer, use it only if parsing worked, and always print a closing line whether it worked or failed:
+
+```python
+def parse_item(raw):
+    try:
+        n = int(raw)
+    except ValueError:
+        print("bad number")
+    else:
+        print("parsed:", n)
+    finally:
+        print("done")
+
+parse_item("42")
+```
+
+## Predict
+
+<Ask
+  ask='What does parse_item("42") print?'
+  options={[
+    { text: "parsed: 42", why: "finally always runs when leaving try, even when there is no error." },
+    { text: "bad number\ndone", why: '"42" is a valid integer, so ValueError is never raised.' },
+    { text: "parsed: 42\ndone", right: true, why: "int(\"42\") succeeds, so except is skipped, else runs and prints parsed: 42, and finally prints done." },
+  ]}
+/>
+
+## Watch it run
+
+We ran each path with Python 3.14.6. Choose a case to see which blocks run and in what order.
+
+<Cases client:visible cases={cases} label="Choose a try path." result="Output" />
+
+## The rule
+
+<Rule>
+In a `try` statement, `else` runs only if `try` finishes without an exception, and `finally` always runs before leaving—even on `return` or an uncaught error.
+</Rule>
+
+## Why use `else`?
+
+Putting `print("parsed:", n)` inside `else` instead of inside `try` keeps the `try` block focused on the one line you expect to fail (`int(raw)`). If code in `else` raises `ValueError`, that `except ValueError` block will not accidentally hide it.
+
+## Break it
+
+Avoid putting `return` inside `finally`. Python 3.14 warns you and lets `finally` overwrite the return value from `try`:
+
+```python
+def bad_finally():
+    try:
+        return "ok"
+    finally:
+        return "override"
+
+print(bad_finally())
+```
+
+```text
+main.py:5: SyntaxWarning: 'return' in a 'finally' block
+  return "override"
+override
+```
+
+`finally` runs on the way out of `try`, so its `return "override"` replaces `"ok"` (and would even swallow an uncaught exception). Keep `finally` for cleanup only.
+
+## Change it
+
+In the first program, change `parse_item("42")` to `parse_item("bad")`. Now `int("bad")` raises `ValueError`, `except` prints `bad number`, `else` is skipped, and `finally` still prints `done`.
+
+## Check
+
+<Ask
+  final
+  ask="A function has try: return 10 / 0, except ValueError: return -1, and finally: print('clean'). What happens when you call it?"
+  options={[
+    { text: "It prints clean, then raises ZeroDivisionError", right: true, why: "ZeroDivisionError is not a ValueError, so except skips it. finally still runs and prints clean before the error unwinds." },
+    { text: "It raises ZeroDivisionError and never prints clean", why: "finally runs even when an exception is not caught by any except block." },
+    { text: "It returns -1 and prints clean", why: "except ValueError only catches ValueError, not ZeroDivisionError." },
+  ]}
+/>

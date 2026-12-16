@@ -1,0 +1,123 @@
+---
+title: Exceptions travel up
+question: What happens to the call stack when a function raises an error?
+description: "See how Python raises an exception, unwinds stack frames looking for a try block, and catches the error."
+map:
+  - idea: Raising
+    points: ["`raise ValueError(...)` stops the function at once", "No `return` runs after it"]
+  - idea: Unwinding
+    points: ["Each frame without a matching `try` is popped", "The exception travels up to the caller"]
+  - idea: Catching
+    points: ["`try ... except ErrorType:` stops the climb", "Lines left in the `try` block are skipped"]
+sources:
+  - { title: "Errors and Exceptions (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/errors.html" }
+  - { title: "The try statement (Python Language Reference)", url: "https://docs.python.org/3/reference/compound_stmts.html#the-try-statement" }
+  - { title: "The raise statement (Python Language Reference)", url: "https://docs.python.org/3/reference/simple_stmts.html#the-raise-statement" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You read a port number from a settings file. If the text is `"abc"`, `int("abc")` cannot make a number. You do not want the whole program to crash, so you handle the failure in the caller:
+
+```python
+def parse_port(text):
+    port = int(text)
+    return port
+
+def load_port(raw):
+    value = parse_port(raw)
+    return value
+
+try:
+    port = load_port("abc")
+    print("using", port)
+except ValueError:
+    print("using default 8080")
+```
+
+## Predict
+
+<Ask
+  ask="When int(text) fails inside parse_port, what happens to line 3 (return port) and line 11 (print)?"
+  options={[
+    { text: 'parse_port returns None, and line 11 prints using None', why: 'Python does not turn a failed call into None. An error stops normal return.' },
+    { text: 'Both lines are skipped, and line 13 prints using default 8080', right: true, why: 'int("abc") raises ValueError, which unwinds parse_port and load_port until except ValueError catches it in main.' },
+    { text: 'Line 3 is skipped, but line 11 still runs before except ValueError', why: 'Once an exception is raised inside try, the rest of the try block does not run.' },
+  ]}
+/>
+
+## Watch it run
+
+Watch the frames pile up and then peel away when the error occurs.
+
+<Trace traces={traces} name="Raising and unwinding" choose="Choose a program" focus={0} />
+
+## The rule
+
+<Rule>
+When Python hits an **exception**, it stops the current function at once and **unwinds** frames up the call stack until a matching `except` block catches it.
+</Rule>
+
+## Raising your own error
+
+You do not have to wait for a built-in function to fail. Use `raise` to **raise** an exception yourself when a rule is broken, as in the second trace:
+
+```python
+def parse_port(text):
+    if not text.isdigit():
+        raise ValueError("not a number")
+    return int(text)
+```
+
+`raise` stops the function on the spot, the same way `int("abc")` did. If the caller wraps the call in `try ... except ValueError:`, that handler catches it.
+
+## Break it
+
+Call `load_port("abc")` without a `try` block anywhere on the stack:
+
+```python
+def parse_port(text):
+    return int(text)
+
+def load_port(raw):
+    return parse_port(raw)
+
+print(load_port("abc"))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 7, in <module>
+    print(load_port("abc"))
+          ~~~~~~~~~^^^^^^^
+  File "main.py", line 5, in load_port
+    return parse_port(raw)
+  File "main.py", line 2, in parse_port
+    return int(text)
+ValueError: invalid literal for int() with base 10: 'abc'
+```
+
+No frame caught the `ValueError`, so it unwound all the way out of `main` and Python printed the traceback (lesson `start-04`). Notice the order of frames in the traceback: `main` at the top, `load_port` in the middle, `parse_port` at the bottom where the error happened.
+
+## Change it
+
+In the first program, change `"abc"` to `"443"`:
+
+```python
+port = load_port("443")
+```
+
+Now `int("443")` succeeds, `parse_port` and `load_port` return normally, `print("using", port)` prints `using 443`, and the `except ValueError` block is skipped.
+
+## Check
+
+<Ask
+  final
+  ask="Function a calls b, and b calls c. c raises KeyError. Only a has a try ... except KeyError block. Which lines still run?"
+  options={[
+    { text: "Only the except block in a; the rest of c, b, and a's try block are skipped", right: true, why: "KeyError unwinds c and b, skips the rest of a's try block, and lands in a's except KeyError block." },
+    { text: 'The rest of b after calling c, then the except block in a', why: 'b has no try block, so b stops at the call to c and its frame is unwound.' },
+    { text: 'Python crashes because b did not catch KeyError', why: 'An exception does not need to be caught in the immediate caller. It keeps climbing until it finds a matching except.' },
+  ]}
+/>

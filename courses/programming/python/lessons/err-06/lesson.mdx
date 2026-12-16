@@ -1,0 +1,129 @@
+---
+title: Exception groups
+question: How do you handle several errors raised at the same time by concurrent tasks?
+description: "Use ExceptionGroup and except* in Python to split and handle multiple exceptions raised together."
+map:
+  - idea: "`ExceptionGroup`"
+    points: ["Bundles several exceptions into one object", "Raised by task groups and batch checks"]
+  - idea: "`except*`"
+    points: ["Matches sub-exceptions by type", "More than one `except*` clause can run", "Each `as eg` is an `ExceptionGroup`"]
+  - idea: Leftover errors
+    points: ["Unmatched sub-exceptions stay in a group and unwind"]
+sources:
+  - { title: "Raising and Handling Multiple Unrelated Exceptions (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/errors.html#raising-and-handling-multiple-unrelated-exceptions" }
+  - { title: "Built-in Exceptions: ExceptionGroup (Python Standard Library)", url: "https://docs.python.org/3/library/exceptions.html#ExceptionGroup" }
+---
+
+## Problem
+
+When several tasks run at once—such as `asyncio.TaskGroup` in lesson `conc-07`—or when a validator checks every field before stopping, more than one thing can fail at the same time. A single `raise` can only carry one error, unless you bundle them in an `ExceptionGroup`:
+
+```python
+errors = [ValueError("bad port"), KeyError("host"), ValueError("bad timeout")]
+try:
+    raise ExceptionGroup("config failed", errors)
+except* ValueError as eg:
+    print("value errors:", len(eg.exceptions))
+except* KeyError as eg:
+    print("key errors:", len(eg.exceptions))
+```
+
+## Predict
+
+<Ask
+  ask="With normal except, only one branch can run. What does except* print here?"
+  options={[
+    { text: "value errors: 2 and key errors: 1", right: true, why: "except* splits the group by type. Both clauses match part of the group, so both run." },
+    { text: "Only value errors: 2", why: "That is how normal except works, not except*. except* keeps checking later clauses for any remaining exceptions." },
+    { text: "Nothing, because except* only catches ExceptionGroup subclasses", why: "except* ValueError matches ValueError items inside an ExceptionGroup." },
+  ]}
+/>
+
+## Watch it run
+
+Here is how `except*` splits the group as it moves down the clauses:
+
+```text
+ExceptionGroup("config failed", [ValueError, KeyError, ValueError])
+  │
+  ├──► except* ValueError as eg  ──► receives ExceptionGroup(..., [ValueError, ValueError])
+  │                                  prints: value errors: 2
+  │    remaining: [KeyError]
+  │
+  └──► except* KeyError as eg    ──► receives ExceptionGroup(..., [KeyError])
+                                     prints: key errors: 1
+       remaining: []  (all handled!)
+```
+
+If any sub-exception is left unmatched at the end, Python re-raises a smaller `ExceptionGroup` containing only the leftover errors:
+
+```python
+try:
+    raise ExceptionGroup("tasks", [ValueError("v"), TypeError("t")])
+except* ValueError as eg:
+    print("handled values:", len(eg.exceptions))
+```
+
+```text
+handled values: 1
+  + Exception Group Traceback (most recent call last):
+  |   File "main.py", line 2, in <module>
+  |     raise ExceptionGroup("tasks", [ValueError("v"), TypeError("t")])
+  | ExceptionGroup: tasks (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | TypeError: t
+    +------------------------------------
+```
+
+## The rule
+
+<Rule>
+An **exception group** holds multiple exceptions together. `except*` splits out every matching sub-exception into its own `ExceptionGroup`, can run more than one clause, and re-raises whatever is left.
+</Rule>
+
+## Break it
+
+You cannot mix `except` and `except*` on the same `try` block:
+
+```python
+try:
+    raise ExceptionGroup("tasks", [ValueError("v")])
+except* ValueError:
+    print("a")
+except TypeError:
+    print("b")
+```
+
+```text
+  File "main.py", line 5
+    except TypeError:
+    ^^^^^^
+SyntaxError: cannot have both 'except' and 'except*' on the same 'try'
+```
+
+Use `except*` for every clause on that `try`, or wrap the whole `try` in an outer `try` if you need normal `except` handling.
+
+## Change it
+
+Replace `except* ValueError:` with plain `except ValueError:` on an `ExceptionGroup`:
+
+```python
+try:
+    raise ExceptionGroup("tasks", [ValueError("v")])
+except ValueError:
+    print("caught")
+```
+
+Plain `except ValueError:` does **not** catch an `ExceptionGroup`—because `ExceptionGroup` is not a `ValueError`, it is a container holding one. Python prints the `Exception Group Traceback` instead.
+
+## Check
+
+<Ask
+  final
+  ask="Inside except* ValueError as eg:, what is eg?"
+  options={[
+    { text: "The first ValueError object in the group", why: "There may be several ValueError objects, so Python does not pick one." },
+    { text: "A plain list of ValueError objects", why: "eg is an ExceptionGroup, not a list; its tuple of errors is eg.exceptions." },
+    { text: "A new ExceptionGroup containing only the matched ValueError objects", right: true, why: "Each except* clause binds eg to an ExceptionGroup holding the sub-exceptions that matched that clause." },
+  ]}
+/>
