@@ -1,0 +1,85 @@
+---
+title: Where JavaScript runs
+question: Why does document work in a browser and fail in Node?
+description: "See how JavaScript engines and runtimes like browsers and Node share one language with different tools."
+map:
+  - idea: Engine
+    points: ["Runs the JavaScript language", "V8, SpiderMonkey, JavaScriptCore"]
+  - idea: Runtime
+    points: ["Wraps the engine", "Adds tools for its environment"]
+  - idea: Browser vs Node
+    points: ["Browser adds `document` and `window`", "Node adds `process` and files"]
+sources:
+  - { title: "What is JavaScript? (MDN)", url: "https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Scripting/What_is_JavaScript" }
+  - { title: "Introduction to Node.js (Node.js)", url: "https://nodejs.org/en/learn/getting-started/introduction-to-nodejs" }
+---
+import RuntimesDiagram from './RuntimesDiagram.svelte';
+
+## Problem
+
+You run `console.log(1 + 2);` in your browser's developer tools and in Node on your computer. Both print `3`. Then you try to read the page title from Node:
+
+```js
+console.log(document.title);
+```
+
+In the browser it works. In Node it stops with an error.
+
+## Predict
+
+<Ask
+  ask="You run console.log(document.title); in Node on your computer. What happens?"
+  options={[
+    { text: 'It prints the name of the JavaScript file', why: 'Node knows the file path on process.argv, not on document.' },
+    { text: 'It prints undefined', why: 'document is not a property on an object here; the name itself does not exist in Node.' },
+    { text: 'It stops with ReferenceError: document is not defined', right: true, why: 'document is added by a browser, not by JavaScript itself, so Node has no document variable.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between a browser and Node to see what comes from the engine and what the runtime adds.
+
+<RuntimesDiagram client:visible />
+
+## The rule
+
+<Rule>
+A JavaScript **engine** runs the core language, while the **runtime** around it—a browser or **Node**—adds the tools for that place.
+</Rule>
+
+Browsers embed an engine (such as V8 in Chrome, SpiderMonkey in Firefox, or JavaScriptCore in Safari) and add `document` and `window` for web pages. Node embeds V8 and adds `process` and `node:fs` for files and servers. Both also share common helpers like `console.log`, `fetch`, and `setTimeout`.
+
+## Break it
+
+Run `main.mjs` with Node:
+
+```js
+console.log(document.title);
+```
+
+```text
+main.mjs:1
+console.log(document.title);
+            ^
+
+ReferenceError: document is not defined
+```
+
+Node tells you on line 1 that `document` is not defined, because there is no web page in a terminal.
+
+## Change it
+
+Replace `document.title` with `process.version` in `main.mjs` and run `node main.mjs`. Now Node prints its version, such as `v26.9.0`. That line would fail in a browser, because browsers do not have `process`.
+
+## Check
+
+<Ask
+  final
+  ask="Which line works in both a browser and Node?"
+  options={[
+    { text: "console.log('hello'.toUpperCase());", code: true, right: true, why: 'Strings, toUpperCase, and console.log are available in both browsers and Node.' },
+    { text: "console.log(document.body);", code: true, why: 'document only exists in a browser runtime.' },
+    { text: "console.log(process.version);", code: true, why: 'process only exists in Node, not in a browser.' },
+  ]}
+/>

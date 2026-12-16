@@ -1,0 +1,79 @@
+---
+title: npm and package.json
+question: What do package.json, the lockfile, and node_modules each do?
+description: "Understand package.json, npm install, scripts, lockfiles, and why node_modules stays out of git."
+map:
+  - idea: "`package.json`"
+    points: ["`\"type\": \"module\"`", "`\"scripts\"` and `\"dependencies\"`"]
+  - idea: Lockfile
+    points: ["Pins exact installed versions", "Commit to git"]
+  - idea: "`node_modules`"
+    points: ["Downloaded package code", "Rebuilt with `npm install`"]
+sources:
+  - { title: "package.json (npm Docs)", url: "https://docs.npmjs.com/cli/v10/configuring-npm/package-json" }
+  - { title: "package-lock.json (npm Docs)", url: "https://docs.npmjs.com/cli/v10/configuring-npm/package-lock-json" }
+  - { title: "npm-install (npm Docs)", url: "https://docs.npmjs.com/cli/v10/commands/npm-install" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You clone a JavaScript project from a friend. It has `app.js`, `package.json`, and `package-lock.json`, but no `node_modules` folder. You run `node app.js` and it fails right away:
+
+```js
+import chalk from 'chalk';
+console.log(chalk.green('ready'));
+```
+
+## Predict
+
+<Ask
+  ask="You cloned a project that has package.json and package-lock.json, but no node_modules folder. What should you run first?"
+  options={[
+    { text: 'node app.js', why: 'Without node_modules, Node cannot find any external packages the code imports.' },
+    { text: 'npm install', right: true, why: 'npm install reads package.json and the lockfile and downloads the exact packages into node_modules.' },
+    { text: 'npm init', why: 'npm init creates a new package.json; this project already has one.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose each part of a Node project to see what it stores and what command uses it.
+
+<Cases client:visible cases={cases} label="Choose a project part" result="What it does" />
+
+## The rule
+
+<Rule>
+`package.json` holds your project's settings, **scripts**, and **dependencies**; a **lockfile** pins the exact versions so every machine installs the same tree; `node_modules` holds the downloaded files and is recreated with `npm install`.
+</Rule>
+
+Setting `"type": "module"` in `package.json` makes every `.js` file in that folder an ES module, so you can write `import` without renaming files to `.mjs`.
+
+## Break it
+
+Run `node app.js` before installing dependencies:
+
+```text
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'chalk' imported from app.js
+  code: 'ERR_MODULE_NOT_FOUND'
+```
+
+`ERR_MODULE_NOT_FOUND` on a bare name like `'chalk'` (with no `./` or `../`) means Node searched `node_modules` and did not find that package.
+
+## Change it
+
+Add `"hello": "node -e \"console.log('hi')\""` inside `"scripts"` in `package.json`, then run `npm run hello`. It prints `hi`. (Other package managers like `pnpm` use the same `package.json` and `scripts` with a `pnpm-lock.yaml` lockfile.)
+
+## Check
+
+<Ask
+  final
+  ask="Which item belongs in .gitignore and should NOT be committed to git?"
+  options={[
+    { text: 'package.json', why: 'Teammates need package.json to know what scripts and dependencies the project uses.' },
+    { text: 'package-lock.json', why: 'Commit the lockfile so everyone installs the exact same dependency versions.' },
+    { text: 'node_modules/', right: true, why: 'node_modules can contain thousands of files and is rebuilt from package.json and the lockfile with npm install.' },
+  ]}
+/>

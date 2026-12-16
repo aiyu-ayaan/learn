@@ -1,0 +1,101 @@
+---
+title: Reading an error
+question: Where do you look first when Node prints ten lines of an error?
+description: "Read JavaScript error types, line and column numbers, the ^ pointer, and stack traces."
+map:
+  - idea: Error line
+    points: ["Error type and message", "Line, column, and `^` pointer"]
+  - idea: Common types
+    points: ["`SyntaxError`, `ReferenceError`", "`TypeError`, `RangeError`"]
+  - idea: Stack trace
+    points: ["Newest call at the top", "Your file first, Node internals last"]
+sources:
+  - { title: "Error (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error" }
+  - { title: "JavaScript error reference (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Errors" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You run a program with three functions and Node stops with a block of text:
+
+```js
+function shout(name) {
+  return name.toUpperCase();
+}
+function greet(user) {
+  console.log(shout(user.name));
+}
+greet({});
+```
+
+The message mentions lines 2, 5, and 7. Which line actually failed, and why are the others listed?
+
+## Predict
+
+<Ask
+  ask="In the code above, greet({}) calls shout(user.name) with undefined. Which function appears on the top line of the stack trace?"
+  options={[
+    { text: 'greet, because greet({}) started the call', why: 'greet is the caller, so it sits below shout in the stack trace.' },
+    { text: 'shout, because the error happened inside shout on line 2', right: true, why: 'A stack trace lists the newest call—where the failure happened—at the top.' },
+    { text: 'console.log, because it was going to print the result', why: 'shout threw before returning a value to console.log, so console.log never ran.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose an error type to see the line, the `^` pointer, and the message Node prints.
+
+<Cases client:visible cases={cases} label="Choose an error type" result="Node output" />
+
+## The rule
+
+<Rule>
+Read the `ErrorType: message` line first, check the file, line number, and `^` pointer above it, and read the **stack trace** below it from top (newest call) to bottom (oldest call).
+</Rule>
+
+The four error types you will see most often are:
+
+- **SyntaxError**: invalid JavaScript grammar; the file stops before any line runs.
+- **ReferenceError**: a variable name does not exist in this scope.
+- **TypeError**: a value cannot be used that way (for example, reading `.toUpperCase` on `undefined`).
+- **RangeError**: a numeric value is outside the allowed range.
+
+## Break it
+
+Run `err_stack.mjs`:
+
+```text
+err_stack.mjs:2
+  return name.toUpperCase();
+              ^
+
+TypeError: Cannot read properties of undefined (reading 'toUpperCase')
+    at shout (err_stack.mjs:2:15)
+    at greet (err_stack.mjs:5:15)
+    at err_stack.mjs:7:1
+    at ModuleJob.run (node:internal/modules/esm/module_job:569:25)
+```
+
+Read it in three steps:
+
+1. `TypeError: Cannot read properties of undefined (reading 'toUpperCase')` tells you `name` was `undefined`.
+2. `err_stack.mjs:2` and the `^` under `.toUpperCase()` show line 2, column 15.
+3. The stack trace shows `shout` (line 2) was called by `greet` (line 5), which was called at the top level (line 7). Skip `node:internal/...` frames—those are Node's loader, not your code.
+
+## Change it
+
+Change `greet({})` on line 7 to `greet({ name: 'Ada' })` and run `node err_stack.mjs`. Now `user.name` is `'Ada'`, `shout` returns `'ADA'`, and it prints `ADA` without an error.
+
+## Check
+
+<Ask
+  final
+  ask="You see: TypeError at format (app.mjs:12:9), then at render (app.mjs:24:3), then at app.mjs:30:1. Where did the error itself happen?"
+  options={[
+    { text: 'Line 30, because that is where the program started', why: 'Line 30 is the bottom of the stack trace, which is the oldest caller.' },
+    { text: 'Line 24, inside render', why: 'render on line 24 called format; it is the middle frame.' },
+    { text: 'Line 12, column 9 inside format', right: true, why: 'The top frame of the stack trace is where the error was thrown.' },
+  ]}
+/>

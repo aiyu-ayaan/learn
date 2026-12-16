@@ -1,0 +1,123 @@
+---
+title: "Project: tip calculator"
+question: Can you read terminal arguments, check them, and print a formatted bill?
+description: "Build a Node tip calculator: read process.argv, convert numbers, handle bad input, and format output."
+map:
+  - idea: Input
+    points: ["`process.argv[2]` and `[3]`", "Arguments arrive as strings"]
+  - idea: Validation
+    points: ["`Number(...)` converts text", "`Number.isNaN` catches bad input"]
+  - idea: Output
+    points: ["`toFixed(2)` formats two decimals"]
+sources:
+  - { title: "process.argv (Node.js)", url: "https://nodejs.org/api/process.html#processargv" }
+  - { title: "Number.isNaN() (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/isNaN" }
+  - { title: "Number.prototype.toFixed() (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/toFixed" }
+---
+
+## Problem
+
+Build a tip calculator in `tip.mjs` that runs in Node. You pass the bill amount and the tip percentage on the command line:
+
+```text
+$ node tip.mjs 42.50 15
+```
+
+It must read both inputs, reject missing or negative values with a helpful message, compute the tip and total, and print each line formatted to two decimal places.
+
+Work through the four checkpoints below. Run `tip.mjs` after each step and compare your output with the text under it.
+
+## Checkpoint 1: read the arguments
+
+In Node, `process.argv` is an array of strings: `[0]` is the path to `node`, `[1]` is the path to `tip.mjs`, and `[2]` onward are the arguments you typed.
+
+```js
+const billText = process.argv[2];
+const rateText = process.argv[3];
+console.log(billText, rateText);
+```
+
+Run `node tip.mjs 42.50 15`:
+
+```text
+42.50 15
+```
+
+## Checkpoint 2: convert and check input
+
+Convert both strings with `Number(...)`. If either argument was missing (`undefined`) or not a number (such as `'abc'`), `Number(...)` returns `NaN`. Check with `Number.isNaN(...)` and also reject negative numbers, printing an error and exiting with code `1`.
+
+```js
+const bill = Number(billText);
+const rate = Number(rateText);
+
+if (Number.isNaN(bill) || Number.isNaN(rate) || bill < 0 || rate < 0) {
+  console.error('Usage: node tip.mjs <bill> <percent>');
+  process.exit(1);
+}
+console.log(bill, rate);
+```
+
+Run `node tip.mjs 42.50 15`:
+
+```text
+42.5 15
+```
+
+Run `node tip.mjs abc 15`:
+
+```text
+Usage: node tip.mjs <bill> <percent>
+```
+
+## Checkpoint 3: compute tip and total
+
+Divide the percentage by `100` to get the tip, then add it to the bill.
+
+```js
+const tip = bill * (rate / 100);
+const total = bill + tip;
+console.log(tip, total);
+```
+
+Run `node tip.mjs 42.50 15`:
+
+```text
+6.375 48.875
+```
+
+## Checkpoint 4: format the output
+
+Use `toFixed(2)` so dollar amounts always show two digits after the decimal point.
+
+```js
+console.log(`Bill:  $${bill.toFixed(2)}`);
+console.log(`Tip:   $${tip.toFixed(2)}`);
+console.log(`Total: $${total.toFixed(2)}`);
+```
+
+Run `node tip.mjs 42.50 15`:
+
+```text
+Bill:  $42.50
+Tip:   $6.38
+Total: $48.88
+```
+
+Try these edits on your own:
+
+- Run `node tip.mjs 100 18` and check that it prints `Bill:  $100.00`, `Tip:   $18.00`, `Total: $118.00`.
+- Run `node tip.mjs` with no arguments and check that it prints the usage line instead of `NaN`.
+- Add a fourth argument for the number of people splitting the bill, and print each person's share with `toFixed(2)`.
+
+## Check
+
+<Ask
+  final
+  ask="You run node tip.mjs 42.50 15. What are process.argv[0], process.argv[1], and process.argv[2]?"
+  options={[
+    { text: "'tip.mjs', '42.50', '15'", why: 'process.argv[0] is the node executable itself, so your script and its arguments start at index 1 and 2.' },
+    { text: 'node path, tip.mjs path, and "42.50"', right: true, why: 'Node puts the executable at [0] and the script path at [1], so your first argument is at [2].' },
+    { text: '42.5, 15, and undefined', why: 'Command-line arguments in process.argv are always strings, and index 0 and 1 are the node binary and script path.' },
+  ]}
+/>

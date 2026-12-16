@@ -1,0 +1,81 @@
+---
+title: The console and scripts
+question: How do you run a JavaScript file and print values from it?
+description: "Print values with console.log and console.error, run files with node, and load scripts in HTML."
+map:
+  - idea: Console
+    points: ["`console.log` prints values with spaces", "`console.error` writes errors"]
+  - idea: Terminal
+    points: ["`node file.mjs` runs a file"]
+  - idea: Browser
+    points: ["`<script type=\"module\" src=\"...\">`"]
+sources:
+  - { title: "console.log() (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/console/log_static" }
+  - { title: "The Script element (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script" }
+  - { title: "Run JavaScript scripts from the command line (Node.js)", url: "https://nodejs.org/en/learn/command-line/run-nodejs-scripts-from-the-command-line" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You save a line of JavaScript in `hello.mjs`:
+
+```js
+console.log('a', 1 + 2);
+```
+
+Nothing happens when you only save the file. You need a way to tell Node or a browser to run it and show its output.
+
+## Predict
+
+<Ask
+  ask="What does console.log('a', 1 + 2); print?"
+  options={[
+    { text: 'a 3', right: true, why: 'console.log evaluates 1 + 2 to 3 and prints each argument separated by a single space.' },
+    { text: "'a', 3", why: 'console.log does not print string quotes or commas between arguments.' },
+    { text: 'a3', why: 'Multiple arguments are joined with a space, not glued directly together.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose each case to see how printing and running a file work.
+
+<Cases client:visible cases={cases} label="Choose a way to print or run" result="Output" />
+
+## The rule
+
+<Rule>
+Use `console.log` to print values separated by spaces, run a file on your computer with `node file.mjs`, and load a file in HTML with `<script type="module" src="file.js"></script>`.
+</Rule>
+
+In a browser, you can also open the **console** in developer tools to see `console.log` output or type quick expressions. Putting `type="module"` on a `<script>` tag tells the browser to wait until the HTML is parsed before running your script, so elements on the page already exist.
+
+## Break it
+
+Run a file name that does not exist or is in another folder:
+
+```text
+$ node missing.mjs
+Error: Cannot find module '/tmp/js-start-test/missing.mjs'
+  code: 'MODULE_NOT_FOUND'
+```
+
+`MODULE_NOT_FOUND` means Node looked for `missing.mjs` in your current working directory and could not find it. Check `pwd` or `ls` to make sure you are in the same folder as your file.
+
+## Change it
+
+Edit `hello.mjs` to `console.log('total =', 10 + 5);` and run `node hello.mjs`. It prints `total = 15`.
+
+## Check
+
+<Ask
+  final
+  ask="You save console.log('hi', 2 + 2); in greet.mjs. How do you run it in your terminal, and what does it print?"
+  options={[
+    { text: 'greet.mjs — prints hi, 4', why: 'Your shell tries to run greet.mjs as a shell program unless you put node in front, and console.log uses a space instead of a comma.' },
+    { text: 'node greet.mjs — prints hi 4', right: true, why: 'node runs the file, and console.log prints both arguments with a space between them.' },
+    { text: 'node greet.mjs — prints hi 2 + 2', why: 'JavaScript evaluates 2 + 2 to 4 before passing it to console.log.' },
+  ]}
+/>

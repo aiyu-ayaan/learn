@@ -1,0 +1,92 @@
+---
+title: Modules, strict mode and semicolons
+question: What does a modern .mjs file turn on for you automatically?
+description: "Learn what ES modules enable in JavaScript: strict mode, top-level scope, and where semicolons matter."
+map:
+  - idea: ES modules
+    points: ["`.mjs` or `\"type\": \"module\"`", "`<script type=\"module\">`"]
+  - idea: Strict mode
+    points: ["Always on in modules", "Catches undeclared variables"]
+  - idea: Semicolons
+    points: ["Usually inserted at newlines", "Watch `return` and leading `[` or `(`"]
+sources:
+  - { title: "Strict mode (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Strict_mode" }
+  - { title: "Lexical grammar — Automatic semicolon insertion (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Lexical_grammar#automatic_semicolon_insertion" }
+  - { title: "ECMAScript modules (Node.js)", url: "https://nodejs.org/api/esm.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You leave out `const` by mistake in a `.mjs` file:
+
+```js
+score = 10;
+console.log(score);
+```
+
+In an old non-module script, JavaScript quietly creates a global variable `score` and prints `10`. In a `.mjs` file, it stops with an error.
+
+## Predict
+
+<Ask
+  ask="You run score = 10; console.log(score); in strict_mod.mjs without let or const. What happens?"
+  options={[
+    { text: 'It prints 10', why: 'That only happens in non-strict scripts. Modules are always in strict mode.' },
+    { text: 'It prints undefined', why: 'Strict mode does not create the variable at all; it stops with an error.' },
+    { text: 'It stops with ReferenceError: score is not defined', right: true, why: '.mjs files are ES modules, which turn on strict mode automatically and forbid undeclared assignments.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to see what ES modules turn on and where automatic semicolons behave unexpectedly.
+
+<Cases client:visible cases={cases} label="Choose a rule" result="Node output" />
+
+## The rule
+
+<Rule>
+Modern **ES modules** (`.mjs`, `"type": "module"`, or `<script type="module">`) turn on **strict mode** automatically, catching silent mistakes like undeclared variables. Write semicolons at the end of statements so newlines never join or split lines by surprise.
+</Rule>
+
+JavaScript has **automatic semicolon insertion** (ASI): it usually adds a `;` at a line break. Two places catch beginners:
+
+1. A line break right after `return` ends the `return` immediately, returning `undefined`.
+2. A line starting with `[` or `(` can attach to the previous line if the previous line had no semicolon.
+
+## Break it
+
+Without semicolons, a line starting with `[` attaches to the `1` on the line above it:
+
+```js
+const a = 1
+[2, 3].forEach((n) => console.log(n))
+```
+
+```text
+asi_bracket.mjs:2
+[2, 3].forEach((n) => console.log(n))
+       ^
+
+TypeError: Cannot read properties of undefined (reading 'forEach')
+```
+
+JavaScript read `1[2, 3]`, which looks up property `3` on `1` (`undefined`), and then tried to call `.forEach` on `undefined`.
+
+## Change it
+
+Put `;` after `const a = 1;` and run `node asi_bracket.mjs` again. Now it prints `2` and `3` on separate lines.
+
+## Check
+
+<Ask
+  final
+  ask="What does make() return? function make() { return\n  { ok: true }; }"
+  options={[
+    { text: 'undefined, because the newline ends the return statement', right: true, why: 'JavaScript inserts a semicolon right after return, so { ok: true } is never reached.' },
+    { text: '{ ok: true }, because JavaScript ignores newlines after return', why: 'JavaScript only ignores newlines inside expressions, not right after return.' },
+    { text: 'A SyntaxError, because return has no value', why: 'return; is valid syntax and returns undefined.' },
+  ]}
+/>
