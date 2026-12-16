@@ -1,0 +1,130 @@
+---
+title: cgo
+question: How do you call a C library from Go without breaking the garbage collector?
+description: Call C functions with import "C", free C.CString allocations, and follow Go's cgo pointer passing rules.
+map:
+  - idea: "`import \"C\"`"
+    points: ["Comment block right above it holds C headers", "Needs a C compiler such as gcc"]
+  - idea: C memory
+    points: ["`C.CString` allocates on the C heap", "Always pair with `defer C.free`"]
+  - idea: Pointer rules
+    points: ["Go pointers passed to C cannot point to unpinned Go pointers", "C must not retain Go pointers after returning"]
+sources:
+  - { title: "cgo command documentation (Go)", url: "https://pkg.go.dev/cmd/cgo" }
+  - { title: "C? Go? Cgo! (Go blog)", url: "https://go.dev/blog/cgo" }
+---
+import CgoBoundary from './CgoBoundary.svelte';
+
+## Problem
+
+You need an existing C library function from Go. **cgo** lets Go call C directly through the pseudo-package `import "C"`:
+
+```go
+package main
+
+/*
+#include <stdlib.h>
+#include <string.h>
+*/
+import "C"
+import (
+	"fmt"
+	"unsafe"
+)
+
+func main() {
+	fmt.Println("abs:", C.abs(-42))
+	cs := C.CString("hello cgo")
+	defer C.free(unsafe.Pointer(cs))
+	fmt.Println("strlen:", C.strlen(cs))
+}
+```
+
+## Predict
+
+<Ask
+  ask="Why does this program call defer C.free(unsafe.Pointer(cs))?"
+  options={[
+    { text: 'To tell the Go garbage collector to free cs sooner', why: 'The Go garbage collector only tracks Go memory. It never sees or frees memory allocated by C.' },
+    { text: 'Because C.CString allocates on the C heap, so Go will never free it for you', right: true, why: 'C.CString calls malloc in C and copies the bytes. Without C.free, every call leaks C memory.' },
+    { text: 'Because Go strings cannot be printed unless freed first', why: 'cs is a *C.char, not a Go string, and C.free releases it after main finishes using it.' },
+  ]}
+/>
+
+## Watch it run
+
+Explore what can cross the Go/C boundary and when the runtime stops a call.
+
+<CgoBoundary client:visible />
+
+```text
+abs: 42
+strlen: 9
+```
+
+## The rule
+
+<Rule>
+Go code may pass a Go pointer to C only if the Go memory it points to contains no other Go pointers, or those inner pointers are pinned with `runtime.Pinner`. C code must never keep a Go pointer after the C function returns.
+</Rule>
+
+Calling C through cgo also has a real cost: Go has to switch off the goroutine stack onto a system thread stack, and cross-compiling (`GOOS` / `GOARCH`) needs a C cross-compiler or `CGO_ENABLED=0`. Use pure Go when you have a choice.
+
+## Break it
+
+Pass a pointer to a struct `Box` whose field `p` is another Go pointer:
+
+```go
+/*
+void take(void *p) {}
+*/
+import "C"
+import "unsafe"
+
+type Box struct {
+	p *int
+}
+
+func main() {
+	x := 7
+	b := Box{p: &x}
+	C.take(unsafe.Pointer(&b))
+}
+```
+
+```text
+panic: runtime error: cgo argument has Go pointer to unpinned Go pointer
+
+goroutine 1 [running]:
+main.main.func1(0xc000122000)
+	main.go:16 +0x30
+main.main()
+	main.go:16 +0x57
+```
+
+The runtime inspects `&b`, sees `b.p` pointing to `x` on the Go heap or stack, and panics before entering C.
+
+## Change it
+
+Pin `x` with `runtime.Pinner` before calling `C.take`:
+
+```go
+var pin runtime.Pinner
+pin.Pin(&x)
+defer pin.Unpin()
+C.take(unsafe.Pointer(&b))
+```
+
+Or even better, pass `x` by value or allocate in C so no nested Go pointer crosses the boundary at all.
+
+## Check
+
+<Ask
+  final
+  ask="You call a C function that stores a pointer in a global C variable for later calls. Which pointer is safe to pass?"
+  options={[
+    { text: 'A Go slice pointer &s[0]', code: true, why: 'C is not allowed to retain a Go pointer after the C call returns; the garbage collector could collect s.' },
+    { text: 'Any Go pointer if you cast it to uintptr', why: 'Casting to uintptr hides the pointer from the garbage collector, which makes it collect or move the memory while C still uses it.' },
+    { text: 'A pointer allocated with C.malloc or C.CString', right: true, why: 'C-allocated memory is outside the Go garbage collector, so C can keep that pointer until you call C.free.' },
+  ]}
+/>

@@ -1,0 +1,90 @@
+---
+title: Tuning memory
+question: How do you cut allocations and keep a Go service under a container memory limit?
+description: Reduce allocations with preallocation and sync.Pool, and tune garbage collection using GOGC and GOMEMLIMIT.
+map:
+  - idea: Preallocation
+    points: ["`make([]T, 0, n)` avoids repeated array copies"]
+  - idea: "`sync.Pool`"
+    points: ["Reuses temporary buffers across requests", "Always `Reset()` before reuse"]
+  - idea: "`GOMEMLIMIT`"
+    points: ["Soft memory limit for the Go runtime", "Works alongside `GOGC`"]
+sources:
+  - { title: "A Guide to the Go Garbage Collector", url: "https://go.dev/doc/gc-guide" }
+  - { title: "Package sync: Pool (Go standard library)", url: "https://pkg.go.dev/sync#Pool" }
+---
+import MemoryTune from './MemoryTune.svelte';
+
+## Problem
+
+A benchmark shows your handler allocates a fresh `bytes.Buffer` on every request, or grows a slice many times in a loop. Benchmarking with `go test -bench=. -benchmem` on Go 1.22.2 shows the cost:
+
+```text
+BenchmarkDirect-8     	32939055	        41.77 ns/op	      64 B/op	       1 allocs/op
+BenchmarkPool-8       	69193345	        23.11 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGrow-8       	  957900	      1126 ns/op	    4088 B/op	       9 allocs/op
+BenchmarkPrealloc-8   	11691928	        97.63 ns/op	       0 B/op	       0 allocs/op
+```
+
+## Predict
+
+<Ask
+  ask="Which change gave the biggest speedup in the benchmark above?"
+  options={[
+    { text: 'Switching from a local bytes.Buffer to sync.Pool', why: 'sync.Pool cut BenchmarkDirect from 41.77 ns to 23.11 ns, about 1.8x faster.' },
+    { text: 'Preallocating the slice with make([]int, 0, 200)', right: true, why: 'Preallocating cut BenchmarkGrow from 1126 ns (9 allocs) to 97.63 ns (0 allocs), over 11x faster.' },
+    { text: 'Both gave the exact same speedup', why: 'Growing a slice from 0 to 200 items had to reallocate and copy 9 times, which is much costlier than one buffer.' },
+  ]}
+/>
+
+## Watch it run
+
+Adjust the live heap, `GOGC`, and `GOMEMLIMIT` to see how the Go runtime picks the next garbage collection target.
+
+<MemoryTune client:visible />
+
+## The rule
+
+<Rule>
+Measure first with `go test -bench=. -benchmem`, then preallocate slices when you know the size and use `sync.Pool` for short-lived scratch buffers. Set `GOMEMLIMIT` (or `debug.SetMemoryLimit`) so the garbage collector stays under your container's RAM limit.
+</Rule>
+
+`GOMEMLIMIT` is a soft limit: the runtime runs the garbage collector more often as total memory approaches the limit, instead of letting the process get killed by the operating system.
+
+## Break it
+
+Put a `bytes.Buffer` back into a `sync.Pool` without calling `Reset()`:
+
+```go
+pool := sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+b1 := pool.Get().(*bytes.Buffer)
+b1.WriteString("secret")
+pool.Put(b1) // forgot b1.Reset()
+
+b2 := pool.Get().(*bytes.Buffer)
+b2.WriteString("-ok")
+fmt.Println(b2.String())
+```
+
+```text
+secret-ok
+```
+
+The second caller gets the leftover bytes from the first caller. Always call `Reset()` when taking from or returning to a pool, and skip `Put` if a buffer grew unusually large.
+
+## Change it
+
+Add `buf.Reset()` before `pool.Put(buf)` (or right after `pool.Get()`). Now `b2.String()` prints `-ok` with zero leftover data, while still keeping `0 allocs/op` in the benchmark.
+
+## Check
+
+<Ask
+  final
+  ask="Your Go service has a 200 MiB live heap and runs in a 512 MiB container. Which setting helps prevent out-of-memory kills when traffic spikes?"
+  options={[
+    { text: 'Set GOMEMLIMIT=450MiB', code: true, right: true, why: 'GOMEMLIMIT tells the runtime to run GC more aggressively before total Go memory reaches 450 MiB.' },
+    { text: 'Set GOGC=500', code: true, why: 'GOGC=500 lets the heap grow to 6x the live size (1200 MiB) before GC, which would exceed 512 MiB.' },
+    { text: 'Remove all sync.Pool calls', why: 'Removing pools increases allocations and GC pressure rather than capping total memory.' },
+  ]}
+/>

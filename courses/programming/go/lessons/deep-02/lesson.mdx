@@ -1,0 +1,98 @@
+---
+title: unsafe and layout
+question: Why does a struct with two booleans and one int64 take 24 bytes instead of 10?
+description: Measure struct size, alignment, and padding with unsafe, and follow the pointer rules for Go's GC.
+map:
+  - idea: Alignment and padding
+    points: ["Fields sit at multiples of their alignment", "Trailing padding keeps array items aligned"]
+  - idea: Field order
+    points: ["Largest fields first often shrinks a struct"]
+  - idea: "`unsafe.Pointer` rules"
+    points: ["Never store an address in `uintptr` across statements", "Follow `go vet` checks"]
+sources:
+  - { title: "Package unsafe (Go standard library)", url: "https://pkg.go.dev/unsafe" }
+  - { title: "Size and alignment guarantees (Go specification)", url: "https://go.dev/ref/spec#Size_and_alignment_guarantees" }
+---
+import StructLayout from './StructLayout.svelte';
+
+## Problem
+
+You pack two 1-byte booleans and one 8-byte `int64` into a struct. You expect 10 bytes, yet `unsafe.Sizeof` reports 24:
+
+```go
+type Padded struct {
+	a bool
+	b int64
+	c bool
+}
+
+var p Padded
+fmt.Printf("size=%d align=%d offsets=%d,%d,%d\n",
+	unsafe.Sizeof(p), unsafe.Alignof(p),
+	unsafe.Offsetof(p.a), unsafe.Offsetof(p.b), unsafe.Offsetof(p.c))
+```
+
+## Predict
+
+<Ask
+  ask="Why is b at offset 8 instead of offset 1?"
+  options={[
+    { text: 'Every struct field in Go is given at least 8 bytes', why: 'Two bool fields next to each other take 1 byte each. Only fields with larger alignment need padding before them.' },
+    { text: 'An int64 must start at an address divisible by 8, so 7 padding bytes sit after a', right: true, why: 'On 64-bit systems, int64 has 8-byte alignment. The compiler inserts 7 bytes of padding so b sits at offset 8.' },
+    { text: 'Go reverses the field order in memory at compile time', why: 'Go keeps struct fields in the exact order you declare them.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch the field order to watch the **padding** bytes shrink on the 8-byte memory grid.
+
+<StructLayout client:visible />
+
+```text
+Padded: size=24 align=8 offsets=0,8,16
+Packed: size=16 align=8 offsets=0,8,9
+```
+
+## The rule
+
+<Rule>
+Every Go type has an **alignment**: its address must be a multiple of that number, and a struct's total size is a multiple of its largest field's alignment. `unsafe.Pointer` lets you bypass type safety, but only if you follow the six rules in `unsafe` so the garbage collector can still track pointers.
+</Rule>
+
+When you convert an `unsafe.Pointer` to `uintptr`, the result is a plain integer, not a pointer. The garbage collector does not update a `uintptr` if a goroutine's stack grows and moves variables to a new address.
+
+## Break it
+
+Save an address in a `uintptr` variable, then convert it back to `unsafe.Pointer` on the next line:
+
+```go
+x := 42
+addr := uintptr(unsafe.Pointer(&x))
+p := (*int)(unsafe.Pointer(addr))
+fmt.Println(*p)
+```
+
+Running `go vet` catches the bug immediately:
+
+```text
+./main.go:11:14: possible misuse of unsafe.Pointer
+```
+
+Because `addr` is an integer, if the stack moved between lines 10 and 11, `addr` would point to stale memory.
+
+## Change it
+
+Reorder `Padded` so `b int64` comes first, followed by `a bool` and `c bool`. `unsafe.Sizeof` drops from `24` to `16` with zero change in behaviour, saving 8 bytes per item in large slices.
+
+## Check
+
+<Ask
+  final
+  ask="You have a struct with fields: a byte (1 byte), b int32 (4 bytes), c byte (1 byte). Which order gives the smallest unsafe.Sizeof?"
+  options={[
+    { text: 'b int32, a byte, c byte', code: true, right: true, why: 'b takes offsets 0..3, a takes 4, c takes 5, and 2 trailing padding bytes round the size to 8.' },
+    { text: 'a byte, b int32, c byte', code: true, why: '3 padding bytes sit after a, and 3 trailing padding bytes sit after c, making 12 bytes total.' },
+    { text: 'Both orders have the exact same size', why: 'Placing both 1-byte fields together lets them share one 4-byte aligned slot instead of two.' },
+  ]}
+/>

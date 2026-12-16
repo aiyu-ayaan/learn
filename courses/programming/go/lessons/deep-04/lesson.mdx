@@ -1,0 +1,100 @@
+---
+title: Reading assembly
+question: Did the compiler inline your helper or keep a bounds check in a hot loop?
+description: Inspect Go compiler inlining decisions, bounds check elimination, and Plan 9 assembly with -gcflags.
+map:
+  - idea: Compiler flags
+    points: ["`-gcflags=\"-m\"` shows inlining and escapes", "`-gcflags=\"-S\"` prints Go assembly"]
+  - idea: Inlining
+    points: ["Small functions are copied into callers", "Removes call overhead"]
+  - idea: Bounds checks
+    points: ["`CMPQ` + `JLS` checks slice length", "Proving the max index once removes earlier checks"]
+sources:
+  - { title: "A Quick Guide to Go's Assembler", url: "https://go.dev/doc/asm" }
+  - { title: "Compile command (Go)", url: "https://pkg.go.dev/cmd/compile" }
+---
+import AsmView from './AsmView.svelte';
+
+## Problem
+
+A hot function reads four elements from a slice. You want to see whether the compiler **inlined** a small helper and how many **bounds checks** remain in the machine code:
+
+```go
+func add(a, b int) int {
+	return a + b
+}
+
+func sum4(s []int) int {
+	return s[0] + s[1] + s[2] + s[3]
+}
+```
+
+## Predict
+
+<Ask
+  ask="In sum4, how many slice bounds checks does the Go 1.22 compiler emit?"
+  options={[
+    { text: 'Zero, because slices always have at least 4 items', why: 'A slice length is only known at run time, so Go must check it before reading.' },
+    { text: 'One, because s[3] is in the same expression', why: 'Go evaluates left to right: s[0] runs before s[3], so it does not know s[3] is valid yet.' },
+    { text: 'Four, one for each index from s[0] to s[3]', right: true, why: 'Reading s[0] first only proves len(s) >= 1, so s[1], s[2], and s[3] each emit another check.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare the real `go build -gcflags="-S"` assembly for `sum4` and `sum4BCE` (with `_ = s[3]` first).
+
+<AsmView client:visible />
+
+## The rule
+
+<Rule>
+Run `go build -gcflags="-m"` to see **inlining** and escape analysis, and `-gcflags="-S"` to read Go's **assembly**. Proving the highest slice index first (`_ = s[3]`) lets the compiler remove earlier bounds checks.
+</Rule>
+
+Go's assembler uses a Plan 9 style syntax, where `MOVQ (AX), CX` means "load from the address in `AX` into `CX`" (source on the left, destination on the right). You do not need to write assembly to read `-gcflags="-m"` or spot `CMPQ` / `JLS` bounds checks.
+
+## Break it
+
+Ask the compiler which bounds checks it kept with `-d=ssa/check_bce/debug=1`:
+
+```sh
+go build -gcflags="-m -d=ssa/check_bce/debug=1" -o /dev/null main.go
+```
+
+```text
+./main.go:5:6: can inline add
+./main.go:9:6: can inline sum4
+./main.go:19:17: inlining call to add
+./main.go:10:10: Found IsInBounds
+./main.go:10:17: Found IsInBounds
+./main.go:10:24: Found IsInBounds
+./main.go:10:31: Found IsInBounds
+```
+
+Four `Found IsInBounds` lines on line 10 mean four separate bounds checks in `sum4`.
+
+## Change it
+
+Add `_ = s[3]` as the first line of `sum4`:
+
+```go
+func sum4BCE(s []int) int {
+	_ = s[3]
+	return s[0] + s[1] + s[2] + s[3]
+}
+```
+
+Re-running `-d=ssa/check_bce/debug=1` reports only one `Found IsInBounds` (on `_ = s[3]`). If `s` is shorter than 4, it panics on that line immediately; otherwise all four reads are safe without extra checks.
+
+## Check
+
+<Ask
+  final
+  ask="Which flag shows whether a small Go function was inlined into its caller?"
+  options={[
+    { text: '-gcflags="-m"', code: true, right: true, why: 'The compiler prints "can inline ..." and "inlining call to ..." with -m.' },
+    { text: '-race', code: true, why: '-race enables the data race detector at run time; it does not report inlining.' },
+    { text: 'go vet', code: true, why: 'go vet checks for suspicious constructs, not compiler optimisation decisions.' },
+  ]}
+/>

@@ -1,0 +1,112 @@
+---
+title: Reflection
+question: How does encoding/json read field names and struct tags it has never seen before?
+description: Inspect types, values, and struct tags at run time with reflect, and see its allocation cost.
+map:
+  - idea: "`reflect.TypeOf` and `reflect.ValueOf`"
+    points: ["`Type` holds names, field types, and tags", "`Value` holds the data"]
+  - idea: Addressability
+    points: ["`ValueOf(u)` holds a copy: `CanSet()` is false", "`ValueOf(&u).Elem()` can change fields"]
+  - idea: Cost
+    points: ["Boxing into `any` can allocate on the heap", "Lookups happen at run time, not compile time"]
+sources:
+  - { title: "The Laws of Reflection (Go blog)", url: "https://go.dev/blog/laws-of-reflection" }
+  - { title: "Package reflect (Go standard library)", url: "https://pkg.go.dev/reflect" }
+---
+import ReflectView from './ReflectView.svelte';
+
+## Problem
+
+You want a helper that prints every field of any struct along with its `json` **struct tag**. Normal Go code needs to know the field names when you compile:
+
+```go
+type User struct {
+	Name string `json:"name"`
+	Age  int    `json:"age"`
+}
+
+func main() {
+	u := User{Name: "Ada", Age: 36}
+	t := reflect.TypeOf(u)
+	v := reflect.ValueOf(u)
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		fmt.Printf("%s (%s) tag=%q val=%v\n", f.Name, f.Type, f.Tag.Get("json"), v.Field(i).Interface())
+	}
+}
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print for the two fields of User?"
+  options={[
+    { text: 'Name (string) tag="name" val=Ada and Age (int) tag="age" val=36', right: true, why: 'TypeOf gives the field names, types, and tags, while ValueOf reads the field values from u.' },
+    { text: 'It fails to compile because reflect cannot read struct tags', why: 'Struct tags are stored in the binary type metadata so reflect.StructTag.Get can read them at run time.' },
+    { text: 'It prints only Name and Age, because tags are stripped during compilation', why: 'Go keeps struct tags in the type information specifically for libraries like encoding/json.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the three `reflect` calls to see what each one holds and whether it can modify `u`.
+
+<ReflectView client:visible />
+
+```text
+Name (string) tag="name" val=Ada
+Age (int) tag="age" val=36
+```
+
+## The rule
+
+<Rule>
+**Reflection** lets a program inspect types, struct tags, and values at run time through `reflect.Type` and `reflect.Value`. To modify a value through reflection, you must pass a pointer and call `.Elem()` so the value is **addressable**.
+</Rule>
+
+Every `reflect.TypeOf` or `reflect.ValueOf` call converts its argument into `any` (an empty interface, as in `type-06`). That extra layer prevents the compiler from inlining field reads and can cause heap allocations, so keep `reflect` out of hot loops when plain interfaces or generics work.
+
+## Break it
+
+Try to change `Age` without passing a pointer:
+
+```go
+u := User{Name: "Ada", Age: 36}
+reflect.ValueOf(u).Field(1).SetInt(40)
+```
+
+```text
+panic: reflect: reflect.Value.SetInt using unaddressable value
+
+goroutine 1 [running]:
+reflect.flag.mustBeAssignableSlow(...)
+	/usr/lib/go-1.22/src/reflect/value.go:272 +0x74
+...
+main.main()
+	main.go:12 +0x99
+```
+
+`reflect.ValueOf(u)` received a copy of `u`. Changing that copy would leave the caller's `u` untouched, so `reflect` panics instead.
+
+## Change it
+
+Pass `&u` and call `.Elem()` before `.Field(1)`:
+
+```go
+reflect.ValueOf(&u).Elem().Field(1).SetInt(40)
+fmt.Println(u.Age) // 40
+```
+
+Now `CanSet()` is `true` and `u.Age` becomes `40`. Note that unexported fields (starting with a lowercase letter) can still be read in some cases, but `CanSet()` is always `false` for them.
+
+## Check
+
+<Ask
+  final
+  ask="You want a function setZero(x any) to reset an int variable in the caller to 0 using reflect. How must the caller call it?"
+  options={[
+    { text: 'setZero(n)', code: true, why: 'Passing n by value copies it into any, so reflect.ValueOf(x).CanSet() is false and SetInt panics.' },
+    { text: 'setZero(&n) and call Elem()', code: true, right: true, why: 'Passing &n gives reflect a pointer to n; Elem() dereferences it into an addressable reflect.Value.' },
+    { text: 'setZero(reflect.TypeOf(n))', code: true, why: 'reflect.Type describes the type only; it does not hold the variable or its memory address.' },
+  ]}
+/>
