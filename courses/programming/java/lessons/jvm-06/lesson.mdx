@@ -1,0 +1,86 @@
+---
+title: Memory leaks
+question: How can a language with garbage collection still leak memory?
+description: "Find Java memory leaks from forgotten listeners and static caches, and capture heap dumps on OutOfMemoryError."
+map:
+  - idea: Why leaks happen
+    points: ["Objects stay reachable from a GC root", "GC cannot collect reachable objects"]
+  - idea: Common causes
+    points: ["Listeners registered and never removed", "Unbounded static maps or caches"]
+  - idea: Finding them
+    points: ["`-XX:+HeapDumpOnOutOfMemoryError`", "Inspect dominators in a heap dump"]
+sources:
+  - { title: "Troubleshooting Memory Leaks (JDK 21)", url: "https://docs.oracle.com/en/java/javase/21/troubleshoot/troubleshooting-memory-leaks.html" }
+  - { title: "The jmap Utility (JDK 21)", url: "https://docs.oracle.com/en/java/javase/21/docs/specs/man/jmap.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You create 40 `Screen` objects in a loop, each holding a 1 MB `byte[]`. No `Screen` variable outlives the loop body, yet the program crashes with `OutOfMemoryError` under `-Xmx32m`:
+
+```java
+Bus bus = new Bus();
+for (int i = 0; i < 40; i++) {
+    Screen screen = new Screen();
+    bus.register(() -> System.out.println(screen.cache.length));
+}
+```
+
+Why did the garbage collector not free the old `Screen` objects?
+
+## Predict
+
+<Ask
+  ask="Why can the GC not collect screen after each loop iteration?"
+  options={[
+    { text: 'The GC waits until the loop finishes before collecting anything', why: 'G1 collects whenever young regions fill up, even mid-loop.' },
+    { text: 'Each lambda captures screen, and bus keeps a list of every registered lambda', right: true, why: 'bus is still reachable from main, its list holds every lambda, and each lambda holds a reference to its Screen.' },
+    { text: 'Arrays larger than 1 MB are never collected', why: 'Large arrays are collected normally as soon as no live reference points to them.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a forgotten listener, explicit unregistration, and an unbounded static cache.
+
+<Cases client:visible cases={cases} result="Result" />
+
+## The rule
+
+<Rule>
+In Java, a **memory leak** happens when objects you no longer need remain reachable from a **GC root** (such as a live thread stack or a `static` field). Always unregister listeners and bound caches.
+</Rule>
+
+## Break it
+
+Run the leaking program with `-Xmx32m` and `-XX:+HeapDumpOnOutOfMemoryError`:
+
+```sh
+java -Xmx32m -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=heap.hprof Main
+```
+
+```text
+java.lang.OutOfMemoryError: Java heap space
+Dumping heap to heap.hprof ...
+Heap dump file created [19255514 bytes in 0.013 secs]
+```
+
+A **heap dump** records every live object and the reference chain keeping it alive. Opening `heap.hprof` in a profiler (such as VisualVM or Eclipse MAT) points straight to `Bus.listeners`.
+
+## Change it
+
+Add an `unregister(Listener l)` method to `Bus` and remove each screen's listener when it closes (or store listeners in a `WeakReference` when appropriate). Now the loop finishes with `-Xmx32m` and no `OutOfMemoryError`.
+
+## Check
+
+<Ask
+  final
+  ask="A service runs out of heap after three days. You take a heap dump and see 2 million UserSession objects held by a static Map. What is the fix?"
+  options={[
+    { text: 'Call System.gc() every hour', why: 'System.gc() cannot free objects that are still reachable inside the static Map.' },
+    { text: 'Switch from G1 to ZGC', why: 'All garbage collectors follow reachability; none of them will collect keys and values inside a live Map.' },
+    { text: 'Remove entries on logout or bound the cache with an eviction policy', right: true, why: 'Only breaking the reference chain from the static root lets the collector reclaim old sessions.' },
+  ]}
+/>

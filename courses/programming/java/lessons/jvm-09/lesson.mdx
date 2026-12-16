@@ -1,0 +1,87 @@
+---
+title: Native code
+question: How does Java call C libraries and touch off-heap memory safely?
+description: "Use Java's Foreign Function & Memory API (Java 21 preview, final in 22) with Linker, Arena, and MemorySegment."
+map:
+  - idea: Foreign Function & Memory API
+    points: ["Preview in Java 21 (`--enable-preview`), final in Java 22", "Replaces C glue code of JNI"]
+  - idea: "`Arena` and `MemorySegment`"
+    points: ["Allocates off-heap memory", "Frees deterministically on `close()`", "Blocks use-after-free"]
+  - idea: "`Linker`"
+    points: ["Binds native C symbols to a `MethodHandle`", "Needs `--enable-native-access`"]
+sources:
+  - { title: "JEP 442: Foreign Function & Memory API (Third Preview, JDK 21)", url: "https://openjdk.org/jeps/442" }
+  - { title: "JEP 454: Foreign Function & Memory API (Final, JDK 22)", url: "https://openjdk.org/jeps/454" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Sometimes Java needs a C library or large off-heap buffers that the garbage collector does not move. Historically that meant **JNI** (Java Native Interface), which requires writing and compiling C glue code.
+
+In Java 21, the **Foreign Function & Memory (FFM) API** (`Arena`, `MemorySegment`, `Linker`) lets you call C functions directly from Java—as a **preview API** (it became final in Java 22):
+
+```java
+try (Arena arena = Arena.ofConfined()) {
+    MemorySegment str = arena.allocateUtf8String("hello");
+    long len = (long) strlen.invokeExact(str);
+    System.out.println("strlen(\"hello\") = " + len);
+}
+```
+
+## Predict
+
+<Ask
+  ask="In the code above, what happens to the off-heap memory for str when the try block ends?"
+  options={[
+    { text: 'It waits for the next garbage collection cycle to be freed', why: 'Off-heap memory in an Arena is not managed by the GC; it is freed deterministically.' },
+    { text: 'It leaks until the JVM process exits', why: 'Arena implements AutoCloseable and frees its allocations when closed.' },
+    { text: 'arena.close() frees it immediately, and later reads throw IllegalStateException', right: true, why: 'try-with-resources closes the Arena deterministically, and MemorySegment tracks that state.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to see `Linker` calling C `strlen` and `Arena` catching use-after-free (run on Java 21 with `--enable-preview`).
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+The **Foreign Function & Memory API** (preview in Java 21 with `--enable-preview`, final in Java 22) uses `Linker` to bind native functions to `MethodHandle`s and `Arena` to manage **off-heap memory** with deterministic deallocation.
+</Rule>
+
+## Break it
+
+Because FFM is a preview feature in Java 21, compiling without `--enable-preview` fails:
+
+```sh
+javac Main.java
+```
+
+```text
+Main.java:1: error: Arena is a preview API and is disabled by default.
+import java.lang.foreign.Arena;
+                        ^
+  (use --enable-preview to enable preview APIs)
+```
+
+Compile with `javac --release 21 --enable-preview Main.java` and run with `java --enable-preview --enable-native-access=ALL-UNNAMED Main`.
+
+## Change it
+
+Save `seg` from `try (Arena arena = Arena.ofConfined())` and read `seg.get(ValueLayout.JAVA_INT, 0)` after the `try` block closes. The JVM throws `IllegalStateException: Already closed` instead of silently reading freed memory.
+
+## Check
+
+<Ask
+  final
+  ask="Why does Arena.ofConfined() prevent another thread from reading or closing the MemorySegment?"
+  options={[
+    { text: 'To prevent data races and use-after-free while keeping access checks fast without locks', right: true, why: 'A confined arena belongs to one thread, so the JVM can check liveness cheaply without cross-thread synchronization.' },
+    { text: 'Because off-heap memory cannot be shared between threads on Linux', why: 'OS memory can be shared; use Arena.ofShared() when multiple threads need access.' },
+    { text: 'Because Linker only works on the main thread', why: 'Linker handles can be invoked from any thread; confinement is an Arena safety choice.' },
+  ]}
+/>

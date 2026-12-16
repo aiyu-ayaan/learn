@@ -1,0 +1,84 @@
+---
+title: Bytecode
+question: What does javac actually put inside a .class file?
+description: "Read Java bytecode with javap -c, follow the operand stack and local slots, and see why i = i++ stays 0."
+map:
+  - idea: Bytecode
+    points: ["Instructions for a stack machine", "Stored in `.class` files, read with `javap -c`"]
+  - idea: Two places in a frame
+    points: ["Local variable slots (`iload`, `istore`)", "The operand stack (`iadd`, `imul`, `ireturn`)"]
+  - idea: Constant pool
+    points: ["Numbers like `#7` point to names and types"]
+sources:
+  - { title: "The Structure of the Java Virtual Machine (JVMS 21)", url: "https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html#jvms-2.6" }
+  - { title: "javap (JDK 21 Tool Specifications)", url: "https://docs.oracle.com/en/java/javase/21/docs/specs/man/javap.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`javac` does not emit CPU instructions. It compiles your `.java` file into **bytecode** inside a `.class` file. This tiny method shows how the JVM thinks:
+
+```java
+static int add(int a, int b) {
+    return a + b;
+}
+```
+
+When you run `javap -c Main`, you see four instructions: `iload_0`, `iload_1`, `iadd`, `ireturn`. Why are there no registers?
+
+## Predict
+
+<Ask
+  ask="How does iadd know which two numbers to add?"
+  options={[
+    { text: 'It pops the top two ints from the operand stack and pushes the sum', right: true, why: 'The JVM is a stack machine. iload_0 and iload_1 push a and b onto the operand stack, and iadd consumes them.' },
+    { text: 'It reads CPU registers R0 and R1', why: 'Bytecode has no CPU registers so the same .class file runs on any processor.' },
+    { text: 'It reads fields named a and b from the heap', why: 'Parameters and local variables live in the method frame, not on the heap.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a method to compare its Java source with the real `javap -c -p` output.
+
+<Cases client:visible cases={cases} result="Bytecode" />
+
+## The rule
+
+<Rule>
+Every method call gets a frame with **local variable slots** and an **operand stack**. Bytecode instructions move values between slots and the stack, and pop operands off the stack to compute results.
+</Rule>
+
+The prefix letter tells you the type: `i` for `int`, `l` for `long`, `d` for `double`, and `a` for an object reference. Instructions like `invokestatic #13` index into the class's **constant pool**, where method names and descriptors are stored once.
+
+## Break it
+
+`javap` reads compiled classes, not source files. If you pass the `.java` file by mistake:
+
+```sh
+javap -c Main.java
+```
+
+```text
+Error: class not found: Main.java
+```
+
+Compile first with `javac Main.java`, then pass the class name without `.java`: `javap -c Main` (and add `-p` to include `private` and package-private members).
+
+## Change it
+
+Compile a class with `int i = 0; i = i++;` and run `javap -c -p Main`. Look at the order of `iload_0` and `iinc 0, 1`: `iload_0` saves the old `0` on the stack before `iinc` increments slot `0`, and `istore_0` overwrites slot `0` with that saved `0`.
+
+## Check
+
+<Ask
+  final
+  ask="In javap -c output, you see iload_0 followed by iconst_2, imul, istore_1. What did istore_1 do?"
+  options={[
+    { text: 'Copied local slot 0 into local slot 1 without touching the stack', why: 'istore_1 always pops a value from the top of the operand stack.' },
+    { text: 'Pushed the value of local slot 1 onto the operand stack', why: 'Pushing from a slot is iload_1. Storing into a slot is istore_1.' },
+    { text: 'Popped the product off the operand stack and saved it in local slot 1', right: true, why: 'iload_0 and iconst_2 pushed two ints, imul multiplied them on the stack, and istore_1 popped the result into slot 1.' },
+  ]}
+/>

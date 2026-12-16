@@ -1,0 +1,104 @@
+---
+title: Class loading
+question: When does the JVM load a class and run its static block?
+description: "See when the JVM loads, links and initializes a class, and why compile-time constants skip initialization."
+map:
+  - idea: Three steps
+    points: ["Loading reads the `.class` bytes", "Linking verifies and prepares", "Initialization runs static blocks"]
+  - idea: First active use
+    points: ["`new`, static method, non-constant static field", "`Class.forName` initializes by default"]
+  - idea: What does not initialize
+    points: ["Declaring `Box b = null` or `new Box[3]`", "Reading a compile-time `static final` constant"]
+sources:
+  - { title: "Loading, Linking, and Initializing (JVMS 21)", url: "https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-5.html" }
+  - { title: "Class.forName (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Class.html#forName(java.lang.String)" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You put a `static` block inside `Box` to register it at startup:
+
+```java
+static class Box {
+    static final int MAX = 10;
+    static int count = 0;
+    static {
+        System.out.println("Box initialized");
+    }
+}
+
+public static void main(String[] args) {
+    Box b = null;
+    Box[] arr = new Box[3];
+    System.out.println("MAX = " + Box.MAX);
+    System.out.println("count = " + Box.count);
+}
+```
+
+The program uses `Box` four times: `Box b`, `new Box[3]`, `Box.MAX`, and `Box.count`. When does `"Box initialized"` print?
+
+## Predict
+
+<Ask
+  ask="Which line prints Box initialized?"
+  options={[
+    { text: 'Before main starts, when the program launches', why: 'The JVM loads classes lazily. Unused classes are not even read from disk.' },
+    { text: 'At Box.MAX, the first time a member of Box is read', why: 'MAX is a compile-time constant, so javac inlines 10 into main. Box is not touched yet.' },
+    { text: 'At Box.count, the first non-constant static access', right: true, why: 'Declaring a variable, making an array, and reading a compile-time constant do not initialize Box. Reading count does.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to see which operations trigger **initialization** and which do not.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A class goes through **loading**, **linking**, and **initialization**. The JVM initializes a class only on its first active use: `new`, a static method call, a non-constant static field, or `Class.forName`.
+</Rule>
+
+During **loading**, a **class loader** finds the `.class` bytes and creates a `Class` object. During **linking**, the JVM verifies the bytecode, allocates static fields with zero values, and resolves symbolic references. During **initialization**, static initializers and static field assignments run once, under a lock so two threads never initialize the same class twice.
+
+## Break it
+
+If a `static` block throws an exception, the class is marked broken for the rest of the JVM run:
+
+```java
+static class Broken {
+    static {
+        if (true) throw new RuntimeException("boom");
+    }
+}
+```
+
+Trying `new Broken()` twice gives two different errors:
+
+```text
+java.lang.ExceptionInInitializerError
+Exception in thread "main" java.lang.NoClassDefFoundError: Could not initialize class Main$Broken
+	at Main.main(Main.java:14)
+Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.RuntimeException: boom [in thread "main"]
+```
+
+The first attempt throws `ExceptionInInitializerError` with your real cause. Every later attempt to touch `Broken` fails with `NoClassDefFoundError: Could not initialize class`.
+
+## Change it
+
+In the problem code, remove `final` from `MAX` (or change `10` to `Integer.parseInt("10")`). Now `"Box initialized"` prints before `"MAX = 10"`, because `MAX` is no longer a compile-time constant.
+
+## Check
+
+<Ask
+  final
+  ask={"You call ClassLoader.getSystemClassLoader().loadClass(\"Plugin\") and never touch Plugin afterward. Does Plugin's static block run?"}
+  options={[
+    { text: 'No, loadClass only loads the class without initializing it', right: true, why: 'Loading reads the bytes into memory. Initialization waits until first active use or Class.forName.' },
+    { text: 'Yes, loading a class always runs its static block', why: 'Loading and initialization are separate steps. Only Class.forName(name) initializes by default.' },
+    { text: 'It throws ClassNotFoundException unless you call new Plugin()', why: 'loadClass finds and loads the class on the classpath; it returns the Class object.' },
+  ]}
+/>

@@ -1,0 +1,82 @@
+---
+title: Reflection and method handles
+question: How do frameworks call methods and read fields they did not know at compile time?
+description: "Compare Java reflection and MethodHandles, see how frameworks invoke methods, and read module access errors."
+map:
+  - idea: Reflection (`java.lang.reflect`)
+    points: ["Find classes, fields, methods at run time", "`Method.invoke` boxes args into `Object[]`"]
+  - idea: Method handles (`java.lang.invoke`)
+    points: ["Checked once at `lookup()`", "`invokeExact` has exact types, JIT-friendly"]
+  - idea: Strong encapsulation
+    points: ["JDK modules block `setAccessible(true)` on internals"]
+sources:
+  - { title: "java.lang.reflect (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/reflect/package-summary.html" }
+  - { title: "MethodHandles (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/invoke/MethodHandles.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Serializers, test runners, and dependency injection frameworks run on classes you write long after the framework was compiled. Given only a `Class<?>` and a method name `"greet"`, how can code call `g.greet("ada")`?
+
+```java
+Method m = Greeter.class.getMethod("greet", String.class);
+System.out.println(m.invoke(g, "ada"));
+```
+
+## Predict
+
+<Ask
+  ask="What is the main difference between Method.invoke and MethodHandle.invokeExact?"
+  options={[
+    { text: 'MethodHandle checks access once at lookup time and enforces exact types at the call site', right: true, why: 'MethodHandles.lookup() checks visibility when creating the handle, and invokeExact avoids Object[] boxing when types match.' },
+    { text: 'Method.invoke runs at compile time while MethodHandle runs at run time', why: 'Both run at run time; javac does not know which method name a String holds.' },
+    { text: 'MethodHandle can bypass module encapsulation without any flags', why: 'MethodHandles.lookup() follows the caller access rules and cannot break into closed JDK internals.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare **reflection**, **method handles**, and `setAccessible(true)` on a `Greeter` class.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+**Reflection** (`Class.getMethod`, `Method.invoke`) inspects types and calls members by name at run time. **Method handles** (`MethodHandles.lookup`, `MethodHandle.invokeExact`) check access once and give the JIT a typed, inlineable target.
+</Rule>
+
+## Break it
+
+In Java 21, JDK internals are strongly encapsulated by modules (`tool-02`). Calling `setAccessible(true)` on a private `String` method fails:
+
+```java
+Method m = String.class.getDeclaredMethod("isLatin1");
+m.setAccessible(true);
+```
+
+```text
+Exception in thread "main" java.lang.reflect.InaccessibleObjectException: Unable to make boolean java.lang.String.isLatin1() accessible: module java.base does not "opens java.lang" to unnamed module @2a139a55
+	at java.base/java.lang.reflect.AccessibleObject.throwInaccessibleObjectException(AccessibleObject.java:391)
+	at Break.main(Break.java:6)
+```
+
+`invokeExact` also enforces an exact signature match. Assigning `(String)` as `Object x = mh.invokeExact(g, "ada")` throws `WrongMethodTypeException` because the return type at the call site is `Object`, not `String`.
+
+## Change it
+
+In the `MethodHandle` case, remove the `(String)` cast before `mh.invokeExact(g, "ada")` or assign the result to `Object`. Run it and watch `WrongMethodTypeException` report `(WrongType,String)String but found (WrongType,String)Object`.
+
+## Check
+
+<Ask
+  final
+  ask="You call Method.invoke(g, 42) on a method taking an int. Why does Method.invoke allocate an Integer and an Object[]?"
+  options={[
+    { text: 'Every Java method call allocates an Object[] on the heap', why: 'Normal calls pass arguments in registers or on the stack; only varargs reflection boxes them.' },
+    { text: 'Method.invoke has signature invoke(Object, Object...), so primitives are boxed into an Object[]', right: true, why: 'Because Method.invoke takes Object... args, primitive ints must be wrapped in Integer and placed in an array.' },
+    { text: 'Reflection converts every argument to a String first', why: 'Reflection passes the Object references directly, not Strings.' },
+  ]}
+/>

@@ -1,0 +1,83 @@
+---
+title: Garbage collectors
+question: Which garbage collector should you choose, and what does each trade away?
+description: "Compare G1, Parallel GC and Generational ZGC in Java 21 with -Xlog:gc, and see why ZGC needs headroom."
+map:
+  - idea: G1 (default)
+    points: ["Region-based, balanced pauses", "Default in Java 21"]
+  - idea: Parallel GC
+    points: ["Batch throughput over pause times", "`-XX:+UseParallelGC`"]
+  - idea: Generational ZGC
+    points: ["Sub-millisecond pauses", "Needs heap headroom and CPU", "`-XX:+UseZGC -XX:+ZGenerational`"]
+sources:
+  - { title: "HotSpot Garbage Collection Tuning Guide (JDK 21)", url: "https://docs.oracle.com/en/java/javase/21/gctuning/introduction-garbage-collection-tuning.html" }
+  - { title: "JEP 439: Generational ZGC", url: "https://openjdk.org/jeps/439" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You run a program that allocates 200 blocks of 256 KB and keeps every tenth one:
+
+```java
+List<byte[]> keep = new ArrayList<>();
+for (int i = 0; i < 200; i++) {
+    byte[] block = new byte[256 * 1024];
+    if (i % 10 == 0) keep.add(block);
+}
+```
+
+In `ref-11`, you saw reachability and young vs old generations. Java 21 ships several collectors: **G1** (the default), **Parallel GC**, and **ZGC** (with generational mode via `-XX:+ZGenerational`). Why is there no single best collector?
+
+## Predict
+
+<Ask
+  ask="You run the program above with -Xmx32m. G1 succeeds. What happens if you switch to Generational ZGC at -Xmx32m?"
+  options={[
+    { text: 'It uses less memory than G1 because it collects concurrently', why: 'Concurrent collection needs extra headroom so threads can allocate while the collector is still working.' },
+    { text: 'It stalls on allocation and throws OutOfMemoryError because 32 MB leaves too little headroom', right: true, why: 'Concurrent collectors need free memory for new allocations during a cycle. Giving ZGC -Xmx128m lets it finish cleanly.' },
+    { text: 'It refuses to start because ZGC requires at least 1 GB of heap', why: 'ZGC starts with -Xmx32m, then runs into allocation stalls as the tight heap fills.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a collector flag to compare real `-Xlog:gc` output from Java 21.
+
+<Cases client:visible cases={cases} result="GC log" />
+
+## The rule
+
+<Rule>
+Every collector trades among **throughput**, **pause time**, and **memory footprint**. Keep **G1** by default; pick **Parallel GC** for batch jobs where pauses do not matter, and **Generational ZGC** when low latency matters and you can give it heap headroom.
+</Rule>
+
+## Break it
+
+You can pick only one collector. Passing two GC flags prevents the JVM from starting:
+
+```sh
+java -XX:+UseG1GC -XX:+UseZGC Main
+```
+
+```text
+Error occurred during initialization of VM
+Multiple garbage collectors selected
+```
+
+## Change it
+
+Run `Main` with `-Xmx128m -XX:+UseZGC -XX:+ZGenerational -Xlog:gc`. With enough headroom, the `Allocation Stall` lines disappear and the run finishes cleanly.
+
+## Check
+
+<Ask
+  final
+  ask="An overnight batch job sorts files and has no user waiting for responses. Total completion time matters most. Which collector fits best?"
+  options={[
+    { text: 'Parallel GC, because it maximizes throughput when pause times do not matter', right: true, why: 'Parallel GC skips concurrent barriers and uses all GC threads during pauses to finish total work faster.' },
+    { text: 'Generational ZGC, because concurrent barriers make allocation faster', why: 'Concurrent load barriers cost extra CPU work to keep pauses tiny; they do not maximize raw batch throughput.' },
+    { text: 'Serial GC, because single-threaded collection is always fastest', why: 'Serial GC uses one thread and is meant for tiny heaps or single-CPU containers.' },
+  ]}
+/>

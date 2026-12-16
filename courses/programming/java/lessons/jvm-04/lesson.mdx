@@ -1,0 +1,87 @@
+---
+title: Object layout
+question: How many bytes does a small Java object actually take on the heap?
+description: "See HotSpot object headers, field reordering, 8-byte alignment, and why compressed references stop at 32 GB."
+map:
+  - idea: Object header
+    points: ["8-byte mark word (locks, hash, GC age)", "4-byte compressed class pointer"]
+  - idea: Fields and padding
+    points: ["HotSpot reorders fields to pack gaps", "Total size is a multiple of 8 bytes"]
+  - idea: Compressed references
+    points: ["4 bytes under 32 GB (`UseCompressedOops`)", "8 bytes at 32 GB and above"]
+sources:
+  - { title: "CompressedOops (OpenJDK Wiki)", url: "https://wiki.openjdk.org/display/HotSpot/CompressedOops" }
+  - { title: "Java HotSpot VM Options (Oracle JDK 21)", url: "https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You create a class with two `byte` fields (1 byte each) and one `int` field (4 bytes):
+
+```java
+class Small {
+    byte a;
+    int b;
+    byte c;
+}
+```
+
+The fields add up to 6 bytes. Yet allocating many `Small` objects uses far more than 6 bytes per object. Where does the rest go?
+
+## Predict
+
+<Ask
+  ask="On a 64-bit JVM with default settings, why does new Small() take 24 bytes instead of 6?"
+  options={[
+    { text: 'Every object has a 12-byte header, and total size is padded to a multiple of 8 bytes', right: true, why: 'An 8-byte mark word + 4-byte class pointer is 12 bytes. Adding 6 bytes of fields gives 18, which pads up to 24.' },
+    { text: 'Each byte field is promoted to a 4-byte int on the heap', why: 'byte fields stay 1 byte each; HotSpot even reorders fields to pack them tightly.' },
+    { text: 'Every object stores its class name as a String inside the header', why: 'The header stores a compact 4-byte pointer to the class metadata, not a String.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare the JVM flags at default heap size against `-Xmx32g`, and see how `Small` is laid out.
+
+<Cases client:visible cases={cases} result="Details" />
+
+## The rule
+
+<Rule>
+Every heap object begins with a **header** (mark word plus class pointer), followed by reordered fields and **padding** to an 8-byte boundary. Below 32 GB, **compressed references** store object pointers in 4 bytes instead of 8.
+</Rule>
+
+Because objects are aligned to 8 bytes, the lowest 3 bits of every object address are always zero. HotSpot shifts a 32-bit reference left by 3 bits to address up to 32 GB of heap.
+
+## Break it
+
+Object alignment must be a power of 2 between 8 and 256. Passing an invalid value stops the JVM at startup:
+
+```sh
+java -XX:ObjectAlignmentInBytes=7 -version
+```
+
+```text
+int ObjectAlignmentInBytes=7 is outside the allowed range [ 8 ... 256 ]
+Improperly specified VM option 'ObjectAlignmentInBytes=7'
+Error: Could not create the Java Virtual Machine.
+Error: A fatal exception has occurred. Program will exit.
+```
+
+## Change it
+
+Run `java -Xmx32g -XX:+PrintFlagsFinal -version` and compare `UseCompressedOops` with `-Xmx31g`. Raising a heap from 31 GB to 32 GB turns compressed references off, so reference fields and object arrays can actually leave less room for data.
+
+## Check
+
+<Ask
+  final
+  ask="You raise a service heap from -Xmx30g to -Xmx32g and notice memory usage per object jumps. Why?"
+  options={[
+    { text: 'The object header doubles from 12 bytes to 24 bytes', why: 'UseCompressedClassPointers stays separate; the jump comes from every object reference field doubling.' },
+    { text: 'Compressed references turn off at 32 GB, so every object reference grows from 4 to 8 bytes', right: true, why: '32-bit shifted offsets can address at most 32 GB with 8-byte alignment, so references become 64-bit.' },
+    { text: 'The JVM switches from G1 to Serial GC at 32 GB', why: 'Heap size does not switch the garbage collector away from G1.' },
+  ]}
+/>

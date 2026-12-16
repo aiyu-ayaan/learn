@@ -1,0 +1,81 @@
+---
+title: Benchmarking
+question: Why can a System.nanoTime loop say your code takes 0 microseconds?
+description: "See how JIT dead-code elimination and warm-up mislead naive Java benchmarks, and why JMH avoids them."
+map:
+  - idea: Naive benchmark traps
+    points: ["Cold runs include JIT warm-up", "Dead-code elimination deletes unused work"]
+  - idea: JMH
+    points: ["Separate warm-up and measurement", "Fresh JVM forks", "Return results or use `Blackhole`"]
+sources:
+  - { title: "JMH (OpenJDK Code Tools)", url: "https://openjdk.org/projects/code-tools/jmh/" }
+  - { title: "System.nanoTime (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/System.html#nanoTime()" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to measure how fast a calculation is, so you time it in a loop with `System.nanoTime()`:
+
+```java
+static void deadCode(int n) {
+    for (int i = 0; i < n; i++) {
+        long x = (i * 31L) ^ (i >>> 3);
+    }
+}
+```
+
+On the first two rounds, `deadCode(5_000_000)` takes thousands of microseconds. On the fourth round, it prints `0 us`.
+
+## Predict
+
+<Ask
+  ask="Why did 5 million iterations suddenly take 0 microseconds?"
+  options={[
+    { text: 'The CPU cached all 5 million results in L1 cache', why: 'Even L1 cache reads take millions of cycles; they do not drop to 0 us.' },
+    { text: 'System.nanoTime() overflows after three calls', why: 'nanoTime() returns a 64-bit nanosecond counter and does not overflow here.' },
+    { text: 'The JIT saw x is never read and removed the loop', right: true, why: 'C2 performs dead-code elimination: if a computation has no observable effect, the compiled code skips it.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare the naive `deadCode` loop, the `work` loop whose result is printed, and the **JMH** (Java Microbenchmark Harness) pattern.
+
+<Cases client:visible cases={cases} result="Timing" />
+
+## The rule
+
+<Rule>
+Never trust a one-off `System.nanoTime()` loop for microbenchmarks. The JIT removes **dead code**, folds constants, and changes speed during **warm-up**. Use **JMH**, return every result (or pass it to `Blackhole.consume`), and separate warm-up from measurement.
+</Rule>
+
+## Break it
+
+Running `deadCode(5_000_000)` in a loop gives real numbers for two rounds and then collapses to zero:
+
+```text
+round 0: dead=3701 us, used=9437 us (sum=387503250536992)
+round 1: dead=5812 us, used=6798 us (sum=387503250536992)
+round 2: dead=2 us, used=3572 us (sum=387503250536992)
+round 3: dead=0 us, used=3334 us (sum=387503250536992)
+```
+
+Notice both traps in one run: `dead` dropped to `0 us`, and `used` dropped from `9437 us` to `3334 us` as the JIT warmed up.
+
+## Change it
+
+Replace `deadCode(5_000_000)` with a call to `work(5_000_000)` whose return value is ignored (`work(5_000_000);` without assigning or printing `res`). Once the JIT inlines `work` and sees `s` is discarded, the loop disappears again.
+
+## Check
+
+<Ask
+  final
+  ask="In a JMH benchmark, you test two ways to build a String, and both return void without using the result. What is the main risk?"
+  options={[
+    { text: 'The JIT can eliminate the String-building code as dead code, measuring nothing', right: true, why: 'If a benchmark method returns void and does not pass results to a JMH Blackhole, the optimizer can drop the work.' },
+    { text: 'JMH refuses to compile any @Benchmark method that returns void', why: 'void benchmarks compile and run; you must pass values to Blackhole.consume or return them.' },
+    { text: 'Returning void disables the JIT compiler', why: 'Return type does not disable the JIT; it gives the optimizer permission to discard unused values.' },
+  ]}
+/>
