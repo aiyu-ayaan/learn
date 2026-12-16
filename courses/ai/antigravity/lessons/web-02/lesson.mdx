@@ -1,0 +1,67 @@
+---
+title: Built-in browser and browser subagent
+question: "When does Antigravity use the built-in browser side panel, and when does it drive external Google Chrome?"
+description: "Compare the Antigravity App built-in browser with the Chrome DevTools MCP connection in the IDE and CLI."
+map:
+  - idea: Built-in browser (App)
+    points: ["Side panel (`Cmd+T` / `Ctrl+T`)", "Zero setup for personal accounts (v2.30.0+)", "Quote page text (`Cmd+L` / `Ctrl+L`)"]
+  - idea: External Chrome (CLI, IDE, Enterprise)
+    points: ["Drives Google Chrome (v144+)", "Uses Chrome DevTools MCP (`npx`)", "Supports Lighthouse audits and traces"]
+sources:
+  - { title: "Browser (Antigravity Docs)", url: "https://antigravity.google/docs/browser" }
+  - { title: "App browser (Antigravity Docs)", url: "https://antigravity.google/docs/app/browser" }
+  - { title: "CLI browser use (Antigravity Docs)", url: "https://antigravity.google/docs/cli/browser" }
+---
+import BrowserModes from './BrowserModes.svelte';
+
+## Problem
+
+You ran a browser check in the **Antigravity App** on a personal account with no extra setup. Later, you switch to `agy` in your terminal on the same repository and it asks you to allow remote debugging in Google Chrome.
+
+```text
+Antigravity App (personal)  ──►  Built-in side-panel browser
+Antigravity CLI / IDE       ──►  External Google Chrome (v144+)
+```
+
+## Predict
+
+<Ask
+  ask="Why does the Antigravity CLI ask for Google Chrome remote debugging when the App did not?"
+  options={[
+    { text: "The CLI cannot drive a browser and only opens Chrome for manual viewing", why: "The CLI does drive a browser autonomously using `/browser` through the Chrome DevTools MCP server." },
+    { text: "The App includes a built-in side-panel browser for personal accounts, while the CLI and IDE connect to external Google Chrome", right: true, why: "Personal accounts in the App (v2.30.0+) use the zero-setup **built-in browser**. The CLI, IDE, and Business/Enterprise accounts drive external Google Chrome (v144+) via Chrome DevTools MCP." },
+    { text: "You must install an IDE extension before the built-in browser works in the App", why: "The App's built-in browser requires no IDE extension or external browser setup." },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the three browser modes to compare where the page runs, which cookies it uses, and what each mode supports.
+
+<BrowserModes client:visible />
+
+## The rule
+
+<Rule>
+The Antigravity App (personal accounts, v2.30.0+) runs the **built-in browser** in its side panel with zero setup, while the CLI, IDE, and Business/Enterprise accounts drive external **Google Chrome** (v144+) through the Chrome DevTools MCP server.
+</Rule>
+
+## Break it
+
+On a Business or Enterprise account, browser access can fail with a permission error even when Chrome is open. Enterprise administrators must enable **Browser access** in the Gemini Enterprise or Google Cloud console before `/browser` tools are allowed to run.
+
+## Change it
+
+In the Antigravity App, open the **built-in browser** yourself with `Cmd+T` (macOS) or `Ctrl+T` (Windows/Linux) to preview `http://localhost:3000` beside your chat. Select text on the page and press `Cmd+L` (macOS) or `Ctrl+L` (Windows/Linux) to quote it directly into your prompt, or capture a 1-click screenshot without launching a subagent.
+
+## Check
+
+<Ask
+  final
+  ask="You are working in the Antigravity IDE and want the agent to run a Lighthouse audit and a Chrome DevTools performance trace on `http://localhost:5173`. Which setup handles this?"
+  options={[
+    { text: "Press `Cmd+L` in the App side panel without Chrome", why: "`Cmd+L` quotes selected page text into chat; it does not run Lighthouse audits or performance traces." },
+    { text: "Remove `npx` from your `PATH` so the IDE skips Chrome DevTools MCP", why: "Removing `npx` prevents the Chrome DevTools MCP server from starting." },
+    { text: "Run `/browser` connected to local Google Chrome (v144+) with remote debugging enabled", right: true, why: "Driving external Google Chrome via the Chrome DevTools MCP server supports Lighthouse audits and Chrome DevTools performance traces." },
+  ]}
+/>

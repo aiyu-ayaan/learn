@@ -1,0 +1,59 @@
+---
+title: "Project: test a web app with the browser agent"
+question: "How do you run an end-to-end browser verification loop and read the resulting evidence?"
+description: "Run a local dev server, test a user flow with /browser, check domain rules, and inspect recording.webm."
+map:
+  - idea: Prepare the browser
+    points: ["App: zero setup", "IDE/CLI: `npx` + Chrome remote debugging", "Check Browser Actuation Rules (`execute_url`, `download_url`)"]
+  - idea: Run interactive checks
+    points: ["Click, fill and submit in `/browser`", "Watch live cursor or use Stop / sign-in handoff"]
+  - idea: Review the evidence
+    points: ["Inspect `recording.webm` and screenshots in artifacts", "Check console and network summaries"]
+sources:
+  - { title: "Browser (Antigravity Docs)", url: "https://antigravity.google/docs/browser" }
+  - { title: "CLI browser use (Antigravity Docs)", url: "https://antigravity.google/docs/cli/browser" }
+  - { title: "Artifacts (Antigravity)", url: "https://antigravity.google/docs/artifacts/" }
+---
+
+## Problem
+
+You have a local web app running on `http://localhost:3000`. Instead of manually clicking through the signup form after every change, you want the **browser subagent** to test the flow, check console and network responses, and leave a recording you can review.
+
+In this project, you will walk through three checkpoints: prepare the browser and domain rules, run an interactive check, and inspect the recording and artifacts.
+
+## Prepare the browser and domain rules
+
+1. Choose your browser surface:
+   - In the **Antigravity App** (personal account, v2.30.0+), the **built-in browser** is ready with zero setup and an isolated cookie profile.
+   - In the **Antigravity IDE or CLI**, verify `npx` is on your `PATH`, open `chrome://inspect/#remote-debugging` in Google Chrome (v144+), turn on remote debugging, and click **Allow** within 60 seconds when prompted.
+2. If your test flow opens external sites or downloads files, check **Browser Actuation Rules** (`execute_url` and `download_url`) in Settings so allowed domains do not pause unattended steps. File uploads always prompt for one-time approval (`"Allow uploading this file?"`).
+
+## Run the interactive check
+
+Give `/browser` concrete interactions so the subagent exercises the form instead of only loading a static page:
+
+```text
+/browser Open http://localhost:3000/signup, submit an invalid email, verify the error banner appears, then submit a valid email and report any console or network errors.
+```
+
+- In the App, watch the **live cursor** as it types and clicks. Use **Stop** if you need to intervene, or complete MFA during the **pause-and-resume sign-in handoff** if your flow hits login.
+- In external Chrome, run only one `/browser` session at a time so tabs do not collide.
+
+## Inspect the recording and artifacts
+
+Once the subagent finishes:
+
+1. Open the subagent's **artifacts** and review `recording.webm` (created because the agent clicked and typed through the form) alongside any screenshots.
+2. Read the reported console errors and network responses to confirm the form behaved as expected before accepting the change.
+
+## Check
+
+<Ask
+  final
+  ask="After running `/browser` on your signup form, the subagent saves `recording.webm` and reports a `500` network response on `POST /api/signup`. What should you do next?"
+  options={[
+    { text: "Inspect `recording.webm` and the network report to see what the form submitted, fix the server handler, and re-run `/browser`", right: true, why: "The recording and network report show what happened during the run so you can fix the bug and verify the fix with another run." },
+    { text: "Delete `recording.webm` from the artifacts folder so the check passes", why: "Deleting the recording removes your evidence; it does not fix the failing `POST /api/signup` handler." },
+    { text: "Switch to `read_url` to submit the signup form instead", why: "`read_url` fetches text and Markdown content; it does not click or submit interactive browser forms." },
+  ]}
+/>

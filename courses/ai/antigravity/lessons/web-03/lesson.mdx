@@ -1,0 +1,63 @@
+---
+title: Parallel tabs and taking over
+question: "What happens when several subagents browse at once, or when the agent hits a login screen?"
+description: "Watch live cursors in parallel tabs, click Stop to take over, and handle pause-and-resume sign-in handoffs."
+map:
+  - idea: Parallel tabs
+    points: ["Isolated tab per concurrent subagent in the App", "One `/browser` session at a time in external Chrome"]
+  - idea: Watching and taking over
+    points: ["Animated live cursor shows actions", "One-click Stop halts the subagent"]
+  - idea: Sign-in handoff
+    points: ["Pause-and-resume when auth or MFA appears", "You sign in, then the agent resumes"]
+sources:
+  - { title: "Browser (Antigravity Docs)", url: "https://antigravity.google/docs/browser" }
+  - { title: "App browser (Antigravity Docs)", url: "https://antigravity.google/docs/app/browser" }
+---
+
+## Problem
+
+In the Antigravity App, you launch two browser tasks at once: one checks the public pricing page, and another checks a staging dashboard behind OAuth login. You want to know if the agents will collide in one tab, and how to get past the login screen without pasting your password into chat.
+
+## Predict
+
+<Ask
+  ask="Two browser subagents run at the same time in the Antigravity App (personal account). What happens to their browser tabs?"
+  options={[
+    { text: "They share one tab and overwrite each other's navigation", why: "The App isolates concurrent browser subagents so they do not fight over a single tab." },
+    { text: "The second subagent is blocked until you close the App", why: "Concurrent subagents can run side by side in the App's built-in browser." },
+    { text: "Each concurrent subagent runs in its own isolated tab with its own live cursor", right: true, why: "The Antigravity App supports **parallel tabs** across concurrent subagents, keeping each agent's context separate." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Concurrent subagents run in **parallel tabs** with isolated contexts in the Antigravity App; click **Stop** to take over immediately, or use the **pause-and-resume sign-in handoff** to sign in yourself before the agent continues.
+</Rule>
+
+While a subagent works inside the App's built-in browser, an animated **live cursor** shows what it is clicking and typing.
+
+## Break it
+
+Two common mistakes break multi-tab and login workflows:
+
+- **Running parallel `/browser` sessions against external Chrome.** Unlike the App's built-in browser, `/browser` in the CLI or IDE drives one live Google Chrome profile. Running more than one browser subagent session at a time there causes tab conflicts, so keep external Chrome runs to one session at a time.
+- **Expecting the agent to clear MFA alone.** When a task hits a login wall or multi-factor authentication (MFA), the agent cannot complete your security check on its own. Instead of putting credentials in your prompt, wait for the **pause-and-resume sign-in handoff**, sign in yourself inside the browser, and resume the agent.
+
+## Change it
+
+Watch the animated **live cursor** as a subagent fills out a form in the App's built-in browser. If it starts clicking the wrong flow, click the one-click **Stop** button.
+
+The subagent halts control immediately, letting you click or type manually in that tab before giving your next instruction.
+
+## Check
+
+<Ask
+  final
+  ask="A browser subagent in the Antigravity App reaches a corporate SSO screen that asks for your hardware security key. What should you do?"
+  options={[
+    { text: "Let the agent pause at the sign-in handoff, complete SSO and MFA yourself in the browser, and then resume the agent", right: true, why: "The pause-and-resume sign-in handoff lets you authenticate securely without sharing credentials or MFA prompts." },
+    { text: "Paste your password and backup codes into the chat prompt", why: "Never put passwords or MFA codes in prompts; the sign-in handoff lets you authenticate directly in the browser." },
+    { text: "Start a second `/browser` session to bypass the login screen", why: "A new tab hits the same SSO wall and still requires your authentication." },
+  ]}
+/>

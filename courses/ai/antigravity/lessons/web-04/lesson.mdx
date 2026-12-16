@@ -1,0 +1,62 @@
+---
+title: Recordings and Chrome profiles
+question: "Where does the agent save visual proof of a run, and which cookies does it use?"
+description: "Read browser recordings such as recording.webm, and compare isolated App profiles with live Chrome profiles."
+map:
+  - idea: Browser recordings
+    points: ["Saved as `recording.webm` in artifacts", "Created when the agent interacts with a page", "Static loads may only save screenshots"]
+  - idea: Two profile models
+    points: ["App built-in browser: isolated per account", "External Chrome (`/browser`): shares live cookies and extensions"]
+sources:
+  - { title: "Browser (Antigravity Docs)", url: "https://antigravity.google/docs/browser" }
+  - { title: "Artifacts (Antigravity)", url: "https://antigravity.google/docs/artifacts/" }
+---
+
+## Problem
+
+A browser subagent finishes testing your app and reports that every check passed. You want visual proof of what it actually clicked, and you want to know whether it used your personal Chrome cookies and extensions.
+
+## Predict
+
+<Ask
+  ask="You run `/browser` in the Antigravity IDE connected to your local Google Chrome window, where you are already signed into GitHub. Does the subagent have access to that GitHub session?"
+  options={[
+    { text: "Yes—driving external Google Chrome shares your active Chrome profile's cookies, extensions, and sign-ins", right: true, why: "`/browser` connects to your running Chrome instance via remote debugging rather than creating a blank profile." },
+    { text: "No—`/browser` always starts an empty incognito window", why: "External Chrome via remote debugging uses your live, running Chrome profile, not an isolated incognito session." },
+    { text: "Only if you export your cookies to a JSON file first", why: "No cookie export is needed because the subagent drives your active Chrome window directly." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Interactive browser runs save evidence such as `recording.webm` and screenshots in the subagent's **artifacts**; the App's built-in browser keeps an **isolated, persistent cookie profile** per account, while `/browser` in external Chrome shares your active Chrome profile.
+</Rule>
+
+## Break it
+
+You run `/browser Open http://localhost:3000 and take a screenshot`, then look in the artifacts folder for `recording.webm` and find only a PNG image.
+
+Recordings are not guaranteed for every run: sessions that only open a static page or take a single screenshot typically do not produce a video recording. Recordings are generated when the subagent interacts with a page—such as clicking buttons, typing, or submitting forms.
+
+## Change it
+
+Ask the subagent to perform an interactive step instead of a static load:
+
+```text
+/browser Open http://localhost:3000, click Sign In, submit an empty form, and verify the validation message
+```
+
+When the run finishes, open the browser subagent's **artifacts** to find `recording.webm` alongside any screenshots. If you want a clean, signed-out cookie state separate from your everyday desktop Chrome extensions and logins, run the check in the **Antigravity App's built-in browser**, which keeps its own isolated profile per Antigravity account.
+
+## Check
+
+<Ask
+  final
+  ask="You want to test a web app as a brand-new, signed-out visitor without touching the cookies or extensions in your everyday desktop Google Chrome. Which setup gives you that isolation out of the box?"
+  options={[
+    { text: "`/browser` in the CLI connected to your everyday Chrome window", why: "Connecting to your running desktop Chrome shares your active profile's cookies, sign-ins, and extensions." },
+    { text: "Taking a single screenshot so no `recording.webm` is saved", why: "Skipping a video recording does not isolate cookies or extensions." },
+    { text: "The Antigravity App's built-in browser", right: true, why: "The App's built-in browser keeps an isolated, persistent cookie profile per Antigravity account, separate from desktop Chrome." },
+  ]}
+/>

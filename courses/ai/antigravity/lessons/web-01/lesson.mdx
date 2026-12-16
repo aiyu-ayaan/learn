@@ -1,0 +1,74 @@
+---
+title: Browser use
+question: "How do you ask Antigravity to open a web page, click through a flow, and report what broke?"
+description: "Start a browser task in the Antigravity App, IDE or CLI with /browser, and know what the agent checks."
+map:
+  - idea: Starting a browser task
+    points: ["`/browser <task>` in CLI, IDE or App", "Plain-language prompts auto-launch in the App"]
+  - idea: What the browser subagent checks
+    points: ["Clicks, typing and form flows", "Console logs and network requests", "Screenshots and recordings"]
+  - idea: Chrome setup (CLI and IDE)
+    points: ["Node.js (`npx`) on `PATH`", "`chrome://inspect/#remote-debugging` enabled"]
+sources:
+  - { title: "Browser (Antigravity Docs)", url: "https://antigravity.google/docs/browser" }
+  - { title: "CLI browser use (Antigravity Docs)", url: "https://antigravity.google/docs/cli/browser" }
+---
+
+## Problem
+
+You updated a checkout form on `http://localhost:3000`. Instead of clicking through the form yourself after every edit, you want the agent to submit it, watch for console errors, and inspect the network response.
+
+```text
+/browser Submit the checkout form on http://localhost:3000 and check for console errors
+```
+
+## Predict
+
+<Ask
+  ask="You run that `/browser` prompt in Antigravity. What does the agent actually do?"
+  options={[
+    { text: "It downloads the raw HTML with `curl` and stops before JavaScript runs", why: "`curl` only fetches static HTML and cannot click buttons or read runtime console errors. `/browser` drives a real browser." },
+    { text: "It delegates to the browser subagent, which opens a real browser, interacts with the page, and reads console and network output", right: true, why: "The **browser subagent** runs in a real browser session so it can click, fill forms, inspect console and network logs, and capture artifacts." },
+    { text: "It opens a blank tab and waits for you to click through the form manually", why: "The browser subagent navigates and interacts autonomously unless you step in to take over or sign in." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Use `/browser` (or describe a web task in the Antigravity App) to delegate navigation, UI flows, and console or network inspection to the **browser subagent**.
+</Rule>
+
+Once active, the **browser subagent** can navigate pages, click elements, fill out forms, read console logs and network requests, and capture screenshots or recordings as proof. In the Antigravity App (personal accounts, v2.30.0+), the main agent can also launch browser subagents automatically from plain-language prompts without typing `/browser`.
+
+## Break it
+
+In the Antigravity CLI or IDE, `/browser` connects to an external instance of Google Chrome (v144 or later) through the **Chrome DevTools MCP** server. If you run `/browser` before Chrome remote debugging is turned on, or without `npx` on your `PATH`, the connection fails or times out waiting for approval.
+
+To fix the connection:
+
+1. Confirm Node.js is installed so `npx` is on your `PATH`.
+2. Open `chrome://inspect/#remote-debugging` in Google Chrome on the same machine and turn on **Allow remote debugging for this browser instance**.
+3. Run `/browser <task>` and click **Allow** within 60 seconds when Chrome asks to permit remote debugging.
+
+## Change it
+
+Add a verification step to your prompt:
+
+```text
+/browser Submit an empty email on http://localhost:3000/checkout, check for console errors, and take a screenshot
+```
+
+Instead of only loading the page, the browser subagent fills and submits the form, inspects runtime console and network output, and saves a screenshot in its artifacts.
+
+## Check
+
+<Ask
+  final
+  ask="You want to verify that a single-page React app renders its dashboard after a button click and logs zero JavaScript errors. Why does `/browser` catch issues that a plain HTTP fetch misses?"
+  options={[
+    { text: "`/browser` runs a real browser that executes JavaScript, clicks through the UI, and reads the live console", right: true, why: "Client-side rendering and runtime console errors only happen when JavaScript executes inside a browser." },
+    { text: "`/browser` reads your React source files and predicts the DOM without running the page", why: "The browser subagent opens and drives the live page rather than guessing from source files." },
+    { text: "`/browser` disables JavaScript so only server status codes are checked", why: "Disabling JavaScript would hide the exact client-side rendering and console errors you need to catch." },
+  ]}
+/>
