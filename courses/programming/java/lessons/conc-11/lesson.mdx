@@ -8,7 +8,7 @@ map:
   - idea: Prevention
     points: ["Acquire locks in one global order", "Or use `tryLock` with a timeout"]
   - idea: Finding one
-    points: ["`jstack <pid>` prints deadlocked threads", "`ThreadMXBean.findDeadlockedThreads()`"]
+    points: ["`jstack <pid>` prints deadlocked threads", "`findDeadlockedThreads()` on `ThreadMXBean`"]
 sources:
   - { title: "Deadlock (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/concurrency/deadlock.html" }
   - { title: "ThreadMXBean.findDeadlockedThreads (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.management/java/lang/management/ThreadMXBean.html#findDeadlockedThreads()" }
