@@ -6,13 +6,13 @@ map:
   - idea: Listener and routes
     points: ["`HttpServer.create` binds a port", "`createContext` maps a path prefix to a handler"]
   - idea: Threads per request
-    points: ["An `Executor` runs each handler", "`newVirtualThreadPerTaskExecutor()` handles concurrent callers"]
+    points: ["An `Executor` runs each handler", "Virtual threads handle concurrent callers"]
   - idea: Response order
     points: ["Call `sendResponseHeaders` first", "Then write and close the body stream"]
 sources:
   - { title: "HttpServer (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/jdk.httpserver/com/sun/net/httpserver/HttpServer.html" }
   - { title: "HttpExchange (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/jdk.httpserver/com/sun/net/httpserver/HttpExchange.html" }
-  - { title: "Executors.newVirtualThreadPerTaskExecutor (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Executors.html#newVirtualThreadPerTaskExecutor()" }
+  - { title: "Executors (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Executors.html" }
 ---
 import ServerFlow from './ServerFlow.svelte';
 
@@ -99,7 +99,7 @@ Replace `Executors.newVirtualThreadPerTaskExecutor()` with `Executors.newSingleT
 
 <Ask
   final
-  ask="Why pass Executors.newVirtualThreadPerTaskExecutor() to server.setExecutor(...)?"
+  ask="Why pass a virtual-thread executor to server.setExecutor(...)?"
   options={[
     { text: 'To run each incoming request on its own lightweight thread so blocking work does not stall others', right: true, why: 'Virtual threads let many handlers wait on I/O at the same time without tying up a small pool of platform threads.' },
     { text: 'Because HttpServer refuses to start without an executor', why: 'Without setExecutor, HttpServer runs handlers on the single thread that accepts connections.' },
