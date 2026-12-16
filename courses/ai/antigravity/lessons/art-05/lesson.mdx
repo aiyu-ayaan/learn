@@ -1,0 +1,85 @@
+---
+title: Reviewing changes
+question: The agent edited three files. How do you check the diff and send line-level fixes?
+description: Review agent diffs in the App Review pane and CLI /diff viewer, add line comments, stage, and commit.
+map:
+  - idea: App Review pane
+    points: ["Open from Overview or N files changed", "Views: Uncommitted, Branch, Agent Edits", "Stage, unstage, discard, or Commit"]
+  - idea: CLI /diff viewer
+    points: ["Views: All Changes, Per Turn, Commit Tree", "N and Shift+N jump between change blocks", "Esc exits and prompts to send comments"]
+  - idea: Line comments
+    points: ["Attach to your next message with file and line", "Agent receives exact location to fix"]
+sources:
+  - { title: "Review changes (Antigravity)", url: "https://antigravity.google/docs/review-changes/" }
+  - { title: "Diff command /diff (Antigravity)", url: "https://antigravity.google/docs/cli/commands/diff/" }
+---
+
+## Problem
+
+The agent finishes a task and reports **2 files changed**. Before you commit or move on, you want to inspect every edited line, catch a missing edge case, and send a fix tied to the exact line number.
+
+You have two built-in ways to inspect diffs without leaving Antigravity:
+
+- In the **Antigravity App**, open the **Review** pane from the **Overview** panel (`Cmd + Option + O` on macOS, `Ctrl + Alt + O` on Windows and Linux) or click **Review** on a turn's **N files changed** card.
+- In the **Antigravity CLI**, type `/diff` in the prompt box and press `Enter`.
+
+## Predict
+
+<Ask
+  ask="You open the Review pane in the App, add an inline comment on line 18 of bookmarks.js, and click Add Comment. What happens next?"
+  options={[
+    { text: 'The agent immediately edits line 18 as soon as you click Add Comment', why: 'Clicking Add Comment saves the comment on the diff. The agent does not see it until you send a message.' },
+    { text: 'A 1 Comment chip appears above the message box and attaches to your next message', right: true, why: 'Comments batch as a chip above the message box. When you send your next message, the agent receives each comment with its file and line numbers.' },
+    { text: 'The comment is written as a TODO comment inside bookmarks.js', why: 'Inline review comments stay in the review layer rather than modifying your source files.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+In the Antigravity App, the **Review** pane lets you inspect diffs across **Uncommitted**, **Branch**, or **Agent Edits**, attach inline comments to lines, and stage or commit changes. In the Antigravity CLI, `/diff` opens a full-screen **Interactive Diff Viewer** with **All Changes**, **Per Turn**, and **Commit Tree** views.
+</Rule>
+
+In the App's **Review** pane, each file in the sidebar shows a status letter: **M** (Modified), **A** (Added and staged), **U** (Untracked), **D** (Deleted), or **R** (Renamed). Use the `⋮` menu at the top of the pane to switch between **View Split Diff** and **View Stacked Diff**, hide whitespace changes, or collapse all files.
+
+In the CLI's `/diff` viewer:
+
+- `←` / `→` (or `Tab`) switches between **All Changes**, **Per Turn**, and **Commit Tree**.
+- `Enter` opens a file's **Detail View**.
+- `N` and `Shift + N` jump to the next or previous change block across files.
+- `C` adds a comment on the current line, and `D` deletes it.
+
+## Break it
+
+Two actions in the diff tools can discard work if you trigger them by habit:
+
+- In the App's **Uncommitted** view, **Discard unstaged changes** takes effect immediately without asking you to confirm, and it deletes untracked files from disk. Staged changes are kept.
+- In the CLI's `/diff` viewer, pressing `Esc` to exit with unsaved feedback opens the **Unsent Comments** screen:
+
+```text
+Y  Send comments to the agent and exit
+N  Exit without sending comments
+Esc  Return to File List View
+```
+
+Pressing `N` exits and discards your comments. Press `Y` to send them to the agent as your next prompt.
+
+## Change it
+
+Instead of reading every uncommitted file at once, narrow the view to one turn or one branch:
+
+- In the App, click **Review** on a single turn's **N files changed** card to filter the pane to **For Turn**, or switch the menu next to **Review** to **Branch** to see every change since splitting from the base branch.
+- In the CLI, press `→` in `/diff` to switch to **Per Turn**, use `[` and `]` to step between turns, and press `F` in the detail view to toggle between changes-only and the full file.
+- When the diff looks right in the App, stage files in **Uncommitted** and click **Commit** (leave the message box empty to have the agent generate a commit message, or type your own).
+
+## Check
+
+<Ask
+  final
+  ask="You are in the CLI /diff viewer on the All Changes list and want to review only what the agent changed in its last turn. Which keys do you press?"
+  options={[
+    { text: 'Press F to filter to the last turn', why: 'F works inside a file detail view and toggles between changes-only and the full file, not between turns.' },
+    { text: 'Press N to jump to the last turn', why: 'N jumps to the next change block inside the detail view, not to the Per Turn view.' },
+    { text: 'Press → (or Tab) to switch to Per Turn, then Enter on the turn', right: true, why: '← / → (or Tab) switches between All Changes, Per Turn, and Commit Tree. Per Turn groups changes by conversation turn.' },
+  ]}
+/>
