@@ -1,0 +1,100 @@
+---
+title: Forms
+question: Why should you listen to a form's submit event instead of the button's click?
+description: "Read form inputs with FormData, run validation, and handle submit without reloading the page."
+map:
+  - idea: "`submit` event"
+    points: ["Catches button click and Enter key", "Call `e.preventDefault()`"]
+  - idea: Reading values
+    points: ["`input.value` for one field", "`new FormData(form)` for all named fields"]
+  - idea: Validation
+    points: ["`checkValidity()`", "`validationMessage`"]
+sources:
+  - { title: "HTMLFormElement: submit event (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/HTMLFormElement/submit_event" }
+  - { title: "FormData (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/FormData" }
+---
+import FormSim from './FormSim.svelte';
+
+## Problem
+
+You have a login form and want to read its fields in JavaScript when the user submits:
+
+```html
+<form id="f"><input name="user" value="ada"><button type="submit">Go</button></form>
+```
+
+```js
+const form = document.getElementById('f');
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const data = new FormData(form);
+  console.log('defaultPrevented:', e.defaultPrevented, 'user:', data.get('user'));
+});
+form.requestSubmit();
+```
+
+```text
+defaultPrevented: true user: ada
+```
+
+## Predict
+
+<Ask
+  ask="What happens if you remove e.preventDefault() from the submit listener?"
+  options={[
+    { text: 'The browser sends an HTTP request and reloads or navigates the page', right: true, why: 'A form submit navigates to its action (or reloads the current URL) unless e.preventDefault() cancels it.' },
+    { text: 'Nothing changes; FormData still reads the values', why: 'Without preventDefault(), the browser proceeds with its default form submission.' },
+    { text: 'The submit event throws a TypeError', why: 'e.preventDefault() is optional; omitting it lets the browser submit normally.' },
+  ]}
+/>
+
+## Watch it run
+
+Test empty, invalid, and valid email inputs, and toggle `e.preventDefault()`.
+
+<FormSim client:visible />
+
+## The rule
+
+<Rule>
+Listen to **`submit`** on the `<form>`, call `e.preventDefault()` to handle it in JavaScript, and read named fields with `new FormData(form)`.
+</Rule>
+
+Listening to `submit` instead of `click` handles both clicking the button and pressing Enter in a text input, and lets the browser run HTML validation (`required`, `type="email"`) before firing `submit`.
+
+## Break it
+
+When an input fails HTML validation, `checkValidity()` returns `false` and `validationMessage` explains why:
+
+```html
+<form id="f1"><input name="email" type="email" required value="bad"><button>Send</button></form>
+```
+
+```js
+const email = document.getElementById('f1').elements.email;
+console.log('value:', email.value, 'valid:', email.checkValidity());
+console.log('validationMessage:', email.validationMessage);
+```
+
+```text
+value: bad valid: false
+validationMessage: Please include an '@' in the email address. 'bad' is missing an '@'.
+```
+
+Also watch out for `form.submit()`: calling `form.submit()` in code bypasses both the `submit` event and HTML validation. Use `form.requestSubmit()` when you want the same checks as a user click.
+
+## Change it
+
+Change `value="bad"` to `value="ada@example.com"`. Now `checkValidity()` returns `true` and `validationMessage` becomes an empty string.
+
+## Check
+
+<Ask
+  final
+  ask="Why does new FormData(form).get('email') return null even though an <input> is inside the form?"
+  options={[
+    { text: 'FormData only works on <textarea> elements', why: 'FormData reads <input>, <select>, and <textarea> elements.' },
+    { text: 'The <input> is missing a name="email" attribute', right: true, why: 'FormData keys come from the name attribute of each control, not its id.' },
+    { text: 'You must call form.submit() before creating FormData', why: 'form.submit() reloads the page; you construct FormData inside the submit listener after e.preventDefault().' },
+  ]}
+/>

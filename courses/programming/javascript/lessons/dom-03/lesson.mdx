@@ -1,0 +1,109 @@
+---
+title: Events
+question: When you click a span inside a button inside a div, which listener runs first?
+description: "Listen to browser events with addEventListener, trace capturing and bubbling, and handle lists."
+map:
+  - idea: Event phases
+    points: ["Capturing goes down", "Bubbling goes up"]
+  - idea: "`target` vs `currentTarget`"
+    points: ["`target`: what was clicked", "`currentTarget`: where the listener sits"]
+  - idea: Event delegation
+    points: ["One listener on a parent", "`e.target.closest(...)`"]
+sources:
+  - { title: "EventTarget.addEventListener() (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener" }
+  - { title: "Event.target (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Event/target" }
+---
+import EventFlow from './EventFlow.svelte';
+
+## Problem
+
+You put click listeners on both a `<div id="box">` and a `<button id="btn">` inside it, plus a third listener with `true` as the third argument:
+
+```html
+<div id="box"><button id="btn"><span>Save</span></button></div>
+```
+
+```js
+const box = document.getElementById('box');
+const btn = document.getElementById('btn');
+box.addEventListener('click', () => console.log('box bubble'));
+btn.addEventListener('click', (e) => {
+  console.log('btn target:', e.target.tagName, 'currentTarget:', e.currentTarget.tagName);
+});
+box.addEventListener('click', () => console.log('box capture'), true);
+document.querySelector('#btn span').click();
+```
+
+```text
+box capture
+btn target: SPAN currentTarget: BUTTON
+box bubble
+```
+
+The `#box` listener ran both before and after `#btn`.
+
+## Predict
+
+<Ask
+  ask="Why did 'box capture' log before 'btn'?"
+  options={[
+    { text: 'Passing true puts the listener in the capturing phase, which travels down from ancestors first', right: true, why: 'An event starts at window/document and walks down through capture listeners before reaching the target.' },
+    { text: 'box is an ancestor, so its listeners always run before its children', why: 'Normal (bubbling) listeners on ancestors run after the target, not before.' },
+    { text: 'Because box.addEventListener was called earlier in the file', why: 'Listener registration order matters on the same element, not between parent capture and child.' },
+  ]}
+/>
+
+## Watch it run
+
+Toggle the capture listener and `stopPropagation()` to see how the event travels.
+
+<EventFlow client:visible />
+
+## The rule
+
+<Rule>
+Every DOM event travels down in **capturing** and back up in **bubbling**. Put one listener on a shared parent and use `e.target.closest(...)` for **event delegation**.
+</Rule>
+
+With event delegation, you do not attach a listener to every row in a list. New rows added later work automatically:
+
+```js
+document.getElementById('list').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  console.log('delete', b.dataset.id);
+});
+```
+
+```text
+delete 1
+```
+
+## Break it
+
+In the first snippet, `e.target.tagName` was `SPAN` even though the listener was on `<button id="btn">`. Checking `e.target.tagName === 'BUTTON'` misses clicks on an icon or `<span>` inside the button:
+
+```js
+// Fails when the user clicks the <span> inside <button>:
+if (e.target.tagName === 'BUTTON') {
+  console.log('clicked');
+}
+```
+
+`e.target` is the deepest element clicked (`SPAN`), while `e.currentTarget` is the element holding the listener (`BUTTON`).
+
+## Change it
+
+Replace `e.target.tagName === 'BUTTON'` with `const btn = e.target.closest('button'); if (btn) ...`. Now clicking either the `<button>` or the `<span>` inside it finds the button.
+
+## Check
+
+<Ask
+  final
+  ask="A list starts empty, and JavaScript adds 50 <li> buttons later. What is the cleanest way to handle clicks on them?"
+  options={[
+    { text: 'Query all buttons on page load and attach a listener to each', why: 'Buttons added later did not exist on page load, so they would have no listener.' },
+    { text: 'Attach a capture listener to every <span> inside the buttons', why: 'You would still have to attach listeners every time a new row is created.' },
+    { text: 'Add one click listener to the parent <ul> and check e.target.closest("button")', right: true, why: 'Clicks bubble up to the <ul>, and closest() finds the button even if a child inside it was clicked.' },
+  ]}
+/>

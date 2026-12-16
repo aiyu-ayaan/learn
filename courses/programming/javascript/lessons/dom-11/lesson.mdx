@@ -1,0 +1,142 @@
+---
+title: "Project: note-taking page"
+question: Can you build a browser page that adds, renders, deletes, and remembers notes?
+description: "Build a persistent note-taking page using DOM elements, form submit, event delegation, and localStorage."
+map:
+  - idea: Storage
+    points: ["`JSON.stringify` / `JSON.parse`", "Guard `loadNotes` with `try/catch`"]
+  - idea: Safe rendering
+    points: ["`createElement` + `textContent`", "Clear with `list.textContent = ''`"]
+  - idea: Events
+    points: ["`submit` with `e.preventDefault()`", "Delete via `e.target.closest(...)`"]
+sources:
+  - { title: "Window.localStorage (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage" }
+  - { title: "EventTarget.addEventListener() (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener" }
+---
+
+## Problem
+
+Build a note-taking page in the browser. A visitor can type a note in a form, submit it without reloading the page, delete any note with a button, and reload the page without losing their notes.
+
+Start with this HTML:
+
+```html
+<form id="note-form">
+  <input name="note" required placeholder="Write a note">
+  <button type="submit">Add</button>
+</form>
+<ul id="notes"></ul>
+```
+
+Work in three checkpoints. Run each step in the browser console or a local HTML file before moving on.
+
+## Checkpoint 1: load and save notes
+
+Keep the notes in `localStorage` under `'notes'`. Wrap `JSON.parse` in `try/catch` so corrupt data falls back to `[]`:
+
+```js
+const KEY = 'notes';
+
+function loadNotes() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveNotes(notes) {
+  localStorage.setItem(KEY, JSON.stringify(notes));
+}
+
+saveNotes(['Buy tea', '<b>Read</b>']);
+let notes = loadNotes();
+console.log(JSON.stringify(notes));
+```
+
+```text
+["Buy tea","<b>Read</b>"]
+```
+
+## Checkpoint 2: render safely with textContent
+
+Write `render(items)` to clear `#notes` and build each `<li>` with `createElement` and `textContent`, so a note like `'<b>Read</b>'` is shown as text rather than parsed as HTML:
+
+```js
+const list = document.getElementById('notes');
+
+function render(items) {
+  list.textContent = '';
+  for (const [i, text] of items.entries()) {
+    const li = document.createElement('li');
+    const span = document.createElement('span');
+    span.textContent = text;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.index = String(i);
+    btn.textContent = 'Delete';
+    li.append(span, ' ', btn);
+    list.append(li);
+  }
+}
+
+render(notes);
+console.log(list.innerHTML);
+```
+
+```text
+<li><span>Buy tea</span> <button type="button" data-index="0">Delete</button></li><li><span>&lt;b&gt;Read&lt;/b&gt;</span> <button type="button" data-index="1">Delete</button></li>
+```
+
+Notice `button` has `type="button"` and real text `'Delete'`, so keyboard users can reach it with `Tab` and activate it with `Enter` or `Space`.
+
+## Checkpoint 3: handle the form and delete with delegation
+
+Listen to `submit` on `#note-form` with `e.preventDefault()`, and attach one delegated `click` listener on `#notes` for all Delete buttons:
+
+```js
+const form = document.getElementById('note-form');
+
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = new FormData(form).get('note').trim();
+  if (!text) return;
+  notes.push(text);
+  saveNotes(notes);
+  render(notes);
+  form.reset();
+});
+
+list.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-index]');
+  if (!btn) return;
+  notes.splice(Number(btn.dataset.index), 1);
+  saveNotes(notes);
+  render(notes);
+});
+```
+
+Adding `'Call Ada'` and then clicking the first Delete button updates `localStorage`:
+
+```text
+["Buy tea","<b>Read</b>","Call Ada"]
+["<b>Read</b>","Call Ada"]
+```
+
+Try these changes on your own:
+
+- Move focus back to `form.elements.note` after adding a note, or to the list container (`tabindex="-1"`) when the last note is deleted.
+- Replace `localStorage` with `fetch('/api/notes')` and check `if (!res.ok)` before calling `res.json()`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does render(items) use span.textContent = text instead of li.innerHTML = `<span>${text}</span>`?"
+  options={[
+    { text: 'textContent is shorter to type than innerHTML', why: 'textContent takes a few extra lines with createElement, but it is chosen for safety.' },
+    { text: 'innerHTML would parse tags inside text and let a note run injected HTML or scripts', right: true, why: 'textContent turns the note into a plain #text node, so characters like <b> or <img onerror=...> never run.' },
+    { text: 'innerHTML cannot be used inside a for...of loop', why: 'innerHTML works in a loop, but it parses user strings as HTML.' },
+  ]}
+/>

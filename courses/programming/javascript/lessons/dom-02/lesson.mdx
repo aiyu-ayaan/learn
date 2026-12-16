@@ -1,0 +1,108 @@
+---
+title: Changing the page
+question: How do you add text to the page without letting user input run as HTML?
+description: "Create and insert DOM elements with createElement and append, and keep user text safe with textContent."
+map:
+  - idea: Safe text
+    points: ["`textContent` writes a `#text` node", "Never parses tags"]
+  - idea: "`innerHTML`"
+    points: ["Parses HTML strings", "Runs inline handlers from untrusted input"]
+  - idea: Creating elements
+    points: ["`createElement` + `append`", "Appending an existing node moves it"]
+sources:
+  - { title: "Node.textContent (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Node/textContent" }
+  - { title: "Element.innerHTML (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Element/innerHTML" }
+  - { title: "Element.append() (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Element/append" }
+---
+import DomWrite from './DomWrite.svelte';
+
+## Problem
+
+You want to display a note typed by a visitor. You try both `textContent` and `innerHTML`:
+
+```js
+const input = '<img src=x onerror="void 0">Hello';
+document.getElementById('a').textContent = input;
+document.getElementById('b').innerHTML = input;
+console.log('a.innerHTML:', document.getElementById('a').innerHTML);
+console.log('b.innerHTML:', document.getElementById('b').innerHTML);
+```
+
+```text
+a.innerHTML: &lt;img src=x onerror="void 0"&gt;Hello
+b.innerHTML: <img src="x" onerror="void 0">Hello
+```
+
+In `b`, the browser built a real `<img>` element and armed its `onerror` script.
+
+## Predict
+
+<Ask
+  ask="You set el.textContent = '<b>Sale</b>'. What does the visitor see on the page?"
+  options={[
+    { text: 'The word Sale in bold', why: 'textContent does not parse HTML tags, so <b> never becomes a bold element.' },
+    { text: 'The literal characters <b>Sale</b>', right: true, why: 'textContent creates a plain #text node and shows every character as text.' },
+    { text: 'An error, because < is not allowed in textContent', why: 'Any string is valid in textContent; angle brackets are shown literally.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare `textContent` and `innerHTML` on plain text, formatting tags, and an injected image tag.
+
+<DomWrite client:visible />
+
+## The rule
+
+<Rule>
+Create new tags with `document.createElement` and insert them with `append`. Write text with **`textContent`**, not `innerHTML`, whenever the string comes from outside your code.
+</Rule>
+
+To add a list item safely:
+
+```js
+const li = document.createElement('li');
+li.textContent = 'Buy milk';
+document.getElementById('tasks').append(li);
+console.log(document.getElementById('tasks').innerHTML);
+```
+
+```text
+<li>Buy milk</li>
+```
+
+**`createElement`** makes a detached element in memory, and **`append`** places it at the end of a parent. Use `remove()` on an element to take it back out of the tree.
+
+## Break it
+
+A DOM node can live in only one place in the tree. If you append the same node to a second parent, it moves out of the first:
+
+```js
+const item = document.createElement('li');
+item.textContent = 'Note';
+document.getElementById('la').append(item);
+document.getElementById('lb').append(item);
+console.log('la:', document.getElementById('la').children.length, 'lb:', document.getElementById('lb').children.length);
+```
+
+```text
+la: 0 lb: 1
+```
+
+`la` ends up empty because `item` was moved, not copied.
+
+## Change it
+
+Replace `document.getElementById('lb').append(item)` with `document.getElementById('lb').append(item.cloneNode(true))`. Now `la` keeps its item and `lb` gets a copy, so both lists have length `1`.
+
+## Check
+
+<Ask
+  final
+  ask="A user enters their display name and you show it inside <span id='user'>. Which line is safe?"
+  options={[
+    { text: "user.innerHTML = name;", code: true, why: 'If name contains <script> or <img onerror=...>, innerHTML parses it as HTML.' },
+    { text: "user.insertAdjacentHTML('beforeend', name);", code: true, why: 'insertAdjacentHTML parses name as HTML like innerHTML, so injected tags can run.' },
+    { text: "user.textContent = name;", code: true, right: true, why: 'textContent turns the entire string into a #text node, so HTML tags cannot run.' },
+  ]}
+/>

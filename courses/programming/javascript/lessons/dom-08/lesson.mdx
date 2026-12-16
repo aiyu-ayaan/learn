@@ -1,0 +1,95 @@
+---
+title: URLs and history
+question: How can a web app change the URL in the address bar without reloading the page?
+description: "Parse query strings with URL and URLSearchParams, and update the URL with history.pushState."
+map:
+  - idea: "`URL` & `URLSearchParams`"
+    points: ["Safe parsing and encoding", "`get`, `set`, `append`"]
+  - idea: "`history.pushState`"
+    points: ["Updates URL without reload", "Stores a `history.state` object"]
+  - idea: "`popstate` event"
+    points: ["Fires on Back and Forward", "Read `location` and `e.state`"]
+sources:
+  - { title: "URL (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/URL" }
+  - { title: "URLSearchParams (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/URLSearchParams" }
+  - { title: "History.pushState() (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/History/pushState" }
+---
+import UrlParts from './UrlParts.svelte';
+
+## Problem
+
+You need to read and update query parameters like `?q=dom+tree&page=2`, and update the browser URL when the user filters a list without reloading the page:
+
+```js
+const u = new URL('https://example.com/search?q=dom+tree&page=2');
+console.log(u.origin, u.pathname, u.searchParams.get('q'), u.searchParams.get('page'));
+u.searchParams.set('page', '3');
+u.searchParams.append('tag', 'js');
+console.log(u.href);
+```
+
+```text
+https://example.com /search dom tree 2
+https://example.com/search?q=dom+tree&page=3&tag=js
+```
+
+## Predict
+
+<Ask
+  ask="You run history.pushState({ page: 2 }, '', '/notes?tag=dom') in the browser. Does the browser fetch /notes?tag=dom from the server?"
+  options={[
+    { text: 'No: the address bar and history.state update without a network request or reload', right: true, why: 'pushState updates the current history entry and URL in place; your JavaScript updates the DOM.' },
+    { text: 'Yes: the browser fetches the new page in the background and replaces the DOM', why: 'pushState never makes a network request on its own.' },
+    { text: 'Only if the new URL has query parameters', why: 'Query parameters or paths passed to pushState never trigger a reload.' },
+  ]}
+/>
+
+## Watch it run
+
+Change the page parameter and trigger `history.pushState` to see each part of the URL.
+
+<UrlParts client:visible />
+
+## The rule
+
+<Rule>
+Use **`URL`** and **`URLSearchParams`** to read and build links instead of splitting strings by hand. Use **`history.pushState`** to change the URL without reloading, and listen for **`popstate`** when the user clicks Back or Forward.
+</Rule>
+
+In the browser, after calling `history.pushState({ page: 2 }, '', '/notes?tag=dom')`:
+
+```text
+after pushState: /notes?tag=dom {"page":2}
+```
+
+`pushState` adds a history entry, so pressing Back fires `window`'s `popstate` event where you can re-render from `location.search` or `e.state`.
+
+## Break it
+
+Passing a relative path to `new URL(...)` without a base URL throws:
+
+```js
+new URL('/notes?tag=dom');
+```
+
+```text
+TypeError: Invalid URL
+```
+
+And `pushState` rejects a URL from a different origin (`SecurityError`) so one site cannot pretend to be another in the address bar.
+
+## Change it
+
+Pass `location.origin` (or `'https://example.com'`) as the second argument: `new URL('/notes?tag=dom', location.origin)`. Now `new URL` resolves it into a full URL.
+
+## Check
+
+<Ask
+  final
+  ask="A user clicks the browser Back button after your app called history.pushState(). Which event lets your JavaScript update the view?"
+  options={[
+    { text: 'DOMContentLoaded', why: 'DOMContentLoaded only fires once when the initial HTML finishes parsing.' },
+    { text: 'popstate on window', right: true, why: 'popstate fires when the active history entry changes via Back or Forward.' },
+    { text: 'pushstate on document', why: 'There is no pushstate event; pushState is a method you call, and Back/Forward fires popstate.' },
+  ]}
+/>

@@ -1,0 +1,90 @@
+---
+title: Style and layout
+question: Why does toggling a CSS class beat editing style properties one by one?
+description: "Toggle classes with classList, avoid forced reflows, and animate smoothly with transform and opacity."
+map:
+  - idea: "`classList`"
+    points: ["`add`, `remove`, `toggle`, `contains`", "Keep styles in CSS"]
+  - idea: Reflow
+    points: ["Reading layout after a write", "Forces immediate recalculation"]
+  - idea: Smooth animation
+    points: ["Use `transform` and `opacity`", "Avoid animating `width` or `left`"]
+sources:
+  - { title: "Element.classList (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Element/classList" }
+  - { title: "CSS and JavaScript animation performance (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/Performance/Guides/CSS_JavaScript_animation_performance" }
+---
+import LayoutSim from './LayoutSim.svelte';
+
+## Problem
+
+You want to hide a card with JavaScript, and later check whether it is hidden:
+
+```html
+<style>.hidden { display: none; }</style>
+<div id="card" class="card">Hi</div>
+```
+
+```js
+const card = document.getElementById('card');
+card.classList.add('hidden');
+console.log('className:', card.className, 'has hidden:', card.classList.contains('hidden'), 'display:', getComputedStyle(card).display);
+```
+
+```text
+className: card hidden has hidden: true display: none
+```
+
+## Predict
+
+<Ask
+  ask="You loop over 500 cards, setting card.style.width and then reading card.offsetWidth inside the same loop. What happens?"
+  options={[
+    { text: 'The browser batches all 500 reads and writes into one layout pass at the end', why: 'Batching only happens when writes are not interrupted by a layout read like offsetWidth.' },
+    { text: 'offsetWidth returns 0 until the next frame', why: 'offsetWidth always returns the current pixel width, even if the browser has to calculate it right away.' },
+    { text: 'The browser runs a forced reflow on every iteration of the loop', right: true, why: 'Because width changed, reading offsetWidth forces the browser to recalculate layout immediately 500 times.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare which browser rendering stages run for `transform`, `left`, and a read-after-write loop.
+
+<LayoutSim client:visible />
+
+## The rule
+
+<Rule>
+Toggle CSS classes with **`classList`** instead of scattering inline styles. Avoid reading layout properties like `offsetWidth` right after style writes, and animate **`transform`** and **`opacity`** so the browser skips **reflow**.
+</Rule>
+
+When you read `offsetWidth`, `offsetHeight`, or `getBoundingClientRect()` after changing styles, the browser must pause and recompute positions immediately—a **forced reflow**. Group your reads together first, then do your writes.
+
+## Break it
+
+Passing a string with spaces to `classList.add` throws:
+
+```js
+document.getElementById('card').classList.add('is open');
+```
+
+```text
+InvalidCharacterError: Failed to execute 'add' on 'DOMTokenList': The token provided ('is open') contains HTML space characters, which are not valid in tokens.
+```
+
+`classList.add` takes each class name as a separate argument, not a space-separated string.
+
+## Change it
+
+Pass two arguments instead: `card.classList.add('is', 'open')`. Both classes are added without an error.
+
+## Check
+
+<Ask
+  final
+  ask="You want to slide a drawer smoothly across the screen on click. Which CSS property should you animate?"
+  options={[
+    { text: 'transform: translateX(...)', code: true, right: true, why: 'transform runs on the compositor and skips layout and paint.' },
+    { text: 'left: ...', code: true, why: 'Changing left triggers layout and paint on every frame of the animation.' },
+    { text: 'margin-left: ...', code: true, why: 'Changing margin-left shifts surrounding layout and triggers reflow on every frame.' },
+  ]}
+/>

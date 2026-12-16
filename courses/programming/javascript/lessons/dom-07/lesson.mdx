@@ -1,0 +1,93 @@
+---
+title: Storage
+question: Why does localStorage turn the number 42 into the string '42'?
+description: "Compare localStorage, cookies, and IndexedDB in the browser, and serialize objects safely with JSON."
+map:
+  - idea: "`localStorage`"
+    points: ["Strings only", "Synchronous per origin", "Use `JSON.stringify` and `JSON.parse`"]
+  - idea: Cookies
+    points: ["Small strings", "Sent with HTTP requests"]
+  - idea: "`IndexedDB`"
+    points: ["Async object store", "Large data and offline use"]
+sources:
+  - { title: "Window.localStorage (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage" }
+  - { title: "Using HTTP cookies (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies" }
+  - { title: "IndexedDB API (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API" }
+---
+import StorageMap from './StorageMap.svelte';
+
+## Problem
+
+You save a number into `localStorage` and read it back:
+
+```js
+localStorage.setItem('theme', 'dark');
+localStorage.setItem('count', 42);
+console.log('theme:', localStorage.getItem('theme'), 'count:', typeof localStorage.getItem('count'), localStorage.getItem('count'));
+```
+
+```text
+theme: dark count: string 42
+```
+
+`42` came back as `'42'`, a string. If you pass an object `{ a: 1 }` directly, `localStorage` stores `'[object Object]'`.
+
+## Predict
+
+<Ask
+  ask="You run localStorage.setItem('done', false) and later read const done = localStorage.getItem('done'). What is Boolean(done)?"
+  options={[
+    { text: 'true, because getItem returns the non-empty string "false"', right: true, why: 'localStorage converts every value to a string, and any non-empty string like "false" is truthy.' },
+    { text: 'false, because localStorage keeps booleans as booleans', why: 'localStorage only stores strings; booleans and numbers become text.' },
+    { text: 'null, because false is not saved', why: 'false is converted to "false" and saved like any other string.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare `localStorage`, cookies, and `IndexedDB`.
+
+<StorageMap client:visible />
+
+## The rule
+
+<Rule>
+**`localStorage`** stores only strings per origin, so serialize objects with `JSON.stringify` and restore them with `JSON.parse`. Use **cookies** when the server needs small values on each request, and **`IndexedDB`** for large or structured offline data.
+</Rule>
+
+When reading an optional key back, handle `null` before parsing:
+
+```js
+const raw = localStorage.getItem('notes');
+const notes = raw ? JSON.parse(raw) : [];
+```
+
+## Break it
+
+If `undefined` was ever passed to `localStorage.setItem('notes', undefined)`, it was saved as the 9-character string `'undefined'`. Passing that to `JSON.parse` throws:
+
+```js
+JSON.parse('undefined');
+```
+
+```text
+SyntaxError: "undefined" is not valid JSON
+```
+
+Wrap `JSON.parse` in `try/catch` when storage might hold corrupt or old data, and fall back to a default value.
+
+## Change it
+
+Replace `localStorage.setItem('count', 42)` with `localStorage.setItem('count', JSON.stringify(42))` and read it with `JSON.parse(localStorage.getItem('count'))`. Now `typeof` is `'number'`.
+
+## Check
+
+<Ask
+  final
+  ask="You need to cache 20 MB of offline article objects without freezing the page. Which browser store fits?"
+  options={[
+    { text: 'Cookies', why: 'Cookies are limited to roughly 4 KB and are sent on HTTP requests.' },
+    { text: 'localStorage', why: 'localStorage is synchronous and typically capped around 5–10 MB of strings.' },
+    { text: 'IndexedDB', right: true, why: 'IndexedDB is asynchronous and stores large structured objects without blocking the main thread.' },
+  ]}
+/>

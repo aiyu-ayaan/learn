@@ -1,0 +1,102 @@
+---
+title: Fetch
+question: Why does a 404 response from fetch() not jump to your catch block?
+description: "Make HTTP requests with fetch, check res.ok for HTTP errors, and parse JSON responses safely."
+map:
+  - idea: "`fetch()`"
+    points: ["Rejects only on network errors", "Resolves on 404 and 500"]
+  - idea: "`res.ok`"
+    points: ["`true` for 200–299", "Throw if `!res.ok`"]
+  - idea: "`res.json()`"
+    points: ["Returns a Promise", "Throws `SyntaxError` on non-JSON"]
+sources:
+  - { title: "Using the Fetch API (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch" }
+  - { title: "Response.ok (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Response/ok" }
+---
+import FetchDiagram from './FetchDiagram.svelte';
+
+## Problem
+
+You request a missing resource with `fetch` and expect an error, but `fetch` resolves normally:
+
+```js
+const res = await fetch(`${base}/api/missing`);
+console.log('404 ok:', res.ok, 'status:', res.status);
+const okRes = await fetch(`${base}/api/ok`);
+console.log('200 ok:', okRes.ok, 'data:', await okRes.json());
+```
+
+```text
+404 ok: false status: 404
+200 ok: true data: { name: 'Ada' }
+```
+
+## Predict
+
+<Ask
+  ask="A server replies with status 500 Internal Server Error. What does await fetch(url) do?"
+  options={[
+    { text: 'It rejects and jumps straight to catch', why: 'fetch() only rejects when the request could not complete at the network level.' },
+    { text: 'It resolves with a Response whose res.ok is false and res.status is 500', right: true, why: 'Getting any HTTP response—even 404 or 500—counts as a completed request, so fetch() resolves.' },
+    { text: 'It retries the request three times automatically', why: 'fetch() makes one request and never retries on its own.' },
+  ]}
+/>
+
+## Watch it run
+
+Explore the four outcomes of `fetch()` and `res.json()`.
+
+<FetchDiagram client:visible />
+
+## The rule
+
+<Rule>
+`fetch()` only rejects on a network failure, not on HTTP 404 or 500. Always check **`res.ok`** before calling **`res.json()`**.
+</Rule>
+
+```js
+const res = await fetch(url);
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+const data = await res.json();
+```
+
+Notice there are two `await`s: the first waits for the response headers (`status`, `ok`), and the second (`res.json()`) reads and parses the body stream.
+
+## Break it
+
+Calling `res.json()` on a plain-text or HTML error page fails to parse:
+
+```js
+const textRes = await fetch(`${base}/api/text`);
+await textRes.json();
+```
+
+```text
+SyntaxError: Unexpected token 'p', "plain text" is not valid JSON
+```
+
+And when no server is listening at all:
+
+```js
+await fetch('http://127.0.0.1:1/unreachable');
+```
+
+```text
+TypeError: fetch failed
+```
+
+## Change it
+
+Add `if (!res.ok) throw new Error('HTTP ' + res.status);` before `res.json()`. Now a 404 or 500 stops before trying to parse an error page as JSON.
+
+## Check
+
+<Ask
+  final
+  ask="You wrap await fetch(url) in try/catch, and the server sends 404 with an HTML error page. What error does your catch block see if you call res.json() without checking res.ok?"
+  options={[
+    { text: 'Error: 404 Not Found', why: 'fetch() does not throw an HTTP status error on its own.' },
+    { text: 'TypeError: fetch failed', why: 'The network succeeded; the server replied with 404.' },
+    { text: 'SyntaxError while parsing the HTML as JSON', right: true, why: 'Because res.ok was not checked, res.json() tries to parse the HTML body and throws a SyntaxError.' },
+  ]}
+/>

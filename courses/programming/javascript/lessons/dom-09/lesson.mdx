@@ -1,0 +1,83 @@
+---
+title: Origins and security
+question: Why can your page fetch /api/notes on its own domain, but fail on api.example.com?
+description: "Understand same-origin policy, CORS headers for cross-origin requests, and preventing script injection."
+map:
+  - idea: Origin
+    points: ["Scheme + host + port", "`https://example.com:443`"]
+  - idea: CORS
+    points: ["Server opts in with `Access-Control-Allow-Origin`", "Browser enforces it, not Node"]
+  - idea: Script injection
+    points: ["Untrusted HTML runs in your origin", "Use `textContent`, never `innerHTML`"]
+sources:
+  - { title: "Same-origin policy (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy" }
+  - { title: "Cross-Origin Resource Sharing (CORS) (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS" }
+---
+import OriginDiagram from './OriginDiagram.svelte';
+
+## Problem
+
+You compare four URLs in JavaScript to see which ones share the same **origin**:
+
+```js
+const a = new URL('https://example.com:443/app');
+const b = new URL('https://example.com/other');
+const c = new URL('http://example.com/app');
+const d = new URL('https://api.example.com/app');
+console.log('a === b:', a.origin === b.origin, a.origin);
+console.log('a === c:', a.origin === c.origin, c.origin);
+console.log('a === d:', a.origin === d.origin, d.origin);
+```
+
+```text
+a === b: true https://example.com
+a === c: false http://example.com
+a === d: false https://api.example.com
+```
+
+Notice `a` and `b` match even though `:443` was written on `a`, because `443` is the default port for `https`.
+
+## Predict
+
+<Ask
+  ask="Your page at https://app.example.com calls fetch('https://api.example.com/data'). The API server replies 200 OK without any CORS headers. What happens in the browser?"
+  options={[
+    { text: 'fetch() resolves with the JSON data because the server sent 200 OK', why: 'The browser checks CORS headers before letting your JavaScript read the response.' },
+    { text: 'The browser blocks JavaScript from reading the response and rejects fetch()', right: true, why: 'Without Access-Control-Allow-Origin from the API server, the same-origin policy blocks cross-origin reads.' },
+    { text: 'The server never receives the request', why: 'For simple GET requests, the browser sends the request; it blocks your script from reading the reply.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare each URL against `https://example.com/app` to see when CORS is required.
+
+<OriginDiagram client:visible />
+
+## The rule
+
+<Rule>
+An **origin** is the scheme, host, and port together. By default, browser scripts can read data only from the same origin; cross-origin `fetch` needs **CORS** headers from the target server, and untrusted strings must never be parsed with `innerHTML` (**script injection**).
+</Rule>
+
+Any script injected into your page (for example via `innerHTML`) runs with your page's origin, so it can read your `localStorage` and send `fetch` requests as the signed-in user.
+
+## Break it
+
+Notice why CORS catches people off guard: if you test `fetch('https://api.example.com/data')` in Node or `curl`, it succeeds, because **the browser** enforces CORS, not Node. In the browser console, a missing `Access-Control-Allow-Origin` header turns a `200 OK` server reply into a rejected `TypeError` in `fetch()`.
+
+## Change it
+
+If you control `api.example.com`, have it return `Access-Control-Allow-Origin: https://app.example.com` (or `*` for public data). Now the browser allows `fetch()` on `app.example.com` to read the response.
+
+## Check
+
+<Ask
+  final
+  ask="Which URL shares the same origin as https://shop.example.com/cart?"
+  options={[
+    { text: 'https://shop.example.com/checkout', right: true, why: 'Same scheme (https), same host (shop.example.com), and same default port (443).' },
+    { text: 'http://shop.example.com/cart', why: 'The scheme changed from https to http, so it is a different origin.' },
+    { text: 'https://cdn.example.com/cart', why: 'The host changed from shop.example.com to cdn.example.com, so it is a different origin.' },
+  ]}
+/>

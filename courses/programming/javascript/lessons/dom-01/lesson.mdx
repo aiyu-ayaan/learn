@@ -1,0 +1,113 @@
+---
+title: The DOM tree
+question: Why does a list with two items report five children?
+description: "See how browsers turn HTML into a tree of element and text nodes, and query them with querySelector."
+map:
+  - idea: Nodes and elements
+    points: ["Tags become element nodes", "Spaces become `#text` nodes"]
+  - idea: Querying
+    points: ["`querySelector` returns one or `null`", "`querySelectorAll` returns a `NodeList`"]
+  - idea: "`childNodes` vs `children`"
+    points: ["`childNodes` includes `#text`", "`children` holds elements only"]
+sources:
+  - { title: "Introduction to the DOM (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Document_Object_Model/Introduction" }
+  - { title: "Document.querySelector() (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Document/querySelector" }
+---
+import DomTree from './DomTree.svelte';
+
+## Problem
+
+You have a two-item list in HTML and ask JavaScript how many children it has:
+
+```html
+<ul id="menu">
+  <li>Tea</li>
+  <li>Coffee</li>
+</ul>
+```
+
+```js
+const list = document.querySelector('#menu');
+console.log('childNodes:', list.childNodes.length);
+console.log('children:', list.children.length);
+console.log('firstChild:', list.firstChild.nodeName);
+console.log('firstElementChild:', list.firstElementChild.nodeName);
+```
+
+```text
+childNodes: 5
+children: 2
+firstChild: #text
+firstElementChild: LI
+```
+
+Why are there five nodes when you only wrote two `<li>` tags?
+
+## Predict
+
+<Ask
+  ask="Why is list.childNodes.length equal to 5?"
+  options={[
+    { text: 'The browser counts closing </li> tags as separate nodes', why: 'An opening and closing tag together form one element node, not two.' },
+    { text: 'The line breaks and spaces between tags are #text nodes', right: true, why: 'Every text run in HTML, even whitespace between tags, becomes a #text node in the tree.' },
+    { text: 'The <ul> itself and its id attribute are counted inside childNodes', why: 'Attributes are not children, and a parent does not appear in its own childNodes.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between `childNodes`, `children`, and the two query methods to see which nodes each one picks.
+
+<DomTree client:visible />
+
+## The rule
+
+<Rule>
+The **DOM** is a tree of **nodes** built from HTML: tags are **elements**, and text between tags—including spaces—are **`#text` nodes**. Use `querySelector` and `querySelectorAll` to find elements by CSS selector.
+</Rule>
+
+`document.querySelector(selector)` walks the tree and returns the first matching element, or `null` if nothing matches. `document.querySelectorAll(selector)` returns a **`NodeList`** of every matching element:
+
+```js
+const items = document.querySelectorAll('.item');
+console.log(items.length, items[0].textContent, Array.isArray(items));
+```
+
+```text
+2 One false
+```
+
+A `NodeList` has `.length`, indexing (`items[0]`), and `.forEach`, and works with `for...of`, even though it is not an `Array`.
+
+## Break it
+
+If a selector matches nothing, `querySelector` returns `null` rather than throwing. Reading a property on it throws on the next line:
+
+```js
+const el = document.querySelector('.missing');
+console.log(el);
+console.log(el.textContent);
+```
+
+```text
+null
+TypeError: Cannot read properties of null (reading 'textContent')
+```
+
+Read it in two parts: `el` was `null`, so `.textContent` failed. Guard with `if (el)` or `el?.textContent` when an element might not be on the page.
+
+## Change it
+
+In the first snippet, remove the line breaks so `<ul id="menu"><li>Tea</li><li>Coffee</li></ul>` sits on one line. Now `childNodes.length` drops to `2` and `firstChild.nodeName` becomes `LI`, because no whitespace sits between the tags.
+
+## Check
+
+<Ask
+  final
+  ask="You run document.querySelectorAll('.card') on a page with no .card elements. What do you get back?"
+  options={[
+    { text: 'null', why: 'querySelector returns null when nothing matches, not querySelectorAll.' },
+    { text: 'A SyntaxError', why: 'A valid CSS selector that matches zero elements is not an error.' },
+    { text: 'An empty NodeList with length 0', right: true, why: 'querySelectorAll always returns a NodeList, even when zero elements match.' },
+  ]}
+/>

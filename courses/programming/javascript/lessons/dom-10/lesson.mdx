@@ -1,0 +1,96 @@
+---
+title: Accessible widgets
+question: Why does a clickable div break for keyboard users even when it has a click listener?
+description: "Build accessible interactive widgets with native HTML controls, keyboard focus, tabindex, and ARIA states."
+map:
+  - idea: Native controls
+    points: ["`<button>`, `<a>`, `<input>`", "Built-in focus and keyboard"]
+  - idea: Focus
+    points: ["`el.focus()` and `document.activeElement`", "`tabindex='-1'` for panels"]
+  - idea: Roles and state
+    points: ["`aria-expanded`, `aria-live`", "Use ARIA only when HTML has no tag"]
+sources:
+  - { title: "Keyboard-navigable JavaScript widgets (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/Accessibility/Guides/Keyboard-navigable_JavaScript_widgets" }
+  - { title: "HTMLElement.focus() (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/focus" }
+---
+import WidgetSim from './WidgetSim.svelte';
+
+## Problem
+
+You give a `<div>` a click listener, and it works with a mouse. Then you try to reach it with the `Tab` key or move focus to a newly opened panel:
+
+```html
+<button id="save-btn">Save</button>
+<div id="panel" role="region" tabindex="-1">Panel</div>
+```
+
+```js
+document.getElementById('save-btn').focus();
+console.log('activeElement:', document.activeElement.id);
+document.getElementById('panel').focus();
+console.log('panel focused:', document.activeElement.id);
+```
+
+```text
+activeElement: save-btn
+panel focused: panel
+```
+
+Without `tabindex="-1"`, calling `panel.focus()` would leave `document.activeElement` on `save-btn`.
+
+## Predict
+
+<Ask
+  ask="You put onclick on a plain <div> without tabindex or key handlers. What happens when a keyboard user presses Tab?"
+  options={[
+    { text: 'Tab stops on any element that has a click listener', why: 'Browsers do not make elements focusable when a click listener is attached.' },
+    { text: 'Tab focuses the <div>, and Enter triggers the click', why: 'Only native controls like <button> and <a href> get Tab focus and Enter activation for free.' },
+    { text: 'Tab skips the <div> completely', right: true, why: 'A plain <div> is not in the Tab order, so keyboard users cannot reach or activate it.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a plain `<div>` against a native `<button aria-expanded>`.
+
+<WidgetSim client:visible />
+
+## The rule
+
+<Rule>
+Use native HTML elements (`<button>`, `<a href>`, `<input>`) first—they give you **focus**, keyboard activation, and **roles** for free. Use `tabindex="-1"` when JavaScript needs to move focus to a container, and **ARIA** attributes like `aria-expanded` or `aria-live` to announce state changes.
+</Rule>
+
+When you open a dialog or panel, move focus into it with `el.focus()`, and restore focus to the trigger button when it closes.
+
+## Break it
+
+Remove `tabindex="-1"` from `<div id="panel">` and run `panel.focus()` again:
+
+```js
+document.getElementById('save-btn').focus();
+document.getElementById('panel').focus();
+console.log('activeElement:', document.activeElement.id);
+```
+
+```text
+activeElement: save-btn
+```
+
+`panel.focus()` silently does nothing because a plain `<div>` is not focusable, so `document.activeElement` stays on `save-btn`.
+
+## Change it
+
+Put `tabindex="-1"` back on `#panel`. Now `panel.focus()` moves focus to `#panel` in JavaScript without adding it to the `Tab` order.
+
+## Check
+
+<Ask
+  final
+  ask="You build a custom toggle that shows and hides a help section. Which markup gives keyboard support and announces its state?"
+  options={[
+    { text: '<button type="button" aria-expanded="false">Help</button>', code: true, right: true, why: 'A native <button> handles Tab, Enter, and Space automatically, and aria-expanded tells screen readers whether it is open.' },
+    { text: '<div onclick="toggle()">Help</div>', code: true, why: 'A <div> cannot be reached with Tab and has no button role or expanded state.' },
+    { text: '<span tabindex="0" onclick="toggle()">Help</span>', code: true, why: 'tabindex="0" makes it focusable, but Enter and Space still do nothing without extra keydown code, and it lacks a button role.' },
+  ]}
+/>
