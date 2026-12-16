@@ -1,0 +1,107 @@
+---
+title: Attribute lookup in full
+question: When you write obj.name, in what order does Python search?
+description: "Follow Python attribute lookup: __getattribute__, data descriptors, __dict__, and __getattr__."
+map:
+  - idea: Normal lookup
+    points: ["1. `__getattribute__` always runs first", "2. Data descriptors on the class", "3. `obj.__dict__`", "4. Non-data descriptors and class attributes"]
+  - idea: Fallback
+    points: ["`__getattr__` runs only after normal lookup raises `AttributeError`"]
+  - idea: Special methods
+    points: ["`len(obj)` reads `__len__` on `type(obj)`, skipping `obj.__dict__`"]
+sources:
+  - { title: "Descriptor HowTo Guide (Python Documentation)", url: "https://docs.python.org/3/howto/descriptor.html" }
+  - { title: "Customizing attribute access (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#customizing-attribute-access" }
+  - { title: "Special method lookup (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#special-lookup" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Earlier (`class-08`), you saw that `@property` beats an entry in `obj.__dict__`. Python actually has four hooks that can answer `obj.name`—a **data descriptor**, `obj.__dict__`, a **non-data descriptor**, and `__getattr__`—plus `__getattribute__` wrapping the whole chain:
+
+```python
+class Box:
+    x = 10
+    def __getattr__(self, name):
+        return f"fallback for {name}"
+
+b = Box()
+print(b.x)
+print(b.missing)
+```
+
+```text
+10
+fallback for missing
+```
+
+Knowing the exact order explains why methods can be shadowed on an instance, why `@property` cannot, and why `len(b)` ignores `b.__dict__`.
+
+## Predict
+
+<Ask
+  ask="If `c` is an instance of `Custom` (with `def __len__(self): return 5`) and you set `c.__dict__['__len__'] = lambda: 99`, what does `len(c)` return?"
+  options={[
+    { text: "5, because len(c) looks up __len__ on type(c) and skips c.__dict__", right: true, why: "Built-in operations like len(c), iter(c), and a + b look up special methods on the class (type(c)), never in the instance __dict__." },
+    { text: "99, because c.__dict__ always shadows methods on the class", why: "c.__len__() reads c.__dict__ and returns 99, but len(c) bypasses c.__dict__ and goes straight to Custom.__len__." },
+    { text: "TypeError, because __len__ cannot be stored in __dict__", why: "You can store any key in c.__dict__ without an error; len(c) does not look there." },
+  ]}
+/>
+
+## Watch it run
+
+Each case below was run with Python 3.14.6. Step through the five lookup rules.
+
+<Cases client:visible cases={cases} label="Choose a lookup case." result="Output" />
+
+## The rule
+
+<Rule>
+Attribute lookup runs `type(obj).__getattribute__`: data descriptors on the type win over `obj.__dict__`, which wins over non-data descriptors and class attributes, and `__getattr__` runs only if all of them miss.
+</Rule>
+
+## How special methods differ
+
+Ordinary dot lookup (`c.__len__()`) walks the full `__getattribute__` chain, so an entry in `c.__dict__` shadows a method on the class. Built-in operations (`len(c)`, `repr(c)`, `c[0]`) skip `c.__dict__` and look up the dunder method directly on `type(c)`. That keeps `type(c)` fast and stops instance data from accidentally breaking `repr` or `len`.
+
+## Break it
+
+Inside `__getattribute__`, reading `self.x` triggers `__getattribute__` all over again:
+
+```python
+class Bad:
+    def __getattribute__(self, name):
+        return self.x
+
+Bad().x
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    Bad().x
+  File "main.py", line 3, in __getattribute__
+    return self.x
+  [Previous line repeated 996 more times]
+RecursionError: maximum recursion depth exceeded
+```
+
+Every `self.x` calls `Bad.__getattribute__(self, 'x')` until the call stack runs out. Always delegate to `super().__getattribute__(name)` (or `object.__getattribute__(self, name)`).
+
+## Change it
+
+In the `Non-data descriptor` case, add `def __set__(self, obj, val): pass` to `NonDataDesc`. Re-run `print(Box().nd)`. Adding `__set__` turns it into a data descriptor, so the output flips from `from instance dict` to `from non-data descriptor`.
+
+## Check
+
+<Ask
+  final
+  ask="When does Python call `__getattr__(self, name)`?"
+  options={[
+    { text: "On every attribute access, before checking obj.__dict__", why: "That describes __getattribute__, not __getattr__." },
+    { text: "Only when setting a new attribute with obj.name = value", why: "Setting an attribute calls __setattr__, not __getattr__." },
+    { text: "Only when normal lookup on the instance and class raises AttributeError", right: true, why: "__getattr__ is the fallback at the end of the chain; if the attribute exists on the instance or class, __getattr__ is not called." },
+  ]}
+/>

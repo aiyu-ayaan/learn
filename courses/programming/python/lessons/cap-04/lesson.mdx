@@ -1,0 +1,129 @@
+---
+title: "Project: small interpreter"
+question: How do you turn an arithmetic string like "2 + 3 * 4" into tokens, a tree, and a number?
+description: "Build a Python arithmetic interpreter: tokenize text, parse an AST with precedence, and evaluate."
+map:
+  - idea: 1. Tokenize
+    points: ["Scan characters into `('NUM', 2)` and `('+', '+')`", "Skip spaces, reject unknown characters"]
+  - idea: 2. Parse
+    points: ["`parse_expr` handles `+` and `-`", "`parse_term` handles `*` and `/`", "`parse_factor` handles numbers and `(...)`"]
+  - idea: 3. Evaluate
+    points: ["Walk the tree recursively with `eval_ast`"]
+sources:
+  - { title: "ast — Abstract Syntax Trees (Python Standard Library)", url: "https://docs.python.org/3/library/ast.html" }
+  - { title: "Expressions (Python Language Reference)", url: "https://docs.python.org/3/reference/expressions.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to evaluate arithmetic strings like `"(2 + 3) * 4"` without calling `eval()`. An interpreter splits the job into three clean stages: **tokenize** the characters into pieces, **parse** the pieces into a tree that respects `*` before `+`, and **evaluate** the tree.
+
+## Step 1: tokenize characters
+
+Walk the string once, grouping consecutive digits into `('NUM', int(...))` tuples and operators into single-character tokens:
+
+```python
+def tokenize(text: str) -> list[tuple[str, object]]:
+    tokens = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch.isspace():
+            i += 1
+        elif ch.isdigit():
+            j = i
+            while j < len(text) and text[j].isdigit():
+                j += 1
+            tokens.append(("NUM", int(text[i:j])))
+            i = j
+        elif ch in "+-*/()":
+            tokens.append((ch, ch))
+            i += 1
+        else:
+            raise ValueError(f"Unexpected character: {ch!r}")
+    return tokens
+```
+
+## Step 2: parse into a tree
+
+A **recursive-descent parser** encodes operator precedence in its call hierarchy: `parse_expr` (`+`, `-`) calls `parse_term` (`*`, `/`), which calls `parse_factor` (numbers and parentheses):
+
+```python
+class Parser:
+    def __init__(self, tokens):
+        self.tokens = tokens
+        self.pos = 0
+
+    def peek(self):
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else None
+
+    def take(self):
+        tok = self.tokens[self.pos]
+        self.pos += 1
+        return tok
+
+    def parse_expr(self):
+        node = self.parse_term()
+        while (tok := self.peek()) and tok[0] in ("+", "-"):
+            op = self.take()[0]
+            node = (op, node, self.parse_term())
+        return node
+
+    def parse_term(self):
+        node = self.parse_factor()
+        while (tok := self.peek()) and tok[0] in ("*", "/"):
+            op = self.take()[0]
+            node = (op, node, self.parse_factor())
+        return node
+
+    def parse_factor(self):
+        tok = self.peek()
+        if tok is None:
+            raise ValueError("Unexpected end of input")
+        if tok[0] == "NUM":
+            return self.take()
+        if tok[0] == "(":
+            self.take()
+            node = self.parse_expr()
+            if not self.peek() or self.peek()[0] != ")":
+                raise ValueError("Missing closing ')'")
+            self.take()
+            return node
+        raise ValueError(f"Unexpected token: {tok[0]!r}")
+```
+
+## Step 3: evaluate the tree
+
+`eval_ast` walks each tuple node recursively:
+
+```python
+def eval_ast(node):
+    if node[0] == "NUM":
+        return node[1]
+    op, left, right = node
+    a, b = eval_ast(left), eval_ast(right)
+    if op == "+": return a + b
+    if op == "-": return a - b
+    if op == "*": return a * b
+    if op == "/": return a / b
+```
+
+## Watch it run
+
+Each case below was run with Python 3.14.6. Pick one to see the tokens, the AST tuple, and the final value.
+
+<Cases client:visible cases={cases} label="Choose an expression." result="Output" />
+
+## Check
+
+<Ask
+  final
+  ask="Why does `parse_expr` call `parse_term` instead of parsing `*` and `+` in the same loop?"
+  options={[
+    { text: "So * and / bind tighter than + and - in the tree, matching standard arithmetic precedence", right: true, why: "Calling parse_term inside parse_expr builds the * subtree first, so 2 + 3 * 4 parses as ('+', 2, ('*', 3, 4))." },
+    { text: "Because Python tuples can only hold two items at a time", why: "Tuples can hold any number of items; the two-level grammar is strictly for operator precedence." },
+    { text: "Because the tokenizer does not separate numbers from operators", why: "tokenize already separated numbers and operators into distinct tuples before Parser runs." },
+  ]}
+/>

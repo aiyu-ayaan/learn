@@ -1,0 +1,155 @@
+---
+title: "Project: command-line task manager"
+question: Can you build a command-line task manager that saves to JSON, handles bad input, and has unit tests?
+description: "Build a Python CLI task manager: store tasks in JSON, validate input, raise errors, and test."
+map:
+  - idea: Storage
+    points: ["Read and write `tasks.json` with `pathlib` and `json`", "Return `[]` when the file does not exist yet"]
+  - idea: Errors
+    points: ["Reject blank titles with `ValueError`", "Raise `KeyError` when a task ID is missing"]
+  - idea: CLI and tests
+    points: ["Parse subcommands with `argparse`", "Test each function in a `TemporaryDirectory`"]
+sources:
+  - { title: "json — JSON encoder and decoder (Python Standard Library)", url: "https://docs.python.org/3/library/json.html" }
+  - { title: "argparse — Parser for command-line options (Python Standard Library)", url: "https://docs.python.org/3/library/argparse.html" }
+  - { title: "unittest — Unit testing framework (Python Standard Library)", url: "https://docs.python.org/3/library/unittest.html" }
+---
+
+## Problem
+
+You want a small command-line tool `tasks.py` that tracks a to-do list on disk:
+
+```text
+$ python3 tasks.py add "Write tests"
+Added #1: Write tests
+$ python3 tasks.py done 1
+Completed #1: Write tests
+$ python3 tasks.py list
+[x] 1: Write tests
+```
+
+It needs to persist tasks in JSON, reject bad input with clear errors, and have automated tests that never touch your real task file.
+
+## Step 1: load and save JSON
+
+Start with two small functions using `pathlib.Path` and `json`. If `tasks.json` does not exist yet, `load_tasks` returns an empty list instead of crashing:
+
+```python
+import json
+from pathlib import Path
+
+def load_tasks(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    return json.loads(path.read_text(encoding="utf-8"))
+
+def save_tasks(path: Path, tasks: list[dict]) -> None:
+    path.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
+```
+
+Passing `path` as an argument instead of hardcoding `"tasks.json"` lets tests run in a temporary folder later.
+
+## Step 2: add and complete tasks
+
+Validate input before writing to disk. A blank title raises `ValueError`, and an unknown ID raises `KeyError`:
+
+```python
+def add_task(path: Path, title: str) -> dict:
+    if not title.strip():
+        raise ValueError("Task title cannot be empty")
+    tasks = load_tasks(path)
+    task = {"id": len(tasks) + 1, "title": title.strip(), "done": False}
+    tasks.append(task)
+    save_tasks(path, tasks)
+    return task
+
+def complete_task(path: Path, task_id: int) -> dict:
+    tasks = load_tasks(path)
+    for task in tasks:
+        if task["id"] == task_id:
+            task["done"] = True
+            save_tasks(path, tasks)
+            return task
+    raise KeyError(f"No task with id {task_id}")
+```
+
+Running `add_task`, `complete_task`, and the two error cases in Python 3.14.6 gives:
+
+```text
+{'id': 1, 'title': 'Write tests', 'done': False}
+{'id': 2, 'title': 'Ship release', 'done': False}
+{'id': 1, 'title': 'Write tests', 'done': True}
+ValueError: Task title cannot be empty
+KeyError: 'No task with id 99'
+```
+
+## Step 3: wire the CLI
+
+Use `argparse` subparsers so `add`, `done`, and `list` each take only the arguments they need, and catch `ValueError` or `KeyError` at the boundary to print a clean message and exit non-zero:
+
+```python
+import argparse
+import sys
+
+def main(argv: list[str] | None = None, path: Path = Path("tasks.json")) -> int:
+    parser = argparse.ArgumentParser(prog="tasks")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p_add = sub.add_parser("add")
+    p_add.add_argument("title")
+    p_done = sub.add_parser("done")
+    p_done.add_argument("id", type=int)
+    sub.add_parser("list")
+
+    args = parser.parse_args(argv)
+    try:
+        if args.cmd == "add":
+            task = add_task(path, args.title)
+            print(f"Added #{task['id']}: {task['title']}")
+        elif args.cmd == "done":
+            task = complete_task(path, args.id)
+            print(f"Completed #{task['id']}: {task['title']}")
+        elif args.cmd == "list":
+            for t in load_tasks(path):
+                mark = "x" if t["done"] else " "
+                print(f"[{mark}] {t['id']}: {t['title']}")
+    except (ValueError, KeyError) as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
+    return 0
+```
+
+## Step 4: test with TemporaryDirectory
+
+Because `load_tasks`, `add_task`, and `main` accept a `Path`, `unittest` can run every test against an isolated temporary directory:
+
+```python
+import tempfile
+import unittest
+
+class TaskTests(unittest.TestCase):
+    def test_add_and_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "tasks.json"
+            t = add_task(db, "Write tests")
+            self.assertEqual(t["id"], 1)
+            done = complete_task(db, 1)
+            self.assertTrue(done["done"])
+
+    def test_empty_title_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "tasks.json"
+            with self.assertRaises(ValueError):
+                add_task(db, "   ")
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why do `load_tasks`, `add_task`, and `main` accept `path` as a parameter instead of reading a global `tasks.json`?"
+  options={[
+    { text: "So tests can pass a fresh TemporaryDirectory path without touching real user data", right: true, why: "Injecting the file path keeps tests isolated and repeatable, and lets the CLI default to Path('tasks.json')." },
+    { text: "Because json.loads cannot open relative file names", why: "json.loads parses strings, and Path('tasks.json').read_text() works fine with relative paths." },
+    { text: "Because argparse requires every function to take a Path object", why: "argparse only parses command-line strings; passing path is a design choice for testability." },
+  ]}
+/>

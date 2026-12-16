@@ -1,0 +1,120 @@
+---
+title: How objects are stored
+question: Why does a single integer take 28 bytes in Python?
+description: "See what sits inside every CPython object header: reference counts, type pointers, and shallow sizes."
+map:
+  - idea: Object header
+    points: ["Every object starts with `ob_refcnt` and `ob_type`", "Even `0` takes 28 bytes"]
+  - idea: Reference counting
+    points: ["`y = x` increments `ob_refcnt`", "Reaching 0 frees the object"]
+  - idea: Shallow size
+    points: ["`sys.getsizeof` measures only the outer object", "Containers hold pointers to elements"]
+sources:
+  - { title: "sys.getsizeof (Python Standard Library)", url: "https://docs.python.org/3/library/sys.html#sys.getsizeof" }
+  - { title: "sys.getrefcount (Python Standard Library)", url: "https://docs.python.org/3/library/sys.html#sys.getrefcount" }
+  - { title: "Common Object Structures (Python C API)", url: "https://docs.python.org/3/c-api/structures.html" }
+---
+import ObjectHeader from './ObjectHeader.svelte';
+
+## Problem
+
+An integer in C fits in 8 bytes. Ask Python how big `0` or `1` is, and you get a much larger number:
+
+```python
+import sys
+
+print(sys.getsizeof(0))
+print(sys.getsizeof([]))
+print(sys.getsizeof([1, 2, 3]))
+```
+
+```text
+28
+56
+88
+```
+
+Every Python value carries extra bookkeeping around its data so Python can track its type and know when to free it.
+
+## Predict
+
+<Ask
+  ask="If `big = list(range(1000))` takes 8,056 bytes, roughly what does `sys.getsizeof([big])` return?"
+  options={[
+    { text: "Around 8,100 bytes, because [big] contains all 1,000 numbers", why: "A list does not embed its elements inline. It holds pointers to them, and sys.getsizeof does not follow pointers." },
+    { text: "64 bytes, because sys.getsizeof measures only the outer list", right: true, why: "In Python 3.14.6, sys.getsizeof([big]) is 64 bytes: the list header plus space for one pointer to big." },
+    { text: "28 bytes, the size of one pointer", why: "A list also has its own PyObject header, length, and allocated capacity." },
+  ]}
+/>
+
+## Watch it run
+
+Step through how CPython lays out an object's **header** and **payload**, and how `ob_refcnt` changes when names are bound and deleted.
+
+<ObjectHeader client:visible />
+
+## The rule
+
+<Rule>
+Every CPython object begins with a header holding its reference count (`ob_refcnt`) and a pointer to its type (`ob_type`), followed by its payload.
+</Rule>
+
+## Counting references
+
+When `y = x` runs, Python copies the pointer and adds 1 to `ob_refcnt`. When `del y` runs, Python subtracts 1. As soon as `ob_refcnt` reaches 0, CPython frees the object right away—and a cyclic garbage collector handles reference cycles where objects point to each other.
+
+If you call `sys.getrefcount(x)`, the number you see is 1 higher than expected because passing `x` as an argument to `getrefcount` creates a temporary reference during the call:
+
+```python
+import sys
+
+x = 999999
+print(sys.getrefcount(x))
+y = x
+print(sys.getrefcount(x))
+```
+
+```text
+4
+5
+```
+
+## Break it
+
+Built-in types like `int` and `str` keep their C layout minimal and omit weak-reference support:
+
+```python
+import weakref
+weakref.ref(42)
+```
+
+```text
+TypeError: cannot create weak reference to 'int' object
+```
+
+Without a weak-reference pointer slot in the struct, `weakref.ref` cannot track the object. User-defined classes include that slot by default unless you restrict them with `__slots__`.
+
+## Change it
+
+Compare `sys.getsizeof` on integers of growing size:
+
+```python
+import sys
+for exp in (0, 30, 60):
+    n = 2 ** exp
+    print(exp, sys.getsizeof(n))
+```
+
+In Python 3.14.6, `2 ** 0` is 28 bytes, `2 ** 30` is 32 bytes, and `2 ** 60` is 36 bytes—each extra 30-bit digit adds 4 bytes after the header.
+
+## Check
+
+<Ask
+  final
+  ask="Why is `sys.getsizeof([big])` only 64 bytes when `big` itself is 8,056 bytes?"
+  options={[
+    { text: "sys.getsizeof compresses nested lists before measuring them", why: "sys.getsizeof never inspects or compresses elements; it reads the size of the single object passed to it." },
+    { text: "Lists share memory with big so neither object owns the elements", why: "Lists do not share their internal array with other lists; [big] stores one pointer to big." },
+    { text: "sys.getsizeof is shallow: [big] only stores a header and a pointer to big", right: true, why: "The 64 bytes cover the outer list's header and pointer slot, not the 8,056-byte list object that the pointer refers to." },
+  ]}
+/>

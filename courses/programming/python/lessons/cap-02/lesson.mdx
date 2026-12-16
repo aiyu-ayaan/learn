@@ -1,0 +1,133 @@
+---
+title: "Project: web API"
+question: Can you build a JSON web API with routing, input validation, SQLite storage, and tests?
+description: "Build a Python JSON API: route methods and paths, validate input, store rows in SQLite, and test."
+map:
+  - idea: Routing
+    points: ["Dispatch on `(method, path)`", "Return `404` for unknown routes"]
+  - idea: Validation
+    points: ["Check types and reject `bool` for `int`", "Return `400` with a JSON error"]
+  - idea: Database and tests
+    points: ["Use parameterized SQL with `?`", "Test `handle_request` against `:memory:` SQLite"]
+sources:
+  - { title: "sqlite3 — DB-API 2.0 interface for SQLite (Python Standard Library)", url: "https://docs.python.org/3/library/sqlite3.html" }
+  - { title: "http.server — HTTP servers (Python Standard Library)", url: "https://docs.python.org/3/library/http.server.html" }
+---
+
+## Problem
+
+You want a small JSON inventory API with two endpoints: `GET /items` to list items and `POST /items` to add one. Keeping the request handler as a pure Python function `(conn, method, path, body) -> (status, payload)` lets you test every route, validation rule, and SQL query in memory before wrapping it in `http.server`.
+
+## Step 1: set up the SQLite table
+
+Open a connection, set `row_factory = sqlite3.Row` so rows can be turned into `dict`s, and create the `items` table:
+
+```python
+import sqlite3
+
+def init_db(db_path: str = ":memory:") -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS items ("
+        "id INTEGER PRIMARY KEY, name TEXT NOT NULL, qty INTEGER NOT NULL)"
+    )
+    conn.commit()
+    return conn
+```
+
+## Step 2: route and validate
+
+Check both the route and the JSON body. Notice `isinstance(qty, bool)`: in Python `bool` is a subclass of `int`, so `isinstance(True, int)` is `True`. Checking `not isinstance(qty, bool)` stops `True` from slipping in as quantity `1`:
+
+```python
+def handle_request(conn, method: str, path: str, body=None) -> tuple[int, object]:
+    if method == "GET" and path == "/items":
+        rows = [dict(r) for r in conn.execute("SELECT id, name, qty FROM items ORDER BY id")]
+        return 200, rows
+    if method == "POST" and path == "/items":
+        if not isinstance(body, dict) or not isinstance(body.get("name"), str) or not body["name"].strip():
+            return 400, {"error": "name must be a non-empty string"}
+        qty = body.get("qty")
+        if not isinstance(qty, int) or isinstance(qty, bool) or qty < 0:
+            return 400, {"error": "qty must be a non-negative int"}
+        cur = conn.execute(
+            "INSERT INTO items (name, qty) VALUES (?, ?)",
+            (body["name"].strip(), qty),
+        )
+        conn.commit()
+        return 201, {"id": cur.lastrowid, "name": body["name"].strip(), "qty": qty}
+    return 404, {"error": "not found"}
+```
+
+Always pass `?` placeholders to `conn.execute` rather than formatting strings into SQL, so user input can never alter the query.
+
+## Step 3: wrap in HTTPServer
+
+A thin `BaseHTTPRequestHandler` subclass reads the JSON body, calls `handle_request`, and writes the status and JSON response:
+
+```python
+import json
+from http.server import BaseHTTPRequestHandler
+
+def make_handler(conn):
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, status: int, payload: object) -> None:
+            raw = json.dumps(payload).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            status, payload = handle_request(conn, "GET", self.path)
+            self._send(status, payload)
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                body = json.loads(raw) if raw else None
+            except json.JSONDecodeError:
+                self._send(400, {"error": "invalid JSON"})
+                return
+            status, payload = handle_request(conn, "POST", self.path, body)
+            self._send(status, payload)
+    return Handler
+```
+
+## Step 4: test against `:memory:` SQLite
+
+Calling `handle_request` directly with `init_db(":memory:")` tests creation, validation, listing, and 404s in milliseconds:
+
+```python
+conn = init_db(":memory:")
+print(handle_request(conn, "POST", "/items", {"name": "Notebook", "qty": 3}))
+print(handle_request(conn, "POST", "/items", {"name": "", "qty": 1}))
+print(handle_request(conn, "POST", "/items", {"name": "Pen", "qty": True}))
+print(handle_request(conn, "GET", "/items"))
+print(handle_request(conn, "GET", "/unknown"))
+```
+
+Output from Python 3.14.6:
+
+```text
+(201, {'id': 1, 'name': 'Notebook', 'qty': 3})
+(400, {'error': 'name must be a non-empty string'})
+(400, {'error': 'qty must be a non-negative int'})
+(200, [{'id': 1, 'name': 'Notebook', 'qty': 3}])
+(404, {'error': 'not found'})
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does `handle_request` check `isinstance(qty, bool)` when validating `qty` as an integer?"
+  options={[
+    { text: "Because JSON does not allow integers in dictionaries", why: "JSON supports integers; the issue is Python's type hierarchy." },
+    { text: "Because bool subclasses int in Python, so isinstance(True, int) is True", right: true, why: "Without the bool check, JSON true would pass isinstance(qty, int) and be stored as 1." },
+    { text: "Because SQLite rejects integers unless they are cast to bool first", why: "SQLite stores integers directly; the check prevents booleans from being accepted as quantities." },
+  ]}
+/>

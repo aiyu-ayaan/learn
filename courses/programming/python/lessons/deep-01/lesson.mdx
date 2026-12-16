@@ -1,0 +1,99 @@
+---
+title: Bytecode
+question: What does Python actually run after it parses your source file?
+description: "See how Python compiles functions to bytecode instructions for a value stack, and inspect them with dis."
+map:
+  - idea: Compilation
+    points: ["Source becomes **bytecode** before execution", "Stored in `fn.__code__.co_code`"]
+  - idea: The value stack
+    points: ["`LOAD_*` pushes values", "`BINARY_OP` pops inputs, pushes result"]
+  - idea: Inspecting
+    points: ["`dis.dis(fn)` prints each instruction", "`co_consts` and `co_varnames` hold data"]
+sources:
+  - { title: "dis — Disassembler for Python bytecode (Python Standard Library)", url: "https://docs.python.org/3/library/dis.html" }
+  - { title: "Data model: Code objects (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#code-objects" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+When you write `a + b * c`, Python does not interpret the characters `+` and `*` over and over each time the line runs. Instead, the compiler translates your function once into **bytecode**—short instructions for Python's virtual machine. The `dis` module lets you read those instructions:
+
+```python
+import dis
+
+def add_one(x):
+    return x + 1
+
+dis.dis(add_one)
+```
+
+Each instruction works on a **value stack**: loads push references onto the stack, operations pop their inputs and push a result, and `RETURN_VALUE` hands back the top item.
+
+## Predict
+
+<Ask
+  ask="In add_one(x), how many operations does Python compile `return x + 1` into?"
+  options={[
+    { text: "One instruction that reads x and adds 1 directly", why: "CPython is a stack machine, not a register machine. It pushes operands onto the value stack before running an operator." },
+    { text: "Separate instructions to push x, push 1, run +, and return", right: true, why: "LOAD_FAST_BORROW pushes x, LOAD_SMALL_INT pushes 1, BINARY_OP pops both and pushes the sum, and RETURN_VALUE returns it." },
+    { text: "None until add_one is called for the first time", why: "def compiles the function body when the module loads, not on the first call." },
+  ]}
+/>
+
+## Watch it run
+
+Each case below was run with Python 3.14.6. Pick one to see the disassembled bytecode and code-object fields.
+
+<Cases client:visible cases={cases} label="Choose a function to inspect." result="Output" />
+
+## The rule
+
+<Rule>
+CPython compiles each function into bytecode instructions stored on `fn.__code__`, and executes them by pushing and popping values on a stack.
+</Rule>
+
+## Reading the columns
+
+The left number is the source line. The instruction name tells you the action (`LOAD_FAST_BORROW` reads a local variable; `COMPARE_OP` tests a condition). The argument on the right is an index into tables on `fn.__code__`, such as `co_varnames` for local names and `co_consts` for literals, shown in parentheses by `dis`.
+
+Notice that `BINARY_OP` does not name types like `int` or `float`. Because Python names can hold any object, the same bytecode instruction works for numbers, strings, or custom objects with `__add__`.
+
+## Break it
+
+`dis.dis` inspects compiled code objects, functions, classes, or source strings. If you pass a plain value like an `int`, it cannot disassemble it:
+
+```python
+import dis
+dis.dis(42)
+```
+
+```text
+TypeError: don't know how to disassemble int objects
+```
+
+`42` is data, not a code object. Pass a function (`dis.dis(add_one)`), a compiled object (`compile("x + 1", "<string>", "eval")`), or a string of Python code.
+
+## Change it
+
+Change `add_one` to multiply and add:
+
+```python
+def f(x):
+    return x * 2 + 1
+```
+
+Run `dis.dis(f)`. You will see `LOAD_SMALL_INT 2` and `BINARY_OP (*)` appear before `LOAD_SMALL_INT 1` and `BINARY_OP (+)`, showing that operator precedence is already decided at compile time.
+
+## Check
+
+<Ask
+  final
+  ask="In `mul_add(a, b, c)` returning `a + b * c`, why does `BINARY_OP (*)` appear before `BINARY_OP (+)` in the bytecode?"
+  options={[
+    { text: "The compiler already ordered the instructions for precedence when building the bytecode", right: true, why: "Parsing and compilation resolve `b * c` first, emitting `*` before `+` so the stack holds `b * c` when `+` runs." },
+    { text: "The virtual machine scans ahead at runtime to find * before +", why: "The virtual machine runs bytecode instructions one by one in order; it does not re-parse precedence at runtime." },
+    { text: "Python always evaluates variables from right to left", why: "Arguments and operands load left to right (`a`, `b`, `c`); `*` runs first only because multiplication binds tighter than addition." },
+  ]}
+/>

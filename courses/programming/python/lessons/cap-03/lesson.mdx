@@ -1,0 +1,106 @@
+---
+title: "Project: data report"
+question: Can you turn messy CSV rows into a grouped summary and a bar chart?
+description: "Build a Python data report: clean CSV rows, skip bad values, group with defaultdict, and draw a chart."
+map:
+  - idea: Clean
+    points: ["`strip()` whitespace from fields", "Skip invalid rows with `try` / `except ValueError`"]
+  - idea: Group
+    points: ["`collections.defaultdict(float)` sums by category", "Sort by total descending"]
+  - idea: Chart
+    points: ["Scale bars relative to `max(totals.values())`", "Format columns with f-strings"]
+sources:
+  - { title: "csv — CSV File Reading and Writing (Python Standard Library)", url: "https://docs.python.org/3/library/csv.html" }
+  - { title: "collections.defaultdict (Python Standard Library)", url: "https://docs.python.org/3/library/collections.html#collections.defaultdict" }
+---
+
+## Problem
+
+You have an expense CSV with extra spaces and a corrupt row:
+
+```text
+category,amount
+food,12.50
+travel, 45.00
+food,bad
+travel,15.00
+books,20.00
+food,7.50
+```
+
+You want a report that skips bad rows without crashing, sums each category, and prints a scaled bar chart:
+
+```text
+skipped: 1
+travel    60.00  ####################
+food      20.00  #######
+books     20.00  #######
+```
+
+## Step 1: read and clean rows
+
+Use `csv.DictReader` so each row is a dictionary keyed by column header, `strip()` whitespace from each field, and catch `ValueError` when `amount` is not a number:
+
+```python
+import csv
+import io
+from collections import defaultdict
+
+RAW = """category,amount
+food,12.50
+travel, 45.00
+food,bad
+travel,15.00
+books,20.00
+food,7.50
+"""
+
+totals = defaultdict(float)
+skipped = 0
+for row in csv.DictReader(io.StringIO(RAW)):
+    cat = row["category"].strip()
+    try:
+        amt = float(row["amount"].strip())
+    except ValueError:
+        skipped += 1
+        continue
+    totals[cat] += amt
+```
+
+`defaultdict(float)` starts every unseen category at `0.0`, so `totals[cat] += amt` never raises `KeyError`.
+
+## Step 2: sort and scale the chart
+
+Sort categories from highest to lowest using `key=lambda kv: -kv[1]`, then scale each bar to 20 `#` characters against the largest total:
+
+```python
+print("skipped:", skipped)
+if totals:
+    peak = max(totals.values())
+    for cat, val in sorted(totals.items(), key=lambda kv: -kv[1]):
+        bars = "#" * round(val / peak * 20)
+        print(f"{cat:<8} {val:>6.2f}  {bars}")
+```
+
+Running the full script with Python 3.14.6 outputs:
+
+```text
+skipped: 1
+travel    60.00  ####################
+food      20.00  #######
+books     20.00  #######
+```
+
+Checking `if totals:` before `max(totals.values())` keeps the report safe when every row in an input file is invalid or empty.
+
+## Check
+
+<Ask
+  final
+  ask="Why does the report compute `peak = max(totals.values())` before drawing the `#` bars?"
+  options={[
+    { text: "Because csv.DictReader requires knowing the maximum value before sorting", why: "DictReader only reads rows; sorting uses totals.items()." },
+    { text: "Because round(val / peak * 20) scales every bar relative to the largest category so it fits 20 columns", right: true, why: "Without dividing by peak, a total of 6000 would print 6,000 characters and overflow the terminal." },
+    { text: "Because defaultdict(float) cannot be iterated without calling values() first", why: "defaultdict is a dict subclass and iterates over keys directly." },
+  ]}
+/>

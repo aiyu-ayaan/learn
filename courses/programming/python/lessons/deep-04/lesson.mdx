@@ -1,0 +1,129 @@
+---
+title: Metaclasses and __init_subclass__
+question: What actually builds a class object when Python runs a class statement?
+description: "See how type builds classes, how __init_subclass__ hooks subclasses, and when a metaclass is needed."
+map:
+  - idea: Classes are objects
+    points: ["`class` calls `type(name, bases, namespace)`", "`type(Dog)` is `type`"]
+  - idea: "__init_subclass__"
+    points: ["Runs automatically when a subclass is defined", "Handles registration and validation"]
+  - idea: Metaclass
+    points: ["Subclass of `type` passed via `metaclass=...`", "Controls class creation itself"]
+sources:
+  - { title: "Metaclasses (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#metaclasses" }
+  - { title: "Customizing class creation (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#customizing-class-creation" }
+  - { title: "type (built-in functions)", url: "https://docs.python.org/3/library/functions.html#type" }
+---
+import ClassCreation from './ClassCreation.svelte';
+
+## Problem
+
+You want every subclass of `Plugin` to register itself the moment `class CsvPlugin(Plugin):` is defined, without asking callers to call a `register()` function:
+
+```python
+class Plugin:
+    registry = []
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        Plugin.registry.append(cls.__name__)
+
+class CsvPlugin(Plugin):
+    pass
+
+class JsonPlugin(Plugin):
+    pass
+
+print(Plugin.registry)
+```
+
+```text
+['CsvPlugin', 'JsonPlugin']
+```
+
+`class` is not only a declaration—it is executable code that constructs a class object at runtime.
+
+## Predict
+
+<Ask
+  ask="If you write `class Dog: pass`, what does `print(type(Dog))` output?"
+  options={[
+    { text: "<class 'type'>", right: true, why: "Classes themselves are objects created by type. type(Dog()) is Dog, and type(Dog) is type." },
+    { text: "<class 'Dog'>", why: "Dog is the type of Dog(), not of Dog itself." },
+    { text: "<class 'object'>", why: "object is the base class Dog inherits from, not the metaclass that built Dog." },
+  ]}
+/>
+
+## Watch it run
+
+Step through how Python executes a `class` block and where `__init_subclass__` and a **metaclass** fit in.
+
+<ClassCreation client:visible />
+
+## The rule
+
+<Rule>
+A `class` statement runs its body into a dictionary and calls `type(name, bases, namespace)` to build the class; use `__init_subclass__` to react to new subclasses, and a metaclass only to control class creation itself.
+</Rule>
+
+## Choosing `__init_subclass__` vs a metaclass
+
+`__init_subclass__` is a plain class method on the base class. It runs right after each subclass is created and receives keyword arguments from the class header (such as `class CsvPlugin(Plugin, ext="csv"):`).
+
+A **metaclass** subclasses `type` and overrides `__new__` or `__prepare__`. You only need one when you must change the namespace dictionary before the class body runs, or customize how the class object itself behaves (for example `Enum` or `ABCMeta`).
+
+## Break it
+
+When a class inherits from two base classes that have unrelated metaclasses, Python refuses to guess which metaclass should build the new class:
+
+```python
+class MetaA(type):
+    pass
+
+class MetaB(type):
+    pass
+
+class A(metaclass=MetaA):
+    pass
+
+class B(metaclass=MetaB):
+    pass
+
+class C(A, B):
+    pass
+```
+
+```text
+TypeError: metaclass conflict: the metaclass of a derived class must be a (non-strict) subclass of the metaclasses of all its bases
+```
+
+That conflict is the main reason to prefer `__init_subclass__`: multiple bases with `__init_subclass__` compose cleanly via `super().__init_subclass__()` without metaclass conflicts.
+
+## Change it
+
+Pass a keyword argument in the subclass header:
+
+```python
+class Plugin:
+    def __init_subclass__(cls, ext=None, **kwargs):
+        super().__init_subclass__(**kwargs)
+        cls.ext = ext
+
+class CsvPlugin(Plugin, ext="csv"):
+    pass
+
+print(CsvPlugin.ext)
+```
+
+Python forwards `ext="csv"` straight into `__init_subclass__`, and `CsvPlugin.ext` prints `csv`.
+
+## Check
+
+<Ask
+  final
+  ask="You want every subclass of `Task` to be checked for a `run` method when it is defined. Which tool fits best?"
+  options={[
+    { text: "A custom metaclass, because __init_subclass__ cannot inspect methods on cls", why: "__init_subclass__ receives the newly built cls object, so it can inspect cls.__dict__ or hasattr(cls, 'run')." },
+    { text: "__init_subclass__ on Task, because it runs on each new subclass without metaclass conflicts", right: true, why: "__init_subclass__ is built for validating or registering subclasses and composes cleanly with multiple inheritance." },
+    { text: "__init__ on Task, because it runs when the class is defined", why: "__init__ runs only when an instance Task() is created, not when a subclass is defined." },
+  ]}
+/>
