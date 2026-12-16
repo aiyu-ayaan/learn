@@ -21,10 +21,10 @@ You keep a personal `deploy` skill in `~/.gemini/config/skills/deploy/SKILL.md`.
 ## Predict
 
 <Ask
-  ask="Both `~/.gemini/config/skills/deploy/SKILL.md` and the repository's `.agents/skills/deploy/SKILL.md` exist. Which `deploy` skill does Antigravity keep?"
+  ask="Both files define a `deploy` skill. Which one does Antigravity keep?"
   options={[
-    { text: "Your personal `~/.gemini/config/skills/deploy/SKILL.md` wins", why: "Personal global config sits below workspace `.agents/` in priority." },
-    { text: "The repository's `.agents/skills/deploy/SKILL.md` wins", right: true, why: "Workspace customizations take priority over `~/.gemini/config/` when two skills or custom agents share a name." },
+    { text: "Your personal global skill wins", why: "Personal global config (`~/.gemini/config/skills/deploy/SKILL.md`) sits below workspace `.agents/` in priority." },
+    { text: "The repository's workspace skill wins", right: true, why: "Workspace customizations (`.agents/skills/deploy/SKILL.md`) take priority over `~/.gemini/config/` when two skills or custom agents share a name." },
     { text: "Both load and merge their instructions together", why: "Rules combine without replacing each other, but skills and custom agents with the same name resolve to one winner." },
   ]}
 />
@@ -80,8 +80,8 @@ Manifests add to the standard folders rather than replacing them, and rules list
   final
   ask="You open a terminal inside `services/api/` of a repository whose `.git` folder is at the root, and run `agy`. Which `AGENTS.md` files does Antigravity load?"
   options={[
-    { text: "Only `services/api/AGENTS.md`", why: "Antigravity also walks upward to the repository root, loading parent `AGENTS.md` and `.agents/` folders along the way." },
-    { text: "Root `AGENTS.md`, `services/api/AGENTS.md`, and `services/api/handlers/AGENTS.md`", why: "Antigravity never searches subfolders below your current workspace folder." },
-    { text: "Root `AGENTS.md` and `services/api/AGENTS.md`", right: true, why: "Antigravity checks the workspace folder and each parent folder up to the `.git` root, without descending into subfolders or sibling folders." },
+    { text: "Only the one in your current folder", why: "Antigravity also walks upward to the repository root, loading parent `AGENTS.md` and `.agents/` folders along the way." },
+    { text: "The root, current folder, and nested `handlers/` folder", why: "Antigravity never searches subfolders below your current workspace folder." },
+    { text: "Both the repository root and your current folder", right: true, why: "Antigravity checks `services/api/AGENTS.md` and walks up to the `.git` root `AGENTS.md`, without descending into `handlers/` or sibling folders." },
   ]}
 />
