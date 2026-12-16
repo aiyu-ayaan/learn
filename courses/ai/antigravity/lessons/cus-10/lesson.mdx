@@ -1,0 +1,111 @@
+---
+title: "Plugins and the Marketplace"
+question: "How do you bundle skills, MCP servers, rules, and hooks into one installable package?"
+description: "Install Marketplace and local plugins, configure credentials, and validate plugin.json with agy plugin."
+map:
+  - idea: "What a plugin bundles"
+    points: ["Skills, MCP servers, custom agents, rules, and hooks", "Defined by plugin.json (or .antigravity-plugin/plugin.json)"]
+  - idea: "Installing and configuring"
+    points: ["App Customizations > Marketplace or /plugin", "CLI: agy plugin install, enable, disable, list"]
+  - idea: "Namespacing and validation"
+    points: ["Skills become <plugin>:<skill>; MCP servers become <plugin>_<server>", "agy plugin validate --strict checks manifest and components"]
+sources:
+  - { title: "Plugins (Antigravity Docs)", url: "https://antigravity.google/docs/plugins/" }
+  - { title: "Build plugins (Antigravity Docs)", url: "https://antigravity.google/docs/build-plugins/" }
+---
+
+## Problem
+
+You have a workflow that needs three skills, a project rule, a lifecycle hook, and an MCP server. Copying five separate folders into every repository—and keeping teammates on the same version—quickly falls out of sync.
+
+A **plugin** packages any combination of those five components into a single versioned directory defined by a `plugin.json` manifest:
+
+```json
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "my-first-plugin",
+  "displayName": "My First Plugin",
+  "version": "1.0.0",
+  "description": "Starter plugin that bundles custom skills and MCP tools.",
+  "suggestedPrompts": [
+    "Run a readiness check on the current project"
+  ]
+}
+```
+
+## Predict
+
+<Ask
+  ask="You run `agy plugin install acme-cloud` for a Marketplace plugin whose `mcp_config.json` declares a required `ACME_API_TOKEN` in `variables`. What state is the plugin in right after `install` finishes?"
+  options={[
+    { text: "Enabled immediately, and the agent prompts you for the token on the first message", why: "That describes OAuth-only plugins, which install enabled and open a browser sign-in when the server connects." },
+    { text: "Disabled until you configure the required variables in `/plugin` or Customizations > Installed", right: true, why: "Plugins declaring MCP `variables` install in a disabled state so you can supply the API key or URL in the setup dialog first." },
+    { text: "The installation aborts until you export `ACME_API_TOKEN` in your shell", why: "Installation succeeds without shell environment variables; the plugin stays disabled until configured." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A <strong>plugin</strong> is a directory with a <code>plugin.json</code> manifest that bundles skills, MCP servers, subagents, rules, and hooks into one unit. Install plugins from the Antigravity Marketplace, a GitHub URL, or a local folder, and validate your own with <code>agy plugin validate</code>.
+</Rule>
+
+When a plugin is enabled, Antigravity namespaces its components so they do not collide with your own files:
+
+- **Skills** are named `<plugin>:<skill>` and can be invoked with `/<skill-name>` or matched automatically from their `description`.
+- **MCP servers** are namespaced as `<plugin-name>_<server-name>`.
+- **Installed location:** CLI-installed plugins live in `~/.gemini/config/plugins/<plugin-name>/` and sync with the App's **Customizations > Installed** view. Workspace-local plugins can live in `.agents/plugins/`.
+
+## Break it
+
+Suppose you create a local plugin in `my-broken-plugin/plugin.json` with an uppercase name containing an underscore:
+
+```json
+{
+  "name": "My_Plugin",
+  "version": "1.0.0"
+}
+```
+
+Running `agy plugin validate --strict ./my-broken-plugin` fails:
+
+```text
+Validating My_Plugin (/tmp/agy-broken-plugin/plugin.json)
+
+  ⚠ plugin.json: name "My_Plugin" isn't strict kebab-case (lowercase letters, digits and single hyphens), so it can't be published to the Antigravity Marketplace; try "my-plugin"
+  · plugin.json: no logo: the plugin shows a generic icon. Add "logo": "assets/logo.svg" (a .png, .svg, .jpg, .jpeg or .webp file inside the plugin)
+
+  skills 0 · agents 0 · rules 0 · hooks 0 · mcpServers 0 · sidecars 0 · themes 0
+
+Error: validation failed in strict mode: 1 warning
+```
+
+Look at the two markers: `·` is an informational note (missing `logo`), while `⚠` is a warning (`name` is not lowercase kebab-case matching `^[a-z0-9]+(-[a-z0-9]+)*$`). Adding `--strict` turns any warning into a non-zero exit (`1`), which makes it useful in CI.
+
+## Change it
+
+Fix `"name"` to `"my-plugin"` and re-run `agy plugin validate --strict ./my-broken-plugin`, or run `agy plugin list` to inspect what is already active on your machine:
+
+```text
+Installed plugins:
+- caveman (enabled)
+    Source:     antigravity
+    Components: 9 skills, 1 rule
+- ponytail (enabled, 5.3.2)
+    Source:     antigravity
+    Components: 6 skills
+```
+
+You can also pass `--json` to `agy plugin list` or `agy plugin validate` for machine-readable output, or run `agy plugin import gemini` / `agy plugin import claude` to import existing extensions.
+
+## Check
+
+<Ask
+  final
+  ask="Your plugin bundles a local Node.js MCP server that needs to store a SQLite cache file across plugin updates without editing the read-only plugin directory. Which path variable should `mcp_config.json` pass to the server?"
+  options={[
+    { text: "`${PLUGIN_DATA}/cache`", right: true, why: "`${PLUGIN_DATA}` resolves to a persistent, writable directory created for the plugin outside your workspace and preserved across updates." },
+    { text: "`${PLUGIN_ROOT}/cache`", why: "`${PLUGIN_ROOT}` points to `~/.gemini/config/plugins/<plugin-name>`, which is read-only and replaced whenever the plugin updates." },
+    { text: "`./.agents/cache`", why: "Relative workspace paths depend on whichever repository is open and pollute project directories." },
+  ]}
+/>

@@ -1,0 +1,120 @@
+---
+title: "Project: a plugin for your team"
+question: "How do you combine a rule, a skill, and a hook into one validated team plugin?"
+description: "Build a team plugin with plugin.json, an always-on rule, a skill, and a PreToolUse hook."
+map:
+  - idea: "Plugin layout"
+    points: ["plugin.json at the plugin root", "rules/, skills/<name>/SKILL.md, hooks.json"]
+  - idea: "Hook contract in plugins"
+    points: ["cwd is <plugin-root>, so use ./scripts/...", "Exit 0 and print JSON; non-zero exits fail open"]
+  - idea: "Validate and install"
+    points: ["agy plugin validate --strict <path>", "agy plugin install <path> and agy plugin list"]
+sources:
+  - { title: "Build plugins (Antigravity Docs)", url: "https://antigravity.google/docs/build-plugins/" }
+  - { title: "Plugins (Antigravity Docs)", url: "https://antigravity.google/docs/plugins/" }
+---
+
+## Problem
+
+Your team wants every developer to get the same repository rule, a `/team-check` skill, and a `PreToolUse` safety hook from one versioned package. Instead of maintaining loose files across machines, you will build and validate a `team-starter` plugin.
+
+## Checkpoint 1: Create the plugin and manifest
+
+Create the plugin directory structure and `team-starter/plugin.json`:
+
+```sh
+mkdir -p team-starter/skills/team-check team-starter/rules team-starter/scripts
+```
+
+```json
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "team-starter",
+  "displayName": "Team Starter",
+  "version": "1.0.0",
+  "description": "Shared rules, a skill, and a safety hook for our repository.",
+  "suggestedPrompts": [
+    "Run /team-check on my staged changes"
+  ]
+}
+```
+
+Include `"$schema"` for editor autocomplete, and keep `"name"` in lowercase kebab-case.
+
+## Checkpoint 2: Add a rule and a skill
+
+Create an always-on rule at `team-starter/rules/AGENTS.md` (no frontmatter needed for `AGENTS.md`):
+
+```markdown
+- Never commit secrets or `.env` files.
+- Always run `pnpm test` after editing TypeScript files.
+```
+
+Then create `team-starter/skills/team-check/SKILL.md`:
+
+```markdown
+---
+name: team-check
+description: Run the team's pre-commit checks and summarize any failures. Use when the user asks to check changes before committing.
+---
+
+Run `pnpm test` and report any failing tests with file paths.
+```
+
+## Checkpoint 3: Add a PreToolUse hook
+
+Create `team-starter/scripts/guard.mjs` (printing `{}` on `stdout` to allow, or `{"decision": "deny", "reason": "..."}` to block) and wire it in `team-starter/hooks.json`:
+
+```json
+{
+  "team-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Inside `hooks.json`, hook commands run with `<plugin-root>` as their working directory (`cwd`), so use relative paths such as `./scripts/guard.mjs` instead of `${PLUGIN_ROOT}`.
+
+## Checkpoint 4: Validate and install
+
+Run strict validation from the terminal:
+
+```sh
+agy plugin validate --strict ./team-starter
+```
+
+```text
+Validating team-starter (/tmp/agy-test-plugin/plugin.json)
+
+  · plugin.json: no logo: the plugin shows a generic icon. Add "logo": "assets/logo.svg" (a .png, .svg, .jpg, .jpeg or .webp file inside the plugin)
+
+  skills 1 · agents 0 · rules 1 · hooks 1 · mcpServers 0 · sidecars 0 · themes 0
+
+✔ Validation passed
+```
+
+Once validation passes, install and verify it with `agy plugin install ./team-starter` and `agy plugin list` (or copy the folder into `.agents/plugins/` to share it directly inside the repository).
+
+## Check
+
+<Ask
+  final
+  ask="Your `PreToolUse` hook script `scripts/guard.mjs` detects a forbidden shell command and exits with status code `1` without printing JSON. What does Antigravity do?"
+  options={[
+    { text: "It blocks the tool call because the script exited non-zero", why: "In Antigravity's native `hooks.json`, any non-zero exit code is logged as a hook execution error and fails open." },
+    { text: "It logs a hook error and allows the tool call to proceed (failing open)", right: true, why: "A `PreToolUse` hook must exit `0` and write `{\"decision\": \"deny\", \"reason\": \"...\"}` to `stdout` to block a tool call." },
+    { text: "It disables the entire plugin permanently", why: "A failing hook logs an error and is ignored for that call; it does not disable the plugin." },
+  ]}
+/>

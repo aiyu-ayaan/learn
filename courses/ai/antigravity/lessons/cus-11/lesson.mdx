@@ -1,0 +1,87 @@
+---
+title: "Customization discovery"
+question: "You placed a rule or skill in two places—which one loads, and why was a nested file skipped?"
+description: "See where Antigravity scans for customizations, how manifests include nested files, and which scope wins."
+map:
+  - idea: "Two scopes, one layout"
+    points: ["Workspace: .agents/, AGENTS.md, GEMINI.md", "Personal: ~/.gemini/config/ and ~/.agents/skills/"]
+  - idea: "Walk and scan depth"
+    points: ["Walks up from workspace folder to .git or .jj root", "Scans standard folders one level deep"]
+  - idea: "Manifests and precedence"
+    points: ["skills.json, rules.json, agents.json, plugins.json add extra paths", "Workspace beats personal on name conflicts; rules all load"]
+sources:
+  - { title: "Customization discovery (Antigravity Docs)", url: "https://antigravity.google/docs/customization-discovery/" }
+---
+import DiscoveryOrder from './DiscoveryOrder.svelte';
+
+## Problem
+
+You keep a personal `deploy` skill in `~/.gemini/config/skills/deploy/SKILL.md`. Today you open a team repository that also defines `.agents/skills/deploy/SKILL.md`, and you add a nested rule at `.agents/rules/security/api-keys.md`.
+
+## Predict
+
+<Ask
+  ask="Both `~/.gemini/config/skills/deploy/SKILL.md` and the repository's `.agents/skills/deploy/SKILL.md` exist. Which `deploy` skill does Antigravity keep?"
+  options={[
+    { text: "Your personal `~/.gemini/config/skills/deploy/SKILL.md` wins", why: "Personal global config sits below workspace `.agents/` in priority." },
+    { text: "The repository's `.agents/skills/deploy/SKILL.md` wins", right: true, why: "Workspace customizations take priority over `~/.gemini/config/` when two skills or custom agents share a name." },
+    { text: "Both load and merge their instructions together", why: "Rules combine without replacing each other, but skills and custom agents with the same name resolve to one winner." },
+  ]}
+/>
+
+## Watch it run
+
+Switch between **Priority order**, **Directory walk**, and **Scan depth & manifests** to see how Antigravity discovers files.
+
+<DiscoveryOrder client:visible />
+
+## The rule
+
+<Rule>
+Antigravity walks from your workspace folder up to the repository root reading <code>.agents/</code>, <code>AGENTS.md</code>, and <code>GEMINI.md</code>, then checks <code>~/.gemini/config/</code>. Each folder is scanned <strong>one level deep</strong>; workspace overrides personal on skill or agent name conflicts, while every discovered rule loads.
+</Rule>
+
+To check what actually loaded, run `/skills`, `/agents`, `/hooks`, `/mcp`, or `/plugin` in the CLI, or open **Settings > Projects > Customizations** in the Antigravity App.
+
+## Break it
+
+In the repository above, `.agents/rules/api-conventions.md` loads automatically, while `.agents/rules/security/api-keys.md` is silently skipped:
+
+```text
+.agents/
+├── rules/
+│   ├── api-conventions.md          # loaded (1 level deep)
+│   └── security/
+│       └── api-keys.md             # skipped (2 levels deep)
+```
+
+Because Antigravity scans `rules/`, `skills/`, and `agents/` only one level deep, nesting a rule inside `security/` or a skill inside `database/migrate-schema/` hides it from the default scan. Similarly, opening the repository root never scans subfolders such as `src/routes/AGENTS.md`.
+
+## Change it
+
+Add a **discovery manifest** at `.agents/rules.json` (or `.agents/skills.json` for skills) to include nested paths or folders outside `.agents/`:
+
+```json
+{
+  "entries": [
+    {
+      "path": ".agents/rules",
+      "include_only": ["security/api-keys.md"]
+    }
+  ]
+}
+```
+
+Manifests add to the standard folders rather than replacing them, and rules listed in `rules.json` keep their frontmatter `trigger` setting.
+
+## Check
+
+<Ask
+  final
+  ask="You open a terminal inside `services/api/` of a repository whose `.git` folder is at the root, and run `agy`. Which `AGENTS.md` files does Antigravity load?"
+  options={[
+    { text: "Only `services/api/AGENTS.md`", why: "Antigravity also walks upward to the repository root, loading parent `AGENTS.md` and `.agents/` folders along the way." },
+    { text: "Root `AGENTS.md`, `services/api/AGENTS.md`, and `services/api/handlers/AGENTS.md`", why: "Antigravity never searches subfolders below your current workspace folder." },
+    { text: "Root `AGENTS.md` and `services/api/AGENTS.md`", right: true, why: "Antigravity checks the workspace folder and each parent folder up to the `.git` root, without descending into subfolders or sibling folders." },
+  ]}
+/>

@@ -1,0 +1,112 @@
+---
+title: "MCP Apps"
+question: "Can an MCP tool render an interactive panel instead of dumping raw JSON into chat?"
+description: "Attach ui:// HTML views to MCP tools with inline, aux_pane, global, and file entrypoints in Antigravity."
+map:
+  - idea: "What an MCP App is"
+    points: ["Tool returns plain-text content plus a ui:// HTML resource", "Declared under _meta.ui.resourceUri"]
+  - idea: "Where views render"
+    points: ["Inline in chat (up to 800 px)", "Side panel (aux_pane) or full page (global)", "Custom file viewer (file entrypoint)"]
+  - idea: "Non-UI clients"
+    points: ["CLI and IDE run the same tool as plain text", "Always return clear content alongside structuredContent"]
+sources:
+  - { title: "MCP Apps (Antigravity Docs)", url: "https://antigravity.google/docs/mcp-apps/" }
+  - { title: "Plugins (Antigravity Docs)", url: "https://antigravity.google/docs/plugins/" }
+---
+
+## Problem
+
+An MCP tool queries your deployment service and returns 80 lines of JSON. In chat, that payload scrolls past quickly, and clicking "promote canary" or filtering logs would take another model turn for every action.
+
+**MCP Apps** let an MCP tool ship an interactive HTML interface alongside its plain-text model output. The tool declares a `ui://` resource on the same server:
+
+```json
+{
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://acme-cloud/deployments.html"
+    }
+  }
+}
+```
+
+## Predict
+
+<Ask
+  ask="You build a plugin whose MCP tool declares `_meta.ui.resourceUri` and returns both plain-text `content` and `structuredContent`. A teammate calls that tool from `agy` in the terminal instead of the Antigravity App. What happens?"
+  options={[
+    { text: "The CLI fails to connect because it cannot render HTML iframes", why: "Non-UI clients still connect to the MCP server and run its tools." },
+    { text: "The CLI opens a browser window to display the `ui://` HTML resource", why: "The CLI does not mount `ui://` iframes in a browser." },
+    { text: "The CLI runs the tool as a standard plain-text MCP tool and reads `content` directly", right: true, why: "Interactive `ui://` views render in the Antigravity App (v2.34.0+). On `agy` and IDE clients, the tool runs as plain-text MCP without mounting an iframe." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+An <strong>MCP App</strong> links a tool to a single-file <code>ui://</code> HTML resource via <code>_meta.ui.resourceUri</code>. Antigravity App (v2.34.0+) renders that view inline or in a <code>com.google.antigravity/ui</code> entrypoint, while non-UI clients read the tool's plain-text <code>content</code>.
+</Rule>
+
+Every MCP App tool belongs to one of four surfaces in the Antigravity App:
+
+| Surface | Declared with | Behavior |
+| --- | --- | --- |
+| Inline in chat | `_meta.ui.resourceUri` alone | Replaces the collapsed tool card in chat; auto-resizes up to `800 px` (`150 px` fallback) |
+| Side panel | `aux_pane` entrypoint | Opens beside the conversation when called or from the side panel `+` menu |
+| Full page | `global` entrypoint | Opens full-width from **Plugins** in the left sidebar (no conversation context) |
+| File viewer | `file` entrypoint | Replaces the viewer for matching extensions; hidden from the model |
+
+Use MCP Apps for reusable tool or plugin UIs backed by a live MCP server. For a one-off chart or prototype in a single conversation, use `/generative_ui` instead.
+
+## Break it
+
+Suppose you want a custom viewer for `.acmetopo` files, so you add a `file` entrypoint to your existing model-callable deployment tool:
+
+```json
+{
+  "_meta": {
+    "ui": { "resourceUri": "ui://acme-cloud/topology-viewer.html" },
+    "com.google.antigravity/ui": {
+      "entrypoints": [
+        { "type": "file", "title": "Acme Topology Viewer", "extensions": [".acmetopo"] }
+      ]
+    }
+  }
+}
+```
+
+When you ask the agent to inspect deployments, it never calls that tool. Any tool with a `file` entrypoint is unconditionally hidden from the model (even if you set `_meta.ui.visibility`), because the host invokes it directly with `{"file": {"name", "resourceUri"}}` when a user opens a matching file.
+
+Keep `file` entrypoints on their own dedicated tool, separate from model-callable tools.
+
+## Change it
+
+Add `aux_pane` and `global` entrypoints to a model-callable tool under `_meta["com.google.antigravity/ui"].entrypoints`:
+
+```json
+{
+  "_meta": {
+    "ui": { "resourceUri": "ui://acme-cloud/deployments.html" },
+    "com.google.antigravity/ui": {
+      "entrypoints": [
+        { "type": "aux_pane", "title": "Acme Deployments" },
+        { "type": "global", "title": "Acme Deployments" }
+      ]
+    }
+  }
+}
+```
+
+Tools with `aux_pane` or `global` entrypoints do not render inline in chat. Instead, calling the tool opens a tab in the side panel beside your conversation, and **Plugins** in the left sidebar lets you open the full-page view. To scaffold a starter MCP App plugin in your workspace, run `/mcp-app-development` in the Antigravity App.
+
+## Check
+
+<Ask
+  final
+  ask="You want users to double-click `.stl` files in their project and inspect them in an interactive 3D viewer powered by your plugin, without the agent ever calling that viewer tool on its own. Which setup fits?"
+  options={[
+    { text: "Declare `_meta.ui.resourceUri` with no entrypoints", why: "Without entrypoints, the tool renders inline in chat when the model calls it, rather than opening `.stl` files." },
+    { text: "Add a `file` entrypoint with `extensions: [\".stl\"]` on a dedicated tool", right: true, why: "A `file` entrypoint replaces the built-in viewer for matching extensions and stays hidden from the model." },
+    { text: "Use `/generative_ui` inside the chat", why: "`/generative_ui` creates one-off artifacts for a single conversation rather than a reusable file viewer for `.stl` files." },
+  ]}
+/>
