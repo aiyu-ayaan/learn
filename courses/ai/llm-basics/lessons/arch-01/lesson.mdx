@@ -1,0 +1,119 @@
+---
+title: Next-token prediction
+question: A language model only ever guesses one thing. What is it?
+description: A language model scores every possible next token. A whole answer is that guess repeated, shown with counts.
+map:
+  - idea: One job
+    points: ["Given the text so far, score every possible next token", "Scores add up to 1"]
+  - idea: A tiny model
+    points: ["Count which word follows which", "Counts divided by the total are probabilities"]
+  - idea: Generating
+    points: ["Pick a token, add it, guess again", "One token at a time"]
+  - idea: Limits of this one
+    points: ["It sees only the last word", "Picking the top word every time can loop"]
+sources:
+  - { title: "Glossary (Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+  - { title: "Attention Is All You Need", url: "https://arxiv.org/abs/1706.03762" }
+---
+import NextSim from './NextSim.svelte';
+
+## Problem
+
+A chat answer can be pages long. But the model behind it does one small thing: given the text so far, it gives a score to every token that could come next. To see this clearly, here is a much smaller model. It reads a short text and counts which word follows which. Dividing a count by the total gives a **probability**.
+
+```python
+from collections import Counter, defaultdict
+
+text = 'the cat sat on the mat . the cat ate the fish . the dog sat on the rug .'
+words = text.split()
+counts = defaultdict(Counter)
+for a, b in zip(words, words[1:]):
+    counts[a][b] += 1
+
+def next_probs(word):
+    total = sum(counts[word].values())
+    return {w: round(n / total, 3) for w, n in counts[word].most_common()}
+
+print(next_probs('the'))
+print(next_probs('sat'))
+print(next_probs('cat'))
+```
+
+This model is much simpler than a real language model, which does not count word pairs. It shows the same job: scores for the next token.
+
+## Predict
+
+<Ask
+  ask="In this text, which word follows 'the' most often, and how often?"
+  options={[
+    { text: "'mat', half the time", why: 'mat follows the only once. The word appears 6 times, and mat is 1 of those.' },
+    { text: "'cat', one time in three", right: true, why: "the appears 6 times. It is followed by cat twice, and by mat, fish, dog and rug once each. 2 of 6 is 0.333." },
+    { text: "'cat', every time", why: 'cat is only the most common. The text also has the mat, the fish, the dog and the rug.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a word from the list to add it, or let the model pick the most likely one. Each time, the bars show the scores for the next word.
+
+<NextSim client:visible />
+
+The program printed:
+
+```text
+{'cat': 0.333, 'mat': 0.167, 'fish': 0.167, 'dog': 0.167, 'rug': 0.167}
+{'on': 1.0}
+{'sat': 0.5, 'ate': 0.5}
+```
+
+## The rule
+
+<Rule>
+A language model gives every possible next token a probability, and the probabilities add up to 1. A whole answer is made by choosing a token, adding it to the text, and asking again.
+</Rule>
+
+The Attention paper describes the same last step for its model: a learned linear transformation and a softmax turn the decoder output into predicted next-token probabilities. The next sections of this course show how a real model finds those numbers. Counting word pairs is not it.
+
+## Break it
+
+Ask the model to continue from a word that is not in its text. Add these lines to the program:
+
+```python
+out = ['bird']
+for _ in range(8):
+    probs = next_probs(out[-1])
+    out.append(max(probs, key=probs.get))
+print(' '.join(out))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 20, in <module>
+    out.append(max(probs, key=probs.get))
+               ~~~^^^^^^^^^^^^^^^^^^^^^^
+ValueError: max() iterable argument is empty
+```
+
+`next_probs('bird')` returns `{}`, because no word ever followed `bird`. The model has no scores to choose from. A real model does not fail like this, because it scores all tokens of its vocabulary for any text.
+
+## Change it
+
+Start from `the` instead, and always pick the word with the highest probability. This loop is the same as above with `out = ['the']`. Its last line of output is:
+
+```text
+the cat sat on the cat sat on the
+```
+
+It loops: after `the` the top word is always `cat`, so the text comes back to the same place. This is why real systems do not always take the top word. A later section shows what they do instead.
+
+## Check
+
+<Ask
+  final
+  ask="Why does the text above come back to 'the cat sat on' again and again?"
+  options={[
+    { text: 'The model remembers that cat was a good word', why: 'This model has no memory of its output. It looks at one word and counts.' },
+    { text: 'The text it learned from is too short to have other words', why: 'It has other words: mat, fish, dog and rug follow the. Choosing the top word each time is the cause.' },
+    { text: 'After "the", the top word is cat each time, and this model sees only the last word', right: true, why: 'Each step starts from only the last word. After the, cat has 0.333 and wins every time.' },
+  ]}
+/>

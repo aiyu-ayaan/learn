@@ -201,3 +201,14 @@ All runs used rustc and cargo 1.100.1 (edition 2024), nightly 1.102.0 (2026-11-2
 - Not done: no learner has used sections 18 and 19. The C clip planned for `adv-07` was not made. Commits are not pushed, so #34 and #35 stay open until they are.
 
 Next: push, so #34 and #35 close. Then write `ai-agents` section 0 or `llm-basics` section 0.
+
+## 2026-12-16: AI shelf, `llm-basics` sections 0 to 2 (10 lessons)
+
+- Written: `tok-01` to `tok-03`, `emb-01` to `emb-03`, `arch-01` to `arch-04` (How LLMs work). One commit per section, issue #43 stays open (sections 3 to 5 are not written).
+- Runs: Python 3.14.6. `tok-03` used `tiktoken` 0.14.0 (`cl100k_base`), NumPy 2.4.6 for `arch-03`. Everything else is standard library. Vectors, keys and values in `emb-*` and `arch-02` are made up by hand and say so in each lesson. `arch-01` is a word-pair counter, not a neural model, and says so.
+- Simulators and drawings: `tok-02/BpeSim` (data from a real run in `merges.ts`), `emb-02/CosineSim`, `arch-01/NextSim` (data in `next.ts`), `arch-03/LayerStack`. Traces: `tok-01`, `emb-01`, `arch-02`, `arch-04`.
+- Checked: `pnpm test` 19 pass. `pnpm lint:lessons llm-basics` 0 errors, 0 warnings. `pnpm verify:traces llm-basics` all ok. `pnpm build` 671 pages. Screenshots of all 10 lessons at 390 and 1440 pixels in headless Chrome (read: tok-01, tok-02 at 390, emb-01, emb-02, arch-01, arch-03, arch-04). Tracebacks were copied from runs. Facts from the Attention paper (N = 6, d_model = 512, softmax over scaled dot products, masking) were checked against its PDF text.
+- Not checked: no click-through of the simulators or the Ask components in a real browser (only static screenshots). Source links were not each opened by hand, only the glossary, token counting, embeddings, prompt caching, tiktoken and Hugging Face pages were fetched. `tok-03` counts are for an OpenAI encoding, not a Claude tokenizer (the lesson says so). No learner has used these lessons. No clips were made (`C` is not used in these sections).
+- Not started: sections 0 to 2 of `ai-agents` (19 lessons), `claude-code` (21), `antigravity` (21), `prompt-engineering` (17), `claude-api` (23, needs an API key, none was set), `mcp` (13).
+
+Next: sections 0 to 2 of the other six AI courses, or `llm-basics` section 3 (`gen-01` to `gen-04`).

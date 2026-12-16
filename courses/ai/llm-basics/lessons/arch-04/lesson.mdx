@@ -1,0 +1,124 @@
+---
+title: The context window in memory
+question: Why does the model not redo all its work for each new word?
+description: A KV cache keeps the keys and values of earlier tokens, so a new token costs one computation, not all.
+map:
+  - idea: Generating is a loop
+    points: ["One token at a time", "Each new token looks at all earlier ones"]
+  - idea: Without a cache
+    points: ["Keys and values of every earlier token are computed again", "For n tokens: 1 + 2 + ... + n computations"]
+  - idea: With a cache
+    points: ["Keep each token's key and value", "One new computation for each new token"]
+  - idea: The price
+    points: ["The cache grows with every token", "Time is saved, memory is spent"]
+sources:
+  - { title: "Cache strategies (Hugging Face Transformers)", url: "https://huggingface.co/docs/transformers/main/en/kv_cache" }
+  - { title: "Attention Is All You Need (section 3.2)", url: "https://arxiv.org/abs/1706.03762" }
+  - { title: "Glossary: context window (Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A model makes a reply one token at a time. To choose each token, attention needs the key and the value of every earlier token, as you saw two lessons ago. Token 7 needs the pairs of tokens 1 to 6, and token 8 needs the pairs of tokens 1 to 7. The pairs of the first tokens do not change. Do you compute them again each time? This program counts both ways:
+
+```python
+tokens = ['the', 'cat', 'sat', 'on', 'the', 'mat']
+
+def key_value(token):
+    return (token.upper(), len(token))
+
+computed = 0
+for n in range(1, len(tokens) + 1):
+    kv = [key_value(t) for t in tokens[:n]]
+    computed += len(kv)
+print('without cache:', computed)
+
+computed = 0
+cache = []
+for t in tokens:
+    cache.append(key_value(t))
+    computed += 1
+print('with cache:   ', computed)
+```
+
+`key_value` stands in for the work of making a token's key and value. Here it only makes a pair of a word and a length.
+
+## Predict
+
+<Ask
+  ask="The text has 6 tokens. How many times does the program call key_value without a cache?"
+  options={[
+    { text: '6', why: 'That is the count with a cache, one call for each token. Without a cache, each step starts again from token 1.' },
+    { text: '36', why: 'That would be 6 steps of 6 calls. But step 1 only has 1 token, and step 2 has 2, so the steps are shorter.' },
+    { text: '21', right: true, why: 'Step 1 has 1 token, step 2 has 2, up to step 6 with 6. 1 + 2 + 3 + 4 + 5 + 6 = 21.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the version with a cache. Then choose the version without one and compare how `computed` grows.
+
+<Trace traces={traces} name="With a cache" choose="Choose a version" />
+
+The full program printed:
+
+```text
+without cache: 21
+with cache:    6
+```
+
+## The rule
+
+<Rule>
+A **KV cache** keeps the key and value of each token that has been processed, so a new token computes only its own pair and reads the rest from the cache.
+</Rule>
+
+The Hugging Face documentation puts it the same way: the model predicts one token at a time, each prediction depends on the previous tokens, so without a cache the same computations are done every time. A KV cache stores these calculations so they can be reused.
+
+The cache is memory. In this program it grows by one pair for every token, and the cache of a real model has to be kept somewhere while it generates. The saving in time is paid for with space.
+
+## Break it
+
+The cache starts empty. The first token has no earlier token, so asking the cache for the one before it fails:
+
+```python
+tokens = ['the', 'cat', 'sat']
+cache = []
+for t in tokens:
+    previous = cache[-2]
+    cache.append((t.upper(), len(t)))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    previous = cache[-2]
+               ~~~~~^^^^
+IndexError: list index out of range
+```
+
+Read the last line: the cache has fewer than 2 entries. At token 1 it has none, and at token 2 it has one. A real implementation has to handle the start of the text.
+
+## Change it
+
+Use a text of 12 tokens: `['the', 'cat', 'sat', 'on', 'the', 'mat', '.', 'the', 'dog', 'ran', 'to', 'it']`.
+
+```text
+without cache: 78
+with cache:    12
+```
+
+The text is twice as long, and the work without a cache is nearly four times as big (21 to 78). With a cache it is exactly twice as big (6 to 12).
+
+## Check
+
+<Ask
+  final
+  ask="A text has 5 tokens. How many key and value computations does it need without a cache, and with one?"
+  options={[
+    { text: '15 without, 5 with', right: true, why: '1 + 2 + 3 + 4 + 5 = 15 without a cache. With a cache, each token is computed once: 5.' },
+    { text: '25 without, 5 with', why: 'The steps do not each use all 5 tokens. Step 1 has 1 token, step 2 has 2, and so on.' },
+    { text: '5 without, 5 with', why: 'Without a cache, every step makes the pairs of all earlier tokens again. The two counts differ.' },
+  ]}
+/>

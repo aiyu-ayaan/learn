@@ -1,0 +1,111 @@
+---
+title: Attention
+question: To pick the next word, which earlier words should the model look at?
+description: Attention scores every earlier token against a query, turns scores into weights, and mixes their values.
+map:
+  - idea: Query, keys, values
+    points: ["The query is what a token looks for", "Each token has a key and a value"]
+  - idea: Scores
+    points: ["Dot product of query and key", "Divided by the square root of the vector length"]
+  - idea: Weights
+    points: ["Softmax: positive, add up to 1", "Bigger score, bigger weight"]
+  - idea: Output
+    points: ["The values added up, each times its weight", "Mostly the tokens that matter"]
+sources:
+  - { title: "Attention Is All You Need (section 3.2)", url: "https://arxiv.org/abs/1706.03762" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Take the text `the cat sat`. The model is on the word `sat` and needs to know who sat. The answer is in `cat`, not in `the`. A model must be able to look back at earlier tokens, and to look harder at some than at others. This is **attention**. Here it is for three tokens, with tiny vectors of two numbers:
+
+```python
+import math
+
+tokens = ['the', 'cat', 'sat']
+keys = [[0.5, 0.2], [3.0, 1.0], [1.0, 3.0]]
+values = keys
+query = [2.0, 0.5]
+
+scores = [sum(q * k for q, k in zip(query, key)) / math.sqrt(2) for key in keys]
+exps = [math.exp(s) for s in scores]
+weights = [e / sum(exps) for e in exps]
+output = [sum(w * v[i] for w, v in zip(weights, values)) for i in range(2)]
+print([round(s, 2) for s in scores])
+print([round(w, 2) for w in weights])
+print([round(x, 2) for x in output])
+```
+
+Each token has a **key**, which says what it offers, and a **value**, which is what it hands over. The **query** says what the current token is looking for. Here they are written by hand. In a real model they are computed from the token vectors with learned numbers.
+
+## Predict
+
+<Ask
+  ask="Which token gets the biggest weight for this query?"
+  options={[
+    { text: "'cat'", right: true, why: 'The query [2.0, 0.5] is big in the first place, and so is the key of cat, [3.0, 1.0]. Their dot product is the largest.' },
+    { text: "'the'", why: 'It is the first token, but position does not give weight. The key of the is small, so its dot product is small.' },
+    { text: "'sat'", why: 'sat has a big second number, but the query has a small one there. Its dot product is smaller than the one of cat.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the five lines. Watch the scores become weights that add up to 1.
+
+<Trace traces={traces} name="One token looks at three" />
+
+## The rule
+
+<Rule>
+**Attention** gives each earlier token a weight from the dot product of a query with its key, divided by the square root of the vector length, and then softmax. The output is the values added up, each times its weight.
+</Rule>
+
+The Attention paper calls this scaled dot-product attention: compute the dot products of the query with all keys, divide each by the square root of the key length, and apply a softmax to get the weights on the values. Here the length is 2, so the program divides by `math.sqrt(2)`. The paper also says that a text generator blocks each position from looking at later ones, so a token can look only at itself and the tokens before it.
+
+## Break it
+
+The step that makes weights uses `math.exp`. Make the query a thousand times bigger, and the scores grow with it:
+
+```python
+query = [2000.0, 500.0]
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 9, in <module>
+    exps = [math.exp(s) for s in scores]
+            ~~~~~~~~^^^
+OverflowError: math range error
+```
+
+Read the last line: `exp` of a score this large is too big for a float. Write `math.exp(s - max(scores))` instead. With the first query, the weights stay `[0.02, 0.88, 0.1]`. With the huge query, the program now runs and prints the weights `[0.0, 1.0, 0.0]`. Subtracting the biggest score keeps the numbers small and does not change the weights.
+
+## Change it
+
+Ask a different question. Use the query `[0.5, 2.0]`, which looks for what `sat` offers:
+
+```python
+query = [0.5, 2.0]
+```
+
+```text
+[0.46, 2.47, 4.6]
+[0.01, 0.11, 0.88]
+[1.2, 2.75]
+```
+
+Now `sat` gets 0.88 of the weight and the output is mostly its value. Same keys, different query, different look.
+
+## Check
+
+<Ask
+  final
+  ask="The query is [0.0, 0.0], so it matches no key better than another. What are the three weights?"
+  options={[
+    { text: '[0.0, 0.0, 0.0]', why: 'Weights always add up to 1, because softmax divides by the sum.' },
+    { text: '[0.33, 0.33, 0.33]', right: true, why: 'Every score is 0, so every exp is 1. Each weight is 1 out of 3, and the output is the average of the values.' },
+    { text: '[1.0, 0.0, 0.0]', why: 'That would need the first key to score far above the others. All three scores are equal.' },
+  ]}
+/>
