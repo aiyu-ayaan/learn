@@ -1,0 +1,97 @@
+---
+title: Settings files and scopes
+question: "You change a setting. Who else gets it: only you, your team, or everyone in the company?"
+description: Learn the four Claude Code settings files, who each affects, and where to put a personal or team setting.
+map:
+  - idea: Four files
+    points: ["User: `~/.claude/settings.json`", "Shared project: `.claude/settings.json`", "Local: `.claude/settings.local.json`", "Managed: set by your organization"]
+  - idea: Who it affects
+    points: ["User: you, in every project", "Shared: everyone who clones, once committed", "Local: you, in this project only"]
+  - idea: Changing a setting
+    points: ["`/config`, or edit the JSON file", "`--settings` for one session", "Strict JSON: no comments, no trailing comma"]
+  - idea: Confirm it loaded
+    points: ["`/status` lists the setting sources", "`claude doctor` lists rejected entries"]
+sources:
+  - { title: "Settings files and precedence", url: "https://code.claude.com/docs/en/settings" }
+  - { title: "Example settings files", url: "https://code.claude.com/docs/en/settings-example" }
+---
+import ScopeMap from './ScopeMap.svelte';
+
+## Problem
+
+You want Claude to start on a cheaper model in one repository. You also want the whole team to use the same permission rules. Both are settings, but they must not live in the same file: one is only yours, the other must reach your teammates.
+
+## Predict
+
+<Ask
+  ask="On a permission prompt in the CLI you choose &quot;Yes, and don't ask again&quot; for a Bash command. Where does Claude Code save that rule?"
+  options={[
+    { text: 'In .claude/settings.json, so your teammates get it too', why: 'In the CLI Claude Code never writes to the shared file. A rule that changed what every teammate may run without asking would be a surprise.' },
+    { text: 'In .claude/settings.local.json, which is only yours', right: true, why: 'The documentation says the approval is saved as an allow rule in the local project file. Claude Code also keeps that file out of git.' },
+    { text: 'Nowhere. The choice lasts until you quit.', why: '"Yes, and do not ask again" is a standing approval, so it is written to a file. "Allow for this session" is the choice that is forgotten.' },
+  ]}
+/>
+
+## Watch it run
+
+Pick a file. Then try the two switches: committing the shared file and delivering managed settings from the server.
+
+<ScopeMap client:visible />
+
+## The rule
+
+<Rule>
+The file a setting sits in decides who it applies to: **user** for you everywhere, **shared project** for everyone who has the committed file, **local** for you in one project, and **managed** for everyone your organization deploys it to.
+</Rule>
+
+| Scope | File | Use it for |
+| --- | --- | --- |
+| User | `~/.claude/settings.json` | Your theme, editor mode, default model |
+| Shared project | `.claude/settings.json` | Team permissions, hooks and plugins. Commit it |
+| Local | `.claude/settings.local.json` | Your own overrides for one project |
+| Managed | `managed-settings.json` and other managed sources | Security policy |
+
+Installing Claude Code creates none of these. Claude Code writes `~/.claude/settings.json` when you save a user setting and `.claude/settings.local.json` when you give a standing approval. The `/config` menu changes a few personal options and saves them for you. `/config verbose=true` sets one directly. Settings files are strict JSON.
+
+## Break it
+
+Break the local file with a trailing comma and run a non-interactive command. This used Claude Code 2.1.349:
+
+```text
+$ cat .claude/settings.local.json
+{"model":"sonnet",}
+$ claude -p "Reply with ok" 2>&1 >/dev/null
+These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:
+  .../proj/.claude/settings.local.json: Invalid or malformed JSON
+Fix each problem listed, then start Claude Code again. ...
+```
+
+Read it from the first line: the whole file was skipped, not only the bad line. With a shared file that set `"model": "haiku"`, the next run used `claude-haiku-5-5` and not the `sonnet` of the broken file. A broken file also drops the permission rules and hooks inside it. In an interactive session you get a dialog instead of this text, which was not run.
+
+A wrong type is reported with the key name:
+
+```text
+  .../proj/.claude/settings.local.json (cleanupPeriodDays): Expected number, but received string
+```
+
+## Change it
+
+Put `{"model":"haiku"}` in `.claude/settings.json` of a scratch repository and run:
+
+```text
+$ claude -p --output-format json "Reply with ok"
+```
+
+Read the `modelUsage` field of the JSON. In this run it held one key, `claude-haiku-5-5`. Run `/status` in an interactive session to see the `Setting sources` line. That part was not run.
+
+## Check
+
+<Ask
+  final
+  ask="The shared .claude/settings.json of a repository sets model to sonnet. You want Opus in your own sessions of that repository, and no change for teammates. What do you do?"
+  options={[
+    { text: 'Edit .claude/settings.json and do not commit the change', why: 'The next commit or pull can bring the file back, and the edit can be committed by mistake. The local file exists for this.' },
+    { text: 'Put model in ~/.claude/settings.json', why: 'That is your user file. The project shared file ranks above it, so Sonnet would still win in this repository.' },
+    { text: 'Put model opus in .claude/settings.local.json', right: true, why: 'The local file ranks above the shared one and is yours alone. Your sessions in that project change and teammates see nothing.' },
+  ]}
+/>

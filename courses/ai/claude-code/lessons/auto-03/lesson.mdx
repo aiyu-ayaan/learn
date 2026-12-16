@@ -1,0 +1,115 @@
+---
+title: GitHub Actions
+question: How do you let a comment on a pull request start Claude Code on a GitHub runner?
+description: Set up the Claude Code GitHub Action, tell mentions from automation mode, and keep keys and permissions safe.
+map:
+  - idea: The action
+    points: ["`anthropics/claude-code-action@v1` runs Claude Code in a workflow", "Quick setup: `/install-github-app`"]
+  - idea: Two modes
+    points: ["No `prompt`: interactive, waits for `@claude`", "With `prompt`: automation, runs without a mention"]
+  - idea: Secrets
+    points: ["`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`", "Always `${{ secrets.NAME }}`, never in the file"]
+  - idea: Who can trigger
+    points: ["Needs write access to the repository", "Bots are rejected unless listed in `allowed_bots`"]
+  - idea: Cost
+    points: ["Runner minutes plus tokens", "`--max-turns` and a job timeout cap a run"]
+sources:
+  - { title: "Claude Code GitHub Actions", url: "https://code.claude.com/docs/en/github-actions" }
+  - { title: "Claude Code Action (GitHub)", url: "https://github.com/anthropics/claude-code-action" }
+---
+
+## Problem
+
+A teammate comments `@claude fix the TypeError in the dashboard` on an issue. You want a runner to start, Claude to read the repository, fix it and push a branch. Nobody sits at a terminal, so the workflow file must say who may start it, what it may touch and where the key comes from.
+
+## Predict
+
+<Ask
+  ask="A workflow has no prompt input and a step that uses anthropics/claude-code-action@v1. It is triggered by an issue comment that does not contain @claude. What does the action do?"
+  options={[
+    { text: 'It runs with the comment text as its prompt', why: 'That is not how it picks its mode. With no prompt input, the action waits for the trigger phrase.' },
+    { text: 'It waits for the trigger phrase, so it does nothing for this comment', right: true, why: 'No prompt means interactive mode. The action checks the trigger phrase itself and responds only when it is present. The if line in the example also keeps the runner from starting.' },
+    { text: 'It fails, because a prompt is required', why: 'The prompt is optional. Omitting it selects interactive mode.' },
+  ]}
+/>
+
+## Watch it run
+
+This lesson is from the documentation. A workflow needs a GitHub repository, an installed app and a secret, so nothing here was run on GitHub. What was run: the workflow file below was parsed with Python's YAML reader, to check that it is valid and has the keys the lesson names.
+
+The file is the documentation's `@claude` example:
+
+```yaml
+name: Claude Code
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+jobs:
+  claude:
+    if: contains(github.event.comment.body, '@claude')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+Parsed with `yaml.safe_load` (PyYAML 6.0.3):
+
+```text
+{'issue_comment': {'types': ['created']}, 'pull_request_review_comment': {'types': ['created']}}
+{'anthropic_api_key': '${{ secrets.ANTHROPIC_API_KEY }}'}
+```
+
+The key is a placeholder that GitHub fills from a secret. The file holds no key.
+
+## The rule
+
+<Rule>
+The action has two modes. No `prompt`: it waits for `@claude`. With a `prompt`: it runs by itself and its answer goes to the run log.
+</Rule>
+
+From the documentation:
+
+* **Setup.** Quick: run `claude`, then `/install-github-app`, in a github.com repository where you are admin. It installs the app, saves the secret and opens a pull request with the workflow files. Manual: install the Claude GitHub App, add `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` (made with `claude setup-token`) as a repository secret, copy `examples/claude.yml`.
+* **Why each line.** `id-token: write` is for the app authentication. `actions: read` lets Claude read CI results. `actions/checkout` gives it a copy of the code. The `if` stops runners starting for other comments.
+* **Who may trigger.** The commenter needs write access. A bot is rejected unless it is in `allowed_bots`, which stops loops.
+* **Arguments.** `claude_args` takes CLI flags, such as `--max-turns 5` and `--allowedTools`.
+* **Cost.** Each run uses runner minutes and tokens. Use `--max-turns`, a job timeout and `concurrency` to cap them.
+
+## Break it
+
+The documentation lists what goes wrong most often:
+
+* The comment says `/claude` or `@claude-bot`. The trigger must be `@claude` as a complete word.
+* The commenter has no write access. The run fails the check.
+* Claude pushed a commit and your CI did not run. GitHub does not start workflows for commits made with the default `GITHUB_TOKEN`. Remove `github_token: ${{ secrets.GITHUB_TOKEN }}` so the action acts as the Claude GitHub App.
+
+A secret written into the file is the worst mistake: the documentation says never to commit keys. Everyone who can read the repository can read the key.
+
+## Change it
+
+Add a `prompt` line under `with:`, such as `prompt: "Summarize the open issues"`. The action then runs in automation mode on every trigger, without a mention. Then add `--max-turns 5` as `claude_args`. Neither edit was run on GitHub.
+
+## Check
+
+<Ask
+  final
+  ask="You want Claude to review each pull request when it opens, with no one typing a mention. What do you change in the workflow?"
+  options={[
+    { text: 'Nothing. Claude reviews every pull request once the app is installed.', why: 'Installing the app does nothing by itself. A workflow decides when the action runs.' },
+    { text: 'Change the trigger phrase to a space', why: 'The trigger phrase belongs to interactive mode. A prompt input is what selects automation mode.' },
+    { text: 'Add a prompt input and a pull_request trigger, so the action runs in automation mode', right: true, why: 'A prompt selects automation mode, and the pull_request trigger starts the job. The documentation has a review workflow built this way.' },
+  ]}
+/>

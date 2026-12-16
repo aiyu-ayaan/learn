@@ -1,0 +1,131 @@
+---
+title: Headless mode
+question: A script has no keyboard. How does Claude Code run, answer and stop without a person?
+description: Run Claude Code with claude -p, choose text, json or schema output, and see what a tool approval does.
+map:
+  - idea: Headless run
+    points: ["`claude -p \"prompt\"` runs once and prints the answer", "Exit code 0 on success, non-zero when the run fails"]
+  - idea: Output formats
+    points: ["`text` is the default", "`json` adds session ID, cost and turns", "`--json-schema` fills `structured_output`"]
+  - idea: Approval
+    points: ["No person can click Allow", "A call that needs approval is denied in a `-p` run", "`--allowedTools` or `--permission-mode` pre-approves"]
+  - idea: Limits
+    points: ["`--max-turns` stops a run with `error_max_turns`", "`--bare` skips hooks, skills and CLAUDE.md"]
+sources:
+  - { title: "Run Claude Code programmatically", url: "https://code.claude.com/docs/en/headless" }
+  - { title: "CLI reference", url: "https://code.claude.com/docs/en/cli-reference" }
+---
+
+## Problem
+
+A nightly script has to ask Claude one question about `calc.py` and use the answer. There is no terminal and nobody to approve a tool call. The script needs a command that asks once, prints once and exits with a code it can test.
+
+## Predict
+
+<Ask
+  ask="A headless run with no --allowedTools is asked: Change add in calc.py to return a + b. Edits need approval in the default mode. What happens?"
+  options={[
+    { text: 'The edit is made, because nobody is there to refuse', why: 'Permission rules still apply. A run without a person does not skip them.' },
+    { text: 'Claude Code pauses and waits for a keypress', why: 'There is no prompt to answer in -p mode. A waiting run would hang a script.' },
+    { text: 'The edit call is denied and Claude says it could not make the change', right: true, why: 'In a headless default-mode run, a call that needs approval is denied unless something pre-approves it. The run still ends normally and reports what it could not do.' },
+  ]}
+/>
+
+## Watch it run
+
+These runs used Claude Code 2.1.348 and the `haiku` model in a scratch git repository. `calc.py` has `add` and `sub`, and both subtract.
+
+Plain text output, with a pipe in. The prompt is the argument and stdin is the data:
+
+```text
+$ printf 'a b\n' | claude -p --model haiku "Reply with only the number of words in the input."
+2
+```
+
+JSON output. The answer is in `result`, next to the session and the cost:
+
+```text
+$ claude -p --model haiku "Name the functions in calc.py, comma separated, nothing else." --output-format json
+{... 'session_id': 'b875588a-...', 'total_cost_usd': 0.00869472, 'is_error': False, 'num_turns': 2, 'subtype': 'success', 'result': 'add, sub', ...}
+```
+
+A schema. The answer is a real list in `structured_output`:
+
+```text
+$ claude -p --model haiku "Extract the function names from calc.py" --output-format json --json-schema '{"type":"object","properties":{"functions":{"type":"array","items":{"type":"string"}}},"required":["functions"]}'
+structured_output: {'functions': ['add', 'sub']}
+```
+
+The edit with no pre-approval. The JSON shows three denials:
+
+```text
+I couldn't make the change. The edit to `calc.py` was blocked because write permission has not been granted for that file. ...
+denials ['Edit', 'Bash', 'Edit']
+```
+
+`git diff --stat` printed nothing: the file did not change.
+
+## The rule
+
+<Rule>
+`claude -p` runs once, prints the answer and exits. A tool call that needs approval is denied unless a flag pre-approves it, so say what the run may do.
+</Rule>
+
+Choose what the run may do with `--allowedTools "Read,Edit"` or a baseline with `--permission-mode` (`acceptEdits`, `dontAsk`, `auto`). A read-only run is a good default:
+
+```text
+$ claude -p --model haiku "Read calc.py and say what add does wrong in one sentence." --allowedTools "Read"
+`add(a, b)` returns `a - b`, so it subtracts instead of adding (it is an exact copy of `sub`).
+```
+
+The documentation lists `--bare` for scripts: it skips hooks, skills, MCP servers, auto memory and CLAUDE.md so a run starts faster and gives the same result on any machine. It does not use your subscription login, so it needs an API key (`ANTHROPIC_API_KEY`). On this machine, without a key:
+
+```text
+$ claude --bare -p "hi"
+Not logged in · Please run /login
+```
+
+## Break it
+
+Real failures, each of a different kind. Read the first line of each.
+
+An option placed so it swallows the prompt. `--allowedTools` takes a list, so a prompt written after it is read as one more tool name:
+
+```text
+$ claude -p --model haiku --allowedTools "Read" "Read calc.py and say what add does wrong in one sentence."
+"Read calc.py and say what add does wron…" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --
+Claude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools "Read,Grep"
+```
+
+A turn limit that is too small. The run fails, and the JSON says why:
+
+```text
+$ claude -p --model haiku --max-turns 1 "Read calc.py then summarize it" --allowedTools "Read" --output-format json
+subtype: error_max_turns   is_error: True   terminal_reason: max_turns   exit code: 1
+```
+
+An invalid schema, and an unknown flag. Both stop before the run and exit with 1:
+
+```text
+$ claude -p "x" --output-format json --json-schema '{"type":"nope"}'
+Error: --json-schema is not a valid JSON Schema: data/type must be equal to one of the allowed values, ...
+$ claude -p --nope "x"
+error: unknown option '--nope'
+(Did you mean --name?)
+```
+
+## Change it
+
+Change `--max-turns 1` to `--max-turns 5` in the second run. Expect `subtype: success` and exit code 0, because reading a file and answering take two turns. Add `--permission-mode acceptEdits` to the edit prompt and expect `git diff` to show `return a + b`. The first change was run, and the second follows the documentation for `acceptEdits`, but it was not run here.
+
+## Check
+
+<Ask
+  final
+  ask="A CI step must read the model's list of failing test names as data and fail the job if the run did not finish. Which setup gives the script the most to test?"
+  options={[
+    { text: '--output-format text, then split the answer on commas', why: 'Text is for people. A comma in a name or a friendly sentence breaks the split, and nothing says whether the run finished.' },
+    { text: '--output-format json with --json-schema, then check is_error and structured_output', right: true, why: 'The schema gives a typed list, is_error and the exit code say whether the run finished, and the documentation tells you to check that structured_output exists before you use it.' },
+    { text: '--bare alone, because it makes the output structured', why: '--bare changes what loads at startup, not the output format.' },
+  ]}
+/>

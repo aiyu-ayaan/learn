@@ -1,0 +1,98 @@
+---
+title: Scopes
+question: Who else gets the server you just added, and in which projects does it load?
+description: Choose between local, project and user scope for an MCP server, read .mcp.json and see which one wins.
+map:
+  - idea: Three scopes
+    points: ["Local: this project, only you (default)", "Project: `.mcp.json`, shared with the team", "User: all your projects, only you"]
+  - idea: Where it is stored
+    points: ["Local and user: `~/.claude.json`", "Project: `.mcp.json` in the project root"]
+  - idea: Precedence
+    points: ["Local, then project, then user", "The whole entry of the winner is used"]
+  - idea: Variables
+    points: ["`${VAR}` and `${VAR:-default}` in `.mcp.json`"]
+sources:
+  - { title: "MCP installation scopes", url: "https://code.claude.com/docs/en/mcp#mcp-installation-scopes" }
+---
+
+## Problem
+
+You add a database server and want your whole team to have it. You also have a personal server with your own token that must never be committed. One command, `claude mcp add`, makes both. The only thing that differs is where the entry lands.
+
+## Predict
+
+<Ask
+  ask="You run `claude mcp add --transport http stripe https://mcp.stripe.com` and give no --scope. Who gets the server?"
+  options={[
+    { text: 'Everyone on the team, through .mcp.json', why: 'That is project scope, and you must ask for it with --scope project.' },
+    { text: 'You, in every project on the machine', why: 'That is user scope (--scope user).' },
+    { text: 'Only you, and only in the current project', right: true, why: 'Local scope is the default. The entry is private and loads in this project only.' },
+  ]}
+/>
+
+## Watch it run
+
+Project scope writes a file in the repository, which you can commit. The run, with Claude Code 2.1.348 in a scratch folder:
+
+```text
+$ claude mcp add --transport stdio --scope project notes -- python3 notes_server.py
+$ claude mcp get notes
+notes:
+  Scope: Project config (shared via .mcp.json)
+  Status: ⏸ Pending approval (run `claude` to approve)
+  Type: stdio
+  Command: python3
+  Args: notes_server.py
+```
+
+`Pending approval` is the point. A server that arrives in a file has not been approved by you yet. In an interactive session, Claude Code asks before it starts it.
+
+Local and user scope were not run: they write to `~/.claude.json` and this lesson does not change it. The documentation shows where they go:
+
+| Scope | Loads in | Shared with team | Stored in |
+| --- | --- | --- | --- |
+| Local | Current project only | No | `~/.claude.json` |
+| Project | Current project only | Yes, with version control | `.mcp.json` in the project root |
+| User | All your projects | No | `~/.claude.json` |
+
+## The rule
+
+<Rule>
+Local is the default and private. Project scope writes `.mcp.json` for the team. User scope follows you into every project. When a name exists twice, local beats project, and project beats user.
+</Rule>
+
+The order in full: local, project, user, then servers from plugins, then claude.ai connectors. The server is matched by name across the three scopes, and the whole entry of the winner is used: fields are not merged.
+
+In `.mcp.json` you can write `${VAR}` or `${VAR:-default}` in `command`, `args`, `env`, `url` and `headers`, so that the file holds no secret. `claude mcp get` shows the reference, not the value. For `url: "${API_BASE_URL:-https://api.example.com}/mcp"` it printed:
+
+```text
+  URL: ${API_BASE_URL}/mcp
+```
+
+The default part is not shown, and neither is the value.
+
+## Break it
+
+Put a secret in the file itself:
+
+```json
+"headers": { "Authorization": "Bearer ghp_..." }
+```
+
+Anyone who can read the repository can read the token. The fix is `"Bearer ${GITHUB_TOKEN}"`, and each person sets the variable. If the variable is not set and has no default, the configuration still loads, `claude mcp list` warns about the missing variable, and the text `${GITHUB_TOKEN}` is sent as it is.
+
+## Change it
+
+In a scratch folder, add one server with `--scope project`, then open `.mcp.json`. Delete the entry from the file and run `claude mcp list`. Expect the server to be gone: for project scope, the file is the whole truth.
+
+## Check
+
+<Ask
+  final
+  ask="The same server name `docs` is in your user scope with URL A and in the project's .mcp.json with URL B. Which does Claude Code use, and does it merge the headers of both?"
+  options={[
+    { text: 'B, and it merges the headers of both entries', why: 'B wins, but fields are not merged across scopes. The entire entry of the winner is used.' },
+    { text: 'B only. The user entry is not used and nothing is merged.', right: true, why: 'Project beats user, and the whole entry of the highest source is used.' },
+    { text: 'A, because user scope is yours', why: 'Project scope ranks above user scope. Your user entry is hidden by the project one.' },
+  ]}
+/>

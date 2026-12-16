@@ -1,0 +1,99 @@
+---
+title: Models and effort
+question: Which model runs, how hard does it think, and how much of the conversation fits in its window?
+description: Choose a model with an alias or a full name, set the effort level, and see how context size is configured.
+map:
+  - idea: Model
+    points: ["Alias (`opus`, `sonnet`, `haiku`) or a full model name", "`--model`, `/model` or the `model` setting", "An unknown name fails at the first request"]
+  - idea: Effort
+    points: ["`low`, `medium`, `high`, `xhigh`, `max`", "Set with `/effort` or `--effort`", "Medium is the default on the 5.5 models"]
+  - idea: Context size
+    points: ["1M tokens by default on newer models", "`[1m]` suffix for some older ones"]
+  - idea: Cost of a switch
+    points: ["Each model has its own prompt cache", "The first request after a switch re-reads everything"]
+sources:
+  - { title: "Model configuration", url: "https://code.claude.com/docs/en/model-config" }
+  - { title: "Prompt caching: switching models", url: "https://code.claude.com/docs/en/prompt-caching#switching-models" }
+---
+
+## Problem
+
+A small rename and a security audit are not the same job. Claude Code lets you change two things: which model answers, and how much it reasons before it answers. You also want to know how much of a long session fits in the window.
+
+## Predict
+
+<Ask
+  ask="You start Claude Code on Sonnet 5.5 with no effort setting at all. Which effort level does it use?"
+  options={[
+    { text: 'max, so you always get the best result', why: 'max is the deepest level and is applied to one session only. It can overthink, and the documentation says to test it before you adopt it.' },
+    { text: 'medium', right: true, why: 'The documentation lists medium as the default for Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5.' },
+    { text: 'high, as on every model', why: 'high is the default for the other models in the table, such as Opus 4.6. The newer ones default to medium, and Opus 4.7 to xhigh.' },
+  ]}
+/>
+
+## Watch it run
+
+Aliases pick the newest version on the Anthropic API. These runs used Claude Code 2.1.349, and the key of `modelUsage` names the model that answered:
+
+```text
+--model haiku   -> claude-haiku-5-5
+--model sonnet  -> claude-sonnet-5-5
+--model opus    -> claude-opus-5-5
+```
+
+Effort changes how much the model thinks. The same question, "How many primes are below 50? Answer with the number only.", on `haiku`, each answered `15`:
+
+| `--effort` | Thinking tokens | Output tokens |
+| --- | --- | --- |
+| `low` | 74 | 77 |
+| `max` | 560 | 563 |
+
+Thinking tokens are billed as output tokens. One run each, so treat the numbers as an example, not a rule.
+
+## The rule
+
+<Rule>
+Choose the model with an alias or a full name, and choose the effort with `/effort` or `--effort`. Higher effort thinks more and costs more.
+</Rule>
+
+* Set the model with `claude --model`, `/model`, the `model` setting or `ANTHROPIC_MODEL`. `/model` saves the choice as your default. Press `s` in the picker to switch for this session only.
+* Aliases: `default`, `best`, `fable`, `sonnet`, `opus`, `haiku`, `sonnet[1m]`, `opus[1m]` and `opusplan`. To pin a version, use a full name such as `claude-opus-5-5`.
+* Effort levels: `low`, `medium`, `high`, `xhigh`, `max`. A level the model lacks falls back to the highest one below it. The order Claude Code checks is: `CLAUDE_CODE_EFFORT_LEVEL`, a level picked in the session, `--effort`, your settings, then the model default. In your user file, a top-level `effortLevel` is ignored for the 5.5 models.
+* Context: Fable models, Sonnet 5 and later, Haiku 5.5 and Opus 4.7 and later run with a 1M-token window. Set `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` to keep it at 200K. `/autocompact 500k` or `--autocompact` changes when compaction starts.
+* Each model has its own prompt cache, so the first request after a switch re-reads the whole conversation without it.
+
+## Break it
+
+A model name that does not exist:
+
+```text
+$ claude -p --model nosuchmodel "hi"
+Claude Code doesn't recognize the model "nosuchmodel", so it assumes a context window of 1m tokens. ...
+[claude-code:unrecognized_model] {"model":"nosuchmodel","query_source":"sdk"}
+There's an issue with the selected model (nosuchmodel). It may not exist or you may not have access to it. Run --model to pick a different model.
+```
+
+The first line is only a warning about the window. The failure is the last line: the request was sent and refused. A wrong effort value is milder:
+
+```text
+$ claude -p --effort bogus "hi"
+Warning: Unknown --effort value 'bogus' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max.
+```
+
+Claude Code warns and runs at the default effort.
+
+## Change it
+
+Run the primes question with `--effort low` and again with `--effort max`, with `--output-format json`, and compare `usage.output_tokens_details.thinking_tokens`. Expect `max` to be several times larger. In this lesson's run it was 560 against 74.
+
+## Check
+
+<Ask
+  final
+  ask="You are an hour into a long session on Opus and switch to Sonnet with /model. Your next message feels slow. Why?"
+  options={[
+    { text: 'Sonnet is a slower model than Opus', why: 'Speed is not the reason. The delay comes from the cache, not from the model being slower.' },
+    { text: 'Claude Code reset the conversation when the model changed', why: 'The conversation stays. That is why the request is large: all of it is sent again.' },
+    { text: 'Each model has its own prompt cache, so the first request re-reads the whole conversation uncached', right: true, why: 'The documentation says the first request after a switch re-reads the whole conversation uncached.' },
+  ]}
+/>

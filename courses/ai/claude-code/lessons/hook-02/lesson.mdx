@@ -1,0 +1,64 @@
+---
+title: The hook lifecycle
+question: In what order do the hooks of one prompt run, and where does a Stop hook fit?
+description: Follow the order of hook events in one Claude Code session, from SessionStart to SessionEnd, with a real log.
+map:
+  - idea: Three cadences
+    points: ["Per session: `SessionStart`, `SessionEnd`", "Per turn: `UserPromptSubmit`, `Stop`", "Per tool call: `PreToolUse`, `PostToolUse`"]
+  - idea: One turn
+    points: ["Prompt first, then tool calls, then `Stop`", "A tool call has a before and an after"]
+  - idea: Stop can reopen the turn
+    points: ["A blocking `Stop` hook sends Claude back to work", "The next `Stop` has `stop_hook_active` true"]
+sources:
+  - { title: "Hooks reference: hook lifecycle", url: "https://code.claude.com/docs/en/hooks#hook-lifecycle" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to run code before each tool call, and different code when Claude finishes. To place them you need to know the order of the events. The documentation has a diagram with more than twenty events. First learn the six that appear in almost every session.
+
+## Predict
+
+<Ask
+  ask="Claude reads one file and answers. In which order do these events fire: Stop, PreToolUse, SessionStart, PostToolUse, UserPromptSubmit?"
+  options={[
+    { text: 'SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop', right: true, why: 'The session starts, your prompt arrives, the tool runs between its Pre and Post events, and Stop comes when the answer is done.' },
+    { text: 'UserPromptSubmit, SessionStart, PreToolUse, PostToolUse, Stop', why: 'The session must exist before it can receive a prompt. SessionStart is first.' },
+    { text: 'SessionStart, UserPromptSubmit, Stop, PreToolUse, PostToolUse', why: 'Stop means Claude has finished responding. Tool calls happen inside the response.' },
+  ]}
+/>
+
+## Watch it run
+
+The first variant is the real log of one prompt that made Claude read a file. The second is the real log of a prompt where a Stop hook blocked once. Step through both.
+
+<Trace traces={traces} name="One prompt, one tool" choose="Choose a session" />
+
+## The rule
+
+<Rule>
+Events fire per session, per turn and per tool call. `PreToolUse` and `PostToolUse` wrap each tool call, and `Stop` closes the turn. A blocking `Stop` hook opens the turn again.
+</Rule>
+
+The reference groups the events in three cadences: per session (`SessionStart`, `SessionEnd`), per turn (`UserPromptSubmit`, `Stop`, `StopFailure`, `Interrupt`) and on every tool call inside the loop (`PreToolUse`, `PostToolUse`). Other events, such as `PermissionRequest` or `SubagentStop`, sit inside this frame and are in later lessons.
+
+## Break it
+
+Do not assume that every event fires. The first log has no event for anything Claude only thought. And `Stop` does not fire when you interrupt Claude: the documentation says to use `Interrupt` for that, and that an API error fires `StopFailure` instead. These two rules were read, not run.
+
+## Change it
+
+In the second variant, find the two `Stop` events. The first has `stop_hook_active` false and the hook blocks. The second has it true. A script that blocks every time without checking this field would keep Claude in a loop. The reference says Claude Code ends the turn after 8 blocks in a row.
+
+## Check
+
+<Ask
+  final
+  ask="Your hook must run after every tool call, including each of five Bash calls in one answer. Where do you attach it?"
+  options={[
+    { text: 'Stop, because it fires once the work is done', why: 'Stop fires once per turn, after the last tool call.' },
+    { text: 'UserPromptSubmit, because it fires for each message', why: 'It fires once per prompt, before any tool call.' },
+    { text: 'PostToolUse, because it fires after each tool call', right: true, why: 'It runs after every tool call that succeeds. Use PostToolUseFailure for calls that fail.' },
+  ]}
+/>

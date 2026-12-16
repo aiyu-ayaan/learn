@@ -1,0 +1,96 @@
+---
+title: Resources and prompts
+question: A server offers more than tools. How do you pull in its content, or run its ready-made prompts?
+description: Mention MCP resources with @server:uri and run MCP prompts as slash commands with arguments.
+map:
+  - idea: Resources
+    points: ["Content a server offers: files, records, schemas", "Mention as `@server:protocol://path`"]
+  - idea: Resources in -p
+    points: ["A mention stays plain text", "Claude can still read it with its own tools"]
+  - idea: Prompts
+    points: ["Listed as `/server:prompt (MCP)`", "Typed as `/mcp__server__prompt`"]
+  - idea: Arguments
+    points: ["Space-separated after the command"]
+sources:
+  - { title: "Use MCP resources", url: "https://code.claude.com/docs/en/mcp#use-mcp-resources" }
+  - { title: "Use MCP prompts as commands", url: "https://code.claude.com/docs/en/mcp#use-mcp-prompts-as-commands" }
+---
+
+## Problem
+
+Your notes server has a list of today's notes. You could ask Claude to call a tool to fetch it. But the server offers it as a **resource**, content with an address, `notes://today`. And it offers a **prompt**, `summarize`, that takes an argument `style`. How do you use each one?
+
+## Predict
+
+<Ask
+  ask="You type `Summarize @notes:notes://today` in an interactive session. What does Claude Code do with the mention?"
+  options={[
+    { text: 'It sends the words as plain text. Claude must fetch the resource itself.', why: 'That is what happens in claude -p. In an interactive session the mention is resolved.' },
+    { text: 'It fetches the resource and attaches its content to your message', right: true, why: 'The documentation says resources are fetched and included as attachments when you reference them.' },
+    { text: 'It runs the server as a tool call and shows the permission prompt', why: 'A resource read is not a tool call. The mention attaches content.' },
+  ]}
+/>
+
+## Watch it run
+
+Both ran with the notes server of this section, through `claude -p` (Claude Code 2.1.348). In `-p` a resource mention stays plain text, but Claude has its own tools to list and read resources, and it used them:
+
+```text
+$ claude -p --model haiku --mcp-config mcp-a.json --strict-mcp-config "Summarize @notes:notes://today in one line"
+Today's notes say: buy milk, then call Sam.
+```
+
+The server's resource text was `1. buy milk` and `2. call Sam`. The answer came from it, so the content did reach Claude.
+
+A prompt, with an argument:
+
+```text
+$ claude -p --model haiku --mcp-config mcp-a.json --strict-mcp-config "/mcp__notes__summarize long"
+```
+
+The server turns the argument into the message `Summarize my notes in a long style.` Claude answered that it had no more material to write a long summary of two lines, and it read the resource itself to do the job. The first message of the stream lists `mcp__notes__summarize` among the slash commands, so the command exists.
+
+## The rule
+
+<Rule>
+A resource is content you mention with `@server:protocol://path`. A prompt is a command: type `/mcp__server__prompt`, then its arguments separated by spaces. Prompt text goes into the conversation.
+</Rule>
+
+In an interactive session, type `@` to see the resources next to your files, and `/` to see the prompts as `/server:prompt (MCP)`. Anything outside `A-Z`, `a-z`, `0-9`, `_` and `-` in a server name becomes `_` in the `/mcp__...` form.
+
+## Break it
+
+Mention an address the server does not list, `notes://tomorrow`:
+
+```text
+$ claude -p --model haiku --mcp-config mcp-a.json --strict-mcp-config "Summarize @notes:notes://tomorrow in one line"
+The `notes://tomorrow` resource returned content labelled `notes://today` instead, so this summary is of today's notes: buy milk and call Sam.
+```
+
+The sample server is sloppy: it answers every address with today's notes. Claude noticed that the label did not match and said so. A real server would more likely return an error. Read the lesson in this: a resource is only as correct as its server, and Claude's answer tells you what it received.
+
+## Change it
+
+Run the prompt with `short`:
+
+```text
+$ claude -p --model haiku --mcp-config mcp-a.json --strict-mcp-config "/mcp__notes__summarize short"
+- Buy milk
+- Call Sam
+
+Source: the `notes` MCP server, resource `notes://today`. That is the only notes resource the server exposes.
+```
+
+The answer is two bullets, where `long` produced a refusal to pad. The argument went into the prompt text, and Claude chose how to answer.
+
+## Check
+
+<Ask
+  final
+  ask="You want a one-keystroke way to start a code review that a GitHub MCP server defines as a prompt named `pr_review`, with the PR number as argument. What do you type?"
+  options={[
+    { text: '@github:pr_review 456', why: '@ mentions are for resources. A prompt is a command, so it starts with a slash.' },
+    { text: 'mcp__github__pr_review 456', why: 'This is the shape of a tool name, and a tool is something Claude calls. A prompt is typed as a slash command.' },
+    { text: '/mcp__github__pr_review 456', right: true, why: 'The prompt becomes a command, and its arguments follow, separated by spaces.' },
+  ]}
+/>

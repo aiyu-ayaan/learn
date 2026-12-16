@@ -1,0 +1,87 @@
+---
+title: Long and changing tools
+question: A tool call takes minutes, or a server changes its tools while you work. What does Claude Code do?
+description: Set time limits on MCP tool calls, see backgrounding of slow calls, and how tool lists update.
+map:
+  - idea: Time limit
+    points: ["Per server: `timeout` in milliseconds, at least 1000", "All servers: `MCP_TOOL_TIMEOUT`"]
+  - idea: Idle limit
+    points: ["30 minutes on stdio, 5 minutes on remote servers", "`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`"]
+  - idea: Background
+    points: ["A call over 2 minutes becomes a background task", "`/tasks` follows it"]
+  - idea: Changing tools
+    points: ["`list_changed` refreshes the tool list", "With `-p`, only the tools refresh"]
+sources:
+  - { title: "Time limits on MCP tool calls", url: "https://code.claude.com/docs/en/mcp#time-limits-on-mcp-tool-calls" }
+  - { title: "Automatic backgrounding of long tool calls", url: "https://code.claude.com/docs/en/mcp#automatic-backgrounding-of-long-tool-calls" }
+  - { title: "Dynamic tool updates", url: "https://code.claude.com/docs/en/mcp#dynamic-tool-updates" }
+---
+
+## Problem
+
+A tool that builds a report takes ten minutes. If Claude Code waited with no limit, a stuck server would freeze your work. If it gave up too early, the report would never arrive. You need to know the limits and how to change them.
+
+## Predict
+
+<Ask
+  ask="A tool in the notes server sleeps for 3 seconds. The server's entry in the config has `&quot;timeout&quot;: 1000`. What happens when Claude calls it?"
+  options={[
+    { text: 'The call succeeds after 3 seconds, because the server is still working', why: 'The per-server timeout caps the whole call, even while the server is busy.' },
+    { text: 'The call fails after about 1 second with a timeout message', right: true, why: 'timeout is in milliseconds and caps the whole call. The documentation says it overrides MCP_TOOL_TIMEOUT for that server.' },
+    { text: 'Claude Code moves the call to the background', why: 'Backgrounding starts after two minutes, and not at all in claude -p unless CLAUDE_AUTO_BACKGROUND_TASKS is 1.' },
+  ]}
+/>
+
+## Watch it run
+
+The same tool, `slow_job` with `seconds=3`, run twice with Claude Code 2.1.348. First with `"timeout":1000` in the server entry:
+
+```text
+MCP server "notes" tool "slow_job" timed out after 1s
+```
+
+The whole command took 16.8 seconds of wall time, mostly the model, and the tool did not run to the end. Then with no timeout set:
+
+```text
+The tool returned exactly: `job done`
+```
+
+The tool is the same. Only the limit changed.
+
+## The rule
+
+<Rule>
+Set `timeout` (milliseconds, at least 1000) on a server to cap its tool calls. A call that runs over two minutes in the main conversation moves to a background task, so Claude can keep working.
+</Rule>
+
+From the documentation:
+
+* Without any setting, a call may run about 28 hours. `MCP_TOOL_TIMEOUT` changes that for all servers.
+* A call with no reply and no progress fails after 30 minutes on stdio servers and 5 minutes on HTTP, SSE, WebSocket and connector servers. `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` changes it, and `0` removes the limit.
+* To follow a background call, use `/tasks`. If you stop it, Claude does not get the result, and the server may still finish the work. `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` changes the 2 minutes, and `0` turns it off.
+* These calls are not moved to the background: calls from subagents, calls to IDE servers, calls in `-p` mode, and calls with an open elicitation dialog.
+* A server can change its tools while connected and send `list_changed`. An interactive session fetches the new list. In `-p` and the Agent SDK, only the tool list refreshes.
+
+Automatic backgrounding was not run: it needs an interactive session and a call longer than two minutes.
+
+## Break it
+
+Set `"timeout": 500`. The documentation says the value must be at least 1000. I did not run this value, so read the page for what Claude Code does with it.
+
+Large results have a limit too. A successful result over 25,000 tokens (default `MAX_MCP_OUTPUT_TOKENS`) or 50,000 characters is saved to a file, and the conversation holds a message with the file path. Claude then reads the file when it needs the content. This was not run.
+
+## Change it
+
+Change `"timeout":1000` to `"timeout":6000` and call `slow_job` with 3 seconds. Expect `job done`: the call ends before the limit. This edit was not run.
+
+## Check
+
+<Ask
+  final
+  ask="An interactive session calls a tool that takes 5 minutes. No settings were changed. What does the documentation say happens after the first 2 minutes?"
+  options={[
+    { text: 'The call fails, because 2 minutes is the limit', why: 'Two minutes is where backgrounding starts. The call limit is about 28 hours with no settings.' },
+    { text: 'Claude Code asks you whether to wait', why: 'There is no such question. The move to the background is automatic.' },
+    { text: 'The call moves to a background task and Claude keeps working. /tasks follows it', right: true, why: 'This is the automatic backgrounding of long MCP calls in the main conversation.' },
+  ]}
+/>

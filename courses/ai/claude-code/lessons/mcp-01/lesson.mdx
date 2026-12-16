@@ -1,0 +1,91 @@
+---
+title: What MCP gives Claude Code
+question: Claude can only read your files and run commands. How does it reach your issue tracker or database?
+description: "See what an MCP server adds to Claude Code: tools, resources and prompts, and how each is named and started."
+map:
+  - idea: MCP
+    points: ["An open standard to connect tools and data to an AI app", "A server offers things, Claude Code is the client"]
+  - idea: Tools
+    points: ["Named `mcp__<server>__<tool>`", "Claude calls them, your permissions apply"]
+  - idea: Resources
+    points: ["Content to read, mentioned with `@server:uri`"]
+  - idea: Prompts
+    points: ["Appear as `/mcp__<server>__<prompt>` commands"]
+sources:
+  - { title: "Connect Claude Code to tools via MCP", url: "https://code.claude.com/docs/en/mcp" }
+  - { title: "MCP quickstart", url: "https://code.claude.com/docs/en/mcp-quickstart" }
+---
+import McpParts from './McpParts.svelte';
+
+## Problem
+
+You copy an issue from your tracker into the chat, then a log line from a monitoring page, then a table from a database. Each paste is work you do for Claude. The documentation says to connect a server when you find yourself doing this: Claude can then read and act on that system directly.
+
+## Predict
+
+<Ask
+  ask="A small MCP server offers one tool, add_note. Claude Code 2.1.348 connects to it as a server named notes. What is the tool called inside Claude Code?"
+  options={[
+    { text: 'add_note, the name the server gave it', why: 'Claude Code adds the server name, so that tools of different servers cannot clash.' },
+    { text: 'notes.add_note', why: 'The real separator is a double underscore, not a dot.' },
+    { text: 'mcp__notes__add_note', right: true, why: 'The name is mcp__<server>__<tool>. A real run of the first message of the session lists this exact name.' },
+  ]}
+/>
+
+## Watch it run
+
+A real run of a stdio server written for this lesson (a short Python script, no libraries). The first message of `claude -p --output-format stream-json --verbose` is the `init` message. It lists the servers and the tools:
+
+```text
+mcp_servers: [{'name': 'notes', 'status': 'connected', 'source': 'dynamic'}]
+tools:       ['mcp__notes__add_note', 'mcp__notes__slow_job']
+slash commands (last one): 'mcp__notes__summarize'
+```
+
+The same server also offered a resource and a prompt. Pick each kind:
+
+<McpParts client:visible />
+
+Then Claude used the tool:
+
+```text
+$ claude -p --model haiku --mcp-config mcp-a.json --strict-mcp-config --allowedTools "mcp__notes__add_note" -- "Use the add_note tool to save the note 'buy milk'. Reply with the tool result only."
+saved note #7: buy milk
+```
+
+The text `saved note #7` came from the server, not from Claude.
+
+## The rule
+
+<Rule>
+An MCP server offers tools, resources and prompts. Claude Code names a tool `mcp__<server>__<tool>`, reads a resource through `@server:uri`, and runs a prompt as a `/mcp__<server>__<prompt>` command. The `/` menu also lists it as `/server:prompt (MCP)`.
+</Rule>
+
+MCP is the Model Context Protocol, an open standard. Claude Code is the client. The server can be a local process or a remote service.
+
+## Break it
+
+Passing the tool list *before* the prompt makes Claude Code read the prompt as a tool name:
+
+```text
+$ claude -p --model haiku --mcp-config mcp-a.json --strict-mcp-config --allowedTools "mcp__notes__add_note" "Use the add_note tool ..."
+"Use the add_note tool to save the note …" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --
+```
+
+Read it as: `--allowedTools` takes the next word as a value. Put `--` before the prompt, as in the run above.
+
+## Change it
+
+Change the note text in the prompt to `call Sam`. Expect `saved note #7: call Sam`. The number stays 7, because the sample server always answers 7. A real server would return what it stored.
+
+## Check
+
+<Ask
+  final
+  ask="You connect a server called `jira` that offers a tool `create_issue` and a prompt `triage`. Which pair names the tool and the command?"
+  options={[
+    { text: 'mcp__jira__create_issue and /mcp__jira__triage', right: true, why: 'Tools use mcp__<server>__<tool>. Prompts are typed as /mcp__<server>__<prompt>.' },
+    { text: 'jira__create_issue and /mcp__jira__triage', why: 'The prompt half is right, but the tool name always starts with mcp__. The prefix tells Claude Code that the tool comes from MCP.' },
+    { text: '/mcp__jira__create_issue and mcp__jira__triage', why: 'Swapped. A tool is something Claude calls, so it has no slash. A prompt is a command you type, so it has one.' },
+  ]}
+/>

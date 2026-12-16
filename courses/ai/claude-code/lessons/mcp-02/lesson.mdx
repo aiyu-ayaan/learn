@@ -1,0 +1,123 @@
+---
+title: Add a server
+question: A server can run on your machine or on the internet. Which command adds each kind?
+description: Add MCP servers with claude mcp add over HTTP, stdio, SSE or WebSocket, and read the errors for a wrong entry.
+map:
+  - idea: Transports
+    points: ["HTTP: remote, the recommended one", "stdio: a local process", "SSE: deprecated", "WebSocket: through `add-json` only"]
+  - idea: The command
+    points: ["`claude mcp add --transport http <name> <url>`", "stdio: `... <name> -- <command> [args]`"]
+  - idea: Manage
+    points: ["`claude mcp list`, `get`, `remove`", "`/mcp` in a session"]
+  - idea: A wrong entry
+    points: ["A `url` without `type` is skipped", "The same name twice is refused"]
+sources:
+  - { title: "Installing MCP servers", url: "https://code.claude.com/docs/en/mcp#installing-mcp-servers" }
+  - { title: "MCP quickstart", url: "https://code.claude.com/docs/en/mcp-quickstart" }
+---
+
+## Problem
+
+Your team has a tool that runs as a script on your laptop, and another that lives at a web address. Both speak MCP. Claude Code needs to be told how to reach each one.
+
+## Predict
+
+<Ask
+  ask="You add a stdio server with `claude mcp add --transport stdio myserver -- python server.py --port 8080`. What is the `--` for?"
+  options={[
+    { text: 'It separates the options of Claude Code from the command that starts the server', right: true, why: 'Everything after -- is passed to the server untouched. Without it, Claude Code would read --port as one of its own options.' },
+    { text: 'It means "no more servers"', why: '-- has no meaning for the list of servers. It only ends the options of claude mcp add.' },
+    { text: 'It turns on the debug log of the server', why: 'Debug output has its own flags. A double dash is the usual shell sign for "options end here".' },
+  ]}
+/>
+
+## Watch it run
+
+These ran with Claude Code 2.1.348 in an empty scratch folder, with `--scope project` so that the file written is `.mcp.json` in that folder. A stdio server:
+
+```text
+$ claude mcp add --transport stdio --scope project notes -- python3 /path/to/notes_server.py
+Added stdio MCP server notes with command: python3 /path/to/notes_server.py to project config
+File modified: .../.mcp.json
+```
+
+The file it wrote:
+
+```json
+{
+  "mcpServers": {
+    "notes": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["/path/to/notes_server.py"],
+      "env": {}
+    }
+  }
+}
+```
+
+A remote HTTP server, with the same command shape:
+
+```text
+$ claude mcp add --transport http bad --scope project https://example.invalid/mcp
+Added HTTP MCP server bad with URL: https://example.invalid/mcp to project config
+```
+
+`claude mcp add` printed `Added` for an address that does not exist. It saves the configuration and does not connect. Whether the connection works is a separate question. A run of `claude -p` with `--output-format stream-json --verbose` reports it in the first message:
+
+```text
+[{'name': 'notes', 'status': 'connected', 'source': 'project'}, {'name': 'bad', 'status': 'failed', 'source': 'project'}]
+```
+
+## The rule
+
+<Rule>
+`claude mcp add` writes a configuration. Use `--transport http` for a remote server and `--transport stdio ... -- <command>` for a local one. Check the connection afterwards.
+</Rule>
+
+From the documentation:
+
+| Transport | Use it for | How to add |
+| --- | --- | --- |
+| `http` | Remote servers. The recommended one | `claude mcp add --transport http <name> <url>` |
+| `stdio` | A process on your machine | `claude mcp add --transport stdio <name> -- <command>` |
+| `sse` | Old remote servers. Deprecated | `--transport sse`. Since v2.1.265, `--transport http` falls back to SSE by itself |
+| `ws` | WebSocket servers | `claude mcp add-json` with `"type":"ws"`. The `--transport` flag does not accept `ws` |
+
+`claude mcp list`, `claude mcp get <name>` and `claude mcp remove <name>` manage them. Inside a session, `/mcp` shows the status. Pass a header with `--header`, and an environment variable to a stdio server with `--env KEY=value`.
+
+## Break it
+
+Add the same name twice in the same scope:
+
+```text
+$ claude mcp add --transport stdio --scope project notes -- python3 x.py
+MCP server notes already exists in .mcp.json
+```
+
+Remove it first with `claude mcp remove notes -s project`, or choose another name.
+
+Write an entry with a `url` and no `type` in a file given to `--mcp-config`. Claude Code reads a missing `type` as stdio, so it skips the entry. The init message reports:
+
+```text
+mcp_servers: []
+mcp_server_errors: [{'name': 'typeless', 'type': 'url_missing_type', 'message': 'Skipped — MCP server "typeless" has a "url" but no "type"; add "type": "http" (or "sse" / "ws") to this entry'}]
+```
+
+Read it: the server is not in the list at all, and the message tells you the missing field.
+
+## Change it
+
+Add `"type": "http"` next to the `url` in that file and run the same command. Expect the server to appear in `mcp_servers` (it will show `failed`, because the address does not exist). This edit was not run.
+
+## Check
+
+<Ask
+  final
+  ask="A teammate gives you `https://mcp.example.com/mcp` and a one-line installer for a script on their disk. You want both. Which pair of commands fits?"
+  options={[
+    { text: 'Two commands with --transport stdio, one for each', why: 'The web address is a remote server, so stdio does not fit it. stdio starts a local process.' },
+    { text: '--transport http for the address, and --transport stdio with -- before the script command', right: true, why: 'A remote address uses http. A script on disk is a local process, so it uses stdio, and -- separates its command.' },
+    { text: '--transport http for both, because HTTP is the recommended one', why: 'HTTP is recommended for remote servers. A script has no URL, so a local server needs stdio.' },
+  ]}
+/>

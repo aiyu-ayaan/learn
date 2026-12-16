@@ -1,0 +1,81 @@
+---
+title: Precedence
+question: Two files set the same key to different values. Which one does Claude Code use?
+description: Learn which settings level wins when a key is set twice, and why lists like permissions.allow merge instead.
+map:
+  - idea: Order, highest first
+    points: ["Managed settings", "`--settings` on the command line", "Local, shared project, then user files"]
+  - idea: Single values
+    points: ["The highest level that sets the key wins"]
+  - idea: Lists
+    points: ["`permissions.allow` from every file is combined"]
+  - idea: Env and flags
+    points: ["Not a level: each key pair has its own rule", "`ANTHROPIC_MODEL` beats the `model` key", "`--model` beats both"]
+sources:
+  - { title: "Settings precedence", url: "https://code.claude.com/docs/en/settings#settings-precedence" }
+  - { title: "Model configuration", url: "https://code.claude.com/docs/en/model-config" }
+---
+import Winner from './Winner.svelte';
+
+## Problem
+
+The shared file of a project says `"model": "haiku"`. You put `"model": "sonnet"` in your local file. Your teammate has the same shared file and nothing else. Which model does each of you get, and what if you add a command-line flag?
+
+## Predict
+
+<Ask
+  ask="Shared .claude/settings.json sets model haiku. Your .claude/settings.local.json sets model sonnet. Which model do you get when you run a plain claude?"
+  options={[
+    { text: 'haiku, because the team file is the project standard', why: 'The shared file ranks below your local file. The team standard is what your teammates get, and your local file overrides it for you alone.' },
+    { text: 'Both: the values are merged', why: 'Lists merge. A single value such as model cannot hold two models, so the highest level wins.' },
+    { text: 'sonnet, because local ranks above shared', right: true, why: 'Local is level 3 and shared project is level 4 in the stack. A real run confirmed it.' },
+  ]}
+/>
+
+## Watch it run
+
+The simulator starts with the situation above. Set more layers and watch the winner move. The `--model` flag and `ANTHROPIC_MODEL` are not settings levels, but they sit on top.
+
+<Winner client:visible />
+
+These are real runs with Claude Code 2.1.349 in a scratch repository. Each line gives the key of `modelUsage` in the `--output-format json` result:
+
+```text
+shared = haiku                              -> claude-haiku-5-5
+shared = haiku, local = sonnet              -> claude-sonnet-5-5
+... and --settings '{"model":"opus"}'       -> claude-opus-5-5
+... and --settings opus, and --model haiku  -> claude-haiku-5-5
+local = sonnet, ANTHROPIC_MODEL=haiku       -> claude-haiku-5-5
+```
+
+## The rule
+
+<Rule>
+For a single value, the highest level that sets it wins: managed, then `--settings`, then local, shared project and user. A list such as `permissions.allow` is combined from all files.
+</Rule>
+
+Environment variables are not a level. For each key that has a variable, the documentation says which one is read first. `ANTHROPIC_MODEL` beats the `model` key of any file, and `ANTHROPIC_DEFAULT_MODEL` applies only when no file sets `model`. Some keys keep a strict value from a lower level, for example `disableClaudeAiConnectors: true`. The managed row of the simulator, and the order between managed settings and the flag, come from the documentation and were not run, because managed settings need an organization.
+
+Four model keys have their own merge rules: `fallbackModel`, `modelPicker`, `availableModels` and `modelSettings`. Look them up before you set them in two places.
+
+## Break it
+
+A common surprise: you set a value and nothing changes. The documentation lists four causes, in this order to check: a higher level sets the same key, a flag or variable overrides it, the key does not work from that file, or the file is broken. For example, `permissions.defaultMode` set to `auto` or `bypassPermissions` has no effect from a project or local file. Set it in user settings, or pass `--permission-mode` for one session.
+
+Run `/status` to see which sources loaded, and `claude doctor` to see what was dropped. Both need a terminal and were not run here.
+
+## Change it
+
+In the scratch repository, delete the `model` line from the local file and run the command again. Expect `claude-haiku-5-5`, the shared value. Then set `ANTHROPIC_MODEL=sonnet` in front of the command and expect `claude-sonnet-5-5` while the shared file still says haiku.
+
+## Check
+
+<Ask
+  final
+  ask="Your user file allows Bash(npm run lint). The shared project file allows Bash(npm run test *). Your local file allows nothing. What can Claude run without asking in that project?"
+  options={[
+    { text: 'Both commands, because allow lists are combined', right: true, why: 'Claude Code merges list keys such as permissions.allow across files, so each file can add entries without removing the entries of another file.' },
+    { text: 'Only npm run test, because the shared file ranks above the user file', why: 'That rule is for single values. A list is not replaced by the higher file.' },
+    { text: 'Nothing, because the local file is empty and ranks highest', why: 'An empty local file adds nothing and removes nothing. It does not override the lists below it.' },
+  ]}
+/>

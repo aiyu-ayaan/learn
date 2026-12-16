@@ -1,0 +1,98 @@
+---
+title: Configuring a hook
+question: You wrote a script. Where do you register it, and how do you aim it at one tool?
+description: Register a hook in a settings file with an event, a matcher and a handler, and see which matchers fire.
+map:
+  - idea: Three levels
+    points: ["Hook event", "Matcher group: a filter, such as one tool", "Hook handler: the command that runs"]
+  - idea: Where it lives
+    points: ["`~/.claude/settings.json`: all projects", "`.claude/settings.json`: shared in the repo", "`.claude/settings.local.json`: only you"]
+  - idea: Matchers
+    points: ["Letters and `|`: exact names, case matters", "Other characters: a JavaScript regex", "`*`, empty or none: match all"]
+  - idea: Look and switch off
+    points: ["`/hooks` shows the hooks, read-only", "`disableAllHooks: true` switches them off"]
+sources:
+  - { title: "Hooks reference: configuration", url: "https://code.claude.com/docs/en/hooks#configuration" }
+  - { title: "Hooks reference: matcher patterns", url: "https://code.claude.com/docs/en/hooks#matcher-patterns" }
+---
+
+## Problem
+
+You have a script, `hooks/log.sh`. Claude Code must run it before every `Read` call and for nothing else. You need three things: a settings file, an event, and a matcher.
+
+## Predict
+
+<Ask
+  ask="A PreToolUse hook has the matcher read (all lowercase). Claude then calls the Read tool. Does the hook fire?"
+  options={[
+    { text: 'Yes, tool names are not case sensitive', why: 'A matcher of letters only is compared as an exact string. Read and read are different names.' },
+    { text: 'No, the matcher does not equal the name Read', right: true, why: 'The matcher is exact and case matters. The tool is called Read.' },
+    { text: 'Yes, because the hook falls back to matching all tools', why: 'Only an empty matcher, an omitted one or "*" matches everything.' },
+  ]}
+/>
+
+## Watch it run
+
+This is the configuration, saved as a settings file and passed with `--settings`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read",
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PROJECT_DIR}/hooks/log.sh" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+The three levels are the event (`PreToolUse`), the matcher group (`"matcher": "Read"`) and the handler (the `command`). I ran five matchers, each time with the prompt "Read calc.py, one sentence." (Claude Code 2.1.348, `haiku`), and counted the lines the hook wrote:
+
+```text
+matcher 'Read'      -> 1 event
+matcher 'read'      -> 0 events
+matcher 'Bash'      -> 0 events
+matcher 'Re.*'      -> 1 event
+matcher 'Read|Grep' -> 1 event
+```
+
+## The rule
+
+<Rule>
+A hook has an event, a matcher and a handler. A matcher of only letters, digits, `_`, `-`, spaces, `,` and `|` is an exact name or a list of names. Anything else is an unanchored JavaScript regular expression.
+</Rule>
+
+Where to put the file decides who gets the hook:
+
+| File | Scope |
+| --- | --- |
+| `~/.claude/settings.json` | All your projects, only your machine |
+| `.claude/settings.json` | One project, can be committed |
+| `.claude/settings.local.json` | One project, not shared |
+| Managed policy settings | The whole organisation |
+
+Hooks from these levels add up. Type `/hooks` in a session to see them in a read-only list, each labelled with its source (this needs a terminal, so it was not run for the lesson). To switch all of them off, set `"disableAllHooks": true`. A run with that setting and a `Read` hook wrote 0 events.
+
+## Break it
+
+The lowercase matcher above is the mistake. The hook was valid, the JSON was valid, and nothing fired. No error appears. When a hook does not run, check the matcher first. The `Re.*` result shows why a regex is risky too: it is unanchored, so `Edit.*` matches `Edit` and also `NotebookEdit`. Write `^Edit$` when you want one tool.
+
+## Change it
+
+Change `"matcher": "Read"` to `"Read|Grep"` and ask Claude to search with Grep. The log should hold one more line, for the Grep call. The `Read|Grep` run above shows that the list form works. The Grep case was not run.
+
+## Check
+
+<Ask
+  final
+  ask="You want one hook to run for Edit and NotebookEdit, and for no other tool, now or when new tools appear. Which matcher do you write?"
+  options={[
+    { text: 'Edit|NotebookEdit', right: true, why: 'A list separated by | is a list of exact names. It matches those two tools and nothing else.' },
+    { text: 'Edit.*', why: 'It matches both, but it is an unanchored regular expression: any tool whose name contains Edit followed by anything matches too.' },
+    { text: 'Edit', why: 'Letters only means an exact name. It matches Edit and not NotebookEdit.' },
+  ]}
+/>

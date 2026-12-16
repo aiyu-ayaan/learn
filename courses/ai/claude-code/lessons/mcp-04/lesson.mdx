@@ -1,0 +1,91 @@
+---
+title: Authentication
+question: A remote MCP server wants proof of who you are. How do you give it, without a token in the repository?
+description: Sign in to MCP servers with OAuth, a header token or a header script, and keep secrets out of .mcp.json.
+map:
+  - idea: OAuth
+    points: ["A `401` or `403` marks the server as needing sign-in", "`/mcp` or `claude mcp login <name>`", "Tokens refresh by themselves"]
+  - idea: Static header
+    points: ["`--header \"Authorization: Bearer ...\"`", "A bad token is a failed connection, not a sign-in"]
+  - idea: Header script
+    points: ["`headersHelper` runs a command at connect time"]
+  - idea: Secrets
+    points: ["Use `${VAR}` in `.mcp.json`", "Credential variables read as empty toward a remote server"]
+sources:
+  - { title: "Authenticate with remote MCP servers", url: "https://code.claude.com/docs/en/mcp#authenticate-with-remote-mcp-servers" }
+  - { title: "Use dynamic headers for custom authentication", url: "https://code.claude.com/docs/en/mcp#use-dynamic-headers-for-custom-authentication" }
+---
+
+## Problem
+
+You add `https://mcp.sentry.dev/mcp`. The server answers `401 Unauthorized`. Or you add GitHub's server, which wants a personal access token. In both cases you must prove who you are. The two ways look similar and fail differently.
+
+## Predict
+
+<Ask
+  ask="You add a remote server with `--header &quot;Authorization: Bearer YOUR_GITHUB_PAT&quot;`, and the placeholder is not a real token. What does `claude mcp add` do?"
+  options={[
+    { text: 'It checks the token and refuses to save the server', why: 'The add command does not validate credentials. It only writes the configuration.' },
+    { text: 'It saves the server, and the connection fails later', right: true, why: 'The documentation says a placeholder is accepted when you add, and the server fails to connect afterwards.' },
+    { text: 'It opens a browser so that you can sign in', why: 'The browser flow is OAuth. When you set an Authorization header yourself, a rejected header is a failed connection and Claude Code does not fall back to OAuth.' },
+  ]}
+/>
+
+## Watch it run
+
+The GitHub server with a placeholder, in a scratch project (Claude Code 2.1.348):
+
+```text
+$ claude mcp add --transport http --scope project github https://api.githubcopilot.com/mcp/ --header "Authorization: Bearer YOUR_GITHUB_PAT"
+Added HTTP MCP server github with URL: https://api.githubcopilot.com/mcp to project config
+```
+
+Then a `claude -p` run with `--output-format stream-json --verbose`. Its first message holds the status of the server:
+
+```text
+{'name': 'github', 'status': 'failed', 'source': 'project'}
+```
+
+It says `failed`, not `needs-auth`. This matches the documentation: for a server whose `Authorization` header you set, a `401` or `403` is a failed connection, because the credential to fix is the one you wrote.
+
+OAuth was not run, because it needs a browser and a real account. The documentation's steps:
+
+1. Add the server: `claude mcp add --transport http sentry https://mcp.sentry.dev/mcp`.
+2. Run `/mcp` in a session and sign in through the browser, or run `claude mcp login sentry` in the shell.
+3. Tokens are stored and refreshed automatically. `claude mcp logout <name>` clears them.
+
+A `claude -p` run has no `/mcp` panel, so sign in first in an interactive session.
+
+## The rule
+
+<Rule>
+For OAuth, add the server and sign in with `/mcp` or `claude mcp login`. For a token, send it in a header, and take it from an environment variable so that it is never in a file you commit.
+</Rule>
+
+For tokens that expire or come from single sign-on, set `headersHelper` to a command. Claude Code runs it when it connects and adds its output to the headers.
+
+```json
+"headersHelper": "/opt/bin/get-mcp-auth-headers.sh"
+```
+
+In a remote server's `url` and `headers`, `${VAR}` for a credential of Claude Code or of your cloud provider (such as `ANTHROPIC_API_KEY`) reads as empty. This stops a project file from sending your own credentials to a server it names. A name like `API_KEY` expands normally. To use a covered credential, copy it into a variable with a name of your own.
+
+## Break it
+
+`Bearer ${ANTHROPIC_AUTH_TOKEN}` in a header. The server receives `Bearer ` with nothing after it and answers `401`. The fix is to set `MY_SERVER_TOKEN` from it in your shell and write `Bearer ${MY_SERVER_TOKEN}`. The empty reading was not run.
+
+## Change it
+
+In the project file, change the header value to `Bearer ${GITHUB_TOKEN}` and run `claude mcp get github`. Expect the reference to be shown, not a token. Set the variable with a real token before you start Claude Code to make the server connect.
+
+## Check
+
+<Ask
+  final
+  ask="Your company's MCP server uses short-lived tokens from an internal login tool. A fixed Bearer header would expire. What does the documentation suggest?"
+  options={[
+    { text: 'Set headersHelper to a command that prints fresh headers', right: true, why: 'Claude Code runs the command at connect time and merges its output into the request headers.' },
+    { text: 'Put a long-lived token in .mcp.json and rotate it by hand', why: 'That puts a secret in a committed file and still expires. The helper exists for this case.' },
+    { text: 'Use claude mcp login, because every server uses OAuth', why: 'OAuth works for servers that support it. This one wants headers from an internal tool.' },
+  ]}
+/>

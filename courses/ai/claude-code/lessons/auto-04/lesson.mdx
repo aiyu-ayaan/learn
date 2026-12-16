@@ -1,0 +1,97 @@
+---
+title: GitLab CI/CD
+question: Your code is on GitLab. How does the same automation run there?
+description: Add a Claude Code job to .gitlab-ci.yml with a masked API key variable, and compare it with the GitHub Action.
+map:
+  - idea: A job, not an action
+    points: ["A job in `.gitlab-ci.yml` installs and runs `claude`", "Maintained by GitLab, in beta"]
+  - idea: The key
+    points: ["`ANTHROPIC_API_KEY` as a masked CI/CD variable", "Never as text in the file"]
+  - idea: The command
+    points: ["`claude -p` with `--permission-mode acceptEdits`", "`--allowedTools` lists what the job may use"]
+  - idea: Triggers
+    points: ["`rules:` decide: web, merge request, API trigger", "Mention triggers need a webhook and a listener"]
+sources:
+  - { title: "Claude Code GitLab CI/CD", url: "https://code.claude.com/docs/en/gitlab-ci-cd" }
+  - { title: "Run Claude Code programmatically", url: "https://code.claude.com/docs/en/headless" }
+---
+
+## Problem
+
+Your team uses GitLab. A merge request needs a review, or an issue needs a first draft of a fix. There is no GitHub Action to install, but GitLab runs jobs from `.gitlab-ci.yml`, and a job can run any command, including `claude -p`.
+
+## Predict
+
+<Ask
+  ask="In the GitLab job, the model key must be available to claude. Where does the documentation say to put it?"
+  options={[
+    { text: 'In the .gitlab-ci.yml file, in the script line, so the job is self-contained', why: 'A key in the file is readable by everyone with repository access, and it stays in history.' },
+    { text: 'In a CLAUDE.md file in the repository', why: 'CLAUDE.md is instructions for Claude, and it is committed. It is not a secret store.' },
+    { text: 'As a masked CI/CD variable named ANTHROPIC_API_KEY, set in the project settings', right: true, why: 'The job reads the variable from its environment. Masking keeps its value out of job logs.' },
+  ]}
+/>
+
+## Watch it run
+
+Docs only. A GitLab runner, a project and an API key were not available, so the job was not run. What was run is the command at its core, as a non-interactive call, in the earlier lessons of this section.
+
+The documentation's quick setup is a job like this (shortened):
+
+```yaml
+stages:
+  - ai
+claude:
+  stage: ai
+  image: node:24-alpine3.21
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  variables:
+    GIT_STRATEGY: fetch
+  before_script:
+    - apk update
+    - apk add --no-cache git curl bash
+    - curl -fsSL https://claude.ai/install.sh | bash
+    - export PATH="$HOME/.local/bin:$PATH"
+  script:
+    - >
+      claude
+      -p "Task: ${AI_FLOW_INPUT:-'Review this MR and implement the requested changes'}"
+      --permission-mode acceptEdits
+      --allowedTools "Bash Read Edit Write mcp__gitlab"
+      --debug
+```
+
+Read it from the top. The `image` is a small Linux image. `before_script` installs `git`, `curl` and `bash`, then the Claude Code installer. `script` runs one `claude -p`. `AI_FLOW_INPUT` is a variable that a web or API trigger can fill, and the text after `:-` is the default.
+
+## The rule
+
+<Rule>
+A GitLab job is the headless command in a container. The key is a masked variable, the permissions are flags, and `rules` choose when it runs.
+</Rule>
+
+* **Setup.** Add the masked variable under Settings, CI/CD, Variables. Add the job. Run it by hand from CI/CD, Pipelines, or from a merge request.
+* **Manual setup.** For production, the documentation suggests a `CI_JOB_TOKEN` or a project access token with the `api` scope, stored as `GITLAB_ACCESS_TOKEN`, masked.
+* **Providers.** Amazon Bedrock with AWS OIDC, and Google Cloud's Agent Platform with Workload Identity Federation, avoid a stored key.
+* **Mentions.** `@claude` in a comment needs a project webhook for comments and a listener that calls the pipeline trigger API with `AI_FLOW_INPUT` and `AI_FLOW_CONTEXT`. GitLab does not do this by itself.
+* **Support.** The integration is maintained by GitLab, and the page says it is in beta.
+
+## Break it
+
+A job with `--permission-mode acceptEdits` and `Bash` in `--allowedTools` can edit files and run shell commands in the runner, with no one to approve each call. Keep the tool list to what the job needs. The documentation says the job runs in your GitLab runners with your branch protection and approvals, and that the variable can be "protected as needed". It is the same point as in the headless lesson: what you allow is what can happen.
+
+## Change it
+
+Remove `Bash` from `--allowedTools` for a review-only job, and drop `--permission-mode acceptEdits`. Claude can then read and comment but not change files or run commands. This edit was not run on GitLab.
+
+## Check
+
+<Ask
+  final
+  ask="Compare the two. In the GitHub setup, a prompt input switches the action to automation mode. In GitLab, what plays that part?"
+  options={[
+    { text: 'The -p prompt in the job script, run by whichever rule starts the job', right: true, why: 'The job has no mode switch. It runs the one command you wrote, when its rules say so.' },
+    { text: 'A trigger phrase set in .gitlab-ci.yml', why: 'There is no trigger phrase in the job. Mentions need your own webhook and listener.' },
+    { text: 'The GitLab app, which listens to every comment', why: 'There is no app in the quick setup. It is one job and one variable.' },
+  ]}
+/>

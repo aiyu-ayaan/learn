@@ -1,0 +1,108 @@
+---
+title: The agent loop in code
+question: One call to query() fixes a bug. How many messages does that single call return?
+description: "See what one Agent SDK query call does: the loop of turns, tool calls and results, and its message types."
+map:
+  - idea: One query call
+    points: ["Runs the same loop as Claude Code", "Yields messages as they happen"]
+  - idea: The loop
+    points: ["Claude replies, asks for tools, gets results, repeats", "It stops when a reply has no tool call"]
+  - idea: Message types
+    points: ["`SystemMessage` init, then `AssistantMessage` and `UserMessage`", "`ResultMessage` is always last"]
+  - idea: Turns
+    points: ["A turn is one model reply", "`max_turns` caps the loop"]
+sources:
+  - { title: "How the agent loop works", url: "https://code.claude.com/docs/en/agent-sdk/agent-loop" }
+  - { title: "Agent SDK overview", url: "https://code.claude.com/docs/en/agent-sdk/overview" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You ask Claude Code to fix a bug and it reads the file, edits it, and answers. You want the same thing inside your own program. That program needs to know what comes back from one call, and when the call is over.
+
+## Predict
+
+<Ask
+  ask="You call query() with the prompt Fix the bug in calc.py. Claude reads the file, edits it, and answers. How many results does your program get back from that one call?"
+  options={[
+    { text: 'One: the final answer text', why: 'The final text is one of the messages. query() is an async stream, and it also yields the tool calls, the tool results, a start message and a result message.' },
+    { text: 'Three: one for each tool Claude used', why: 'Tool calls are only some of the messages. Tool results, the start message, the final text and the result message are messages too.' },
+    { text: 'A stream of messages: one for each step, ending with a result', right: true, why: 'query() yields messages as the loop runs: init, each tool call, each tool result, the final text, and last a ResultMessage.' },
+  ]}
+/>
+
+## Watch it run
+
+This is the Python program (Agent SDK `claude-agent-sdk` 0.2.196, Python 3.14.6, model `haiku`). The helper `show` prints one line per message:
+
+```python
+async for m in query(
+    prompt="Fix the bug in calc.py. Reply in one sentence.",
+    options=ClaudeAgentOptions(model="haiku", setting_sources=[], allowed_tools=["Read", "Edit"],
+                               permission_mode="acceptEdits", max_turns=6),
+):
+    show(m)
+```
+
+The output of the real run:
+
+```text
+system  init tools=23
+assistant tool_use Read {'file_path': '.../work/calc.py'}
+user    tool_result '1\tdef add(a, b):\n2\t    return a - b\n3\t' is_error=None
+assistant tool_use Edit {'replace_all': False, 'file_path': '.../work/calc.py', 'old_string': '    return a - b', 'new_string': '    return a + b'}
+user    tool_result 'The file .../work/calc.py has been updated successfully' is_error=None
+assistant text 'Fixed `add` in calc.py, which was subtracting (`a - b`) instead of adding, so it now returns `a + b`.'
+result  success turns=3 cost=$0.0044
+```
+
+The SDK also yielded hook, thinking-token and rate-limit events in the real stream. The `show` helper skips them. Step through the counter model of the seven lines above:
+
+<Trace traces={traces} name="Fix a bug in calc.py" focus={11} />
+
+## The rule
+
+<Rule>
+`query()` runs the agent loop and yields every message of it. The loop repeats until Claude replies with no tool call, and the last message is always a `ResultMessage`.
+</Rule>
+
+A **turn** is one model reply. Per the documentation, the cycle is: receive the prompt, evaluate and respond, execute tools, repeat, then return the result. A `UserMessage` here is the tool result going back to Claude, not something you typed.
+
+## Break it
+
+Cap the loop too low. The same program with `max_turns=2`:
+
+```text
+system  init tools=23
+assistant tool_use Read {...}
+user    tool_result '1\tdef add(a, b):...' is_error=None
+assistant tool_use Edit {...}
+user    tool_result 'The file .../calc.py has been updated successfully' is_error=None
+result  error_max_turns turns=3 cost=$0.0006
+is_error: True | result: None
+```
+
+Then Python 0.2.196 raised an exception after the stream:
+
+```text
+claude_agent_sdk._errors.ResultError: Claude Code returned an error result: Reached maximum number of turns (2) (exit code: 1)
+```
+
+Read it as: the file was edited, but Claude never got the extra turn it needed to write the final answer. The documentation says to count each turn with tool calls, plus one for the final text-only response. `result` is `None`, so a program that prints `result` finds nothing.
+
+## Change it
+
+Set `max_turns=3` and run again. The edit and the final sentence both fit, and the last message is `result success`. This is the number of turns of the run above.
+
+## Check
+
+<Ask
+  final
+  ask="An agent needs to read 4 files, then write one answer. It makes no other tool calls, and one turn reads all four files together. What is the smallest max_turns that still returns an answer?"
+  options={[
+    { text: '1', why: 'One turn is the one with the four Read calls. The answer needs its own turn after the results come back.' },
+    { text: '2', right: true, why: 'Turn 1 requests the reads. Turn 2 is the text-only reply with the answer. The documentation counts tool turns plus one for the final response.' },
+    { text: '5', why: 'That would work, but it is not the smallest. The files are read in one turn, so you do not need one turn per file.' },
+  ]}
+/>

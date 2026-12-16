@@ -1,0 +1,79 @@
+---
+title: Exit codes
+question: Your hook exits with 1 because the check failed. Why did Claude carry on anyway?
+description: See what exit codes 0, 1 and 2 do in a hook, which events they can block, and what Claude sees.
+map:
+  - idea: Exit 0
+    points: ["Success; the action goes ahead", "Claude never sees stderr"]
+  - idea: Exit 2
+    points: ["A blocking error on events that can block", "Your stderr is the message"]
+  - idea: Any other code
+    points: ["A non-blocking error; the action goes ahead", "Use `exit 2` to enforce a rule"]
+  - idea: Events differ
+    points: ["`PreToolUse` blocks the call", "`PostToolUse` cannot undo; Claude sees stderr", "`Stop` keeps Claude working"]
+sources:
+  - { title: "Hooks reference: exit code output", url: "https://code.claude.com/docs/en/hooks#exit-code-output" }
+  - { title: "Hooks reference: exit code 2 behavior per event", url: "https://code.claude.com/docs/en/hooks#exit-code-2-behavior-per-event" }
+---
+import ExitCodes from './ExitCodes.svelte';
+
+## Problem
+
+You write a guard script. It finds a problem, prints a message and exits with 1, as every Unix tool does for failure. Claude Code goes on and the tool call happens. The exit codes of a hook have their own meaning.
+
+## Predict
+
+<Ask
+  ask="A PreToolUse hook on Read prints 'something broke' to stderr and exits with 1. Claude asks to read calc.py. What happens?"
+  options={[
+    { text: 'The read is blocked, and Claude sees the message', why: 'That is exit 2. Exit 1 is a non-blocking error.' },
+    { text: 'The file is read, and Claude does not see the message', right: true, why: 'Any code other than 0 and 2 is a non-blocking error. The action goes ahead and stderr is not sent to Claude.' },
+    { text: 'The whole session stops with an error', why: 'A failed hook does not end the session. Claude Code shows a notice and continues.' },
+  ]}
+/>
+
+## Watch it run
+
+Three small scripts hooked on `PreToolUse` for `Read`, each run with `claude -p --include-hook-events` (Claude Code 2.1.348). The line `hook_response` shows what Claude Code recorded:
+
+```text
+exit 0, stderr "note to nobody"
+  {"exit_code":0,"outcome":"success"}                          Claude got the file.
+exit 1, stderr "something broke"
+  {"exit_code":1,"outcome":"error"}                            Claude got the file.
+exit 2, stderr "Blocked: reading calc.py is not allowed"
+  {"exit_code":2,"outcome":"error"}                            Claude got this tool error:
+  PreToolUse:Read hook error: [${CLAUDE_PROJECT_DIR}/hooks/exit2.sh]: Blocked: reading calc.py is not allowed
+```
+
+Now pick an event and an exit code. The `PreToolUse` and `PostToolUse` rows come from runs. The `Stop` and `SessionStart` rows come from the reference table.
+
+<ExitCodes client:visible />
+
+## The rule
+
+<Rule>
+Exit 0 lets the action go ahead. Exit 2 blocks it, on events that can block, and stderr is the message. Every other code is a non-blocking error.
+</Rule>
+
+The reference warns: "Exit code 1 without valid JSON output is a non-blocking error." To enforce a policy, use exit 2.
+
+## Break it
+
+Make the exit 2 mean something it cannot. `PostToolUse` cannot block, because the tool has already run. I hooked a check on `Edit`, asked Claude to change `add` to `return a * b`, and the hook exited 2 with a failed assertion. The edit stayed in the file (`return a * b`). Claude read the failure: "the `PostToolUse` hook then failed its check because it asserts `add(2, 3) == 5` and now gets 6". So exit 2 after a tool is feedback, not an undo.
+
+## Change it
+
+In the `exit1.sh` script, change `exit 1` to `exit 2`. Run the same prompt. You should now get the tool error shown above instead of the file. This is the whole difference between a warning and a gate.
+
+## Check
+
+<Ask
+  final
+  ask="A Stop hook runs the tests. They fail, and the script exits 2 with the failing test names on stderr. What happens next?"
+  options={[
+    { text: 'Claude stops anyway, because Stop hooks cannot block', why: 'Stop is one of the events where exit 2 blocks. It prevents Claude from stopping.' },
+    { text: 'The session ends with an error', why: 'Exit 2 does not end the session. It keeps it going.' },
+    { text: 'Claude does not stop, and it receives the stderr as the reason to continue', right: true, why: 'The reference says exit 2 on Stop prevents Claude from stopping and the conversation continues with your message.' },
+  ]}
+/>

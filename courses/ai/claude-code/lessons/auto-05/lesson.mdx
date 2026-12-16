@@ -1,0 +1,96 @@
+---
+title: Code review
+question: Three kinds of Claude review exist. Which one runs where, and what does each cost you?
+description: Compare /code-review in your session, the managed Code Review on GitHub pull requests, and cloud ultrareview.
+map:
+  - idea: /code-review
+    points: ["Runs in your session, on any plan", "Reviews your branch, or a PR, path or range you name", "`--fix` applies, `--comment` posts"]
+  - idea: Code Review
+    points: ["Managed, for GitHub pull requests", "Team and Enterprise, turned on by an Owner", "Find, verify, rank, post"]
+  - idea: Ultrareview
+    points: ["`/code-review ultra`: a fleet of agents in the cloud", "`claude ultrareview` for scripts"]
+  - idea: Findings
+    points: ["Important, pre-existing, nit", "`REVIEW.md` and `CLAUDE.md` tune what counts"]
+sources:
+  - { title: "Review locally with /code-review", url: "https://code.claude.com/docs/en/code-review-local" }
+  - { title: "Code Review", url: "https://code.claude.com/docs/en/code-review" }
+  - { title: "Find bugs with ultrareview", url: "https://code.claude.com/docs/en/ultrareview" }
+---
+
+## Problem
+
+You finished a branch. You want a second pair of eyes before you ask a person. You could ask Claude to "look at my changes", but a named review has a clear target, clear severities, and a clear place where it runs. Claude Code has three of them, and picking the wrong one costs time or money.
+
+## Predict
+
+<Ask
+  ask="You type /code-review with no target and no flags, on a branch with two commits. What does Claude change in your files?"
+  options={[
+    { text: 'Nothing. Without --fix the review reports and does not apply fixes.', right: true, why: 'The documentation says that without --fix the review is asked for a report only. Any edit it did make would still go through your permission mode.' },
+    { text: 'It fixes what it finds, and you review the diff afterward', why: 'Fixing needs the --fix flag. Without it, the review asks Claude for a report.' },
+    { text: 'It posts comments on the pull request, if there is one', why: 'Posting needs --comment. The default result is text in your conversation.' },
+  ]}
+/>
+
+## Watch it run
+
+Claude Code 2.1.348, `haiku` model, a scratch repository with no remote. The branch added a function `div` that divides without a zero check:
+
+```text
+$ claude -p --model haiku "/code-review low"
+calc.py:6 — nit — `div` does `a / b` with no zero check, so `div(1, 0)` raises a bare `ZeroDivisionError` and the result is always a float under Python 3. It is not a regression, since the module had no division before. Fix: confirm that callers expect a float and an exception on zero; otherwise add an explicit check.
+...
+The repo has no `main` branch (it has `master`), so I diffed against the base commit `7dbfeea`. The working tree was clean.
+```
+
+I cut the middle of the reply. The review followed the target rule of the documentation: with no remote branch to compare to, it picked a base itself and said which. It marked the finding `nit`, one of three severities. It also read the other files that this branch added, such as a shell script.
+
+## The rule
+
+<Rule>
+`/code-review` reviews in your session and reports. The managed Code Review reviews every GitHub pull request. Ultrareview reviews in a cloud sandbox with many agents.
+</Rule>
+
+| | `/code-review` | Code Review | Ultrareview |
+| --- | --- | --- | --- |
+| Starts | You type it | The pull request, or `@claude review` | You type `/code-review ultra` |
+| Runs | Your session, as a background subagent | Anthropic infrastructure | A cloud sandbox |
+| Plan | Any | Team and Enterprise, an Owner turns it on | Signed in with claude.ai, usage credits after the free runs |
+| Result | Text in the conversation | Inline comments, a summary and a check run | Verified findings in your session |
+
+Targets for `/code-review`: no target is your branch plus uncommitted changes. `HEAD~15..HEAD` is a range, `main...my-feature` compares two branches, `1234` is a pull request, `src/auth` is a path. Flags: `--fix` applies the findings (through your permission mode), `--comment` posts them on a GitHub pull request or a GitLab merge request.
+
+Severities: **Important** is a bug the change adds or worsens, **Pre-existing** is a bug already there, **Nit** is a minor issue. On current models below the `max` effort, nits and pre-existing bugs are hidden unless you pass `--include-nits` or `--include-pre-existing`.
+
+The managed Code Review has levels: Quick, Standard (the default) and Deep. It reads `REVIEW.md` from the base branch, not from the pull request, so a change cannot rewrite its own review rules.
+
+## Break it
+
+A script that needs ultrareview findings cannot use `claude -p '/code-review ultra'`. The documentation says that with `-p`, Claude Code launches the cloud review and exits without waiting, so you get no findings. The subcommand for scripts waits:
+
+```text
+$ claude ultrareview --help
+Usage: claude ultrareview [target] [options]
+
+Run a cloud-hosted multi-agent code review of the current branch (or a PR number
+/ base branch) and print the findings
+...
+```
+
+I did not start an ultrareview: it bills usage credits after the free runs. The documentation also says `--fix` edits made by a background review are outside your checkpoints, so `/rewind` may not undo them.
+
+## Change it
+
+Run `/code-review HEAD~1..HEAD` on a repository of your own. Expect the review to cover only the last commit. Then add `--include-nits` and expect more findings, if the commit has small issues. This edit was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Your team is on a Team plan and wants every GitHub pull request reviewed automatically, with comments on the changed lines, without anyone typing a command. What do they use?"
+  options={[
+    { text: '/code-review --fix, run by each author', why: '/code-review runs when someone types it, and --fix edits files instead of commenting.' },
+    { text: '/code-review ultra, run by each author', why: 'Ultrareview is also started by a person, and it bills usage credits after the free runs.' },
+    { text: 'The managed Code Review, turned on by an Owner of the Claude organization', right: true, why: 'It runs on every pull request in the chosen repositories and posts inline comments, a summary and a check run.' },
+  ]}
+/>

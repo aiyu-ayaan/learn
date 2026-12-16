@@ -1,0 +1,75 @@
+---
+title: What hooks are
+question: CLAUDE.md says "never run rm". What makes sure Claude never does?
+description: A hook is your own code that Claude Code runs at fixed points of a session, not left to the model.
+map:
+  - idea: Hook
+    points: ["Your code that runs at a fixed point of the session", "A shell command, HTTP call, MCP tool, prompt or subagent", "Input is JSON; the answer is an exit code or JSON"]
+  - idea: Hook points
+    points: ["`SessionStart`, `UserPromptSubmit`, `PreToolUse`", "`PostToolUse`, `Stop`, `SessionEnd`"]
+  - idea: Hook or CLAUDE.md
+    points: ["CLAUDE.md is a request the model reads", "A hook is code that runs every time"]
+sources:
+  - { title: "Hooks reference", url: "https://code.claude.com/docs/en/hooks" }
+  - { title: "Automate actions with hooks", url: "https://code.claude.com/docs/en/hooks-guide" }
+---
+import HookPoints from './HookPoints.svelte';
+
+## Problem
+
+Your repository has a rule: never delete files with `rm`, use `git rm`. You wrote it in CLAUDE.md. Claude usually follows it. One day, in a long session, it does not. A rule that is only text is read by a model, and a model can miss it.
+
+## Predict
+
+<Ask
+  ask="A PreToolUse hook on Bash denies every command that starts with rm. Claude, in a long session, decides to run `rm calc.py`. What happens?"
+  options={[
+    { text: 'Claude may skip the hook, as it may skip a line in CLAUDE.md', why: 'The hook is not part of the prompt. Claude Code runs it itself before the tool runs, whatever the model decided.' },
+    { text: 'The hook runs and blocks the call. Claude sees the reason', right: true, why: 'Claude Code runs your script before the tool. A deny stops the call and the reason goes back to Claude as the tool error.' },
+    { text: 'Claude Code asks you first, because hooks only warn', why: 'A hook can warn, ask or deny. This one denies, so there is no prompt.' },
+  ]}
+/>
+
+## Watch it run
+
+A **hook** is your own code that Claude Code runs at a fixed point of a session. It can be a shell command, an HTTP endpoint, an MCP tool, a prompt or a subagent. This course uses shell commands. Choose a point:
+
+<HookPoints client:visible />
+
+The hook gets JSON about the event on stdin. It answers with an exit code, with JSON, or with both.
+
+## The rule
+
+<Rule>
+A hook is deterministic code that Claude Code runs at a lifecycle point. Put a rule in a hook when it must hold every time. Put it in CLAUDE.md when it is advice.
+</Rule>
+
+## Break it
+
+A hook guards only the events it is wired to. For example, a `PreToolUse` hook does not fire when you put a file in the prompt with `@`: Claude Code inserts the file while it builds the prompt, with no tool call, so a hook that matches `Read` does not see it. The documentation says to use a `Read` deny rule for that. This was read in the reference and was not run.
+
+## Change it
+
+Wire one logging hook to six events and ask a question that makes Claude read a file. This is the hook script, saved as `hooks/log.sh` and made executable:
+
+```bash
+#!/bin/bash
+# Append the JSON from stdin, on one line, to events.log
+input=$(cat)
+echo "$input" | jq -c '.' >> "$CLAUDE_PROJECT_DIR/events.log"
+exit 0
+```
+
+It was run with Claude Code 2.1.348 (`haiku`, `claude -p`, a scratch repository, `--settings` pointing to a file with the six events). `events.log` held 6 lines. The next lesson shows their order.
+
+## Check
+
+<Ask
+  final
+  ask="Which of these is a good job for a hook, not for CLAUDE.md?"
+  options={[
+    { text: 'Tell Claude that the project prefers small functions', why: 'This is style advice. It does not need to be enforced by code on every call, so CLAUDE.md fits.' },
+    { text: 'Explain the folder layout of the repository', why: 'Explanations are context. They belong in CLAUDE.md.' },
+    { text: 'Run the formatter after every file edit, without Claude deciding to', right: true, why: 'This must happen each time. A PostToolUse hook runs the formatter whether or not the model remembers.' },
+  ]}
+/>

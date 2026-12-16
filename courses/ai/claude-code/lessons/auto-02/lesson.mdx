@@ -1,0 +1,112 @@
+---
+title: Scripts and pipes
+question: How do you use Claude Code as one step in a shell script and trust its exit code?
+description: Pipe a git diff into claude -p, read structured output in a script, and handle empty input and a failed run.
+map:
+  - idea: Pipe in
+    points: ["stdin is data, the argument is the instruction", "Piped input is capped at 10 MB"]
+  - idea: Result out
+    points: ["`--json-schema` gives a field the script can test", "Check `structured_output` exists before you use it"]
+  - idea: Exit codes
+    points: ["Non-zero when the run fails", "Your script decides what a finding means"]
+  - idea: Guard the input
+    points: ["An empty diff is still a valid run", "Test for empty input yourself"]
+sources:
+  - { title: "Run Claude Code programmatically: pipe data", url: "https://code.claude.com/docs/en/headless#pipe-data-through-claude" }
+  - { title: "Run Claude Code programmatically: structured output", url: "https://code.claude.com/docs/en/headless#get-structured-output" }
+---
+
+## Problem
+
+You want a typo check in `package.json` scripts or a git hook: send the diff to Claude, get back a list, and exit 1 if the list is not empty. Shell tools do exit codes well and text analysis badly. Claude does the reverse. The script joins them.
+
+## Predict
+
+<Ask
+  ask="The script runs `git diff | claude -p ...` on a clean working tree, so git diff prints nothing. Claude may read files. What does the check receive?"
+  options={[
+    { text: 'An error, because the input is empty', why: 'Empty stdin is not an error. The run starts with the instruction alone.' },
+    { text: 'An empty list, because there is nothing to review', why: 'Claude is not told that the diff is empty on purpose. It sees an instruction about a diff and no diff. It may try to find the work by itself.' },
+    { text: 'A list of typos from files Claude went and read itself', right: true, why: 'With its Read tool allowed, Claude looked at the repository and answered about that. The script asked about a diff, but the data was missing and nothing stopped the run.' },
+  ]}
+/>
+
+## Watch it run
+
+Claude Code 2.1.348, model `haiku`. A scratch repository with one commit. `README.md` has one typo in the committed version (`modul`) and, in the working tree, one more added line (`recieves`). This is the script:
+
+```sh
+#!/bin/sh
+# Report typos in the diff. Exit 1 when Claude finds any.
+out=$(git diff | claude -p --model haiku --output-format json --json-schema '{"type":"object","properties":{"typos":{"type":"array","items":{"type":"string"}}},"required":["typos"]}' "List each misspelled word that appears on an added line of this diff. Return an empty list if none.") || exit 2
+echo "$out" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+t = d['structured_output']['typos']
+print('typos:', t)
+sys.exit(1 if t else 0)"
+```
+
+Run with the extra line in the working tree:
+
+```text
+$ ./check.sh; echo "exit $?"
+typos: ['recieves']
+exit 1
+```
+
+The diff was the added line, and Claude found the word in it. The shell made it an exit code.
+
+Now the surprise. The change is undone, so `git diff` prints nothing (`git diff | wc -c` gives `0`). Run the same script:
+
+```text
+$ git checkout -q README.md; ./check.sh; echo "exit $?"
+typos: ['modul']
+exit 1
+```
+
+`modul` is on no added line of any diff. It is in the committed file. Claude had tools, so with an empty input it went to look and reviewed what it found. The script's instruction said "this diff", but the data was missing.
+
+## The rule
+
+<Rule>
+A pipe passes data, not trust. Check that the input is not empty before the call, and check that the output field exists before you read it.
+</Rule>
+
+With the tools turned off and the same empty diff, the JSON has no `structured_output` at all, and the `python3` line in the script would stop with a `KeyError`:
+
+```text
+$ git diff | claude -p --model haiku --output-format json --disallowedTools "Read,Bash,Grep,Glob" --json-schema '...' "List each misspelled word ..."
+KeyError: 'structured_output'
+```
+
+The documentation says the same: if a run ends without valid structured output, the field is absent, so check for it first.
+
+A safe version tests both:
+
+```sh
+diff=$(git diff)
+[ -z "$diff" ] && { echo "no changes"; exit 0; }
+```
+
+## Break it
+
+Piped stdin has a cap of 10 MB. A larger input makes Claude Code exit with a clear error and a non-zero status. To work with more, write it to a file and name the file in the prompt. The cap was not reached in these runs. It comes from the documentation.
+
+The exit code of the pipeline belongs to the last command. In `git diff | claude -p ...`, a failed `git diff` is invisible unless you set `set -o pipefail` in bash. This is a shell rule, not a Claude Code rule.
+
+## Change it
+
+Add the two lines of the safe version above to the top of `check.sh`, after the first line. On a clean tree the script should now print `no changes` and exit 0 without calling Claude at all, so it also costs nothing. This edit was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Which line of a script best protects a Claude call that reviews a diff?"
+  options={[
+    { text: 'Test that the diff is not empty before the call, and that structured_output exists after it', right: true, why: 'One check guards the input and one guards the output. Claude cannot tell you the pipe was empty.' },
+    { text: 'Add "if the diff is empty, say so" to the prompt', why: 'It helps, but an instruction is not a guarantee. This run already showed Claude going looking when the input was empty.' },
+    { text: 'Use --max-turns 1 so a run cannot wander', why: 'A turn limit makes a run that needs more turns fail with error_max_turns. It does not make the input valid.' },
+  ]}
+/>

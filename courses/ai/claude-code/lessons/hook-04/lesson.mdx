@@ -1,0 +1,101 @@
+---
+title: Hook input
+question: Your script runs, but what does it know about the event?
+description: Read the JSON that Claude Code sends to a hook on stdin, the common fields, and the fields of each event.
+map:
+  - idea: Where the input is
+    points: ["A command hook reads JSON from stdin", "An HTTP hook gets it as the POST body"]
+  - idea: Common fields
+    points: ["`session_id`, `transcript_path`, `cwd`", "`hook_event_name`, `permission_mode`"]
+  - idea: Event fields
+    points: ["`prompt` for `UserPromptSubmit`", "`tool_name`, `tool_input`, `tool_use_id` for tools", "`tool_response` after a tool runs"]
+  - idea: Read it safely
+    points: ["`jq -r '.tool_input.command // \"\"'`", "A missing field is `null`, not an error"]
+sources:
+  - { title: "Hooks reference: hook input and output", url: "https://code.claude.com/docs/en/hooks#hook-input-and-output" }
+---
+
+## Problem
+
+A hook that blocks `rm` has to read the command that Claude wants to run. A hook that runs the tests after an edit has to know which file changed. Both facts arrive as JSON on standard input. You need to know the shape.
+
+## Predict
+
+<Ask
+  ask="A PreToolUse hook gets the input of a Read call. Your script runs jq -r '.tool_input.command' on it. What does it print?"
+  options={[
+    { text: 'An error, because Read has no command', why: 'jq does not fail on a missing key in a path like this. It returns null.' },
+    { text: 'The path of the file', why: 'The path is in tool_input.file_path. command is a Bash field.' },
+    { text: 'The word null', right: true, why: 'jq prints null for a key that does not exist. That is why scripts add // "" as a default.' },
+  ]}
+/>
+
+## Watch it run
+
+A logging hook wrote the JSON of every event of one prompt (Claude Code 2.1.348, `claude -p`). The home path is shortened to `~`. The long `transcript_path` is cut. First `SessionStart` and `UserPromptSubmit`:
+
+```json
+{ "session_id": "c966e619-...", "transcript_path": "~/.claude/projects/.../c966e619-....jsonl",
+  "cwd": "/tmp/.../sec7a/p1", "hook_event_name": "SessionStart", "source": "startup" }
+```
+
+```json
+{ "session_id": "c966e619-...", "cwd": "/tmp/.../sec7a/p1",
+  "prompt_id": "6e1f1c27-8f30-4071-bf9f-4cfde0f764a9", "permission_mode": "default",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "Read calc.py and tell me in one sentence what add does." }
+```
+
+Then `PreToolUse` for the Read call. These fields come on top of the common ones:
+
+```json
+{ "hook_event_name": "PreToolUse", "permission_mode": "default",
+  "effort": { "level": "medium" }, "model": "claude-haiku-5-5",
+  "tool_name": "Read",
+  "tool_input": { "file_path": "/tmp/.../sec7a/p1/calc.py" },
+  "tool_use_id": "toolu_019txFKv3rXym5barPp46m3V" }
+```
+
+`PostToolUse` adds the result, and the time the tool took:
+
+```json
+{ "hook_event_name": "PostToolUse", "tool_name": "Read",
+  "tool_response": { "type": "text", "file": { "content": "def add(a, b):\n    return a - b\n", "numLines": 3 } },
+  "duration_ms": 5 }
+```
+
+And `Stop` carries Claude's last message, so you do not have to parse the transcript:
+
+```json
+{ "hook_event_name": "Stop", "stop_hook_active": false,
+  "last_assistant_message": "`add(a, b)` in calc.py actually returns `a - b` (subtraction), not the sum, ...",
+  "background_tasks": [], "session_crons": [] }
+```
+
+## The rule
+
+<Rule>
+Every event sends JSON with the common fields (`session_id`, `transcript_path`, `cwd`, `hook_event_name`, often `permission_mode`) plus fields of its own. Read the JSON with `jq` and give every field a default.
+</Rule>
+
+The shape of `tool_input` depends on the tool: Bash has `command`, Read, Write and Edit have `file_path`. For these file tools the path is always absolute, with `~` and relative paths already expanded, so a path check cannot be dodged by a different spelling.
+
+## Break it
+
+The Read event printed `null` for `.tool_input.command`. With the default, `jq -r '.tool_input.command // ""'` printed an empty line (1 character, the newline). A script that tests `if [[ "$command" == rm* ]]` then does nothing, which is what you want for a tool that has no command. Without the default, you would compare against the text `null`.
+
+## Change it
+
+Write the JSON of a `PreToolUse` event to a file with the logging hook from lesson `hook-01`. Then run `jq 'keys' file`. You should see the common fields and `tool_name`, `tool_input` and `tool_use_id`. In the run for this lesson the keys were `context_window, cwd, effort, hook_event_name, model, permission_mode, prompt_id, session_id, tool_input, tool_name, tool_use_id, transcript_path`. Newer versions may add keys, so do not depend on the full list.
+
+## Check
+
+<Ask
+  final
+  ask="A Stop hook must send the last thing Claude said to a notification app. Where does the hook read that text?"
+  options={[
+    { text: 'From last_assistant_message in the JSON on stdin', right: true, why: 'The Stop event carries it. The documentation says to use this field, not the transcript.' },
+    { text: 'From the last line of transcript_path', why: 'The transcript is written asynchronously and may not hold the final message yet when the hook runs.' },
+    { text: 'From the prompt field', why: 'prompt belongs to UserPromptSubmit and holds what you typed.' },
+  ]}
+/>
