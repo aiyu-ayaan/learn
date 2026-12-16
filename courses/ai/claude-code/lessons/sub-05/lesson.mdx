@@ -1,0 +1,76 @@
+---
+title: Delegation
+question: Claude decides alone when to hand work to a subagent. How do you steer it?
+description: Claude delegates by the description field. Name a subagent, @-mention it or run the whole session as it.
+map:
+  - idea: Automatic
+    points: ["Claude reads your request and each `description`", "\"Use proactively\" in a description encourages it", "Descriptions above 15,000 tokens give a warning"]
+  - idea: Explicit
+    points: ["Name it in your prompt", "@-mention it from the typeahead", "`claude --agent <name>` for the whole session"]
+  - idea: Default for a project
+    points: ["`\"agent\": \"code-reviewer\"` in `.claude/settings.json`", "The flag wins over the setting"]
+sources:
+  - { title: "Create custom subagents: work with subagents", url: "https://code.claude.com/docs/en/sub-agents#work-with-subagents" }
+---
+
+## Problem
+
+You have a `code-reviewer` subagent. After an edit, Claude sometimes uses it and sometimes reviews the code itself. What decides, and how do you take control?
+
+## Predict
+
+<Ask
+  ask="Which part of a subagent file does Claude read to decide when to hand a task to it?"
+  options={[
+    { text: 'The description field', right: true, why: 'The documentation says Claude uses each subagent’s description to decide when to delegate. The body loads only when the subagent runs.' },
+    { text: 'The body, which is the system prompt', why: 'The body is loaded only after the subagent starts, so it cannot be used to choose it.' },
+    { text: 'The file name, which should match the task', why: 'The file name does not have to match the name field, and identity comes from `name`.' },
+  ]}
+/>
+
+## Three ways to ask
+
+**By name.** No special syntax. In the run below I wrote "Use the code-reviewer subagent to review calc.py" and Claude made this call (Claude Code 2.1.348, haiku, `claude -p`):
+
+```text
+Agent {"description": "Review calc.py", "subagent_type": "code-reviewer", "prompt": "...", "run_in_background": false}
+```
+
+**By @-mention.** Type `@` in the prompt and pick the subagent, or write `@agent-code-reviewer`. Your whole message still goes to Claude, which writes the task for the subagent. Interactive only, so not run here.
+
+**For the whole session.** `claude --agent code-reviewer` makes the main thread take that subagent's prompt, tools and model. I ran it and asked what tools it had:
+
+```text
+$ claude -p --agent code-reviewer --model haiku "What tools do you have? List only names."
+REVIEWER: Read, Glob, Grep
+```
+
+The system prompt of the file replaced the normal one, which is why the answer starts with `REVIEWER:` as the file told it to. To make this the default in a project, put `{ "agent": "code-reviewer" }` in `.claude/settings.json`. The flag overrides the setting.
+
+## The rule
+
+<Rule>
+Claude picks a subagent from its `description`. To be sure, name it, @-mention it or start the session with `--agent`.
+</Rule>
+
+To make Claude delegate without being asked, write "use proactively" in the description. Keep descriptions short: they sit in context, and the combined descriptions of your own subagents above 15,000 tokens produce a startup warning (every subagent still loads).
+
+## Break it
+
+A vague description like "Helps with code" matches everything and nothing. Claude cannot tell when to use it, and so it mostly does the work itself. The documentation advises descriptions that single out one subagent. I did not measure how often Claude delegates; `claude plugin eval` is the documented way for a plugin.
+
+## Change it
+
+Change the description of `code-reviewer` to "Expert code review specialist. Use immediately after writing or modifying code." Then ask Claude to edit a file and see whether it calls the reviewer afterwards. Not run: it depends on the model's judgement and varies between runs.
+
+## Check
+
+<Ask
+  final
+  ask="You want every prompt of one terminal session to be handled with the code-reviewer's tools and system prompt, without typing its name each time. What do you run?"
+  options={[
+    { text: '@agent-code-reviewer at the start of every message', why: 'An @-mention applies to one task, not to the whole session.' },
+    { text: 'A longer description in code-reviewer.md', why: 'The description only helps Claude decide when to delegate.' },
+    { text: 'claude --agent code-reviewer', right: true, why: 'The whole session runs as that subagent: its prompt, its tools and its model.' },
+  ]}
+/>

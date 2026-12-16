@@ -1,0 +1,79 @@
+---
+title: Forks
+question: A fresh subagent knows nothing. What if the helper needs everything you have said so far?
+description: A fork is a subagent that inherits your whole conversation. Start one with /subtask, then watch and steer it.
+map:
+  - idea: Fork
+    points: ["A subagent that inherits the conversation so far", "Same system prompt, tools and model as the parent", "Only its final result comes back"]
+  - idea: Start one
+    points: ["`/subtask <task>`, or Claude starts one itself", "It runs in the background"]
+  - idea: Panel keys
+    points: ["`Enter` opens its transcript", "`x` stops it", "`Esc` returns to the prompt"]
+  - idea: Versus a fresh subagent
+    points: ["Shares the parent's prompt cache", "A fork cannot start further forks"]
+sources:
+  - { title: "Create custom subagents: fork the current conversation", url: "https://code.claude.com/docs/en/sub-agents#fork-the-current-conversation" }
+---
+import ForkCompare from './ForkCompare.svelte';
+
+## Problem
+
+You and Claude have spent an hour on a design. Now you want unit tests drafted while you keep coding. A fresh subagent would need the whole story re-told in its prompt. Retyping an hour of context is the cost you wanted to avoid.
+
+## Predict
+
+<Ask
+  ask="You run /subtask draft unit tests for the parser changes so far. What does the fork know when it starts?"
+  options={[
+    { text: 'Nothing, only the task text', why: 'That describes a fresh subagent. A fork inherits the conversation.' },
+    { text: 'The whole conversation so far, with the same system prompt, tools and model', right: true, why: 'A fork sees the same system prompt, tools, model and message history as its parent conversation.' },
+    { text: 'Only your last message', why: 'It inherits the entire history, not one message.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose each kind and read what it starts with.
+
+<ForkCompare client:visible />
+
+## The rule
+
+<Rule>
+A **fork** is a subagent that inherits the whole conversation. Its own tool calls stay out of your conversation, and only its final result comes back.
+</Rule>
+
+Start one with `/subtask` and a task. It appears in a panel below your prompt and runs in the background. Fork mode is on by default, so Claude can also start forks on its own. The panel keys, from the documentation:
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` | Move between rows |
+| `Enter` | Open that fork's transcript and send it follow-up messages |
+| `x` | Stop it if running, or dismiss its row |
+| `Esc` | Return focus to the prompt |
+
+With a fork's transcript open, your messages go to the fork. Commands that change the whole session, like `/compact`, `/clear` and `/rewind`, ask you to confirm because they act on the main conversation.
+
+A fork shares the parent's prompt cache, because its system prompt and tool definitions are identical. The documentation says it costs less than a fresh subagent for tasks that need the same context. A fork cannot spawn further forks.
+
+## Break it
+
+A fork inherits a long history, and so it also inherits the part you did not want, for example a wrong turn. For a task that needs little background, a fresh subagent with a short prompt is cleaner and does not carry your whole conversation into the helper. Forks and fresh subagents also differ in model: a fork has the parent's, a fresh one follows the subagent model order.
+
+To stop Claude from starting forks, add `"Agent(fork)"` to `permissions.deny`, or set `CLAUDE_CODE_FORK_SUBAGENT` to `0`. None of this was run: forks and `/subtask` need an interactive session, so this lesson follows the documentation only.
+
+## Change it
+
+In an interactive session, after a few turns, type `/subtask list the files we edited so far`. Open the panel with `↓`, press `Enter` on the fork, and send it "also list their line counts". Expect the answer in the fork's transcript, and the final result in your main conversation. Not run.
+
+## Check
+
+<Ask
+  final
+  ask="You need a quick, independent check of one file, and nothing in your long conversation matters for it. Which is the better helper?"
+  options={[
+    { text: 'A fresh subagent with a short prompt', right: true, why: 'It needs little context, so a fresh context is cleaner. The fork would carry the whole history along.' },
+    { text: 'A fork, because it is always cheaper', why: 'A fork shares the parent cache, which helps when it needs the same context. It also inherits the whole history.' },
+    { text: '/rewind, because it starts a helper', why: '/rewind restores earlier states of your session. It does not start a helper.' },
+  ]}
+/>

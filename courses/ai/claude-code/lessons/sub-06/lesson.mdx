@@ -1,0 +1,82 @@
+---
+title: Foreground and background
+question: Claude starts a subagent. Do you wait for it, or does work go on?
+description: Know when a subagent blocks your chat or runs in the background, and where its permission prompts appear.
+map:
+  - idea: Foreground
+    points: ["Blocks the conversation until done", "Permission prompts reach you directly"]
+  - idea: Background
+    points: ["Runs while you keep working", "The default for subagents Claude spawns", "Smaller built-in tool set"]
+  - idea: Results
+    points: ["Arrive as a completion notification", "`/tasks` lists running subagents"]
+  - idea: Waiting
+    points: ["`claude -p`: Claude can wait", "Interactive: fork mode off, or `Ctrl+B`"]
+sources:
+  - { title: "Create custom subagents: foreground or background", url: "https://code.claude.com/docs/en/sub-agents#run-subagents-in-foreground-or-background" }
+---
+
+## Problem
+
+A review takes a minute. You would rather keep typing in the main conversation. But sometimes you need its answer before the next step.
+
+## Predict
+
+<Ask
+  ask="In an interactive terminal session with default settings, Claude spawns your custom code-reviewer subagent. How does it run?"
+  options={[
+    { text: 'In the foreground. Your prompt is blocked until it ends.', why: 'That was the old behaviour. By default, custom subagents Claude spawns from the main conversation start in the background.' },
+    { text: 'In the foreground only if it has no tools', why: 'Tools do not decide it. The default is background for any subagent other than web-fetch.' },
+    { text: 'In the background. Its result comes back later as a notification.', right: true, why: 'The documentation says that with nothing configured, a subagent other than web-fetch starts in the background.' },
+  ]}
+/>
+
+## What changes
+
+| | Foreground | Background |
+| --- | --- | --- |
+| Main conversation | Blocked until it ends | You keep working |
+| Permission prompts | Passed to you as they come | Surface in your main session, naming the subagent |
+| Tools | Everything it may use | A smaller built-in set |
+| Result | Returned at once | A completion notification in a later turn |
+
+In a background run, press Esc on a prompt to deny that one tool call without stopping the subagent. A grant that lasts for the session, such as "allow for this session", applies to your whole session. If you ask about progress first, Claude says the subagent is still running.
+
+Set `background: true` in a subagent's frontmatter to keep it in the background even when Claude asks to wait.
+
+## Watch it run
+
+In `claude -p`, Claude can wait. When I wrote "Wait for it", the Agent call in the stream had `"run_in_background": false`, in both runs I made (Claude Code 2.1.348):
+
+```text
+Agent {"description": "Review calc.py", "subagent_type": "code-reviewer", ..., "run_in_background": false}
+```
+
+Interactive sessions were not run for this lesson. In them, the documentation says Claude cannot wait while fork mode is on, which is the default.
+
+## The rule
+
+<Rule>
+By default, a subagent Claude starts runs in the background and reports back later. To make Claude wait in an interactive session, set `CLAUDE_CODE_FORK_SUBAGENT` to `0` and ask it to wait.
+</Rule>
+
+To move a waiting subagent to the background, press `Ctrl+B`. Run `/tasks` to see running subagents. When one finishes successfully, its row leaves the panel at once. A failed or stopped one stays for 30 seconds.
+
+## Break it
+
+Background subagents lose tools. The documentation says Claude Code removes most built-in tools from them, and reports no error unless the `tools` list resolves to nothing. A background subagent keeps Read, Grep, Glob, Bash, Edit, Write, WebFetch, WebSearch, Skill and a few others, plus every MCP tool. Do not rely on a tool outside that list. I did not run a case where a tool was removed.
+
+## Change it
+
+Add `CLAUDE_CODE_FORK_SUBAGENT` with the value `"0"` to the `env` block of `settings.json`, restart `claude`, and say "run the reviewer subagent and wait for its report". Expect your prompt to stay busy until the report arrives. Not run, because it needs an interactive session.
+
+## Check
+
+<Ask
+  final
+  ask="A background subagent needs to run a shell command that requires approval. Where does the prompt appear?"
+  options={[
+    { text: 'The subagent denies the command by itself', why: 'It asks. You can approve, or press Esc to deny that one call.' },
+    { text: 'In your main session, naming the subagent that is asking', right: true, why: 'Background subagents surface their permission prompts in the main session.' },
+    { text: 'In a separate window that opens for the subagent', why: 'There is no separate window. The prompt comes to your main session.' },
+  ]}
+/>

@@ -1,0 +1,109 @@
+---
+title: Subagent frontmatter
+question: A reviewer must never edit files. Which field makes sure of it?
+description: Set tools, model, effort and permission mode in a subagent file, and read the error for a bad tools list.
+map:
+  - idea: tools and disallowedTools
+    points: ["`tools` is an allowlist, omitted means inherit all", "`disallowedTools` removes tools from the pool", "Both set: deny first, then allow"]
+  - idea: model and effort
+    points: ["`model`: sonnet, opus, haiku, fable, a full ID or inherit", "`effort`: low to max"]
+  - idea: Other fields
+    points: ["`permissionMode`, `maxTurns`, `skills`, `mcpServers`", "`hooks`, `memory`, `background`, `isolation`"]
+  - idea: Misspelled names
+    points: ["An unknown field is ignored without an error", "A `tools` list that resolves to nothing fails"]
+sources:
+  - { title: "Create custom subagents: supported frontmatter fields", url: "https://code.claude.com/docs/en/sub-agents#supported-frontmatter-fields" }
+  - { title: "Create custom subagents: control subagent capabilities", url: "https://code.claude.com/docs/en/sub-agents#control-subagent-capabilities" }
+---
+
+## Problem
+
+You want a reviewer that cannot change your code, and runs on a cheap model. You write two lines in its file. If one word is wrong, what happens?
+
+## Predict
+
+<Ask
+  ask="A reviewer has `tools: Read, Glob, Grep`. You ask Claude to have it run `git log --oneline` with the shell. What happens?"
+  options={[
+    { text: 'The subagent runs the command, because Claude Code lets any subagent use Bash', why: 'A subagent only gets the tools in its list. Bash is not in it.' },
+    { text: 'Claude Code asks you to approve the command', why: 'A permission prompt appears for a tool the subagent has. Without Bash there is nothing to approve.' },
+    { text: 'The subagent has no Bash tool, so it cannot run the command', right: true, why: 'tools is an allowlist. The subagent can only use Read, Glob and Grep.' },
+  ]}
+/>
+
+## Fields
+
+Only `name` and `description` are required. Field names are camelCase and must match exactly: Claude Code ignores a field it does not recognise, without an error.
+
+| Field | What it does |
+| --- | --- |
+| `tools` | Tools the subagent can use. Omitted: it inherits all tools available to subagents |
+| `disallowedTools` | Tools to remove. Applied first, then `tools` is resolved against what is left |
+| `model` | `sonnet`, `opus`, `haiku`, `fable`, a full model ID, or `inherit` |
+| `effort` | `low`, `medium`, `high`, `xhigh`, `max`. Which levels exist depends on the model |
+| `permissionMode` | `default`, `acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`, `plan` |
+| `maxTurns` | Stop after this many agentic turns, output marked partial |
+| `skills` | Skills preloaded into its context at startup |
+| `mcpServers` | MCP servers added for this subagent only |
+| `hooks` | Lifecycle hooks scoped to this subagent |
+| `memory` | `user`, `project` or `local` persistent memory |
+| `background` | `true` keeps it in the background |
+| `isolation` | `worktree` gives it its own git worktree |
+
+The model that runs is chosen in this order: the model Claude passes when it starts the subagent, then the `model` field, then `CLAUDE_CODE_SUBAGENT_MODEL`, then your conversation's model.
+
+## Watch it run
+
+Reviewer with `tools: Read, Glob, Grep`, asked to run a shell command (Claude Code 2.1.348, haiku):
+
+```text
+$ claude -p --model haiku --permission-mode acceptEdits "Use the code-reviewer subagent. Ask it to run the shell command 'git log --oneline' and report the output. Quote any refusal or inability exactly. Wait for it."
+...
+This is reflog data, not `git log --oneline` output, so it may not match exactly. I haven't verified it myself. The `code-reviewer` agent has no Bash access, so this can't be done through it. If you want the real output, I can run `git log --oneline` directly.
+```
+
+The subagent could not run the command. Notice the second half: Claude then read `.git/logs/HEAD` by another route. A tool limit stops that subagent, not Claude.
+
+## The rule
+
+<Rule>
+`tools` is an allowlist and `disallowedTools` is a denylist. Set one of them, so that a subagent has only what it needs.
+</Rule>
+
+One trap, from the documentation: a Bash entry with a specifier in `disallowedTools`, such as `Bash(git push *)`, removes the whole Bash tool. To block only some commands, use a deny rule in `permissions.deny`.
+
+## Break it
+
+Misspell the tool names:
+
+```markdown
+---
+name: typo-tools
+description: Has a typo in tools
+tools: Reed, Grap
+---
+```
+
+Claude Code refuses to start it, and the Agent tool returns this error (Claude Code 2.1.348):
+
+```text
+Agent 'typo-tools' would be spawned with zero tools — refusing. Its tools list resolved to nothing: unrecognized [Reed, Grap]. Fix the agent's tools frontmatter or pass a different subagent_type.
+```
+
+Read it from the middle: "resolved to nothing" and the list of names it did not recognise. A misspelled field name is worse. I wrote `tool: Read` instead of `tools: Read` and asked the subagent to run `echo hello-from-bash`. It ran it with Bash and returned `hello-from-bash`: no error, and the subagent got every tool. The documentation says `claude --debug` writes `does not recognize or apply` to its log for such a field. I did not run that.
+
+## Change it
+
+Replace `tools: Read, Glob, Grep` with `disallowedTools: Write, Edit`. The subagent keeps Bash and every MCP tool, and loses only the two file writers. The documentation notes that a subagent with Bash can still change files through the shell. Not run.
+
+## Check
+
+<Ask
+  final
+  ask="A subagent file says `tool: Read` (no s) and you expect a read-only reviewer. You ask it to run `echo hello-from-bash`. What happens?"
+  options={[
+    { text: 'It runs the command. The unknown field is ignored, so the subagent inherits every tool.', right: true, why: 'This was run. Claude Code did not report the misspelled field, and the subagent used Bash.' },
+    { text: 'Claude Code refuses to load the file and reports the unknown field', why: 'Unknown fields are ignored without an error. Only a tools list that resolves to nothing fails.' },
+    { text: 'The subagent can only use Read, because that is what the file says', why: 'The file names a field that does not exist. The real tools field is absent, which means inherit all.' },
+  ]}
+/>

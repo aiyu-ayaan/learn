@@ -1,0 +1,109 @@
+---
+title: "Project: a reviewer and a debugger"
+question: One bug, two jobs. How do two focused subagents split the work?
+description: Build a read-only reviewer and a debugger, run both on one failing test, then check the result yourself.
+map:
+  - idea: Two roles
+    points: ["Reviewer: read-only, reports findings", "Debugger: runs the test, edits, runs it again"]
+  - idea: Tools by role
+    points: ["`Read, Glob, Grep` for the reviewer", "`Read, Edit, Bash, Grep, Glob` for the debugger"]
+  - idea: Descriptions route work
+    points: ["Each says when to use it", "Claude calls them in order"]
+  - idea: Verify yourself
+    points: ["A subagent's report is its claim", "Run the test in your own shell"]
+sources:
+  - { title: "Create custom subagents: example subagents", url: "https://code.claude.com/docs/en/sub-agents#example-subagents" }
+  - { title: "Create custom subagents: frontmatter reference", url: "https://code.claude.com/docs/en/sub-agents#supported-frontmatter-fields" }
+---
+
+## Problem
+
+A test fails. You want one subagent that only looks, and a second that is allowed to change code. The scratch project has two files, `calc.py` and `test_calc.py`.
+
+```python
+# calc.py
+def add(a, b):
+    return a - b
+
+# test_calc.py
+from calc import add
+
+def test_add():
+    assert add(2, 3) == 5
+```
+
+Run in my shell first (pytest, Python 3.14.6):
+
+```text
+$ python3 -m pytest -q
+test_calc.py:4: AssertionError
+FAILED test_calc.py::test_add - assert -1 == 5
+1 failed in 0.17s
+```
+
+## Checkpoint 1: the reviewer
+
+Save as `.claude/agents/code-reviewer.md`. It has no Edit and no Bash, so it cannot change anything:
+
+```markdown
+---
+name: code-reviewer
+description: Reviews code for bugs without changing it. Use after code changes.
+tools: Read, Glob, Grep
+model: haiku
+---
+
+You are a code reviewer. Read the files you are given. Report at most 2 findings, one line each, as file:line - problem. You never edit files.
+```
+
+## Checkpoint 2: the debugger
+
+Save as `.claude/agents/debugger.md`. It gets Edit and Bash, because it must change code and run the test:
+
+```markdown
+---
+name: debugger
+description: Finds the root cause of a failing test and fixes it. Use when a test fails.
+tools: Read, Edit, Bash, Grep, Glob
+model: haiku
+---
+
+You are a debugger. Run the failing test, find the root cause, make the smallest fix, run the test again. Report: cause, fix, test result.
+```
+
+## Checkpoint 3: run them in order
+
+```text
+$ claude -p --model haiku --permission-mode acceptEdits "Test test_calc.py fails. First use the code-reviewer subagent on calc.py and wait. Then use the debugger subagent to fix it and wait. Report both in two lines."
+```
+
+In the stream (Claude Code 2.1.348), the main conversation made two Agent calls, `code-reviewer` first and `debugger` second. The debugger used `Edit` to change `return a - b` to `return a + b`. Its attempts to run pytest with Bash were not approved in this non-interactive run (the message was `This command requires approval`), so its own test run did not complete. The debugger's report came back without a passing test.
+
+Check it yourself, as the documentation's idea of a subagent suggests (it returns a report, not proof):
+
+```text
+$ cat calc.py
+def add(a, b):
+    return a + b
+$ python3 -m pytest -q
+.                                                                        [100%]
+1 passed in 0.07s
+```
+
+The test passes, and the passing run is mine, not the subagent's.
+
+## Checkpoint 4: improve it
+
+Two changes follow from the run. Allow the test command for the debugger in your `permissions.allow`, for example `Bash(python3 -m pytest *)`, so it can verify its own work. And keep the reviewer's `tools` list as it is, so a mistake in its prompt can never change a file. I did not run these two changes.
+
+## Check
+
+<Ask
+  final
+  ask="The debugger reports 'fixed, test passes' but the run could not execute pytest. What do you do before you trust it?"
+  options={[
+    { text: 'Run the test in your own shell', right: true, why: 'A report is the subagent’s claim. The run in your shell is the evidence.' },
+    { text: 'Ask the reviewer to confirm the debugger’s report', why: 'The reviewer cannot run tests. It has only Read, Glob and Grep.' },
+    { text: 'Trust it, because the subagent has Edit and Bash', why: 'Having a tool does not mean the call was approved or succeeded. In this run the Bash call was not approved.' },
+  ]}
+/>

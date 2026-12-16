@@ -1,0 +1,108 @@
+---
+title: Isolation with worktrees
+question: A subagent edits files while you edit the same files. How do you keep them apart?
+description: "Set isolation: worktree so a subagent edits its own git checkout, and read the error when it aims at yours."
+map:
+  - idea: isolation
+    points: ["`isolation: worktree` in the frontmatter", "A temporary git worktree, an isolated copy", "Branches from your default branch, not your `HEAD`"]
+  - idea: What happens
+    points: ["Edits go to the worktree copy", "Your checkout does not change"]
+  - idea: Guard
+    points: ["An edit aimed at the main checkout is refused"]
+  - idea: Cleanup
+    points: ["Removed if the subagent made no changes", "Kept if it did"]
+sources:
+  - { title: "Create custom subagents: frontmatter reference", url: "https://code.claude.com/docs/en/sub-agents#supported-frontmatter-fields" }
+  - { title: "Run parallel sessions with worktrees", url: "https://code.claude.com/docs/en/worktrees" }
+---
+
+## Problem
+
+You ask a `fixer` subagent to repair `calc.py`. You are also editing in the same folder. If the subagent rewrites a file under your hands, you lose work, or you cannot tell whose change is whose.
+
+## Predict
+
+<Ask
+  ask="A subagent with isolation: worktree fixes calc.py and finishes. What does calc.py in your own checkout contain?"
+  options={[
+    { text: 'The fix, because the worktree is merged back at the end', why: 'Nothing is merged for you. The change stays on the worktree’s own branch.' },
+    { text: 'The old code. The fix is in the worktree copy.', right: true, why: 'The subagent edits only its copy. Your checkout is untouched until you merge or copy the change yourself.' },
+    { text: 'A merge conflict that you must resolve', why: 'There is no merge, so there is no conflict.' },
+  ]}
+/>
+
+## Watch it run
+
+The subagent file in a scratch git repository (Claude Code 2.1.348, haiku):
+
+```markdown
+---
+name: fixer
+description: Fixes bugs in calc.py. Use when asked to fix calc.py.
+tools: Read, Edit
+model: haiku
+isolation: worktree
+---
+
+Fix the bug in calc.py by editing it. Then reply with one line: FIXED.
+```
+
+I asked: "Use the fixer subagent to fix calc.py. Wait for it." The subagent first tried the main path and the Edit tool refused:
+
+```text
+<tool_use_error>This agent is isolated in the worktree /tmp/.../p1/.claude/worktrees/agent-abfe45d3cc1250387. Edit the worktree copy of this file instead of the shared-checkout path.</tool_use_error>
+```
+
+It then edited `.claude/worktrees/agent-abfe45d3cc1250387/calc.py`. After the run:
+
+```text
+$ git status --short          # main checkout
+?? .claude/worktrees/
+$ cat calc.py
+def add(a, b):
+    return a - b
+$ git worktree list
+/tmp/.../p1                                           8af3185 [master]
+/tmp/.../p1/.claude/worktrees/agent-abfe45d3cc1250387  8af3185 [worktree-agent-abfe45d3cc1250387]
+$ git -C .claude/worktrees/agent-* diff --stat
+ calc.py | 2 +-
+```
+
+The fix sits on branch `worktree-agent-abfe45d3cc1250387`. Your `calc.py` still subtracts. Because the subagent changed a file, the worktree was kept.
+
+## The rule
+
+<Rule>
+`isolation: worktree` gives the subagent a temporary git worktree. It edits that copy, and your checkout stays as it was.
+</Rule>
+
+By default the copy branches from your default branch, not from the session's `HEAD`. A subagent that makes no changes lets Claude Code remove the worktree. The Bash and PowerShell tools of an isolated subagent run inside the worktree, and a command that resolves to your main checkout fails.
+
+## Break it
+
+The error above is the guard working. Read it as: the path you used belongs to the shared checkout, and the right path is under `.claude/worktrees/`. Subagent edits are also not covered by `/rewind` (see the lesson on checkpoints), so git is the way to undo or move them.
+
+Another limit, from the run: the worktree folder lives inside the project (`.claude/worktrees/`) and shows up in `git status` as untracked. I did not check whether Claude Code adds it to an ignore file in a real project.
+
+## Change it
+
+Look at the change and take it:
+
+```text
+$ git diff master..worktree-agent-abfe45d3cc1250387
+$ git merge worktree-agent-abfe45d3cc1250387
+```
+
+Then remove the worktree with `git worktree remove`. I removed the scratch worktree this way. I did not run the merge.
+
+## Check
+
+<Ask
+  final
+  ask="Two subagents with isolation: worktree edit the same file, at the same time, in different ways. What stops them from overwriting each other?"
+  options={[
+    { text: 'Claude Code locks the file for the first one', why: 'There is no lock. Each one has its own copy.' },
+    { text: 'They cannot run at the same time', why: 'They can. Isolation exists to make parallel work safe.' },
+    { text: 'Each works on its own worktree copy. The two changes meet only if you merge them.', right: true, why: 'Isolation separates the copies. Conflicts, if any, appear when you merge the branches.' },
+  ]}
+/>

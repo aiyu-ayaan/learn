@@ -1,0 +1,74 @@
+---
+title: Why subagents
+question: Claude must read ten files to answer one question. Must all ten stay in your conversation?
+description: A subagent works in its own context window and returns only a summary, so a side task stays out of your chat.
+map:
+  - idea: Subagent
+    points: ["A helper with its own context window", "Its own system prompt and tool access", "Follows your permission rules"]
+  - idea: What comes back
+    points: ["Only the final report", "Its reads and tool calls stay in its own context"]
+  - idea: When to use one
+    points: ["A side task that floods the chat with output", "The same kind of worker, again and again"]
+  - idea: Costs
+    points: ["It sends its own requests", "They count toward the same usage limits"]
+sources:
+  - { title: "Create custom subagents", url: "https://code.claude.com/docs/en/sub-agents" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You ask Claude to review `calc.py`. Claude reads the file, thinks, and reads more. Every file and every search result becomes part of the conversation, and you pay for it in context on every later turn. A review of a big folder can fill the window with text you will never read again.
+
+## Predict
+
+<Ask
+  ask="Claude hands the review to a subagent. The subagent reads calc.py with the Read tool. Where does the text of calc.py end up?"
+  options={[
+    { text: 'In your conversation, as for any file Claude reads', why: 'That is what happens without a subagent. A subagent does its reading in its own context window.' },
+    { text: 'Only in the subagent’s context. Your conversation gets its final report.', right: true, why: 'The documentation says the subagent does the work in its own context and returns only the summary.' },
+    { text: 'Nowhere. A subagent has no tools, so it cannot read files.', why: 'A subagent has tools. It inherits them, or gets the list you set in its tools field.' },
+  ]}
+/>
+
+## Watch it run
+
+I ran `claude -p --output-format stream-json --verbose` (Claude Code 2.1.348, haiku) with a subagent file `.claude/agents/code-reviewer.md` and the prompt "Use the code-reviewer subagent to review calc.py." Every message in the stream that belongs to the subagent carries a `parent_tool_use_id`. The model below counts the two groups.
+
+<Trace traces={traces} name="Review with a subagent" focus={7} />
+
+The subagent's report, from that run:
+
+```text
+REVIEWER: calc.py:2 `add` returns `a - b` instead of `a + b`, so every caller gets the difference rather than the sum.
+```
+
+## The rule
+
+<Rule>
+A **subagent** is a helper that works in its own context window. Your conversation receives only its final report.
+</Rule>
+
+Each subagent has its own system prompt, its own tool access and your permission rules. It sends its own requests, and they count toward the same usage limits as your main conversation. Subagents work inside one session. For many independent sessions, the documentation points to background agents and agent teams.
+
+Use a subagent when a side task would flood your conversation with search results, logs or file contents you will not use again. Define a custom one when you keep spawning the same kind of worker.
+
+## Break it
+
+Subagents cost extra requests. For a three-line file, the subagent run above sent more messages than reading the file in the main conversation would have. The saving only shows when the side work is large. The documentation lists the benefits as keeping context small, limiting tools, reusing setups across projects, focusing behaviour and routing work to cheaper models such as Haiku. It does not promise that every delegation is cheaper.
+
+## Change it
+
+Make `calc.py` ten times longer, or point the reviewer at a whole folder, and repeat the run. The subagent's reads grow, and the count of messages in your conversation stays near four. I did not run the larger case.
+
+## Check
+
+<Ask
+  final
+  ask="You want Claude to grep 200 log files for a pattern, and you only care which three files matched. Which setup keeps your conversation smallest?"
+  options={[
+    { text: 'Claude greps in the main conversation, so every match is visible to you', why: 'Every matching line then stays in your conversation for all later turns.' },
+    { text: 'Claude runs 200 subagents, one per file', why: 'Each one sends its own requests that count toward your usage limits, and each report returns. It is a lot of cost for a simple search.' },
+    { text: 'Claude runs one subagent that greps and returns the three file names', right: true, why: 'The search output stays in the subagent’s context. Only its report returns.' },
+  ]}
+/>

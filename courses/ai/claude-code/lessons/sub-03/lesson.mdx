@@ -1,0 +1,108 @@
+---
+title: Create a subagent
+question: You keep asking for the same kind of review. How do you save that worker for next time?
+description: Write a subagent as a Markdown file in .claude/agents or ~/.claude/agents, and see Claude delegate to it.
+map:
+  - idea: The file
+    points: ["Markdown with YAML frontmatter", "`name` and `description` are required", "The body is the system prompt"]
+  - idea: Where it lives
+    points: ["`.claude/agents/`: this project", "`~/.claude/agents/`: all your projects"]
+  - idea: Priority
+    points: ["Managed, then `--agents`, project, user, plugin"]
+  - idea: Files that load wrongly
+    points: ["No `name`: treated as documentation", "A `name` but no `description`: skipped"]
+sources:
+  - { title: "Create custom subagents: quickstart", url: "https://code.claude.com/docs/en/sub-agents#quickstart-create-your-first-subagent" }
+  - { title: "Create custom subagents: choose the scope", url: "https://code.claude.com/docs/en/sub-agents#choose-the-subagent-scope" }
+---
+
+## Problem
+
+You review code after each change and type the same instructions every time: read the diff, check names, report two problems. You want to say "use the reviewer" and get the same behaviour.
+
+## Predict
+
+<Ask
+  ask="A file .claude/agents/reviewer.md has a frontmatter with a name and a long body, but no description. What happens?"
+  options={[
+    { text: 'Claude Code uses the first line of the body as the description', why: 'It does not guess. The description tells Claude when to delegate, so it is required.' },
+    { text: 'It loads, and Claude never delegates to it by itself', why: 'The file is not loaded at all, so it cannot even be named.' },
+    { text: 'Claude Code skips the file and writes the reason to the debug log', right: true, why: 'The documentation lists this case: a name but no description means the file is skipped and the reason goes to the debug log.' },
+  ]}
+/>
+
+## The file
+
+A subagent is a Markdown file. The frontmatter between `---` markers sets its fields. The body is its system prompt. This one was used in the runs of this section:
+
+```markdown
+---
+name: code-reviewer
+description: Reviews code for bugs. Use after code changes.
+tools: Read, Glob, Grep
+model: haiku
+---
+
+You are a code reviewer. Read the files asked about and report at most 2 bugs, one line each. Start your answer with REVIEWER:.
+```
+
+Only `name` and `description` are required. A subagent gets this system prompt and basic details such as the working directory, not the Claude Code system prompt.
+
+## Where it lives
+
+| Location | Scope | Priority |
+| --- | --- | --- |
+| Managed settings | Organization | 1 (highest) |
+| `--agents` JSON flag | This session only | 2 |
+| `.claude/agents/` | This project | 3 |
+| `~/.claude/agents/` | All your projects | 4 |
+| A plugin's `agents/` folder | Where the plugin is on | 5 |
+
+When two subagents share a name, the higher one wins. Commit project subagents so your team shares them. Claude Code watches the two folders, so a new file is used within a few seconds, with no restart. A folder added with `/add-dir` is not watched.
+
+Quick test without a file, using the `--agents` flag (Claude Code 2.1.348):
+
+```text
+$ claude -p --model haiku --output-format json --agents '{"echo-agent":{"description":"Repeats a word. Use when asked to echo.","prompt":"Reply with only: ECHO."}}' "Use the echo-agent subagent and wait for it. Reply with its answer only."
+ECHO
+```
+
+## The rule
+
+<Rule>
+A subagent is a Markdown file with a `name`, a `description` and a system prompt. Put it in `.claude/agents/` for a project or `~/.claude/agents/` for yourself.
+</Rule>
+
+## Break it
+
+Write a file with a name and no description, then ask Claude Code to check the folder:
+
+```text
+$ claude plugin validate .claude/agents
+
+Validating agent: .../.claude/agents/nodesc.md
+
+⚠ Found 1 warning:
+
+  ❯ description: No description in frontmatter. A description helps users and Claude understand when to use this agent.
+
+✔ Validation passed with warnings
+```
+
+Read it as: the file parsed, but it is missing the field Claude uses to route work to it. The documentation says this file is skipped at load. The validator warns and still passes, so do not read "passed" as "will be used". A file with no `name` is treated as a plain document beside your agents, and the validator does not flag it.
+
+## Change it
+
+Move `code-reviewer.md` from `.claude/agents/` to `~/.claude/agents/`. It now works in every project. The documentation says it is found the same way. Not run, because it would touch the real home folder.
+
+## Check
+
+<Ask
+  final
+  ask="You want a subagent for your team that every person gets when they clone the repo. Where do you save it?"
+  options={[
+    { text: '.claude/agents/ in the repository, committed', right: true, why: 'Project subagents live there and the documentation suggests committing them so the team can use and improve them.' },
+    { text: '~/.claude/agents/ on your machine', why: 'This is personal. Teammates do not get it from the repository.' },
+    { text: 'The --agents flag, in a script', why: 'That subagent exists for one session only and is not saved to disk.' },
+  ]}
+/>

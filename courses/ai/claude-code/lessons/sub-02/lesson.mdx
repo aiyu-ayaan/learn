@@ -1,0 +1,91 @@
+---
+title: Built-in subagents
+question: You never wrote a subagent, and Claude still uses one. Which ones come with Claude Code?
+description: Meet Explore, Plan and general-purpose, the subagents that ship with Claude Code, and see Claude call Explore.
+map:
+  - idea: Explore
+    points: ["Searches and reads code, cannot edit", "Starts without CLAUDE.md and the git status", "Claude sets quick, medium or very thorough"]
+  - idea: Plan
+    points: ["Used in plan mode to design a change", "Cannot edit files"]
+  - idea: general-purpose
+    points: ["Every tool available to subagents", "For research plus changes"]
+  - idea: Switching them off
+    points: ["A deny rule on `Agent`", "`CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS=1`"]
+sources:
+  - { title: "Create custom subagents: built-in subagents", url: "https://code.claude.com/docs/en/sub-agents#built-in-subagents" }
+---
+
+## Problem
+
+You ask "which file defines `f3`?" in a project with a hundred files. You never defined a subagent. Does Claude search the files itself, and if not, who does?
+
+## Predict
+
+<Ask
+  ask="Which built-in subagent would Claude pick to find where f3 is defined, without changing anything?"
+  options={[
+    { text: 'Explore, which searches and reads code and has no Edit, Write or NotebookEdit tool', right: true, why: 'The documentation says Claude delegates to Explore when it needs to search or understand a codebase without making changes.' },
+    { text: 'Plan, because every search needs a plan first', why: 'Plan is used in plan mode to design an implementation. Searching is the job of Explore.' },
+    { text: 'general-purpose, because it is the most capable', why: 'It is meant for tasks that need both exploration and action. A read-only lookup is lighter work for Explore.' },
+  ]}
+/>
+
+## The three
+
+| Subagent | Purpose | Tools |
+| --- | --- | --- |
+| Explore | File discovery, code search, exploration | Includes Bash and MCP tools. No Edit, Write or NotebookEdit |
+| Plan | Designing an implementation in plan mode | Includes Bash and MCP tools. No Edit, Write or NotebookEdit |
+| general-purpose | Research, multi-step work, code changes | Every tool available to subagents |
+
+Explore and Plan start without your CLAUDE.md files and the git status snapshot, to stay fast and cheap. When Claude calls Explore it sets a thoroughness: **quick** for lookups, **medium** for balanced exploration, **very thorough** for a wide search.
+
+Other helper agents exist: `claude` (a catch-all), `statusline-setup` (used by `/statusline`), `claude-code-guide` (questions about Claude Code) and `web-fetch` (reading web pages).
+
+## Watch Claude call one
+
+I ran this in a scratch repository with four small files (Claude Code 2.1.348, haiku):
+
+```text
+$ claude -p --model haiku --output-format stream-json --verbose "Use the Explore subagent (quick) to find which file defines f3. Wait for it. Answer in one line."
+```
+
+The stream held this tool call from the main conversation:
+
+```text
+Agent {"description": "Find file defining f3", "subagent_type": "Explore", "prompt": "Quick search: in the project at ..., find which file defines the function or symbol f3 ..."}
+```
+
+and the final answer:
+
+```text
+`f3` is defined in `src/m3.py:1` (the Explore subagent's answer, confirmed with grep).
+```
+
+`subagent_type` names the subagent. Claude wrote the prompt, and it chose the word "Quick" because I asked for it.
+
+## The rule
+
+<Rule>
+Claude Code ships Explore for read-only search, Plan for designing in plan mode and general-purpose for work that needs reading and changing. Claude picks one with the Agent tool.
+</Rule>
+
+## Break it
+
+You can take them away. A deny rule on the tool name `Agent` in `permissions.deny` stops Claude from starting any subagent. `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS=1` removes only Explore and Plan, and Claude then reads files directly. A user or project subagent named `Explore` replaces the built-in one. I did not run these three.
+
+## Change it
+
+Define a file `.claude/agents/Explore.md` with `model: haiku` and the two required fields. The documentation says it overrides the built-in and keeps its own `model`, which runs exploration on a cheaper model. Not run.
+
+## Check
+
+<Ask
+  final
+  ask="You want Claude to read three modules, decide on a refactor, and then edit them. Which built-in subagent can do all of it?"
+  options={[
+    { text: 'Explore', why: 'It has no Edit tool, so it cannot make the changes.' },
+    { text: 'general-purpose', right: true, why: 'It has every tool available to subagents, so it can explore and then modify.' },
+    { text: 'Plan', why: 'It also lacks Edit and Write. It designs, it does not implement.' },
+  ]}
+/>
