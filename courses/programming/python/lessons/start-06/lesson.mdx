@@ -1,0 +1,108 @@
+---
+title: Virtual environments and packages
+question: How do two Python projects use different versions of the same package without breaking each other?
+description: Create an isolated .venv with python3 -m venv, install packages with pip, and record them in pyproject.toml.
+map:
+  - idea: Virtual environment
+    points: ["`python3 -m venv .venv` isolates packages", "`sys.prefix != sys.base_prefix` inside a venv"]
+  - idea: Installing packages
+    points: ["Activate `.venv` or run `.venv/bin/python -m pip`", "Avoid polluting global Python"]
+  - idea: "`pyproject.toml`"
+    points: ["Lists project name and dependencies", "Checked into git; `.venv` is not"]
+sources:
+  - { title: "Virtual Environments and Packages (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/venv.html" }
+  - { title: "venv — Creation of virtual environments", url: "https://docs.python.org/3/library/venv.html" }
+  - { title: "Writing your pyproject.toml (Python Packaging User Guide)", url: "https://packaging.python.org/en/latest/guides/writing-pyproject-toml/" }
+---
+import VenvLayout from './VenvLayout.svelte';
+
+## Problem
+
+Project A needs version 1 of a library, and Project B needs version 2. If you install packages into your global Python, upgrading for Project B overwrites Project A's copy.
+
+Create a **virtual environment** inside each project folder and check from Python whether it is active:
+
+```python
+import sys
+
+in_venv = sys.prefix != sys.base_prefix
+print("in_venv:", in_venv)
+```
+
+```text
+in_venv: False
+```
+
+## Predict
+
+<Ask
+  ask="You create a virtual environment in .venv and install a package into it. Then you run python3 app.py without activating .venv. What happens?"
+  options={[
+    { text: "Python finds .venv automatically because it is in the same folder", why: "python3 does not search for a .venv folder on its own; you must activate it or run .venv/bin/python directly." },
+    { text: "Python raises ModuleNotFoundError because global python3 cannot see .venv packages", right: true, why: "Each venv has its own site-packages folder. Running the global python3 looks only in global site-packages." },
+    { text: "Python prompts you to choose between global and .venv", why: "Python runs with whichever interpreter you invoked without prompting." },
+  ]}
+/>
+
+## Watch it run
+
+Click between Global Python and the two project environments to see how packages stay separate.
+
+<VenvLayout client:visible />
+
+## The rule
+
+<Rule>
+Give every project its own **virtual environment** with `python3 -m venv .venv`, install packages with `pip` inside that environment, and record your dependencies in `pyproject.toml`.
+</Rule>
+
+A `.venv` folder is disposable and stays out of version control. Your `pyproject.toml` file records what the project needs so anyone else can create a fresh `.venv` and run `pip install -e .` (or `pip install -r requirements.txt`).
+
+```toml
+[project]
+name = "my-app"
+version = "0.1.0"
+dependencies = [
+    "httpx>=0.27",
+]
+```
+
+## Break it
+
+Running code that imports a package not installed in the active Python fails immediately:
+
+```python
+import some_missing_pkg
+```
+
+```text
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import some_missing_pkg
+ModuleNotFoundError: No module named 'some_missing_pkg'
+```
+
+When you see `ModuleNotFoundError` for a package you already installed, check `sys.executable` or `sys.prefix != sys.base_prefix` to confirm you are running inside `.venv` rather than the global Python.
+
+## Change it
+
+Create a temporary environment and run the check inside it:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -c "import sys; print(sys.prefix != sys.base_prefix)"
+```
+
+On Windows, use `.venv\Scripts\python` instead of `.venv/bin/python`. It prints `True`, proving the isolated environment is active.
+
+## Check
+
+<Ask
+  final
+  ask="Which file belongs in your git repository so teammates can recreate the same packages?"
+  options={[
+    { text: "The entire .venv folder", why: ".venv contains machine-specific paths and compiled binaries; it should be ignored in .gitignore." },
+    { text: "Only __pycache__", why: "__pycache__ holds local bytecode cache files, not package requirements." },
+    { text: "pyproject.toml", right: true, why: "pyproject.toml declares the project's dependencies in plain text so anyone can install them into their own .venv." },
+  ]}
+/>

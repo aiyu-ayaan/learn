@@ -1,0 +1,99 @@
+---
+title: How Python runs your code
+question: Why does a syntax error on line 2 stop line 1 from printing?
+description: See how Python compiles .py source to bytecode, runs it in the interpreter loop, and caches .pyc files.
+map:
+  - idea: Two steps
+    points: ["Compile `.py` source to **bytecode**", "Run bytecode in the **interpreter loop**"]
+  - idea: "`__pycache__`"
+    points: ["Saves `.pyc` files for imported modules", "Skips recompiling when source has not changed"]
+  - idea: Inspecting bytecode
+    points: ["`dis.dis(fn)` prints the instructions"]
+sources:
+  - { title: "dis — Disassembler for Python bytecode", url: "https://docs.python.org/3/library/dis.html" }
+  - { title: "Compiled Python files (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/modules.html#compiled-python-files" }
+---
+import BytecodeLoop from './BytecodeLoop.svelte';
+
+## Problem
+
+People call Python an interpreted language, yet a `__pycache__` folder full of `.pyc` files appears when you import a module, and a syntax error on line 2 stops `print("step 1")` on line 1 from ever running.
+
+You can ask Python's `dis` module to show the instructions it builds for a function:
+
+```python
+import dis
+
+def add(a, b):
+    return a + b
+
+dis.dis(add)
+```
+
+```text
+  3           RESUME                   0
+
+  4           LOAD_FAST_BORROW_LOAD_FAST_BORROW 1 (a, b)
+              BINARY_OP                0 (+)
+              RETURN_VALUE
+```
+
+## Predict
+
+<Ask
+  ask="You put print('step 1') on line 1 and x = (1 + 2 with a missing ')' on line 2. What prints when you run the file?"
+  options={[
+    { text: "step 1, then SyntaxError", why: "Python does not execute line 1 before checking the whole file's syntax." },
+    { text: "Only SyntaxError; step 1 never prints", right: true, why: "Python compiles the entire file into bytecode before running any instruction, so a syntax error on line 2 stops execution before line 1 starts." },
+    { text: "step 1, and Python waits for you to close the parenthesis", why: "When running a file, Python reads the whole file at once and does not prompt for more input." },
+  ]}
+/>
+
+## Watch it run
+
+Step through the three stages from your `.py` file to the running result.
+
+<BytecodeLoop client:visible />
+
+## The rule
+
+<Rule>
+Python first compiles your source file into **bytecode**, then runs those instructions one by one in the **interpreter loop** (the Python Virtual Machine).
+</Rule>
+
+For imported modules, Python caches that bytecode as `.pyc` files inside `__pycache__` so the next `import` can skip the compile step if the `.py` file has not changed. The script you run directly is compiled in memory and not saved to `__pycache__`.
+
+## Break it
+
+Run a file with an unclosed parenthesis on line 2:
+
+```python
+print("step 1")
+x = (1 + 2
+print("step 2")
+```
+
+```text
+  File "s03_err.py", line 2
+    x = (1 + 2
+        ^
+SyntaxError: '(' was never closed
+```
+
+Notice there is no `step 1` in the output and no `Traceback` header. Compilation failed before the interpreter loop even started.
+
+## Change it
+
+Change `return a + b` in `add` to `return a * b + 1` and run `dis.dis(add)` again. You will see a second `BINARY_OP` instruction added for `+ 1` before `RETURN_VALUE`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does deleting the __pycache__ folder not break your program?"
+  options={[
+    { text: "Because .pyc files are only for debugging", why: "__pycache__ is a speed cache for imports, not debug data." },
+    { text: "Because Python runs .py source directly without compiling", why: "Python still compiles the .py source to bytecode in memory." },
+    { text: "Because .pyc files are a cache; Python recompiles the .py source when they are missing", right: true, why: "Your .py file is the source of truth. If __pycache__ is missing or outdated, Python compiles the .py file again." },
+  ]}
+/>

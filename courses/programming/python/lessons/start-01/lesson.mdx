@@ -1,0 +1,96 @@
+---
+title: Installing Python
+question: Which Python command runs when you have more than one version installed?
+description: Check your Python version, choose between python3 and the Windows py launcher, and avoid mismatched installs.
+map:
+  - idea: Version check
+    points: ["`python3 --version` on macOS and Linux", "`py --version` on Windows", "`sys.version_info` in code"]
+  - idea: Which install runs
+    points: ["`sys.executable` shows the exact file", "Run `python3 -m pip` to match that Python"]
+sources:
+  - { title: "Python Setup and Usage (Python Docs)", url: "https://docs.python.org/3/using/index.html" }
+  - { title: "Python Launcher for Windows (Python Docs)", url: "https://docs.python.org/3/using/windows.html#python-launcher-for-windows" }
+  - { title: "sys — System-specific parameters and functions", url: "https://docs.python.org/3/library/sys.html#sys.version_info" }
+---
+import PythonVersions from './PythonVersions.svelte';
+
+## Problem
+
+You install Python, open a terminal, and type `python hello.py`, only to see `command not found`. Or you install a package, run your script, and Python says the package is missing because two different Python installs live on the same machine.
+
+Ask Python itself which version and which file are running:
+
+```python
+import sys
+
+print(sys.version_info[:2])
+print(sys.executable)
+```
+
+## Predict
+
+<Ask
+  ask="On macOS or Linux, you type python3 --version and see Python 3.14.6. What does sys.version_info[:2] print inside that Python?"
+  options={[
+    { text: "(3, 14)", right: true, why: "sys.version_info holds the major, minor, and micro numbers as integers. Slicing [:2] keeps the major and minor pair (3, 14)." },
+    { text: "3.14.6", why: "sys.version prints the full version string. sys.version_info is a tuple of numbers, not text." },
+    { text: "(3, 14, 6)", why: "Slicing [:2] takes only the first two items, so the micro version 6 is left out." },
+  ]}
+/>
+
+## Watch it run
+
+Select an environment to see which command runs which Python install.
+
+<PythonVersions client:visible />
+
+## The rule
+
+<Rule>
+Use `python3` on macOS and Linux, and the `py` **launcher** on Windows, so you always know which Python version runs. When in doubt, print `sys.executable` to see the exact program path.
+</Rule>
+
+Using `python3 -m pip` (or `py -m pip` on Windows) runs `pip` as a module inside that same Python, rather than guessing which `pip` command sits first on your `PATH`.
+
+## Break it
+
+Running old Python 2 code on Python 3 fails at once with a syntax error:
+
+```python
+print "hello"
+```
+
+```text
+  File "<string>", line 1
+    print "hello"
+    ^^^^^^^^^^^^^
+SyntaxError: Missing parentheses in call to 'print'. Did you mean print(...)?
+```
+
+The caret line (`^^^^^`) points to the `print` statement. In Python 3, `print` is a function, so it needs parentheses. If a command named `python` ever accepts `print "hello"` without parentheses, it is pointing to Python 2 rather than Python 3.
+
+## Change it
+
+Run a one-line check from your terminal to print your Python version:
+
+```sh
+python3 --version
+```
+
+```text
+Python 3.14.6
+```
+
+Change `--version` to `-c "import sys; print(sys.version_info[:2])"` to see `(3, 14)` and confirm your code sees the same version.
+
+## Check
+
+<Ask
+  final
+  ask="You installed a package with pip, but python3 app.py says the module is missing. Which command installs into the exact Python that runs app.py?"
+  options={[
+    { text: "pip install --upgrade pip", why: "Upgrading pip with the bare pip command still targets whichever Python pip is linked to, not necessarily python3." },
+    { text: "python3 -m pip install <package>", right: true, why: "Running -m pip asks python3 itself to run its own pip module, so the package lands in the same Python that runs python3 app.py." },
+    { text: "python --version", why: "Checking the version of python does not install anything or link python3 to pip." },
+  ]}
+/>

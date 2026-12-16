@@ -1,0 +1,94 @@
+---
+title: Reading a traceback
+question: Which line of a traceback tells you what went wrong, and which tells you where?
+description: "Learn to read Python tracebacks from the bottom up: error type, caret markers, and the call stack."
+map:
+  - idea: Bottom up
+    points: ["Last line: **error type** and message", "Frame above it: exact line that failed"]
+  - idea: Call stack
+    points: ["Most recent call is last", "Walk upward to find who passed bad data"]
+sources:
+  - { title: "Errors and Exceptions (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/errors.html" }
+  - { title: "Built-in Exceptions (Python Standard Library)", url: "https://docs.python.org/3/library/exceptions.html" }
+---
+import TracebackView from './TracebackView.svelte';
+
+## Problem
+
+Your program stops and prints ten lines of `Traceback (most recent call last):`. Reading from the top line down makes you stare at `main()` before you even know what failed.
+
+```python
+def divide(total, count):
+    return total / count
+
+def average(nums):
+    return divide(sum(nums), len(nums))
+
+def main():
+    print(average([]))
+
+main()
+```
+
+## Predict
+
+<Ask
+  ask="When that program crashes, where in the traceback does divide(total, count) appear?"
+  options={[
+    { text: "At the top, right under Traceback (most recent call last):", why: "The top frame is where the program started (<module> and main), not where it crashed." },
+    { text: "At the bottom, right above the error line", right: true, why: "Python prints the call stack with the most recent call last, so the function that crashed sits right above the error message." },
+    { text: "It does not appear because divide is a one-line function", why: "Every active function call on the call stack gets its own frame in the traceback." },
+  ]}
+/>
+
+## Watch it run
+
+Click the three steps to read the traceback in the order that finds the bug fastest.
+
+<TracebackView client:visible />
+
+## The rule
+
+<Rule>
+Read a **traceback** from the bottom up: the last line names the **error type** and reason, and the frame right above it shows the exact expression that failed.
+</Rule>
+
+Python prints `(most recent call last)` at the top as a reminder. The **call stack** grows downward, so the crash is at the bottom and the caller that passed the bad input sits one or two frames above it.
+
+## Break it
+
+Here is the real output from running the program above:
+
+```text
+Traceback (most recent call last):
+  File "s04_tb.py", line 10, in <module>
+    main()
+    ~~~~^^
+  File "s04_tb.py", line 8, in main
+    print(average([]))
+          ~~~~~~~^^^^
+  File "s04_tb.py", line 5, in average
+    return divide(sum(nums), len(nums))
+  File "s04_tb.py", line 2, in divide
+    return total / count
+           ~~~~~~^~~~~~~
+ZeroDivisionError: division by zero
+```
+
+The last line gives the error type (`ZeroDivisionError`) and message (`division by zero`). One frame up, `~~~~~~^~~~~~~` points directly at the `/` operator in `divide`. Walking up one more frame to `average` shows why `count` was `0`: `nums` was `[]`.
+
+## Change it
+
+Change line 8 from `print(average([]))` to `print(average([10, 20]))` and run the file again. With a non-empty list, `len(nums)` is `2`, `divide(30, 2)` returns `15.0`, and no traceback is raised.
+
+## Check
+
+<Ask
+  final
+  ask="In a four-frame traceback, which frame tells you the exact line where Python raised the exception?"
+  options={[
+    { text: "The first frame under Traceback (most recent call last):", why: "The first frame is the entry point (<module>), where execution began." },
+    { text: "Whichever frame has the longest line of code", why: "Line length has nothing to do with where the error occurred; order on the stack does." },
+    { text: "The last frame, directly above the error type and message", right: true, why: "Because Python prints the most recent call last, the bottom frame is where the exception was raised." },
+  ]}
+/>

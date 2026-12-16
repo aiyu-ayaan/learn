@@ -1,0 +1,90 @@
+---
+title: Printing and formatting
+question: How do you line up columns and tell the string "42" apart from the integer 42?
+description: Format output with print(sep=, end=), f-string width and precision, and !r or = for debugging with repr.
+map:
+  - idea: "`print` options"
+    points: ["`sep` joins arguments", "`end` replaces the trailing newline"]
+  - idea: f-strings
+    points: ["`{val:<8}` aligns left in 8 chars", "`{val:>6.2f}` aligns right with 2 decimals"]
+  - idea: "`repr` for debugging"
+    points: ["`{x!r}` keeps quotes on strings", "`{x=}` prints name and value"]
+sources:
+  - { title: "Fancier Output Formatting (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/inputoutput.html#fancier-output-formatting" }
+  - { title: "Format Specification Mini-Language", url: "https://docs.python.org/3/library/string.html#format-specification-mini-language" }
+  - { title: "print (built-in functions)", url: "https://docs.python.org/3/library/functions.html#print" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You print a small price list and the numbers drift out of line because `"tea"` is shorter than `"coffee"`, and `1.8` prints as `1.8` instead of `1.80`. Worse, when you debug a variable, `print(x)` shows `42` whether `x` is the integer `42` or the string `"42"`.
+
+```python
+item, cost = "tea", 1.8
+print(f"{item:<8}{cost:>6.2f}")
+```
+
+```text
+tea       1.80
+```
+
+## Predict
+
+<Ask
+  ask='Given s = "42" and n = 42, what does print(f"{s!r} {n!r}") show?'
+  options={[
+    { text: "42 42", why: "That is what print(s, n) shows using str(). The !r flag asks for repr() instead." },
+    { text: "'42' 42", right: true, why: "!r calls repr(), which includes quotes around a string so you can tell text apart from a number." },
+    { text: "str('42') int(42)", why: "repr() shows Python literal syntax like '42', not type names." },
+  ]}
+/>
+
+## Watch it run
+
+Choose a formatting case to see its code and output from Python 3.14.
+
+<Cases client:visible cases={cases} label="Choose a format." result="Output" />
+
+## The rule
+
+<Rule>
+Use **f-strings** (`f"{expr:spec}"`) to control width, alignment, and decimal precision, and use `!r` or `f"{expr=}"` when you want the programmer-readable **`repr`** form instead of plain text.
+</Rule>
+
+In a format spec, `<` aligns left, `>` aligns right, `^` centers, and `.2f` fixes two digits after the decimal point. `print` also accepts `sep` to change the separator between arguments and `end` to change what follows the last argument.
+
+## Break it
+
+Using a float format spec like `.2f` on a string raises a `ValueError`:
+
+```python
+print(f'{"hi":.2f}')
+```
+
+```text
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    print(f'{"hi":.2f}')
+            ^^^^^^^^^^
+ValueError: Unknown format code 'f' for object of type 'str'
+```
+
+The `f` format code means fixed-point number, which only numbers understand. Convert the value with `float(...)` first or drop `.2f`.
+
+## Change it
+
+Try `print("a", "b", "c", sep=", ", end="!\n")`. Changing `sep` puts `, ` between the letters, and `end` replaces the default newline with `!` followed by a newline.
+
+## Check
+
+<Ask
+  final
+  ask="You have x = 7 and y = 3. Which f-string prints x=7 x + y=10?"
+  options={[
+    { text: 'f"{x=} {x + y=}"', right: true, why: "Adding = inside { } makes Python print the expression text, an equals sign, and its value." },
+    { text: 'f"{x!r} {x + y!r}"', why: "!r prints only the repr values ('7 10'), without the variable names or equals signs." },
+    { text: 'f"x={x} y={x + y}"', why: "That prints y=10 instead of x + y=10." },
+  ]}
+/>

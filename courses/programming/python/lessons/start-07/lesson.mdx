@@ -1,0 +1,122 @@
+---
+title: "Project: number guessing game"
+question: Can you read player input, compare it to a secret number, and loop until they win?
+description: Build a Python number guessing game using input(), int(), a while loop, and if/elif/else conditions.
+map:
+  - idea: Secret number
+    points: ["`random.randint(1, 10)` picks a number"]
+  - idea: Player input
+    points: ["`input()` returns text (`str`)", "`isdigit()` checks before `int()`"]
+  - idea: Game loop
+    points: ["`while True:` repeats each guess", "`break` exits when `guess == secret`"]
+sources:
+  - { title: "input (built-in functions)", url: "https://docs.python.org/3/library/functions.html#input" }
+  - { title: "random — Generate pseudo-random numbers", url: "https://docs.python.org/3/library/random.html#random.randint" }
+  - { title: "More Control Flow Tools (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html" }
+---
+
+## Problem
+
+You want a small terminal game: Python picks a secret number from 1 to 10, asks the player for a guess, says whether the guess is too low or too high, and stops when they get it right.
+
+Here is a sample round:
+
+```text
+Guess a number (1-10): Enter a whole number.
+Guess a number (1-10): Too low.
+Guess a number (1-10): Too high.
+Guess a number (1-10): Got it in 3 tries!
+```
+
+You will combine `random.randint`, `input`, `int`, a `while` loop, and `if` / `elif` / `else`.
+
+## Step 1: pick a secret number
+
+`random.randint(1, 10)` returns a random integer between 1 and 10 inclusive. Setting a seed lets you test with a repeatable number:
+
+```python
+import random
+
+random.seed(42)
+print("secret:", random.randint(1, 10))
+```
+
+```text
+secret: 2
+```
+
+Remove `random.seed(42)` when you want a different secret number on each run.
+
+## Step 2: read one guess
+
+`input()` prints a prompt and waits for the player to press Enter. It always returns a string (`str`), even if the player types digits, so convert it with `int()` before comparing:
+
+```python
+raw = input("Guess: ")
+guess = int(raw)
+print(guess == 7)
+```
+
+```text
+Guess: True
+```
+
+If the player types a word instead of digits, `int()` raises a `ValueError`:
+
+```text
+Guess: Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    guess = int(input('Guess: '))
+ValueError: invalid literal for int() with base 10: 'seven'
+```
+
+## Step 3: loop and check bad input
+
+Use `while True:` to keep asking until the player wins. Check `raw.isdigit()` before calling `int(raw)` so non-numeric input prints a helpful message and `continue` jumps back to the top of the loop:
+
+```python
+secret = 7
+tries = 0
+while True:
+    raw = input("Guess a number (1-10): ")
+    if not raw.isdigit():
+        print("Enter a whole number.")
+        continue
+    guess = int(raw)
+    tries += 1
+    if guess < secret:
+        print("Too low.")
+    elif guess > secret:
+        print("Too high.")
+    else:
+        print(f"Got it in {tries} tries!")
+        break
+```
+
+With inputs `abc`, `3`, `9`, and `7`, the game prints:
+
+```text
+Guess a number (1-10): Enter a whole number.
+Guess a number (1-10): Too low.
+Guess a number (1-10): Too high.
+Guess a number (1-10): Got it in 3 tries!
+```
+
+Notice `tries += 1` sits after the `if not raw.isdigit():` check, so typing `abc` does not count as a try.
+
+## Go further
+
+- Replace `secret = 7` with `random.randint(1, 100)` for a wider range.
+- Limit the player to 5 tries by checking `if tries == 5:` and printing the secret number before `break`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does the game call raw.isdigit() before int(raw)?"
+  options={[
+    { text: "Because input() returns an int only when you check isdigit() first", why: "input() always returns a str, never an int." },
+    { text: "Because int('abc') raises ValueError and stops the program", right: true, why: "Checking isdigit() lets the loop skip non-digit text with continue instead of crashing on int()." },
+    { text: "Because isdigit() converts the string to a number automatically", why: "isdigit() only returns True or False; int(raw) still performs the conversion." },
+  ]}
+/>

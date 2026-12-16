@@ -1,0 +1,96 @@
+---
+title: The REPL and scripts
+question: Why does 2 + 3 print 5 at the prompt, but nothing when you run it in a file?
+description: Compare Python's REPL with running a .py file, and see how __name__ == "__main__" controls imports.
+map:
+  - idea: The REPL
+    points: ["Read-Eval-Print Loop at `>>>`", "Prints expressions and saves the last in `_`"]
+  - idea: Scripts
+    points: ["`python3 file.py` needs `print()`", "`__name__` is `\"__main__\"` when run directly"]
+  - idea: Importing
+    points: ["`__name__` becomes the module name", "Code inside `if __name__ == \"__main__\":` is skipped"]
+sources:
+  - { title: "Using the Python Interpreter (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/interpreter.html" }
+  - { title: "__main__ — Top-level code environment", url: "https://docs.python.org/3/library/__main__.html" }
+---
+import ReplVsScript from './ReplVsScript.svelte';
+
+## Problem
+
+You open Python in your terminal, type `2 + 3`, and it prints `5`. You save `2 + 3` in `calc.py`, run `python3 calc.py`, and nothing appears. Later you import `calc` from another file, and its test `print` lines run when you did not ask for them.
+
+Put the test code inside an `if __name__ == "__main__":` guard:
+
+```python
+def double(x):
+    return x * 2
+
+if __name__ == "__main__":
+    print("running directly:", double(5))
+```
+
+## Predict
+
+<Ask
+  ask="You save that code in s02_calc.py and run import s02_calc from another file. What does s02_calc.__name__ equal?"
+  options={[
+    { text: "\"__main__\"", why: "__name__ is \"__main__\" only for the file you passed to python3, not for files you import." },
+    { text: "\"s02_calc.py\"", why: "Module names do not include the .py file extension." },
+    { text: "\"s02_calc\"", right: true, why: "When a file is imported, Python sets its __name__ to the module name without .py, so the __main__ block is skipped." },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the three modes to see what prints and what `__name__` holds.
+
+<ReplVsScript client:visible />
+
+## The rule
+
+<Rule>
+The **REPL** (Read-Eval-Print Loop) prints every expression and stores the last result in `_`. A **script** prints only what you pass to `print()`, and `__name__` is `"__main__"` only in the file you ran directly.
+</Rule>
+
+Top-level `def` and `class` statements still run on `import`, which is how `double` becomes available to the caller. Only the code inside `if __name__ == "__main__":` waits for a direct run.
+
+## Break it
+
+In the REPL, `_` holds the last expression value so you can reuse it on the next line. Using `_` in a script without defining it first fails:
+
+```python
+print(_)
+```
+
+```text
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    print(_)
+          ^
+NameError: name '_' is not defined
+```
+
+Because a script does not run the REPL's print step, Python never creates `_` for you. Give the value a real name instead.
+
+## Change it
+
+Run `s02_calc.py` directly, and then import it from a one-liner:
+
+```text
+running directly: 10
+imported: 10 s02_calc
+```
+
+Remove the `if __name__ == "__main__":` line and un-indent `print("running directly:", double(5))`. Now importing `s02_calc` prints `running directly: 10` every time another file imports it.
+
+## Check
+
+<Ask
+  final
+  ask="You put x = 10 + 5 on line 1 of app.py and run python3 app.py. What appears in the terminal?"
+  options={[
+    { text: "15", why: "Only the interactive REPL prints bare expressions. A script stays silent unless you call print()." },
+    { text: "Nothing", right: true, why: "Python computes 15 and binds x to it, but scripts do not print expressions automatically." },
+    { text: "NameError: name 'x' is not defined", why: "Assigning x = 10 + 5 is valid Python; it produces no terminal output without print()." },
+  ]}
+/>
