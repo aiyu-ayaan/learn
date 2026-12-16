@@ -1,0 +1,103 @@
+---
+title: The hook contract
+question: How do matchers, stdin/stdout JSON, and timeouts work in Antigravity hooks?
+description: Match tools with regex, pass camelCase JSON via stdin and stdout, exit 0 on blocks, and handle timeouts.
+map:
+  - idea: Matchers
+    points: ["Regex on tool name for PreToolUse / PostToolUse", "Ignored on SessionStart, PreInvocation, PostInvocation, Stop"]
+  - idea: Stdin and stdout
+    points: ["CamelCase JSON in on stdin", "JSON decision out on stdout with exit 0"]
+  - idea: Timeouts and failure
+    points: ["Default timeout: 30 seconds", "User/workspace hooks fail open on error or timeout"]
+sources:
+  - { title: "Hooks (Antigravity)", url: "https://antigravity.google/docs/hooks/" }
+---
+
+## Problem
+
+You write a `PreToolUse` script to block `rm -rf` shell commands. When it spots `rm -rf` in `toolCall.args.CommandLine`, it exits with code `1`—yet Antigravity still runs the command.
+
+```js
+// safety-check.js
+const fs = require("fs");
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+if ((input.toolCall?.args?.CommandLine || "").includes("rm -rf")) {
+  process.exit(1);
+}
+```
+
+## Predict
+
+<Ask
+  ask="Why did exiting with code 1 let the rm -rf command run?"
+  options={[
+    { text: "PreToolUse matchers only work on file tools, not run_command", why: "PreToolUse matches any active tool name, including run_command." },
+    { text: "User and workspace hooks fail open on non-zero exits; blocking requires exit 0 with {\"decision\": \"deny\"}", right: true, why: "Antigravity treats a non-zero exit code as an execution failure and continues. Policy decisions must exit 0 with JSON on stdout." },
+    { text: "Antigravity ignores stdout and only reads stderr from hooks", why: "Hooks receive JSON on stdin and return JSON decisions on stdout." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Antigravity passes camelCase JSON to your hook on **stdin** and reads a JSON decision from **stdout** when the process exits `0`. User and workspace hooks **fail open** on non-zero exits, timeouts (default `30` seconds), or invalid JSON, so safety gates must exit `0` and print `{"decision": "deny"}`.
+</Rule>
+
+## Matchers, input, and output
+
+For `PreToolUse` and `PostToolUse`, `matcher` is a regular expression tested against the active tool name:
+
+| Matcher | Matches |
+| --- | --- |
+| `""` or `"*"` | All tools |
+| `"run_command"` | Only `run_command` |
+| `"run_command\|read_file"` | Either tool |
+| `"call_mcp_tool\|mcp_.*"` | Lazy (`call_mcp_tool`) and eager (`mcp_<server>_<tool>`) MCP tools |
+| `"browser_.*"` | Any tool starting with `browser_` |
+
+Every hook receives common fields on `stdin` (`conversationId`, `rootConversationId`, `workspacePaths`, `transcriptPath`, `artifactDirectoryPath`, `modelName`, `lastUserInput`, `hookEventName`, `cwd`) plus event-specific fields:
+
+- **`PreToolUse`:** receives `toolCall` (`id`, `name`, `args`) and `stepIdx`. Return `decision` (`"allow"`, `"auto_approve"`, `"deny"`, `"ask"`, `"force_ask"`, or `"deny_unless_prior_grant"`), optional `reason`, `overwrite` (shallow merge into `toolCall.args`), or `permissionOverrides`.
+- **`PostToolUse`:** receives `toolCall`, `stepIdx`, `result`, and `error`. Return `{}` to keep the output, or `{"overwriteResult": "..."}` to replace or redact it before the model sees it.
+- **`Stop`:** receives `executionNum`, `terminationReason`, `fullyIdle`, and `continuationActive`. Return `{"decision": "continue", "reason": "..."}` to re-enter the loop—check `continuationActive` first so you do not loop forever.
+
+## Break it
+
+If a hook times out (after `timeout` seconds, default `30`), is missing its binary, prints invalid JSON, or exits non-zero, Antigravity logs the execution error and continues as if the hook returned `{}`. Even in `PreToolUse`, a crashing user or workspace hook will not block the tool call. (Enterprise organization-required `PreToolUse` hooks configured by administrators remain fail-closed.)
+
+On Windows, `hooks.json` commands run through `cmd.exe` rather than `sh`, so `./scripts/lint.sh` fails there; use a cross-platform command such as `node ./scripts/lint.js`.
+
+## Change it
+
+Update the safety script to exit `0` and print `{"decision": "deny", "reason": "..."}` on `stdout`, and test the contract locally by piping a sample `PreToolUse` payload into `stdin`:
+
+```sh
+node -e '
+const fs = require("fs");
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const cmd = input.toolCall?.args?.CommandLine || "";
+if (cmd.includes("rm -rf")) {
+  console.log(JSON.stringify({ decision: "deny", reason: "Blocked rm -rf by hook" }));
+} else {
+  console.log("{}");
+}
+' << 'EOF'
+{"toolCall":{"id":"toolu_01","name":"run_command","args":{"CommandLine":"rm -rf /tmp/demo"}},"hookEventName":"PreToolUse"}
+EOF
+```
+
+```text
+{"decision":"deny","reason":"Blocked rm -rf by hook"}
+```
+
+## Check
+
+<Ask
+  final
+  ask="A PostToolUse hook spots an API token in result and needs to hide it before the model reads the tool output. What should the hook write to stdout with exit code 0?"
+  options={[
+    { text: "{\"decision\": \"deny\", \"reason\": \"Secret found\"}", why: "decision: \"deny\" gates a tool before it runs in PreToolUse. In PostToolUse, the tool has already executed." },
+    { text: "Nothing—exit with code 1 instead", why: "Exiting with code 1 fails open and leaves the original result visible to the model." },
+    { text: "{\"overwriteResult\": \"[redacted]\"}", right: true, why: "Returning overwriteResult from PostToolUse replaces the tool output before the agent sees it." },
+  ]}
+/>
