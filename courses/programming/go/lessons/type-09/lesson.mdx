@@ -1,0 +1,100 @@
+---
+title: Small interfaces
+question: Why do Go's most useful standard-library interfaces have only one method?
+description: "See how one-method interfaces like fmt.Stringer, error, and io.Reader let unrelated types compose cleanly."
+map:
+  - idea: One-method interfaces
+    points: ["`fmt.Stringer`: `String() string`", "`error`: `Error() string`", "`io.Reader`: `Read(p []byte) (int, error)`"]
+  - idea: Why small wins
+    points: ["Easy for any type to satisfy", "Functions accept `io.Reader` instead of `*os.File`"]
+  - idea: Watch the receiver
+    points: ["`(p *Point) String()` only matches `*Point`, not `Point`"]
+sources:
+  - { title: "Stringers (A Tour of Go)", url: "https://go.dev/tour/methods/17" }
+  - { title: "Go Proverbs (Rob Pike)", url: "https://go-proverbs.github.io/" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want `fmt.Println(p)` to print `(3, 4)` instead of `{3 4}`:
+
+```go
+type Point struct{ X, Y int }
+
+func (p Point) String() string {
+	return fmt.Sprintf("(%d, %d)", p.X, p.Y)
+}
+
+func main() {
+	p := Point{3, 4}
+	fmt.Println(p)
+}
+```
+
+## Predict
+
+<Ask
+  ask="Point never imports fmt.Stringer in its type definition. How does fmt.Println know to call String()?"
+  options={[
+    { text: 'fmt.Println checks at runtime if the value satisfies fmt.Stringer', right: true, why: 'Because interfaces are satisfied implicitly, fmt checks if the value inside its any argument implements Stringer.' },
+    { text: 'The compiler rewrites fmt.Println(p) to fmt.Println(p.String())', why: 'The compiler does not special-case fmt.Println; fmt checks the interface at runtime.' },
+    { text: 'Only structs named Point have a String() hook', why: 'Any type with String() string satisfies fmt.Stringer.' },
+  ]}
+/>
+
+## Watch it run
+
+Inspect the three foundational one-method interfaces in Go's standard library.
+
+<Cases cases={cases} label="Standard one-method interfaces" client:visible />
+
+## The rule
+
+<Rule>
+"The bigger the interface, the weaker the abstraction." Small interfaces like `fmt.Stringer`, `error`, and `io.Reader` have one method so almost any type can satisfy them.
+</Rule>
+
+When you write a parser or a helper, taking an `io.Reader` instead of `*os.File` lets callers pass files, network streams, or `strings.NewReader` in tests.
+
+## Break it
+
+Put a pointer receiver on `String()` and pass a value `Point` to `fmt.Println`:
+
+```go
+type Point struct{ X, Y int }
+
+func (p *Point) String() string {
+	return fmt.Sprintf("(%d, %d)", p.X, p.Y)
+}
+
+func main() {
+	p := Point{3, 4}
+	fmt.Println(p)
+	fmt.Println(&p)
+}
+```
+
+```text
+{3 4}
+(3, 4)
+```
+
+No compiler error — `fmt.Println(p)` falls back to `{3 4}` because `Point` does not satisfy `fmt.Stringer`, while `&p` (`*Point`) does.
+
+## Change it
+
+Change `(p *Point)` back to `(p Point)`. Now both `p` and `&p` satisfy `fmt.Stringer` (remember: the method set of `*T` includes `T` methods).
+
+## Check
+
+<Ask
+  final
+  ask="You write a function countLines(input ...) that reads text line by line. Which parameter type makes it easiest to test with strings.NewReader?"
+  options={[
+    { text: '*os.File', why: 'Tests would have to create real temporary files on disk.' },
+    { text: 'any', why: 'any has no Read method, so you would have to type-switch on every possible reader.' },
+    { text: 'io.Reader', right: true, why: 'Both *os.File and *strings.Reader implement io.Reader.' },
+  ]}
+/>

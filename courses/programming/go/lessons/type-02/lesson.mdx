@@ -1,0 +1,97 @@
+---
+title: Methods
+question: Why does c.Inc() leave c.n at zero when the receiver has no star?
+description: "Go methods are functions with a receiver. See how value receivers copy while pointer receivers share."
+map:
+  - idea: Value receiver `(c T)`
+    points: ["Receives a copy of `c`", "Cannot change the caller's struct"]
+  - idea: Pointer receiver `(c *T)`
+    points: ["Receives the address of `c`", "Changes the caller's struct", "Avoids copying large structs"]
+  - idea: Addressable shorthand
+    points: ["`c.Inc()` works on a `Counter` variable", "Go turns it into `(&c).Inc()`"]
+sources:
+  - { title: "Methods (A Tour of Go)", url: "https://go.dev/tour/methods/1" }
+  - { title: "Pointer receivers (A Tour of Go)", url: "https://go.dev/tour/methods/4" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You attach an `Inc` **method** to `Counter` so `c.Inc()` adds one to `n`:
+
+```go
+type Counter struct{ n int }
+
+func (c Counter) Inc() {
+	c.n++
+}
+
+func main() {
+	c := Counter{}
+	c.Inc()
+	fmt.Println(c.n)
+}
+```
+
+## Predict
+
+<Ask
+  ask="What does fmt.Println(c.n) print?"
+  options={[
+    { text: '1, because Inc() incremented c.n', why: 'Inc() incremented its own copy of c, not the variable in main.' },
+    { text: '0, because (c Counter) receives a copy of c', right: true, why: 'A value receiver behaves like any value parameter: the method works on a copy.' },
+    { text: 'It does not compile because Inc returns nothing', why: 'Methods do not need a return value.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the value receiver, then switch to the pointer receiver.
+
+<Trace traces={traces} name="Value and pointer receivers" choose="Choose receiver" focus={1} />
+
+## The rule
+
+<Rule>
+A **method** is a function with a **receiver** parameter: a **value receiver** `(c T)` gets a copy, while a **pointer receiver** `(c *T)` gets the address and can modify the caller's value.
+</Rule>
+
+Even when `c` has type `Counter` (not `*Counter`), writing `c.Inc()` still calls `(c *Counter) Inc()` as long as `c` is an addressable variable: Go rewrites it to `(&c).Inc()`.
+
+## Break it
+
+Try calling a pointer-receiver method on a literal that has no address in a variable:
+
+```go
+type Counter struct{ n int }
+
+func (c *Counter) Inc() {
+	c.n++
+}
+
+func main() {
+	Counter{}.Inc()
+}
+```
+
+```text
+./brk.go:12:12: cannot call pointer method Inc on Counter
+```
+
+`Counter{}` is a temporary value, not a variable, so Go cannot take `&Counter{}`.
+
+## Change it
+
+Put `c := Counter{}` in a variable, or take its address with `(&Counter{}).Inc()`. Adding `(c *Counter)` to `Inc` makes `c.Inc()` print `1`.
+
+## Check
+
+<Ask
+  final
+  ask="A struct Config is 256 bytes. You write a read-only method Validate(). Which receiver avoids copying all 256 bytes on every call?"
+  options={[
+    { text: '(c Config), because Validate does not mutate anything', why: 'Even when read-only, a value receiver copies all 256 bytes on every call.' },
+    { text: '(c Config), because Go passes read-only structs by reference', why: 'Go always passes value receivers by copying.' },
+    { text: '(c *Config), because only the 8-byte pointer is copied', right: true, why: 'A pointer receiver passes an 8-byte address regardless of how large Config is.' },
+  ]}
+/>

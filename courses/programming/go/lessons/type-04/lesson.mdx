@@ -1,0 +1,96 @@
+---
+title: Embedding
+question: Does embedding Base inside User make User a subtype of Base?
+description: "Go embeds structs instead of using inheritance. Fields and methods are promoted while types stay separate."
+map:
+  - idea: Struct embedding
+    points: ["Write `Base` without a field name inside `User`", "Promotes `Base`'s fields and methods to `User`"]
+  - idea: Receiver stays inner
+    points: ["`u.Label()` passes `u.Base` to `Base.Label`", "`User` methods can shadow `Base` methods"]
+  - idea: Not inheritance
+    points: ["`User` cannot be passed where `Base` is expected", "Pass `u.Base` explicitly"]
+sources:
+  - { title: "Embedding (Effective Go)", url: "https://go.dev/doc/effective_go#embedding" }
+  - { title: "Struct types (Go specification)", url: "https://go.dev/ref/spec#Struct_types" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want `User` to have `ID` and `Label()` from `Base` without writing forwarding methods by hand. You **embed** `Base` inside `User`:
+
+```go
+type Base struct{ ID int }
+
+func (b Base) Label() string {
+	return fmt.Sprintf("#%d", b.ID)
+}
+
+type User struct {
+	Base
+	Name string
+}
+```
+
+## Predict
+
+<Ask
+  ask="If you write a function show(b Base), can you pass u (of type User) to show(u)?"
+  options={[
+    { text: 'Yes, because User inherits from Base', why: 'Go has no inheritance. User contains a Base field; it is not a Base.' },
+    { text: 'No, User and Base are still two different types', right: true, why: 'Embedding only promotes fields and methods. You must pass u.Base to show.' },
+    { text: 'Yes, as long as User adds no new methods', why: 'Adding or not adding methods does not change type compatibility.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare field promotion, method promotion, shadowing, and passing `User` to `show(Base)`.
+
+<Cases cases={cases} label="Embedding cases" client:visible />
+
+## The rule
+
+<Rule>
+**Embedding** a struct promotes its fields and methods to the outer struct, but it is composition, not inheritance: the receiver inside a promoted method is still the inner struct, and the outer type is not a subtype of the inner type.
+</Rule>
+
+## Break it
+
+```go
+type Base struct{ ID int }
+type User struct {
+	Base
+	Name string
+}
+
+func show(b Base) int { return b.ID }
+
+func main() {
+	u := User{Base: Base{ID: 7}, Name: "Ada"}
+	show(u)
+}
+```
+
+```text
+./brk.go:13:7: cannot use u (variable of type User) as Base value in argument to show
+```
+
+The compiler rejects `show(u)` because `User` is not `Base`.
+
+## Change it
+
+Change `show(u)` to `show(u.Base)`. Every embedded struct still has a field whose name is its type (`Base`), so `u.Base` passes cleanly.
+
+## Check
+
+<Ask
+  final
+  ask="User embeds Base, and both define a method String() string. What does u.String() call?"
+  options={[
+    { text: 'Base.String', why: 'The outer type always takes priority over promoted methods.' },
+    { text: 'It does not compile because of a name clash', why: 'A clash only happens when two embedded structs at the same depth share a name.' },
+    { text: 'User.String, and Base.String stays reachable as u.Base.String()', right: true, why: 'User.String shadows the promoted method without deleting u.Base.String().' },
+  ]}
+/>

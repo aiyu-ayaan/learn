@@ -1,0 +1,94 @@
+---
+title: The nil interface trap
+question: Why can err == nil be false when check() returned a nil pointer?
+description: "An interface holding a nil pointer is not nil. See why (type: *MyErr, data: nil) != nil and how to fix it."
+map:
+  - idea: Nil interface
+    points: ["Both `type` and `data` are `nil`", "`err == nil` is `true`"]
+  - idea: Typed nil inside an interface
+    points: ["`type` is `*MyErr`, `data` is `nil`", "`err == nil` is `false`"]
+  - idea: The fix
+    points: ["Return `nil` directly, or use `error` as the local variable type"]
+sources:
+  - { title: "Nil interface values (A Tour of Go)", url: "https://go.dev/tour/methods/13" }
+  - { title: "Why is my nil error value not equal to nil? (Go FAQ)", url: "https://go.dev/doc/faq#nil_error" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+`check` declares a `*MyErr` pointer, never sets it, and returns it as `error`:
+
+```go
+type MyErr struct{ msg string }
+func (e *MyErr) Error() string { return e.msg }
+
+func check(ok bool) error {
+	var p *MyErr
+	if !ok {
+		p = &MyErr{"bad"}
+	}
+	return p
+}
+
+func main() {
+	err := check(true)
+	fmt.Println(err == nil)
+}
+```
+
+## Predict
+
+<Ask
+  ask="What does fmt.Println(err == nil) print when ok is true?"
+  options={[
+    { text: 'true, because p was never assigned', why: 'p is nil, but returning p as error wraps it in an interface with type *MyErr.' },
+    { text: 'It panics inside check', why: 'Converting a nil pointer to an interface does not dereference it.' },
+    { text: 'false, because err holds type *MyErr and data nil', right: true, why: 'An interface is nil only when both its type word and its data word are nil.' },
+  ]}
+/>
+
+## Watch it run
+
+Watch `(type, data)` in `err`, then switch to the fixed version that returns `nil` directly.
+
+<Trace traces={traces} name="The nil interface trap" choose="Choose return" focus={2} />
+
+## The rule
+
+<Rule>
+An interface value is `nil` only when **both** its `type` and `data` words are `nil`. A typed `nil` pointer stored in an interface has a non-nil `type`, so `err == nil` is `false`.
+</Rule>
+
+## Break it
+
+Because `err != nil` is `true`, callers will try to print or inspect `err`:
+
+```go
+err := check(true)
+if err != nil {
+	fmt.Println(err.Error())
+}
+```
+
+```text
+panic: runtime error: invalid memory address or nil pointer dereference
+```
+
+`err.Error()` calls `(*MyErr).Error` with `e == nil`, and `e.msg` dereferences `nil`.
+
+## Change it
+
+Return `nil` explicitly (`if !ok { return &MyErr{"bad"} }; return nil`), or declare `var err error` instead of `var p *MyErr`. Then `err == nil` prints `true`.
+
+## Check
+
+<Ask
+  final
+  ask="How should a function with return type error return 'no error'?"
+  options={[
+    { text: 'Declare var err *MyErr and return err at the end', why: 'If err stays nil, returning it as error creates a non-nil interface holding (*MyErr, nil).' },
+    { text: 'Return nil directly (or return a variable whose type is error)', right: true, why: 'Returning untyped nil, or an unset error interface variable, leaves both type and data words nil.' },
+    { text: 'Return &MyErr{}', why: 'That returns a non-nil pointer to a zero struct, which is also non-nil.' },
+  ]}
+/>

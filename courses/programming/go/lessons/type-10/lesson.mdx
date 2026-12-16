@@ -1,0 +1,81 @@
+---
+title: Comparison
+question: Which types can be compared with == or used as map keys, and when does == panic?
+description: "Learn Go comparability for structs, slices, and interfaces, including runtime panics on uncomparable types."
+map:
+  - idea: Comparable types
+    points: ["Numbers, strings, booleans, pointers, channels", "Arrays and structs if all parts are comparable"]
+  - idea: Not comparable
+    points: ["Slices, maps, functions (only `== nil`)", "Cannot be map keys"]
+  - idea: Interfaces
+    points: ["Equal if both `nil`, or same dynamic type and equal values", "Panics at runtime if both hold the same uncomparable type"]
+sources:
+  - { title: "Comparison operators (Go specification)", url: "https://go.dev/ref/spec#Comparison_operators" }
+  - { title: "Map types (Go specification)", url: "https://go.dev/ref/spec#Map_types" }
+---
+import Compare from './Compare.svelte';
+
+## Problem
+
+You can compare two `any` values with `==`. If one holds `3` and the other holds `"3"`, `a == b` returns `false`. What if both hold a slice?
+
+```go
+var a any = []int{1}
+var b any = []int{1}
+fmt.Println(a == b)
+```
+
+## Predict
+
+<Ask
+  ask="What happens when you run fmt.Println(a == b)?"
+  options={[
+    { text: 'It prints true because both slices hold 1', why: 'Slices cannot be compared for element equality with ==.' },
+    { text: 'It fails to compile', why: 'Interfaces themselves are always comparable at compile time.' },
+    { text: 'It compiles, then panics at runtime', right: true, why: 'Because both interfaces hold the same dynamic type []int, Go tries to compare them and panics on the uncomparable slice.' },
+  ]}
+/>
+
+## Watch it run
+
+Test structs, map keys, and interface comparisons.
+
+<Compare client:visible />
+
+## The rule
+
+<Rule>
+A struct or array is **comparable** (and valid as a map key) only if all of its fields or elements are comparable; slices, maps, and functions are not. Comparing two interfaces with `==` compiles, and panics at runtime if both hold the same uncomparable concrete type.
+</Rule>
+
+## Break it
+
+```go
+func main() {
+	var a any = []int{1}
+	var b any = []int{1}
+	fmt.Println(a == b)
+}
+```
+
+```text
+panic: runtime error: comparing uncomparable type []int
+```
+
+Notice that `==` compiles cleanly on `any` because the compiler cannot know what concrete type will be inside at runtime.
+
+## Change it
+
+Change `b` to `var b any = "hi"`. Now `a == b` prints `false` without panicking, because the dynamic types (`[]int` vs `string`) do not match.
+
+## Check
+
+<Ask
+  final
+  ask="Which struct type can be used as a map key?"
+  options={[
+    { text: 'type Key struct{ Host string; Port int }', right: true, why: 'Both string and int are comparable, so Key is comparable.' },
+    { text: 'type Key struct{ Host string; Tags []string }', why: 'Tags is a slice, which makes the entire struct uncomparable.' },
+    { text: 'type Key struct{ Meta map[string]string }', why: 'Maps are not comparable, so a struct containing a map cannot be a map key.' },
+  ]}
+/>

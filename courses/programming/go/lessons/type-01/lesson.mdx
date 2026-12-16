@@ -1,0 +1,94 @@
+---
+title: Structs
+question: Why can reordering three fields shrink a struct from 24 bytes to 16?
+description: "Go structs group fields with alignment padding. See literals, zero values, and how field order changes size."
+map:
+  - idea: Struct values
+    points: ["Group named fields in one value", "Omitted fields start at their zero value"]
+  - idea: Literals
+    points: ["Name fields: `Point{X: 3, Y: 4}`", "Unkeyed literals must give every field"]
+  - idea: Layout and padding
+    points: ["Each field aligns to its own size (up to 8 bytes)", "Largest-to-smallest order avoids wasted padding"]
+sources:
+  - { title: "Struct types (Go specification)", url: "https://go.dev/ref/spec#Struct_types" }
+  - { title: "Size and alignment guarantees (Go specification)", url: "https://go.dev/ref/spec#Size_and_alignment_guarantees" }
+---
+import Layout from './Layout.svelte';
+
+## Problem
+
+You store three values in a **struct**: two `bool` flags (1 byte each) and one `int64` counter (8 bytes). That is 10 bytes of data. Yet `unsafe.Sizeof` reports 24 bytes:
+
+```go
+type Bad struct {
+	A bool
+	B int64
+	C bool
+}
+
+var b Bad
+fmt.Println(unsafe.Sizeof(b))
+```
+
+## Predict
+
+<Ask
+  ask="If you move B int64 to the top of the struct, what does unsafe.Sizeof print?"
+  options={[
+    { text: '24, because the same three fields are still inside', why: 'The fields are the same, but the compiler no longer needs padding between A and B.' },
+    { text: '16, because the two bools now share one 8-byte slot', right: true, why: 'Putting int64 first lets A and C sit at bytes 8 and 9, leaving only 6 trailing padding bytes.' },
+    { text: '10, because 8 + 1 + 1 is 10', why: 'The total size of a struct is padded up to a multiple of its largest alignment (8 bytes).' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between field orders. Each row is 8 bytes wide.
+
+<Layout client:visible />
+
+## The rule
+
+<Rule>
+A **struct** lays its fields out in declaration order, inserting **padding** bytes so each field sits at an address divisible by its alignment.
+</Rule>
+
+You create structs with **struct literals**. Naming the fields (`Point{X: 3, Y: 4}`) is safer than positional literals (`Point{3, 4}`) because omitted fields get their zero value and adding a field later will not break callers. A `var p Point` declaration sets every field to zero (`{0 0}`).
+
+## Break it
+
+Positional literals refuse to omit a field:
+
+```go
+type Point struct {
+	X int
+	Y int
+}
+
+func main() {
+	p := Point{3}
+	_ = p
+}
+```
+
+```text
+./brk.go:9:14: too few values in struct literal of type Point
+```
+
+Write `Point{X: 3}` instead: `X` becomes `3` and `Y` starts at `0`.
+
+## Change it
+
+Put `B int64` first in `Bad` and print `unsafe.Offsetof(g.B)`, `unsafe.Offsetof(g.A)`, `unsafe.Offsetof(g.C)`. You will see `0`, `8`, `9` instead of `0`, `8`, `16`.
+
+## Check
+
+<Ask
+  final
+  ask="A struct has fields: X int32 (4 bytes), Y int64 (8 bytes), Z int32 (4 bytes). Which order gives the smallest size?"
+  options={[
+    { text: 'Y, X, Z (16 bytes)', right: true, why: 'Y takes bytes 0..7, X takes 8..11, Z takes 12..15. Zero padding bytes.' },
+    { text: 'X, Y, Z (16 bytes)', why: 'X at 0..3 needs 4 bytes of padding before Y at 8..15, then Z at 16..19 pads to 24 bytes.' },
+    { text: 'All orders give 16 bytes', why: 'Field order directly controls where padding is inserted.' },
+  ]}
+/>

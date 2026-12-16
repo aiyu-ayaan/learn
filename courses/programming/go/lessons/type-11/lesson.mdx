@@ -1,0 +1,164 @@
+---
+title: "Project: shapes and reports"
+question: Can you combine structs, methods, interfaces, and tests in one small package?
+description: "Build a Go shapes report: define Shape, implement Rect and Circle, format output, and test with go test."
+map:
+  - idea: Small interface
+    points: ["`Shape` asks only for `Area() float64` and `String() string`"]
+  - idea: Value receivers
+    points: ["Both `Rect` and `Rect` pointers satisfy `Shape`"]
+  - idea: Testing
+    points: ["`report` returns a `string` so `go test` can check it directly"]
+sources:
+  - { title: "testing package (Go standard library)", url: "https://pkg.go.dev/testing" }
+  - { title: "fmt.Stringer (Go standard library)", url: "https://pkg.go.dev/fmt#Stringer" }
+---
+
+## Problem
+
+Write a program that stores different shapes in one `[]Shape` slice, prints each shape with its area, and prints the total area:
+
+```text
+Rect(3.0x4.0): 12.00
+Circle(r=2.0): 12.57
+Total: 24.57
+```
+
+Make a folder, run `go mod init shapes` in it, and write `main.go`.
+
+## Step 1: define the interface and structs
+
+Define `Shape` with two small methods, then implement them on `Rect` and `Circle` using value receivers:
+
+```go
+type Shape interface {
+	Area() float64
+	String() string
+}
+
+type Rect struct {
+	W, H float64
+}
+
+func (r Rect) Area() float64 {
+	return r.W * r.H
+}
+
+func (r Rect) String() string {
+	return fmt.Sprintf("Rect(%.1fx%.1f)", r.W, r.H)
+}
+
+type Circle struct {
+	R float64
+}
+
+func (c Circle) Area() float64 {
+	return math.Pi * c.R * c.R
+}
+
+func (c Circle) String() string {
+	return fmt.Sprintf("Circle(r=%.1f)", c.R)
+}
+```
+
+Because `String() string` is part of `Shape`, every `Shape` also satisfies `fmt.Stringer` automatically.
+
+## Step 2: calculate and format
+
+Write two functions that take `[]Shape` and return values instead of printing, so tests can call them directly:
+
+```go
+func totalArea(shapes []Shape) float64 {
+	var sum float64
+	for _, s := range shapes {
+		sum += s.Area()
+	}
+	return sum
+}
+
+func report(shapes []Shape) string {
+	var b strings.Builder
+	for _, s := range shapes {
+		fmt.Fprintf(&b, "%s: %.2f\n", s, s.Area())
+	}
+	fmt.Fprintf(&b, "Total: %.2f\n", totalArea(shapes))
+	return b.String()
+}
+```
+
+## Step 3: wire main
+
+```go
+package main
+
+import (
+	"fmt"
+	"math"
+	"strings"
+)
+
+func main() {
+	shapes := []Shape{
+		Rect{W: 3, H: 4},
+		Circle{R: 2},
+	}
+	fmt.Print(report(shapes))
+}
+```
+
+Run `go run .` to see the three lines of output.
+
+## Step 4: test it
+
+Create `main_test.go` in the same folder:
+
+```go
+package main
+
+import (
+	"math"
+	"strings"
+	"testing"
+)
+
+func TestTotalArea(t *testing.T) {
+	shapes := []Shape{
+		Rect{W: 3, H: 4},
+		Circle{R: 1},
+	}
+	got := totalArea(shapes)
+	want := 12 + math.Pi
+	if math.Abs(got-want) > 1e-9 {
+		t.Fatalf("got %.6f, want %.6f", got, want)
+	}
+}
+
+func TestReport(t *testing.T) {
+	got := report([]Shape{Rect{W: 2, H: 5}})
+	if !strings.Contains(got, "Rect(2.0x5.0): 10.00") {
+		t.Errorf("unexpected report:\n%s", got)
+	}
+	if !strings.Contains(got, "Total: 10.00") {
+		t.Errorf("missing total:\n%s", got)
+	}
+}
+```
+
+Run `go test -v` and confirm both tests pass.
+
+## Go further
+
+- Add a `Triangle` struct with `Base` and `Height`. Notice that `totalArea` and `report` do not need a single line changed.
+- Add a `Largest(shapes []Shape) (Shape, bool)` helper that returns `false` when the slice is empty.
+
+## Check
+
+<Ask
+  final
+  ask="Why do Rect and Circle use value receivers (r Rect) instead of pointer receivers (r *Rect) here?"
+  options={[
+    { text: 'Pointer receivers cannot return float64', why: 'Any receiver can return any type.' },
+    { text: 'So both Rect{...} values and &Rect{...} pointers satisfy Shape', right: true, why: 'The method set of *T includes value-receiver methods of T, while T alone would not include pointer-receiver methods.' },
+    { text: 'Value receivers are required for fmt.Stringer', why: 'Either receiver can satisfy fmt.Stringer for *Rect, but only a value receiver works for Rect values.' },
+  ]}
+/>

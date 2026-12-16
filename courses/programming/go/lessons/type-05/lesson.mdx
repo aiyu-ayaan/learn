@@ -1,0 +1,105 @@
+---
+title: Interfaces
+question: How does Go know a type implements an interface when there is no implements keyword?
+description: "Go interfaces are satisfied implicitly: any type that has the required methods implements the interface."
+map:
+  - idea: Implicit satisfaction
+    points: ["No `implements` keyword", "Checked by the compiler at assignment or call"]
+  - idea: Exact signatures
+    points: ["Method name, parameters, and return types must match"]
+  - idea: Decoupling
+    points: ["Callers can define interfaces for types they do not own"]
+sources:
+  - { title: "Interfaces are implemented implicitly (A Tour of Go)", url: "https://go.dev/tour/methods/10" }
+  - { title: "Interface types (Go specification)", url: "https://go.dev/ref/spec#Interface_types" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You write a function `printArea` that works on rectangles, circles, and any future shape. `Rect` does not declare that it implements `Areaer`:
+
+```go
+type Areaer interface {
+	Area() float64
+}
+
+type Rect struct{ W, H float64 }
+
+func (r Rect) Area() float64 {
+	return r.W * r.H
+}
+
+func printArea(a Areaer) {
+	fmt.Println(a.Area())
+}
+```
+
+## Predict
+
+<Ask
+  ask="Does printArea(Rect{3, 4}) compile without an implements declaration?"
+  options={[
+    { text: 'No, Rect must declare implements Areaer', why: 'Languages like Java and C# require an explicit declaration. Go does not.' },
+    { text: 'Yes, because Rect has an Area() float64 method', right: true, why: 'In Go, any type with the required methods satisfies the interface automatically.' },
+    { text: 'Only if Rect and Areaer are in the same file', why: 'They can even be in different packages.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare two types that satisfy `Areaer` and one whose signature does not match.
+
+<Cases cases={cases} label="Interface satisfaction" client:visible />
+
+## The rule
+
+<Rule>
+A type **implements** an **interface** automatically by defining all of its methods with matching signatures — there is no `implements` keyword.
+</Rule>
+
+Because satisfaction is implicit, a caller can define an interface *after* a type was already written, even for types from another package.
+
+## Break it
+
+Change the return type of `Area` from `float64` to `int`:
+
+```go
+type Areaer interface {
+	Area() float64
+}
+
+type Square struct{ Side int }
+
+func (s Square) Area() int { return s.Side * s.Side }
+
+func main() {
+	var a Areaer = Square{3}
+	_ = a
+}
+```
+
+```text
+./brk.go:12:17: cannot use Square{…} (value of type Square) as Areaer value in variable declaration: Square does not implement Areaer (wrong type for method Area)
+		have Area() int
+		want Area() float64
+```
+
+The compiler shows both `have` and `want` so you can see the exact mismatch.
+
+## Change it
+
+Change `Square.Area` to return `float64(s.Side * s.Side)` with return type `float64`. `var a Areaer = Square{3}` compiles and `a.Area()` returns `9`.
+
+## Check
+
+<Ask
+  final
+  ask="Package A defines type File with Read(p []byte) (int, error). Package B defines interface Reader { Read(p []byte) (int, error) } without importing A's interfaces. Does A's File implement B's Reader?"
+  options={[
+    { text: 'No, because Package A does not know about Package B', why: 'Package A does not need to know about Package B. Satisfaction is checked at the use site.' },
+    { text: 'Only if File embeds Reader', why: 'Structs do not need to embed interfaces to implement them.' },
+    { text: 'Yes, because File has the exact Read method', right: true, why: 'Interface satisfaction depends only on the method set, not on any declaration.' },
+  ]}
+/>

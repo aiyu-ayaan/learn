@@ -1,0 +1,83 @@
+---
+title: Type assertions and switches
+question: How do you safely get the concrete value back out of an interface like any?
+description: "Inspect the concrete type inside an interface with comma-ok type assertions and type switches."
+map:
+  - idea: "`any` (`interface{}`)"
+    points: ["An interface with zero methods", "Every type satisfies it"]
+  - idea: Type assertion `v.(T)`
+    points: ["`n, ok := v.(T)` returns zero + `false` on mismatch", "`n := v.(T)` panics on mismatch"]
+  - idea: Type switch `v.(type)`
+    points: ["Branches on the concrete type", "Each `case` gives `x` that concrete type"]
+sources:
+  - { title: "Type assertions (A Tour of Go)", url: "https://go.dev/tour/methods/15" }
+  - { title: "Type switches (A Tour of Go)", url: "https://go.dev/tour/methods/16" }
+---
+import Assert from './Assert.svelte';
+
+## Problem
+
+`any` (an alias for `interface{}`) can hold any value. Once a value is inside `v`, you need to check what concrete type it actually holds:
+
+```go
+var v any = "hi"
+n, ok := v.(int)
+fmt.Println(n, ok)
+```
+
+## Predict
+
+<Ask
+  ask="What does fmt.Println(n, ok) print?"
+  options={[
+    { text: '0 false', right: true, why: 'v holds a string, not an int. The two-result type assertion returns the zero value of int (0) and false.' },
+    { text: 'It panics because "hi" is not an int', why: 'Only the single-result form n := v.(int) panics on a mismatch.' },
+    { text: 'It does not compile', why: 'Type assertions are checked at runtime, not compile time, when v has type any.' },
+  ]}
+/>
+
+## Watch it run
+
+Pick a value stored in `v` and compare single-value assertion, comma-ok assertion, and type switch.
+
+<Assert client:visible />
+
+## The rule
+
+<Rule>
+A **type assertion** `n, ok := v.(T)` checks whether interface `v` holds type `T` without panicking; a **type switch** `switch x := v.(type)` handles several concrete types in one block.
+</Rule>
+
+## Break it
+
+Drop `, ok` when `v` does not hold `int`:
+
+```go
+func main() {
+	var v any = "hi"
+	n := v.(int)
+	_ = n
+}
+```
+
+```text
+panic: interface conversion: interface {} is string, not int
+```
+
+The panic names both what was inside (`string`) and what you asked for (`int`).
+
+## Change it
+
+Replace `n := v.(int)` with a type switch: `switch x := v.(type) { case int: ... case string: ... }`. Inside `case string`, `x` is already a `string`, so you can pass it directly to `len(x)` or string functions.
+
+## Check
+
+<Ask
+  final
+  ask="You write a function that accepts v any and needs to format int, string, and bool differently. Which construct fits best?"
+  options={[
+    { text: 'Three single-value assertions in a row', why: 'The first assertion would panic whenever v holds a different type.' },
+    { text: 'switch x := v.(type) with case int, case string, case bool', right: true, why: 'A type switch tests the concrete type once and gives x the matching static type in each case.' },
+    { text: 'v == int || v == string', why: 'Types are not values in Go expressions.' },
+  ]}
+/>

@@ -1,0 +1,95 @@
+---
+title: Method sets
+question: Why does v.Inc() compile when var i Incer = v does not?
+description: "See which methods belong to T and *T in Go, and why interfaces check the method set directly."
+map:
+  - idea: Method set of `T`
+    points: ["Only value-receiver methods `(t T)`"]
+  - idea: Method set of `*T`
+    points: ["Both `(t *T)` and `(t T)` methods"]
+  - idea: Direct calls vs interfaces
+    points: ["`v.Inc()` works on addressable `v` via `(&v).Inc()`", "Interfaces check the exact type's method set"]
+sources:
+  - { title: "Method sets (Go specification)", url: "https://go.dev/ref/spec#Method_sets" }
+  - { title: "Calls (Go specification)", url: "https://go.dev/ref/spec#Calls" }
+---
+import MethodSets from './MethodSets.svelte';
+
+## Problem
+
+`v.Inc()` compiles and runs. Yet passing the exact same `v` to an interface fails:
+
+```go
+type Incer interface{ Inc() }
+type Counter struct{ n int }
+
+func (c *Counter) Inc() { c.n++ }
+
+func main() {
+	v := Counter{}
+	v.Inc()
+	var i Incer = v
+}
+```
+
+## Predict
+
+<Ask
+  ask="Why does v.Inc() work while var i Incer = v fails?"
+  options={[
+    { text: 'v.Inc() automatically takes &v, but Counter itself does not have Inc in its method set', right: true, why: 'Direct calls insert (&v) for addressable variables. Interface values are not addressable, so Counter must already have Inc in its method set.' },
+    { text: 'Interfaces cannot hold structs, only pointers', why: 'Interfaces can hold any struct value, as long as its method set includes the interface methods.' },
+    { text: 'v.Inc() only works because Inc returns nothing', why: 'Return values do not affect method sets.' },
+  ]}
+/>
+
+## Watch it run
+
+Pick a receiver and a use site to see which combinations Go allows.
+
+<MethodSets client:visible />
+
+## The rule
+
+<Rule>
+The **method set** of type `T` contains only methods with receiver `T`. The method set of `*T` contains all methods with receiver `*T` or `T`.
+</Rule>
+
+When you call `v.Inc()` on an addressable variable `v`, Go rewrites it to `(&v).Inc()` as a convenience. When you assign `v` to an interface, Go checks the method set of `Counter` itself — because the value stored inside an interface is not addressable.
+
+## Break it
+
+```go
+type Incer interface{ Inc() }
+type Counter struct{ n int }
+
+func (c *Counter) Inc() { c.n++ }
+
+func main() {
+	c := Counter{}
+	var i Incer = c
+	_ = i
+}
+```
+
+```text
+./brk.go:17:16: cannot use c (variable of type Counter) as Incer value in variable declaration: Counter does not implement Incer (method Inc has pointer receiver)
+```
+
+The compiler tells you the exact reason: `method Inc has pointer receiver`.
+
+## Change it
+
+Change `var i Incer = c` to `var i Incer = &c`. Now the value has type `*Counter`, whose method set includes `Inc()`, and the program compiles.
+
+## Check
+
+<Ask
+  final
+  ask="Type Box has one method: func (b Box) Size() int. Does *Box implement interface interface{ Size() int }?"
+  options={[
+    { text: 'No, because Size has a value receiver, not a pointer receiver', why: 'Go can always dereference *Box to call a Box method.' },
+    { text: 'Yes, because *Box includes all value-receiver methods of Box', right: true, why: 'The method set of *T includes both *T and T receivers.' },
+    { text: 'Only if Box has no pointer fields', why: 'Fields inside the struct do not affect its method set.' },
+  ]}
+/>

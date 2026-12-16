@@ -1,0 +1,90 @@
+---
+title: Inside an interface value
+question: What is actually stored inside an interface variable like var s Shape?
+description: "A Go interface value holds two words: type and data. See how values and pointers behave inside it."
+map:
+  - idea: Two words (16 bytes)
+    points: ["`type`: the dynamic concrete type (and its method table)", "`data`: pointer to the underlying value"]
+  - idea: Value vs pointer
+    points: ["`s = r` copies `r` into `s`'s data", "`s = &r` stores `&r` so `s` and `r` share the struct"]
+  - idea: Nil interface
+    points: ["Both `type` and `data` are `nil`", "Calling a method on a nil interface panics"]
+sources:
+  - { title: "Interface values (A Tour of Go)", url: "https://go.dev/tour/methods/11" }
+  - { title: "The Laws of Reflection: Representation of an interface", url: "https://go.dev/blog/laws-of-reflection" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You assign a `Rect` to an interface variable `s`, then change `r.W`:
+
+```go
+var s Shape
+r := Rect{3, 4}
+s = r
+r.W = 9
+fmt.Println(s.Area(), r.Area())
+```
+
+## Predict
+
+<Ask
+  ask="What does fmt.Println(s.Area(), r.Area()) print?"
+  options={[
+    { text: '36 36, because s points to r', why: 's = r assigns a value, not &r, so s gets its own copy of Rect{3, 4}.' },
+    { text: '12 36, because s holds a copy of r', right: true, why: 'Assigning a struct value to an interface copies the struct. Changing r later does not affect s.' },
+    { text: '12 12, because r was moved into s', why: 'Go never moves values; r remains a separate variable.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the value trace, then switch to the pointer trace.
+
+<Trace traces={traces} name="Inside an interface value" choose="Choose assignment" focus={2} />
+
+## The rule
+
+<Rule>
+An **interface value** is a two-word pair `(type, data)`: `type` records the concrete type inside it, and `data` points to the value (a copy if you assigned a value, or the original if you assigned a pointer).
+</Rule>
+
+On a 64-bit machine, `unsafe.Sizeof(s)` is 16 bytes — 8 bytes for the type word and 8 bytes for the data word.
+
+## Break it
+
+Calling a method on a `nil` interface (where both `type` and `data` are `nil`) panics at runtime because there is no concrete type to look up the method on:
+
+```go
+type Shape interface {
+	Area() int
+}
+
+func main() {
+	var s Shape
+	s.Area()
+}
+```
+
+```text
+panic: runtime error: invalid memory address or nil pointer dereference
+```
+
+Always check `if s != nil` when an interface can be unset.
+
+## Change it
+
+Change `s = r` to `s = &r` in the first program. Now `s.data` holds `&r`, so `r.W = 9` updates what `s` points to and the last line prints `36 36`.
+
+## Check
+
+<Ask
+  final
+  ask="How many bytes does a variable of type Shape (an interface) take on a 64-bit computer, regardless of how big the struct stored in it is?"
+  options={[
+    { text: '16 bytes (one type word and one data word)', right: true, why: 'An interface variable always holds the (type, data) pair; large values sit behind the data pointer.' },
+    { text: 'The size of the largest struct that implements Shape', why: 'Interface variables have a fixed 2-word size and do not inline arbitrary structs.' },
+    { text: '8 bytes (a single pointer)', why: "A single pointer would not know which concrete type's methods to call." },
+  ]}
+/>
