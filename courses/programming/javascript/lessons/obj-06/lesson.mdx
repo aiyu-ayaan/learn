@@ -1,0 +1,89 @@
+---
+title: Inheritance and super
+question: How does one class build on another without copying its code?
+description: "Extend JavaScript classes with extends, call super() in constructors and override methods."
+map:
+  - idea: "`extends`"
+    points: ["Links `Child.prototype` to `Parent.prototype`", "Inherits fields and methods"]
+  - idea: "`super()`"
+    points: ["Calls parent `constructor`", "Must run before `this`"]
+  - idea: Overriding
+    points: ["Child method shadows parent", "`super.method()` calls parent version"]
+sources:
+  - { title: "extends (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Classes/extends" }
+  - { title: "super (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/super" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You already have a `User` class with `name` and `describe()`. Now you need an `Admin` that has everything a `User` has, plus a `level` and a richer `describe()`.
+
+## Predict
+
+<Ask
+  ask="In class Admin extends User { constructor(name, level) { super(name); this.level = level; } }, what is Object.getPrototypeOf(Admin.prototype)?"
+  options={[
+    { text: 'Object.prototype', why: 'Plain classes link to Object.prototype, but extends links to the parent prototype first.' },
+    { text: 'User', why: 'Prototypes are objects, not the constructor function itself. Admin.prototype links to User.prototype.' },
+    { text: 'User.prototype', right: true, why: 'extends connects Admin.prototype to User.prototype, which in turn connects to Object.prototype.' },
+  ]}
+/>
+
+## Watch it run
+
+See how `extends` wires up `super()` calls and prototype links.
+
+<Cases client:visible cases={cases} label="Choose an inheritance case" result="Output" />
+
+## The rule
+
+<Rule>
+`class Child extends Parent` links `Child.prototype` to `Parent.prototype`. In a child **constructor**, you must call `super(...)` before touching `this`; inside a method, `super.name()` calls the parent version.
+</Rule>
+
+If a child class defines a method with the same name as the parent, it **overrides** (shadows) the parent method on the prototype chain.
+
+## Break it
+
+Using `this` in a child constructor before calling `super()` fails:
+
+```js
+class User {
+  constructor(name) { this.name = name; }
+}
+class Admin extends User {
+  constructor(name, level) {
+    this.level = level;
+    super(name);
+  }
+}
+new Admin('Ana', 2);
+```
+
+```text
+main.mjs:6
+    this.level = level;
+    ^
+
+ReferenceError: Must call super constructor in derived class before accessing 'this' or returning from derived constructor
+```
+
+The parent constructor is what creates and prepares `this` in a derived class. Until `super(name)` runs, `this` is not ready.
+
+## Change it
+
+Move `super(name);` above `this.level = level;`. Now `new Admin('Ana', 2)` runs without error and sets both `name` and `level`.
+
+## Check
+
+<Ask
+  final
+  ask="You write class Guest extends User {} with no constructor inside Guest. What happens when you call new Guest('Bia')?"
+  options={[
+    { text: "Guest runs a default constructor that passes 'Bia' to super('Bia').", right: true, why: 'When a derived class omits constructor, JavaScript supplies constructor(...args) { super(...args); } automatically.' },
+    { text: 'An error, because every extends class must write constructor.', why: 'JavaScript provides a default forwarding constructor when you omit it.' },
+    { text: "this.name stays undefined because User's constructor is skipped.", why: "The automatic constructor forwards all arguments to User's constructor." },
+  ]}
+/>

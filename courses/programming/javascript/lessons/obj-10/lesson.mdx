@@ -1,0 +1,83 @@
+---
+title: Proxies and Reflect
+question: How can you intercept reads and writes on an object?
+description: "Wrap JavaScript objects with Proxy traps to intercept reads and writes, and forward with Reflect."
+map:
+  - idea: "`Proxy`"
+    points: ["`new Proxy(target, handler)`", "Intercepts `get`, `set`, and more"]
+  - idea: Traps
+    points: ["Functions inside `handler`", "`set` must return a boolean"]
+  - idea: "`Reflect`"
+    points: ["Matches every trap", "Forwards default behaviour cleanly"]
+sources:
+  - { title: "Proxy (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy" }
+  - { title: "Reflect (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Reflect" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to log every time a property on `settings` is read or changed, or reject negative numbers assigned to `user.age`, without rewriting every caller.
+
+## Predict
+
+<Ask
+  ask="const target = { count: 0 }; const p = new Proxy(target, {}); p.count = 5; What is target.count?"
+  options={[
+    { text: '5, because an empty handler forwards operations to target', right: true, why: 'Without traps, a Proxy passes every read and write straight through to the underlying target object.' },
+    { text: '0, because Proxy makes a copy of target', why: 'Proxy wraps target directly rather than copying it, so writes go through to target.' },
+    { text: 'An error, because handler has no set trap', why: 'Traps are optional. Any operation without a trap uses the default object behaviour.' },
+  ]}
+/>
+
+## Watch it run
+
+Each case wraps a target object in a `Proxy` and uses `Reflect` to forward the default work.
+
+<Cases client:visible cases={cases} label="Choose a proxy trap" result="Output" />
+
+## The rule
+
+<Rule>
+A **Proxy** wraps a target object with a handler of **traps** (`get`, `set`, and others) that intercept operations on it. Use **Reflect** inside a trap to run the default behaviour and return the expected result.
+</Rule>
+
+## Break it
+
+A `set` trap must return `true` when the write succeeds. Forgetting the `return` statement returns `undefined` (falsy), which throws in strict mode:
+
+```js
+const p = new Proxy({ count: 0 }, {
+  set(obj, prop, value) {
+    obj[prop] = value;
+  },
+});
+p.count = 1;
+```
+
+```text
+main.mjs:6
+p.count = 1;
+        ^
+
+TypeError: 'set' on proxy: trap returned falsish for property 'count'
+```
+
+Even though `obj[prop] = value` ran, the missing `return` caused `TypeError`. Returning `Reflect.set(obj, prop, value, receiver)` both performs the write and returns `true` or `false` as required.
+
+## Change it
+
+Replace `obj[prop] = value;` with `return Reflect.set(obj, prop, value, receiver);` (and add `receiver` to the parameters). Now `p.count = 1` succeeds without throwing.
+
+## Check
+
+<Ask
+  final
+  ask="Inside a Proxy get trap, why do people write return Reflect.get(obj, prop, receiver) instead of obj[prop]?"
+  options={[
+    { text: 'obj[prop] throws a TypeError inside any Proxy handler.', why: 'obj[prop] is valid JavaScript, though it misses receiver forwarding.' },
+    { text: 'Reflect.get is faster because it skips the prototype chain.', why: 'Reflect.get still walks the prototype chain when needed.' },
+    { text: 'It forwards receiver so getters on obj or its prototype see the Proxy as this.', right: true, why: 'Passing receiver keeps getter this pointing to the Proxy rather than the raw target.' },
+  ]}
+/>

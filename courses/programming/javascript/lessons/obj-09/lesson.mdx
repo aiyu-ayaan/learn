@@ -1,0 +1,82 @@
+---
+title: JSON
+question: What survives when you turn an object into JSON text and back?
+description: "Convert JavaScript objects to JSON and back with stringify, parse revivers and cycle handling."
+map:
+  - idea: "`JSON.stringify`"
+    points: ["Keeps strings, numbers, booleans, `null`, arrays, plain objects", "Drops `undefined`, functions, symbols"]
+  - idea: "`Date` and `reviver`"
+    points: ["`Date` becomes a string", "`JSON.parse(text, reviver)` restores types"]
+  - idea: Cycles
+    points: ["Object pointing to itself", "Throws `TypeError`"]
+sources:
+  - { title: "JSON.stringify (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/stringify" }
+  - { title: "JSON.parse (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/parse" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You save a user object with `JSON.stringify(user)` and load it back with `JSON.parse(text)`. Later, `user.joined.getUTCFullYear()` crashes because `joined` turned into a string, and `user.greet` vanished completely.
+
+## Predict
+
+<Ask
+  ask="const obj = { a: 1, b: undefined, c() {} }; What does JSON.stringify(obj) return?"
+  options={[
+    { text: '{"a":1,"b":null,"c":null}', why: 'Array items that are undefined become null, but object properties with undefined or functions are omitted.' },
+    { text: 'An error, because functions cannot be converted to JSON', why: 'JSON.stringify skips functions on objects without throwing.' },
+    { text: '{"a":1}', right: true, why: 'JSON.stringify drops object properties whose value is undefined, a function, or keyed by a symbol.' },
+  ]}
+/>
+
+## Watch it run
+
+Test what `JSON.stringify` keeps, how a `reviver` restores a `Date`, and how a replacer filters keys.
+
+<Cases client:visible cases={cases} label="Choose a JSON case" result="Output" />
+
+## The rule
+
+<Rule>
+JSON supports only strings, numbers, booleans, `null`, arrays, and plain objects. `JSON.stringify` drops `undefined` properties, functions, and symbols; `JSON.parse(text, reviver)` lets a **reviver** function rebuild richer values such as `Date`.
+</Rule>
+
+## Break it
+
+When an object points to itself, `JSON.stringify` cannot finish and throws:
+
+```js
+const node = { name: 'root' };
+node.self = node;
+JSON.stringify(node);
+```
+
+```text
+main.mjs:3
+JSON.stringify(node);
+     ^
+
+TypeError: Converting circular structure to JSON
+    --> starting at object with constructor 'Object'
+    --- property 'self' closes the circle
+```
+
+Node tells you which property (`'self'`) closed the loop. Remove the cycle or pass a replacer that skips `'self'`.
+
+## Change it
+
+In the `What survives` case, wrap `[undefined]` inside an array property such as `list: [undefined]`. Unlike object properties, an `undefined` inside an array becomes `null` so array indexes do not shift.
+
+## Check
+
+<Ask
+  final
+  ask="You send { created: new Date('2026-01-01T00:00:00.000Z') } as JSON and parse it on the client. How do you get a Date instance back?"
+  options={[
+    { text: 'Pass a reviver function to JSON.parse(text, reviver) that turns created into new Date(value).', right: true, why: 'JSON has no Date type, so JSON.parse returns a string unless a reviver converts it.' },
+    { text: 'JSON.parse automatically converts ISO date strings back into Date objects.', why: 'JSON.parse leaves all strings as plain strings unless you supply a reviver.' },
+    { text: 'Use JSON.stringify(obj, Date) when sending the data.', why: 'The second argument to JSON.stringify is a replacer function or key list, and JSON still cannot hold a Date.' },
+  ]}
+/>

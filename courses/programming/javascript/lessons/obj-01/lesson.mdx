@@ -1,0 +1,96 @@
+---
+title: Objects
+question: How do you build an object when keys come from variables?
+description: "Create and read JavaScript objects with properties, shorthand syntax, computed keys and delete."
+map:
+  - idea: Properties
+    points: ["Key and value pairs", "Dot for fixed names, brackets for expressions"]
+  - idea: Shorthand
+    points: ["`{ name }` for `{ name: name }`", "`greet() {}` for methods"]
+  - idea: Computed keys
+    points: ["`{ [key]: 42 }`", "Evaluates the expression inside"]
+  - idea: Missing keys
+    points: ["Read returns `undefined`", "`'k' in obj` checks presence"]
+sources:
+  - { title: "Working with objects (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Working_with_objects" }
+  - { title: "Object initializer (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Object_initializer" }
+  - { title: "Property accessors (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Property_accessors" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to store a player name and score together, and sometimes the property name itself is held in a variable `key`.
+
+```js
+const key = 'points';
+const stats = { key: 42 };
+console.log(stats.points);
+```
+
+This prints `undefined`, because `{ key: 42 }` used the literal word `'key'`, not the value inside `key`.
+
+## Predict
+
+<Ask
+  ask="const key = 'name'; const user = { name: 'Ana' }; What does console.log(user.key, user[key]) print?"
+  options={[
+    { text: 'Ana Ana', why: 'user.key looks up the literal key "key", not the variable key.' },
+    { text: 'undefined Ana', right: true, why: 'user.key looks for a property named "key" and finds nothing. user[key] evaluates key to "name" and finds "Ana".' },
+    { text: 'An error, because key is not on user', why: 'Reading a missing property on an object returns undefined rather than throwing.' },
+  ]}
+/>
+
+## Watch it run
+
+Each button shows a way to create, read, or remove a property on an object.
+
+<Cases client:visible cases={cases} label="Choose a property form" result="Output" />
+
+## The rule
+
+<Rule>
+An object stores **properties**, which are pairs of a string or symbol key and a value. Write `obj.name` for a fixed key, and `obj[expr]` or `{ [expr]: value }` when the key comes from an expression.
+</Rule>
+
+When a variable has the same name as the key you want, **shorthand** lets you write `{ name, score }` instead of `{ name: name, score: score }`. A **computed key** wraps an expression in square brackets inside `{ ... }` so JavaScript evaluates it for the key name.
+
+## Missing keys and optional chaining
+
+Reading a missing property returns `undefined`. If a property might hold `undefined` as its value, `'age' in user` tells you whether the key is on the object at all.
+
+## Break it
+
+Reading a property on `undefined` stops the program:
+
+```js
+const user = { name: 'Ana' };
+console.log(user.address.city);
+```
+
+```text
+main.mjs:2
+console.log(user.address.city);
+                         ^
+
+TypeError: Cannot read properties of undefined (reading 'city')
+```
+
+`user.address` is missing, so it evaluates to `undefined`. The `^` points to `.city`, because `undefined` has no properties to read.
+
+## Change it
+
+Change `user.address.city` to `user.address?.city` using optional chaining from the truthy and falsy lesson. Now it prints `undefined` instead of throwing.
+
+## Check
+
+<Ask
+  final
+  ask="const field = 'role'; const role = 'editor'; Which line creates { role: 'editor' }?"
+  options={[
+    { text: 'const item = { [field]: role };', code: true, right: true, why: '[field] evaluates to "role", and role supplies the value "editor".' },
+    { text: 'const item = { field: role };', code: true, why: 'Without brackets, field is taken literally, creating { field: "editor" }.' },
+    { text: 'const item = { field, role };', code: true, why: 'Shorthand creates two keys: { field: "role", role: "editor" }.' },
+  ]}
+/>

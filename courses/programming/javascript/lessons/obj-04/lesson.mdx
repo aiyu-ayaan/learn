@@ -1,0 +1,83 @@
+---
+title: Classes
+question: How do you stamp out many objects with the same shape and methods?
+description: "Write JavaScript classes with constructors, fields and methods, and see how new creates instances."
+map:
+  - idea: "`class` and `new`"
+    points: ["`new` makes a fresh object", "Calls `constructor` with `this`"]
+  - idea: Fields
+    points: ["`count = 0;` on the class body", "Copied to each new instance"]
+  - idea: Methods
+    points: ["Shared by every instance", "Called with `obj.method()`"]
+sources:
+  - { title: "Classes (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Classes" }
+  - { title: "constructor (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Classes/constructor" }
+  - { title: "Public class fields (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Classes/Public_class_fields" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You need ten counters that each hold their own `count` and share the same `inc()` method. Writing ten object literals repeats the method ten times.
+
+## Predict
+
+<Ask
+  ask="class Counter { constructor(n) { this.count = n; } inc() { this.count += 1; } } const a = new Counter(1); const b = new Counter(1); a.inc(); What is b.count?"
+  options={[
+    { text: '2, because a and b share the class', why: 'a and b share the method code, not their data. Each new Counter() makes its own object.' },
+    { text: '1, because each new Counter() is a separate object', right: true, why: 'new creates a fresh object for each call, so a.inc() updates only a.count.' },
+    { text: 'undefined, because b.inc() was never called', why: 'The constructor already set b.count to 1 when b was created.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through how `new` builds two separate instances, and how a class field runs before `constructor`.
+
+<Trace traces={traces} name="Creating class instances" choose="Choose a program" />
+
+## The rule
+
+<Rule>
+A `class` is a blueprint for objects. Calling it with `new` creates a fresh **instance**, initializes its **fields**, and runs its **constructor** with `this` bound to that new object.
+</Rule>
+
+Methods written in the class body are shared across every instance rather than copied onto each object.
+
+## Break it
+
+Forgetting `new` when calling a class throws right away:
+
+```js
+class Counter {
+  count = 0;
+}
+const c = Counter();
+```
+
+```text
+main.mjs:4
+const c = Counter();
+          ^
+
+TypeError: Class constructor Counter cannot be invoked without 'new'
+```
+
+Unlike plain functions, classes require `new`. Add `new` before `Counter()` to create the instance.
+
+## Change it
+
+In the first trace, call `b.inc()` right after `a.inc()`. Now `a.count` and `b.count` both print `2`, because each instance updated its own `count`.
+
+## Check
+
+<Ask
+  final
+  ask="In class Box { items = []; constructor(label) { this.label = label; } }, what happens when you run const x = new Box('A'); const y = new Box('B'); x.items.push(1);?"
+  options={[
+    { text: 'y.items has [1], because items = [] is written once on the class', why: 'Class fields run once per new call, so x and y each get their own array.' },
+    { text: 'An error, because items is not inside constructor', why: 'Public class fields are valid syntax and run automatically for every new instance.' },
+    { text: 'y.items is still [], because each instance runs items = []', right: true, why: 'Every new Box() evaluates items = [] to a fresh array on that instance.' },
+  ]}
+/>

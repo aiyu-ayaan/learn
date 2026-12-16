@@ -1,0 +1,81 @@
+---
+title: Classes are prototypes
+question: What does JavaScript actually build when you write a class?
+description: "See how JavaScript classes work as constructor functions, prototype links and instanceof checks."
+map:
+  - idea: Under the hood
+    points: ["`typeof Counter` is `'function'`", "Methods live on `Counter.prototype`"]
+  - idea: Instance link
+    points: ["`Object.getPrototypeOf(c) === Counter.prototype`", "Fields live on `c` itself"]
+  - idea: "`instanceof`"
+    points: ["Walks the prototype chain", "Checks for `Counter.prototype`"]
+sources:
+  - { title: "Classes (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Classes" }
+  - { title: "instanceof (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/instanceof" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You write `class Counter { inc() {} }` and create `const c = new Counter()`. When you inspect `c` with `Object.keys(c)`, `inc` is nowhere to be seen. Where did `inc` go?
+
+## Predict
+
+<Ask
+  ask="class Counter { constructor(n) { this.n = n; } inc() { this.n += 1; } } const c = new Counter(1); What does Object.hasOwn(c, 'inc') return?"
+  options={[
+    { text: 'false, because inc lives on Counter.prototype', right: true, why: 'Class methods are placed on Counter.prototype so all instances share one function.' },
+    { text: 'true, because every instance gets its own inc', why: 'Only fields and properties assigned to this in constructor live directly on c.' },
+    { text: 'An error, because methods cannot be checked with hasOwn', why: 'Methods are regular properties on the prototype, so hasOwn checks them like any other key.' },
+  ]}
+/>
+
+## Watch it run
+
+Each case inspects the objects and links that `class` creates in memory.
+
+<Cases client:visible cases={cases} label="Inspect the class parts" result="Output" />
+
+## The rule
+
+<Rule>
+A `class` is syntax over JavaScript's **prototype** system: the class itself is a constructor function, its methods are non-enumerable properties on `ClassName.prototype`, and each instance links its prototype to `ClassName.prototype`.
+</Rule>
+
+When you call `c.inc()`, JavaScript looks for `inc` on `c`, does not find it, follows the prototype link to `Counter.prototype`, finds `inc`, and runs it with `this` set to `c`.
+
+## Break it
+
+Try to replace `Counter.prototype` with a new object:
+
+```js
+class Counter {}
+Counter.prototype = {};
+```
+
+```text
+main.mjs:2
+Counter.prototype = {};
+                  ^
+
+TypeError: Cannot assign to read only property 'prototype' of function 'class Counter {}'
+```
+
+On a class, the `prototype` property is marked `writable: false`. You can add methods onto `Counter.prototype`, or better yet declare them inside the `class` block, rather than swapping the whole object.
+
+## Change it
+
+In the `Where methods live` case, add `console.log(Object.getOwnPropertyDescriptor(Counter.prototype, 'inc'))`. You will see `enumerable: false`, which is why `for...in` skips class methods.
+
+## Check
+
+<Ask
+  final
+  ask="How does c instanceof Counter decide whether to return true?"
+  options={[
+    { text: 'It compares c.constructor.name to the string "Counter".', why: 'Renaming or wrapping a function would fool a name check. instanceof checks object identity.' },
+    { text: 'It walks the prototype chain of c looking for Counter.prototype.', right: true, why: 'instanceof checks whether Counter.prototype appears anywhere in the prototype chain of c.' },
+    { text: 'It checks if c has all the same properties as Counter.', why: 'JavaScript does not compare property lists at runtime for instanceof.' },
+  ]}
+/>

@@ -1,0 +1,85 @@
+---
+title: Getters, setters and descriptors
+question: How do computed properties and read-only properties work on an object?
+description: "Use getters and setters in JavaScript, and control property flags with descriptors."
+map:
+  - idea: Getters and setters
+    points: ["`get` runs on read", "`set` runs on assignment"]
+  - idea: Descriptors
+    points: ["`writable`: can change value", "`enumerable`: shown in `Object.keys`", "`configurable`: can delete or redefine"]
+  - idea: "`Object.defineProperty`"
+    points: ["Flags default to `false`"]
+sources:
+  - { title: "get (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/get" }
+  - { title: "set (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/set" }
+  - { title: "Object.defineProperty (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/defineProperty" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You store `first` and `last` on a user object, and you want `user.fullName` to always match them without storing a third string that can go out of date. You also want an `id` property that callers cannot overwrite.
+
+## Predict
+
+<Ask
+  ask="const item = {}; Object.defineProperty(item, 'id', { value: 1 }); What does Object.keys(item) return?"
+  options={[
+    { text: "['id']", why: 'Properties made with { id: 1 } are enumerable by default, but Object.defineProperty defaults all flags to false.' },
+    { text: '[]', right: true, why: 'Object.defineProperty sets enumerable to false unless you pass enumerable: true, so Object.keys skips id.' },
+    { text: 'An error, because value was given without writable', why: 'Missing flags in Object.defineProperty default to false.' },
+  ]}
+/>
+
+## Watch it run
+
+Explore getters, setters, and the flags stored on every property.
+
+<Cases client:visible cases={cases} label="Choose a property feature" result="Output" />
+
+## The rule
+
+<Rule>
+Every property has a **descriptor** with flags — `writable`, `enumerable`, and `configurable` — or a **getter** and **setter** pair. Plain `{ a: 1 }` sets all three flags to `true`; `Object.defineProperty` defaults them to `false`.
+</Rule>
+
+- **writable**: whether `obj.k = v` can change the value.
+- **enumerable**: whether `Object.keys`, `for...in`, and spread include the key.
+- **configurable**: whether `delete obj.k` or changing the descriptor is allowed.
+
+## Break it
+
+In a module or strict mode, assigning to a non-writable property throws:
+
+```js
+const item = {};
+Object.defineProperty(item, 'id', { value: 1, writable: false });
+item.id = 2;
+```
+
+```text
+main.mjs:3
+item.id = 2;
+        ^
+
+TypeError: Cannot assign to read only property 'id' of object '#<Object>'
+```
+
+In non-strict scripts, the assignment silently does nothing. In modern ES modules, strict mode turns it into a `TypeError` right away.
+
+## Change it
+
+Pass `writable: true` inside `Object.defineProperty`. Now `item.id = 2` succeeds and `item.id` becomes `2`.
+
+## Check
+
+<Ask
+  final
+  ask="You want Object.keys(box) to include box.label, while blocking delete box.label. Which descriptor flags do you need?"
+  options={[
+    { text: 'enumerable: true, configurable: false', right: true, why: 'enumerable: true puts label in Object.keys, and configurable: false prevents delete.' },
+    { text: 'enumerable: false, writable: false', why: 'enumerable: false hides label from Object.keys, and writable does not stop delete.' },
+    { text: 'writable: false, configurable: true', why: 'configurable: true allows delete, and enumerable would default to false.' },
+  ]}
+/>

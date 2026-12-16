@@ -1,0 +1,85 @@
+---
+title: Private fields and static members
+question: How do you hide internal state inside a class, and attach helpers to the class itself?
+description: "Keep class data private with #name fields, and add class-level helpers with static members."
+map:
+  - idea: Private fields
+    points: ["Written `#name`", "Accessible only inside the class"]
+  - idea: Static members
+    points: ["`static` lives on the class", "Not on instances"]
+  - idea: Static blocks
+    points: ["`static { ... }`", "Runs once when class loads"]
+sources:
+  - { title: "Private properties (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Classes/Private_properties" }
+  - { title: "static (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Classes/static" }
+  - { title: "Static initialization blocks (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Classes/Static_initialization_blocks" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+An `Account` class has a `balance` that should only change through `deposit()`. If you store it as `this.balance`, any caller can write `account.balance = 999999`. Meanwhile, a helper like `Money.fromCents(250)` belongs on `Money`, not on a single `Money` object.
+
+## Predict
+
+<Ask
+  ask="class Money { static currency = 'EUR'; } const m = new Money(); What is m.currency?"
+  options={[
+    { text: "'EUR', because instances inherit static properties", why: 'Static properties live on the Money constructor itself, not on Money.prototype.' },
+    { text: 'undefined, because static members live on Money, not on m', right: true, why: 'Static members are attached to the class object Money, so m.currency is undefined.' },
+    { text: 'An error, because static properties cannot be read through an instance', why: 'Reading a missing property on an object returns undefined rather than throwing.' },
+  ]}
+/>
+
+## Watch it run
+
+Each case shows one way to scope members to the inside of a class or to the class itself.
+
+<Cases client:visible cases={cases} label="Choose a member kind" result="Output" />
+
+## The rule
+
+<Rule>
+A **private field** starts with `#` and can only be read or written inside that class body. A **static member** belongs to the class itself rather than its instances, and a **static block** runs once when the class is created.
+</Rule>
+
+JavaScript enforces `#name` privacy at syntax and runtime level: subclasses and outside code cannot read or overwrite `#balance`.
+
+## Break it
+
+Reading a private field outside its class fails before the code even runs:
+
+```js
+class Account {
+  #balance = 0;
+}
+const a = new Account();
+console.log(a.#balance);
+```
+
+```text
+main.mjs:5
+console.log(a.#balance);
+             ^
+
+SyntaxError: Private field '#balance' must be declared in an enclosing class
+```
+
+Notice it is a `SyntaxError`, not `undefined` or `TypeError`. You cannot even refer to `#balance` outside `class Account`.
+
+## Change it
+
+Add `get balance() { return this.#balance; }` inside `Account`, and read `a.balance` instead of `a.#balance`. Callers can now read the balance without being able to overwrite `#balance`.
+
+## Check
+
+<Ask
+  final
+  ask="Inside class Box { #id; static count = 0; constructor() { this.#id = ++Box.count; } }, which line from outside Box works?"
+  options={[
+    { text: 'new Box().count', why: 'count is static on Box, so it is undefined on an instance.' },
+    { text: 'new Box().#id', why: '#id is private to Box and throws a SyntaxError outside the class.' },
+    { text: 'Box.count', right: true, why: 'Static properties are read directly on the class, so Box.count returns the total created.' },
+  ]}
+/>

@@ -1,0 +1,79 @@
+---
+title: Composition
+question: How do you share behaviour across objects without deep class trees?
+description: "Compose JavaScript objects from small functions and helpers instead of deep inheritance trees."
+map:
+  - idea: Composition
+    points: ["Combine small abilities", "Build what an object can do"]
+  - idea: Factory functions
+    points: ["Return `{ ...a(state), ...b(state) }`", "Private state via closure"]
+  - idea: Passing helpers
+    points: ["Pass dependencies as arguments", "Easy to swap in tests"]
+sources:
+  - { title: "Inheritance and the prototype chain (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Inheritance_and_the_prototype_chain" }
+  - { title: "Closures (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Closures" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You start with `Animal`, then `Bird extends Animal`, then `Robot` that can talk and fly without eating. A single `extends` tree only lets each class have one parent, so unrelated abilities end up duplicated or forced into a shared base class.
+
+## Predict
+
+<Ask
+  ask="const canLog = (s) => ({ log() { return s.name; } }); const bot = { ...canLog({ name: 'R2' }) }; What does bot.log() return?"
+  options={[
+    { text: "'R2', because log closes over the state object passed to canLog", right: true, why: 'canLog returns an object whose log method keeps a closure over s, so bot.log() reads s.name.' },
+    { text: 'undefined, because bot has no name property of its own', why: 'log reads s.name from its closure, not this.name on bot.' },
+    { text: 'An error, because spread does not copy functions', why: 'Functions are values in JavaScript, so object spread copies them like any other property.' },
+  ]}
+/>
+
+## Watch it run
+
+Each case builds an object from small pieces instead of `extends`.
+
+<Cases client:visible cases={cases} label="Choose a composition pattern" result="Output" />
+
+## The rule
+
+<Rule>
+**Composition** builds an object by combining small functions or passing helper objects in, rather than inheriting through a deep `extends` tree. Model what an object can do or has, not a rigid family tree.
+</Rule>
+
+Using **factory functions** like `createStore(logger)` also keeps internal variables such as `items` hidden in a closure without needing a class at all.
+
+## Break it
+
+When two spread objects share the same key, the later one silently wins:
+
+```js
+const a = { run() { return 'fast'; } };
+const b = { run() { return 'slow'; } };
+const mixed = { ...a, ...b };
+console.log(mixed.run());
+```
+
+```text
+slow
+```
+
+There is no error: `b.run` overwrites `a.run`. Keep ability names distinct, or place nested helpers under their own key such as `store.logger`.
+
+## Change it
+
+In `Combine abilities`, rename `canSwim` to `canFly` returning `` `${state.name} flies` `` and add it to `createDuck`. You can mix and match any set of abilities without changing a parent class.
+
+## Check
+
+<Ask
+  final
+  ask="You need a FileCache that logs, and a MemoryCache that logs and expires items. Which design avoids a rigid inheritance tree?"
+  options={[
+    { text: 'Put expire() on a shared BaseCache class and ignore it in FileCache.', why: 'Giving FileCache methods it should not have makes the base class confusing.' },
+    { text: 'Pass a logger helper into both, and compose an expiry helper only into MemoryCache.', right: true, why: 'Each cache receives only the abilities it actually uses, with no unused methods inherited.' },
+    { text: 'Write class MemoryCache extends FileCache, Logger, Expiry {}.', why: 'JavaScript classes can only extend one parent class.' },
+  ]}
+/>

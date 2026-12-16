@@ -1,0 +1,88 @@
+---
+title: Property lookup and prototypes
+question: Where does a property come from when you never added it to the object?
+description: "Follow the JavaScript prototype chain: property lookup, Object.create, shadowing and Object.hasOwn."
+map:
+  - idea: Prototype chain
+    points: ["Links each object to a fallback", "Ends at `null`"]
+  - idea: Lookup
+    points: ["Own properties first", "Then up the chain"]
+  - idea: Shadowing
+    points: ["Writing sets an own property", "Leaves the prototype unchanged"]
+  - idea: Checking
+    points: ["`Object.hasOwn` for own only", "`in` searches the chain"]
+sources:
+  - { title: "Inheritance and the prototype chain (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Inheritance_and_the_prototype_chain" }
+  - { title: "Object.hasOwn (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/hasOwn" }
+  - { title: "Object.create (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/create" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You create `{ n: 1 }` and call `a.toString()`. It works, even though you never wrote `toString` on `a`. Where did JavaScript find that function?
+
+## Predict
+
+<Ask
+  ask="const base = { role: 'guest' }; const user = Object.create(base); user.role = 'admin'; What is base.role?"
+  options={[
+    { text: "'admin', because user shares base", why: 'user links to base for reading, not for writing. Assigning user.role does not reach up to base.' },
+    { text: "'guest', because writing sets a property on user", right: true, why: 'Assigning user.role creates an own property on user and leaves base.role alone.' },
+    { text: 'An error, because role already exists on base', why: 'JavaScript allows an object to have an own property with the same name as one on its prototype.' },
+  ]}
+/>
+
+## Watch it run
+
+Each case shows a step along the prototype chain.
+
+<Cases client:visible cases={cases} label="Choose a lookup case" result="Output" />
+
+## The rule
+
+<Rule>
+When you read a property, JavaScript searches the object, then walks up its **prototype chain** until it finds the key or hits `null`. When you write a property, it sets an **own property** on the object itself, **shadowing** any matching key higher up.
+</Rule>
+
+## Own against inherited
+
+Use `Object.hasOwn(obj, key)` when you only want properties directly on `obj`. The `in` operator walks the whole chain, so `'toString' in { n: 1 }` is `true`.
+
+`Object.create(null)` builds an object with no prototype at all. That makes it safe as a dictionary when user input might be `'toString'` or `'constructor'`.
+
+## Break it
+
+Calling an `Object.prototype` method on a null-prototype object fails:
+
+```js
+const dict = Object.create(null);
+console.log(dict.toString());
+```
+
+```text
+main.mjs:2
+console.log(dict.toString());
+                 ^
+
+TypeError: dict.toString is not a function
+```
+
+Because `dict` has `null` as its prototype, `dict.toString` evaluates to `undefined`. Calling `undefined()` throws `TypeError`.
+
+## Change it
+
+In the `Shared object` case, add `user.tags = ['web'];` before `user.tags.push(...)`. Now `user` gets its own array, and `base.tags` stays `['js']`.
+
+## Check
+
+<Ask
+  final
+  ask="const p = { x: 1 }; const c = Object.create(p); What do Object.hasOwn(c, 'x') and c.x return?"
+  options={[
+    { text: 'true and 1', why: 'x lives on p, not directly on c, so Object.hasOwn(c, "x") is false.' },
+    { text: 'false and undefined', why: 'c.x walks up the prototype chain to p and finds 1.' },
+    { text: 'false and 1', right: true, why: 'x is inherited from p rather than an own property of c, so hasOwn is false while c.x reads 1.' },
+  ]}
+/>
