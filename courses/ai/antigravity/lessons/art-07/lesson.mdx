@@ -1,0 +1,72 @@
+---
+title: "Project: plan, build, review"
+question: Can you take one feature from an open prompt through every review step to a verified commit?
+description: Take one feature from /plan /grill-me and plan comments through Review pane diffs, Walkthrough, and Commit.
+map:
+  - idea: Before coding
+    points: ["/plan /grill-me settles open choices", "Comment on the Implementation Plan, then Proceed"]
+  - idea: After coding
+    points: ["Inspect the Walkthrough and its validation output", "Review diffs in Review pane or /diff"]
+  - idea: Finishing
+    points: ["Send line comments for targeted fixes", "Stage and Commit from the Review pane"]
+sources:
+  - { title: "Plan /plan (Antigravity)", url: "https://antigravity.google/docs/plan/" }
+  - { title: "Implementation plan (Antigravity)", url: "https://antigravity.google/docs/implementation-plan/" }
+  - { title: "Walkthrough (Antigravity)", url: "https://antigravity.google/docs/walkthrough/" }
+  - { title: "Review changes (Antigravity)", url: "https://antigravity.google/docs/review-changes/" }
+---
+
+## Problem
+
+You want to add a `GET /v1/bookmarks/:id` endpoint to an API project—and keep control at every stage instead of letting the agent guess requirements or land unverified edits. In this project, you take one feature through all four review gates: interview, plan, walkthrough, and diff.
+
+## Step 1: interview and plan
+
+Start by stacking `/plan` and `/grill-me` (from the `/plan` and `/grill-me` lessons):
+
+```text
+/plan /grill-me Add GET /v1/bookmarks/:id to return one bookmark by ID
+```
+
+The agent inspects existing routes and tests, then asks one question at a time—such as what status code to return when a bookmark ID is missing or malformed—with its **(Recommended)** answer listed first. When the interview ends, the agent writes an **Implementation Plan** artifact and pauses for your approval, whatever your artifact review policy is.
+
+## Step 2: comment on the plan and proceed
+
+Open the **Implementation Plan** in the side panel. Suppose the plan proposes returning `404` for a malformed ID, while your `DELETE` route returns `400` with `invalid_id`.
+
+Highlight that passage in the plan and add an inline comment:
+
+```text
+Use the same 400 body as DELETE so clients only handle one shape
+```
+
+A **1 Comment** chip appears above the message box. Click **Proceed** on the plan card: Antigravity submits your comment alongside your approval, and the agent implements the endpoint and tests against the updated requirement.
+
+## Step 3: inspect the walkthrough
+
+Once implementation and tests finish, the agent creates `walkthrough.md`. Open **Walkthrough** from the conversation card or **Overview** panel (or run `/artifact` in the CLI) and check:
+
+- **Summary** and **Changes made** for the files touched.
+- **Validation results** for the exact test command and pass/fail output.
+
+If a case is missing—such as a test for a non-numeric ID—highlight **Validation Results**, add an inline comment asking for that test, and send a follow-up message so the agent runs it and updates `walkthrough.md`.
+
+## Step 4: review the diff and commit
+
+Open the **Review** pane from the **N files changed** card or **Overview** panel (or run `/diff` in the CLI):
+
+- Switch to **View Split Diff** if you prefer side-by-side comparison.
+- To adjust a specific line, click **+** (or press `C` in CLI `/diff`) to attach an inline comment and send it back to the agent.
+- Once the tests and diff look right, stage the files in **Uncommitted**, click **Commit**, type a message (or leave it empty for the agent to generate one), and commit.
+
+## Check
+
+<Ask
+  final
+  ask="You are reviewing the Implementation Plan from /plan /grill-me and want the agent to change one error response before it starts coding. What is the quickest way?"
+  options={[
+    { text: 'Highlight that line in the Implementation Plan, add an inline comment, and click Proceed (or send feedback)', right: true, why: 'Inline comments attach as a chip above the message box. Clicking Proceed sends the comment with your approval, or you can send a message to iterate on the plan first.' },
+    { text: 'Wait until the agent finishes coding and edit the file yourself in the Review pane', why: 'Catching a design mismatch on the plan avoids an entire edit-and-test cycle before any code is written.' },
+    { text: 'Change Plan Review Policy to Always Proceed so the agent skips the plan', why: 'With /plan, the agent still waits for your approval regardless of the policy, and skipping review would leave the wrong error response in place.' },
+  ]}
+/>

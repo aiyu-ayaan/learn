@@ -1,0 +1,75 @@
+---
+title: Three ways to run Antigravity
+question: "App, editor or terminal: do they run different agents?"
+description: Compare the Antigravity App, IDE extensions and CLI, and see what carries over when you switch.
+map:
+  - idea: Three front doors
+    points: ["App: visual workspace and parallel chats", "IDE: side panel beside your cursor", "CLI (`agy`): terminal, SSH and scripts"]
+  - idea: What carries over
+    points: ["Your Google sign-in", "`.agents/` and `~/.gemini/config/`"]
+  - idea: What stays separate
+    points: ["CLI terminal settings and shortcuts", "App-only Automations and layouts"]
+sources:
+  - { title: "Choosing a surface (Antigravity)", url: "https://antigravity.google/docs/learn/choosing-a-surface/" }
+  - { title: "Choose your Antigravity", url: "https://antigravity.google/docs/overview/" }
+---
+import Surfaces from './Surfaces.svelte';
+
+## Problem
+
+You want to ask an agent to refactor a module, review its plan visually, tweak a line in your editor, and run a check from your terminal. You might wonder if you have to set up your account and project rules three separate times.
+
+```text
+Antigravity App   ──┐
+IDE extensions    ──┼──►  Same assistant + same project config
+Antigravity CLI   ──┘
+```
+
+## Predict
+
+<Ask
+  ask="You sign in and add project skills in `.agents/` using the Antigravity App. Then you open the same repository with `agy` in your terminal. What happens?"
+  options={[
+    { text: "You must sign in again and copy your skills to a CLI folder", why: "Sign-in and `.agents/` project folders are shared across the App, IDE extensions and CLI." },
+    { text: "Your sign-in and `.agents/` skills are already available", right: true, why: "All three surfaces are front doors to the same assistant and read `.agents/` and `~/.gemini/config/`." },
+    { text: "The CLI ignores `.agents/` unless you pass a flag", why: "The CLI reads `.agents/` automatically. Only terminal preferences and shortcuts stay CLI-only." },
+  ]}
+/>
+
+## Watch it run
+
+Select each surface to compare what it adds on top of the shared core.
+
+<Surfaces client:visible />
+
+## The rule
+
+<Rule>
+The **Antigravity App**, **IDE extensions** and **Antigravity CLI** (`agy`) are three front doors to the same assistant. Your sign-in, `.agents/` project folder and `~/.gemini/config/` settings carry across all three.
+</Rule>
+
+## Break it
+
+Surfaces differ in what they can display and automate. If you configure terminal **Alt-Screen** mode or CLI keyboard shortcuts, expecting them to change the desktop App does nothing—those preferences stay inside the CLI. Likewise, App-only extras such as scheduled **Automations** or the **Knowledge Work** layout do not exist inside an IDE extension.
+
+Antigravity also includes **Antigravity Web** (`antigravity.google.com`) for cloud sessions with no local install, and the **Python SDK** (`google-antigravity`) for calling the assistant from your own code.
+
+## Change it
+
+You can mix surfaces on the same repository in one workflow:
+
+1. Start a multi-file task in the **Antigravity App** and review its plan visually.
+2. Open the changed file in your editor with an **IDE extension** to adjust a detail beside your cursor.
+3. Run a quick check from the terminal with `agy -p "Summarize this project"`.
+
+## Check
+
+<Ask
+  final
+  ask="You are connected to a remote Linux server over SSH with no desktop environment, and you want a script to run one prompt and exit. Which surface fits?"
+  options={[
+    { text: "Antigravity App", why: "The App is a desktop window. It can connect to remote Linux folders over SSH from your computer, but it does not run inside a headless shell script." },
+    { text: "An IDE extension", why: "IDE extensions run inside a code editor UI rather than a standalone shell script." },
+    { text: "Antigravity CLI with `agy -p`", right: true, why: "The CLI runs in your terminal and over SSH, and `-p` (headless mode) runs one prompt and prints the result." },
+  ]}
+/>

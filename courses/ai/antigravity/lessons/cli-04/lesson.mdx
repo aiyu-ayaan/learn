@@ -1,0 +1,96 @@
+---
+title: Conversations
+question: How do you resume, branch, rewind, or compact a CLI conversation without losing files?
+description: Resume threads, fork experiments, rewind chat or files, and compact sessions with agy conversations.
+map:
+  - idea: Resume
+    points: ["Scoped to the current directory", "`/resume`, `agy -c`, or `agy -r <id>`"]
+  - idea: Fork and rewind
+    points: ["`/fork` branches chat; files stay shared", "`/rewind` reverts chat and files; `Esc Esc` + `r` reverts chat only"]
+  - idea: Compact
+    points: ["`/compact` summarizes live context in place", "`agy conversations compact` shrinks idle databases"]
+  - idea: Housekeep
+    points: ["`agy conversations list` and `clean`", "Pass `--dry-run` first; `--yes` for scripts"]
+sources:
+  - { title: "Managing conversations (Antigravity)", url: "https://antigravity.google/docs/cli/conversations/" }
+---
+import ConversationActions from './ConversationActions.svelte';
+
+## Problem
+
+You are twenty turns into a debugging session. The last two turns went down a dead end and edited three files. You want to step back, or try a second approach without losing the first thread.
+
+```text
+/fork
+```
+
+## Predict
+
+<Ask
+  ask="You run /fork in agy, then edit src/app.ts in the forked conversation. What happens to src/app.ts if you switch back to the original conversation with /resume?"
+  options={[
+    { text: 'The edit is still in src/app.ts because /fork shares the workspace', right: true, why: '/fork clones the conversation thread, not your local Git checkout. Use Git branches to isolate files between parallel forks.' },
+    { text: 'src/app.ts automatically rolls back to how it looked before /fork', why: 'Forking copies only the conversation history. Files on disk belong to your workspace.' },
+    { text: 'Each conversation gets its own hidden copy of the repository', why: 'agy does not duplicate your repository on /fork unless you use a separate Git branch or worktree.' },
+  ]}
+/>
+
+## Watch it run
+
+Select an action to see how it affects the conversation thread and your workspace files on disk.
+
+<ConversationActions client:visible />
+
+## The rule
+
+<Rule>
+`/fork` clones only the conversation, `/rewind` rolls back both the conversation and file edits, and transcript mode (`Esc` `Esc`, then `r`) rewinds only the conversation while leaving files untouched.
+</Rule>
+
+## Resuming and housekeeping from the shell
+
+Antigravity CLI scopes saved conversations to your current working directory. To jump back in from the terminal, run `agy -c` (`--continue`) for the most recent thread or `agy -r <id>` (`--conversation`) for a specific ID.
+
+To inspect or trim saved conversation databases without opening the TUI, use `agy conversations`:
+
+```sh
+agy conversations list
+agy conversations clean --older-than 30d --dry-run
+agy conversations compact --dry-run
+```
+
+Unlike `/compact` (which summarizes your prompt context inside a live session), `agy conversations compact` shrinks idle SQLite databases on disk and keeps the originals in `conversations_precompact/` so you can restore with `--undo`.
+
+## Break it
+
+Running `agy conversations clean` from a non-interactive script without `--dry-run` or `--yes` refuses to delete anything:
+
+```sh
+agy conversations clean --older-than 30d < /dev/null
+```
+
+```text
+Error: refusing to delete in non-interactive mode without --yes (or pass --dry-run to preview)
+```
+
+The command exits with code `1` after listing what matched, protecting your saved threads when no human can answer `[y/N]`.
+
+## Change it
+
+Add `--dry-run` first to preview the main conversations and any nested subagent trees that match, then replace `--dry-run` with `--yes` once you have checked the list:
+
+```sh
+agy conversations clean --older-than 30d --keep-recent 10 --dry-run
+```
+
+## Check
+
+<Ask
+  final
+  ask="You want to roll back the conversation to an earlier prompt and edit it, while keeping all the file changes you already made on disk. Which action does that?"
+  options={[
+    { text: 'Run /rewind and pick the prompt', why: '/rewind reverts both the conversation history and the file changes made after that point.' },
+    { text: 'Press Esc twice on an empty idle prompt, then press r', right: true, why: 'Transcript mode (or the chat-only rewind picker in inline mode) rewinds the conversation without touching your workspace files.' },
+    { text: 'Run /compact with the earlier prompt', why: '/compact summarizes the whole conversation so far into a checkpoint; it does not remove turns.' },
+  ]}
+/>

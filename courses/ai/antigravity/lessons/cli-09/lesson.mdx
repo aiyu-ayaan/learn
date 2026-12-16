@@ -1,0 +1,75 @@
+---
+title: "Project: a CLI session from start to finish"
+question: "How do you take a task from plan to build, rewind a wrong turn, and commit safely in agy?"
+description: "Walk through a full Antigravity CLI session: plan changes, run verification, rewind mistakes, and commit."
+map:
+  - idea: "Plan before editing"
+    points: ["Start in plan mode with agy --mode plan or Shift + Tab", "Use @ to point at the files you want inspected"]
+  - idea: "Build and verify"
+    points: ["Switch to accept-edits or auto to apply the plan", "Run your test and build commands after edits"]
+  - idea: "Rewind and commit"
+    points: ["/rewind rolls back both conversation and file edits", "Esc twice on an empty prompt rewinds chat only", "Inspect /diff before making your git commit"]
+sources:
+  - { title: "CLI best practices (Antigravity Docs)", url: "https://antigravity.google/docs/cli/best-practices" }
+  - { title: "Conversations (Antigravity Docs)", url: "https://antigravity.google/docs/cli/conversations" }
+  - { title: "CLI settings and tips (Antigravity Docs)", url: "https://antigravity.google/docs/cli/using" }
+---
+
+## Problem
+
+You have a real change to make in a repository from your terminal. Instead of rushing straight into edits, you will run a full `agy` session from start to finish: plan first, build with verification, rewind a wrong turn, and land a clean commit.
+
+## Checkpoint 1: Explore and plan
+
+Start the CLI in `plan` mode so the agent explores without editing files yet:
+
+```sh
+agy --mode plan
+```
+
+Point the agent to the relevant files with `@` and ask for a plan:
+
+```text
+> Explore @src/ and write an implementation plan to add the new flag, including which tests to run.
+```
+
+Read the plan carefully. If a file path or edge case is off, reply in the same thread to adjust the plan before any code is written.
+
+## Checkpoint 2: Build and verify
+
+Press `Shift + Tab` to cycle out of `plan` mode into `accept-edits` (or `auto` if you want sandboxed shell commands to run automatically). Tell the agent to apply the approved plan and run your test suite:
+
+```text
+> Implement the approved plan and run pnpm test to verify.
+```
+
+Watch the verification output. If a test fails, let the agent read the failure and fix it before moving on.
+
+## Checkpoint 3: Rewind a wrong turn
+
+Suppose the agent takes a wrong approach on the next prompt. You have two ways to roll back:
+
+- **`/rewind`** (alias `/undo`): Pick an earlier prompt with `↑`/`↓` and press `Enter`. The CLI rolls back both the conversation history and the file changes made after that point, then puts that prompt back in your input box to edit.
+- **Double `Esc` on an empty prompt** (in `v1.5.19+`): Opens transcript mode (or the chat-only rewind picker in inline mode). Pressing `r` rewinds only the conversation and leaves your workspace files untouched.
+
+To try a different approach without losing your current thread, run `/fork` instead to branch the conversation.
+
+## Checkpoint 4: Review and commit
+
+Before committing, inspect what changed in your working tree:
+
+1. Run `/diff` inside the CLI (or `git status` and `git diff` via `!git diff`) to review every modified line.
+2. Run your full verification suite one final time after your last edit.
+3. Commit your changes with a clear message once all checks pass.
+
+## Check
+
+<Ask
+  final
+  ask="You edited a file yourself after the agent's last turn, and now you want to rewind the conversation to an earlier prompt without reverting your file edits. Which action keeps your files intact?"
+  options={[
+    { text: "Run /rewind and pick the earlier prompt.", why: "In the CLI, /rewind reverts both conversation history and file changes made after that point." },
+    { text: "Run /clear to start a fresh session.", why: "/clear wipes the entire conversation rather than rewinding to an earlier prompt." },
+    { text: "Press Esc twice on an empty prompt and rewind from transcript mode.", right: true, why: "Rewinding from transcript mode (or the inline chat-only rewind picker) rolls back conversation history while leaving workspace files as they are." },
+  ]}
+/>

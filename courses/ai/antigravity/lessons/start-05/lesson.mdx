@@ -1,0 +1,61 @@
+---
+title: "Project: a first task in the App"
+question: How do you run a first task in the Antigravity App from prompt to review?
+description: Create a project in the Antigravity App, pick Local or New worktree mode, watch the stream, and review diffs.
+map:
+  - idea: Project setup
+    points: ["New Project > Add Folder > Create", "Sets repository and permission scope"]
+  - idea: Modes and ask
+    points: ["Local mode: edits active folders", "New worktree mode: isolated Git worktree"]
+  - idea: Watch and review
+    points: ["Center stream shows edits and tests", "Overview panel shows Review diffs and Plans"]
+sources:
+  - { title: "Get started (Antigravity)", url: "https://antigravity.google/docs/getting-started/" }
+  - { title: "Choose your Antigravity", url: "https://antigravity.google/docs/overview/" }
+---
+
+## Problem
+
+You have installed the **Antigravity App** and signed in. Now you want to run a real task on a local repository without losing track of what the agent changed.
+
+In this project, you will walk through the three checkpoints of an App task: create a project, pick a mode and ask, and watch and review the result.
+
+## Create a project
+
+Agents in the App operate inside **Projects**, which define the repository boundaries, file scopes, and security permissions for your workspace:
+
+1. Click the **New Project** icon (a folder with a plus sign) in the left sidebar.
+2. Click **Add Folder** to select one or more local Git repositories or working directories.
+3. Click **Create**.
+
+## Pick a mode and ask
+
+1. Type a concrete instruction in the prompt box—for example:
+
+```text
+Add unit tests for the authentication handlers
+```
+
+2. Press Enter. In the **Software Engineering** layout, choose a **Mode** in the setup modal:
+   - **Local mode:** the agent operates directly in your active folders.
+   - **New worktree mode:** the agent operates in an isolated Git worktree.
+3. Confirm your model in the selector under the prompt box (such as **Gemini 4 Neon** or **Orchestrator**).
+
+## Watch and review
+
+As the agent runs through its loop, the center stream records every file edit and test run in order.
+
+- Open the right-hand **Overview** side panel to switch between **Review** diffs, **Files**, **Terminal**, **Plugins**, and generated **Artifacts** (such as **Implementation Plan** and **Walkthrough**).
+- When an **Implementation Plan** artifact appears, inspect the proposed diff and either leave inline comments to refine it or click **Proceed** to let the changes run.
+
+## Check
+
+<Ask
+  final
+  ask="You want the Antigravity App to try a multi-file refactor on your repository without modifying the files in your current working directory. Which mode should you pick?"
+  options={[
+    { text: "Local mode", why: "Local mode operates directly in your active folders." },
+    { text: "New worktree mode", right: true, why: "New worktree mode runs the agent in an isolated Git worktree, keeping your active working directory untouched." },
+    { text: "Knowledge Work layout", why: "Knowledge Work hides coding controls for documents and folders; it does not create an isolated Git worktree." },
+  ]}
+/>

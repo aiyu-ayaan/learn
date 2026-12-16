@@ -1,0 +1,74 @@
+---
+title: "Artifacts"
+question: "The agent finished a UI change. How do you inspect what changed and what passed without reading the whole chat?"
+description: "Use walkthrough artifacts, embedded screenshots, and the CLI media drawer to verify finished work."
+map:
+  - idea: Artifact types
+    points: ["Plans, code diffs, diagrams", "Walkthroughs, screenshots, recordings"]
+  - idea: Walkthrough
+    points: ["Written after verification in `walkthrough.md`", "Updated in place on follow-up edits"]
+  - idea: Not a blocking gate
+    points: ["No Proceed button on walkthroughs", "Comment inline to request extra checks"]
+  - idea: Visual media
+    points: ["`/plan` embeds UI screenshots", "CLI `/artifact` groups files in Media drawer"]
+sources:
+  - { title: "Artifacts (Antigravity)", url: "https://antigravity.google/docs/artifacts/" }
+  - { title: "Walkthrough (Antigravity)", url: "https://antigravity.google/docs/walkthrough/" }
+  - { title: "Reviewing artifacts (Antigravity CLI)", url: "https://antigravity.google/docs/cli/artifacts/" }
+---
+import WalkthroughParts from './WalkthroughParts.svelte';
+
+## Problem
+
+The agent finished a multi-file feature and several test runs. Scrolling through every tool call in the conversation takes too long, and you want proof that the UI renders cleanly as well as passing tests.
+
+When the agent finishes and verifies a task, it creates a **walkthrough** (`walkthrough.md`)—an **artifact** built for post-task review.
+
+## Predict
+
+<Ask
+  ask="You open the Walkthrough card in the conversation after the agent finishes. Will it pause execution with a Proceed button like an implementation plan?"
+  options={[
+    { text: 'Yes, every artifact pauses with a Proceed button until you approve it', why: 'Only blocking review gates like implementation plans pause for Proceed.' },
+    { text: 'No, a walkthrough is an informational summary with no Proceed button', right: true, why: 'Walkthroughs summarize what changed and what was verified after the work is done, so they do not block execution.' },
+    { text: 'Only if the walkthrough includes browser screenshots', why: 'Screenshots are embedded as evidence inside walkthrough.md; they do not turn it into a blocking gate.' },
+  ]}
+/>
+
+## Watch it run
+
+Press each section to see what `walkthrough.md` includes and how media fits in.
+
+<WalkthroughParts client:visible />
+
+## The rule
+
+<Rule>
+A <strong>walkthrough</strong> (<code>walkthrough.md</code>) is written after verification to summarize changes, test output and embedded screenshots, without blocking execution.
+</Rule>
+
+In the Antigravity App, click the **Walkthrough** card in the conversation or select **Walkthrough** under **Artifacts** in the Overview panel. In the CLI, run `/artifact` (or press `Ctrl + R`) to open `walkthrough.md`; image and video files (PNG, JPG, WebP, MP4, WebM) are grouped in a collapsible **Media** drawer where `Enter` opens an item in your OS native viewer.
+
+## Break it
+
+Suppose a walkthrough reports that tests pass, but does not mention an expired-token edge case you care about—or you want a region of a screenshot fixed.
+
+Do not expect a **Proceed** button to hold the task open, and do not re-explain the whole task from scratch. Highlight the **Validation results** line in `walkthrough.md`, press `c` (or click **Comment**), and write what extra proof you want. For a screenshot saved to artifacts, open it, drag to select the region, and click **Add Comment**.
+
+Send a follow-up message such as `Address the comment and update the walkthrough.` The agent runs the extra check and updates the existing `walkthrough.md` rather than creating a second file.
+
+## Change it
+
+If you want the same proof on every task—such as desktop and 390px mobile screenshots or exact test commands—add a workspace rule under `.agents/rules/walkthrough-evidence.md` with `trigger: model_decision` so the agent loads your checklist whenever it writes or updates a walkthrough.
+
+## Check
+
+<Ask
+  final
+  ask="You ask the agent for one follow-up test in the same conversation after reading walkthrough.md. Where does the updated evidence appear?"
+  options={[
+    { text: 'In the existing walkthrough.md, updated in place', right: true, why: 'During follow-up work in the same conversation, the agent updates the existing walkthrough.md with the new results.' },
+    { text: 'In a new walkthrough-2.md file alongside the first one', why: 'Antigravity does not create numbered walkthrough files for follow-up checks in the same conversation.' },
+    { text: 'Only in the terminal log, never in artifacts', why: 'The agent refreshes walkthrough.md so your artifact stays the single summary of verified results.' },
+  ]}
+/>

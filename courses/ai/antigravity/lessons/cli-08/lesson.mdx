@@ -1,0 +1,89 @@
+---
+title: "Best practices"
+question: "How do you keep an autonomous CLI agent accurate on non-trivial changes?"
+description: "Use verification loops, explore-plan-execute phases, @ mentions, and AGENTS.md rules in Antigravity CLI."
+map:
+  - idea: "Verification loops"
+    points: ["Give the agent a test, build, or lint command to run", "Write tests first when none exist", "Let the agent iterate on failing test output"]
+  - idea: "Explore, plan, execute"
+    points: ["Ask the agent to explain the code before editing", "Request an implementation plan and review it", "Apply edits after approving the plan"]
+  - idea: "Context and rules"
+    points: ["Use @ to attach exact file or directory paths", "Press Ctrl + V to attach screenshots for UI bugs", "Put repo standards in AGENTS.md or GEMINI.md"]
+sources:
+  - { title: "CLI best practices (Antigravity Docs)", url: "https://antigravity.google/docs/cli/best-practices" }
+  - { title: "CLI settings and tips (Antigravity Docs)", url: "https://antigravity.google/docs/cli/using" }
+---
+
+## Problem
+
+You ask an autonomous agent to add a feature across several files in one prompt. Without guardrails, it guesses where the router lives, skips edge cases, and leaves broken code behind.
+
+Compare that with a prompt that names a **verification loop**:
+
+```text
+> Implement feature X in main.py. Run npm test afterward to verify the build.
+```
+
+## Predict
+
+<Ask
+  ask="What is the single most effective way to make an autonomous CLI agent produce accurate code changes?"
+  options={[
+    { text: "Give the agent a local verification command such as unit tests, a build, or a linter to run.", right: true, why: "A local verification loop lets the agent run tests, read real failures, and iterate until checks pass." },
+    { text: "Set toolPermission to strict so you approve every file read.", why: "Strict permissions slow down exploration without checking whether the final code actually builds or passes tests." },
+    { text: "Skip planning and let the agent edit files right away.", why: "Editing before exploring leads to wasted turns and regressions." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Split non-trivial work into **explore, plan, then execute**, and give the agent a **verification loop** (tests, build, or lint commands) so it can check and fix its own output.
+</Rule>
+
+### Explore, plan, then execute
+
+1. **Explore**: Ask the agent to explain how the codebase handles a feature or where an interface is defined before it edits any file.
+2. **Plan**: Request an implementation plan. The agent lists target files, dependencies, and changes for you to review.
+3. **Execute**: Once you approve the plan, tell the agent to apply the edits and run your verification command.
+
+### Enrich context and workspace rules
+
+Type `@` in the prompt box to attach exact file or directory paths, and press `Ctrl + V` to paste screenshots when debugging UI or layout bugs. Put repository standards, test commands, and style rules in `AGENTS.md` or `GEMINI.md` at your workspace root so the agent reads them automatically at startup.
+
+To reduce approval prompts while keeping shell commands contained, switch to `auto` mode (`Shift + Tab`) or set `toolPermission` in `~/.gemini/antigravity-cli/settings.json` to `proceed-in-sandbox` instead of `request-review` or `strict`.
+
+## Break it
+
+When you skip verification, broken assumptions slip through unnoticed. Running a test suite catches the mismatch right away, as in this `node --test` failure:
+
+```text
+✖ adds numbers (1.550728ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  4 !== 5
+```
+
+Without a test command in your prompt or `AGENTS.md`, the agent stops after editing and never sees the `AssertionError` (`4 !== 5`). With a verification loop, the agent reads the failing assertion and fixes the code before finishing.
+
+## Change it
+
+Start your next task with an explore-and-plan prompt that points to the exact files with `@`:
+
+```text
+> Explore how @src/router.ts resolves /docs/:page. Write down an implementation plan to add /docs/best-practices, then wait for my review.
+```
+
+Once you approve the plan, ask the agent to implement it and run your project's test command afterward.
+
+## Check
+
+<Ask
+  final
+  ask="You want the agent to always run pnpm test and follow your repo's formatting rules in every CLI session without repeating them in every prompt. Where should you put those instructions?"
+  options={[
+    { text: "In ~/.gemini/antigravity-cli/keybindings.json", why: "keybindings.json remaps keyboard shortcuts, not project instructions." },
+    { text: "In AGENTS.md or GEMINI.md at the workspace root", right: true, why: "Antigravity CLI reads AGENTS.md and GEMINI.md at startup and consults them before making changes." },
+    { text: "In a custom statusLine script", why: "statusLine formats the bottom TUI bar and is not sent as agent instructions." },
+  ]}
+/>

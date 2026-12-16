@@ -1,0 +1,98 @@
+---
+title: Headless mode
+question: How do you run agy in scripts and CI, parse JSON output, and catch failures?
+description: Run agy non-interactively with -p, choose text, json, or stream-json output, and check exit codes.
+map:
+  - idea: Single prompt
+    points: ["`agy -p \"...\"` prints to `stdout` and exits", "Diagnostics go to `stderr`"]
+  - idea: Formats
+    points: ["`text` (default), `json` (envelope), `stream-json` (NDJSON)", "`--json-schema` fills `structured_output`"]
+  - idea: Multi-turn
+    points: ["`--continue` / `--conversation` across runs", "`--input-format stream-json` in one process"]
+  - idea: CI safety
+    points: ["Check exit code and `.status`", "Pin `--model` and `--print-timeout`"]
+sources:
+  - { title: "Headless mode (Antigravity)", url: "https://antigravity.google/docs/cli/headless/" }
+---
+
+## Problem
+
+You want a CI job or shell script to ask the agent a question, parse the answer with `jq`, and fail the build if anything goes wrong—without opening an interactive terminal UI.
+
+```sh
+agy -p "Reply with exactly: ok" --output-format json
+```
+
+```json
+{"conversation_id":"cdc110e9-955d-42b7-a41a-7b6fa95d844f","status":"SUCCESS","response":"ok\n","duration_seconds":2.153078399,"num_turns":1,"usage":{"input_tokens":19304,"output_tokens":20,"thinking_tokens":18,"cache_read_tokens":0,"total_tokens":19324}}
+```
+
+## Predict
+
+<Ask
+  ask="You run answer=$(agy -p 'Summarize this diff') in a script. Where do progress notices and permission warnings go?"
+  options={[
+    { text: 'Into $answer alongside the model response', why: 'agy keeps stdout clean for the response so shell captures do not mix diagnostics with text.' },
+    { text: 'To stderr, so $answer holds only the response', right: true, why: 'Headless mode writes the response (or JSON) to stdout and sends errors, progress, and permission notices to stderr.' },
+    { text: 'They are dropped silently in headless mode', why: 'Diagnostics are still emitted on stderr so CI logs show why a tool was soft-denied or a run failed.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`-p` (`--print`) runs one turn non-interactively, writes the result to `stdout` in `text`, `json`, or `stream-json` format, writes diagnostics to `stderr`, and exits `0` only on success.
+</Rule>
+
+## Output formats and multi-turn streaming
+
+| Flag value | What `stdout` receives | Best for |
+| --- | --- | --- |
+| `text` | Plain response text (default) | Quick shell captures |
+| `json` | One JSON envelope on completion | Reading `status`, `usage`, or `--json-schema` |
+| `stream-json` | NDJSON `init`, `step_update`, and `result` events | Live progress and tool calls |
+
+To continue across separate invocations, pass `--continue` (`-c`) or `--conversation <id>`. To keep one process warm for multiple turns, pass `--input-format stream-json --output-format stream-json` and write `{"event":"user","message":{"content":"..."}}` lines to `stdin`, closing `stdin` when finished.
+
+In headless mode, any tool that needs confirmation it cannot get is soft-denied with a notice on `stderr`. Pre-approve safe commands with `permissions.allow` in `settings.json`, or pass `--dangerously-skip-permissions` only when you trust the prompt and environment.
+
+## Break it
+
+Unlike the interactive UI, headless mode refuses to fall back silently when `--model` names an unknown slug:
+
+```sh
+agy -p "hi" --model does-not-exist-model --output-format json
+echo "exit=$?"
+```
+
+```text
+error: invalid model selection (--model "does-not-exist-model" --effort ""): model does-not-exist-model is not recognized as a known model or custom model in settings
+...
+{"conversation_id":"","status":"ERROR","response":"","error":"invalid model selection ...","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"finished_reason":"error"}
+exit=1
+```
+
+It prints the error to `stderr`, emits a JSON envelope with `"status":"ERROR"` to `stdout`, and exits with code `1`.
+
+## Change it
+
+Switch `--output-format json` to `--output-format stream-json` and pipe through `jq` to inspect the final `result` event's token usage:
+
+```sh
+agy -p "Reply with exactly: ok" --output-format stream-json \
+  | jq 'select(.event=="result") | .result.usage'
+```
+
+You can also add `--print-timeout 10m` so a CI step never hangs indefinitely.
+
+## Check
+
+<Ask
+  final
+  ask="You run agy --input-format stream-json --output-format json to send two prompts over stdin. What happens?"
+  options={[
+    { text: 'It prints both results in one JSON array', why: 'json mode emits a single envelope on exit, not an array of turns.' },
+    { text: 'It runs only the first prompt and ignores the second', why: 'agy rejects the flag combination up front with exit code 2.' },
+    { text: 'It exits with code 2 because --input-format stream-json requires --output-format stream-json', right: true, why: 'Streaming input must be paired with --output-format stream-json so each turn emits its own result event.' },
+  ]}
+/>

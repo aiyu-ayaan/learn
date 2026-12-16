@@ -1,0 +1,98 @@
+---
+title: Starting agy
+question: Where do CLI settings live, and how do flags override them for a single run?
+description: Launch agy in a workspace, change persistent settings with /config, and override them with CLI flags.
+map:
+  - idea: Launch
+    points: ["Run `agy` inside your project folder", "Scans the current workspace"]
+  - idea: Settings
+    points: ["Stored in `~/.gemini/antigravity-cli/settings.json`", "Edit interactively with `/config` or `/settings`"]
+  - idea: Overrides
+    points: ["Flags like `--sandbox` apply to one run", "Shown as overridden in `/config`"]
+  - idea: Quick keys
+    points: ["`?` lists slash commands", "`!` runs a shell command; `Ctrl+D` exits"]
+sources:
+  - { title: "CLI settings and tips (Antigravity)", url: "https://antigravity.google/docs/cli/using/" }
+  - { title: "CLI commands (Antigravity)", url: "https://antigravity.google/docs/cli/reference/" }
+---
+
+## Problem
+
+You open a terminal in a project folder and start the Antigravity CLI with `agy`. For this one session, you want terminal restrictions on, without changing your saved configuration for every other repository.
+
+```sh
+agy --sandbox
+```
+
+When you open `/config` inside that session, the menu shows **Sandbox Mode** as on and overridden by `--sandbox`.
+
+## Predict
+
+<Ask
+  ask="You run agy --sandbox, then open /config and look at Sandbox Mode. What happens to ~/.gemini/antigravity-cli/settings.json when you exit?"
+  options={[
+    { text: 'The flag writes sandbox mode to settings.json permanently', why: 'Command-line overrides apply only until you exit. Persistent edits come from /config or editing settings.json.' },
+    { text: 'The flag applies only to this session and leaves settings.json unchanged', right: true, why: 'CLI flags override settings for the current run. Your saved settings.json file on disk stays untouched.' },
+    { text: 'The flag is ignored if settings.json already sets a different value', why: 'Flags take precedence over saved settings for the active session.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Persistent CLI settings live in `~/.gemini/antigravity-cli/settings.json` and are edited with `/config`. Launch flags override those settings for one session without writing to disk.
+</Rule>
+
+## Everyday shortcuts at the prompt
+
+Inside the terminal UI, a few single-character prefixes and keys save trips to menus:
+
+| Input | What it does |
+| --- | --- |
+| `?` | Lists available slash commands and help |
+| `!` | Runs a terminal command directly from the prompt |
+| `@` | Triggers file and folder path suggestions |
+| `Esc` `Esc` | Clears the prompt, or opens transcript mode when empty |
+| `Ctrl+D` | Exits the CLI (also `/exit` or `/quit`) |
+
+When you close `agy`, it prints the exact command to resume that session later.
+
+## Break it
+
+Passing an unknown flag stops `agy` before it starts the interactive UI:
+
+```sh
+agy --bogus-flag
+```
+
+```text
+flags provided but not defined: -bogus-flag
+Usage of agy:
+  --add-dir                       Add a directory to the workspace (repeatable) (default [])
+  --agent                         Agent for the current CLI session
+...
+```
+
+The command prints the undefined flag name, shows the usage list, and exits with code `2`. Run `agy --help` whenever you want to check the exact flag names.
+
+## Change it
+
+Try passing a temporary JSON override with `--settings` instead of editing your config file:
+
+```sh
+agy --settings '{"verbosity":"low"}'
+```
+
+Inside the session, tool call output stays quiet while `~/.gemini/antigravity-cli/settings.json` keeps your normal verbosity for future runs.
+
+## Check
+
+<Ask
+  final
+  ask="You want to run a quick shell check like git status without leaving agy or asking the agent to run it for you. What do you type?"
+  options={[
+    { text: '!git status', right: true, why: 'Starting a prompt with ! runs the terminal command directly without starting an agent turn.' },
+    { text: '@git status', why: '@ suggests files, folders, rules, and subagents to attach to a prompt.' },
+    { text: '/git status', why: '/ runs built-in CLI slash commands such as /config or /resume, not arbitrary shell commands.' },
+  ]}
+/>

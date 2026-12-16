@@ -1,0 +1,84 @@
+---
+title: "/plan"
+question: "The task touches several files and has two valid designs. What stops the agent from guessing wrong?"
+description: "Use /plan in the Antigravity App or CLI to explore files, clarify requirements and review a plan before edits."
+map:
+  - idea: Before editing
+    points: ["Standard prompts edit right away", "`/plan` explores without side effects"]
+  - idea: Discovery
+    points: ["Reads files and call graphs", "Asks questions when requirements are unclear"]
+  - idea: Two ways to run
+    points: ["`/plan <goal>` for a specific task", "`/plan` alone for open-ended discovery"]
+  - idea: Review gate
+    points: ["Drafts an implementation plan", "Waits for your comments or Proceed"]
+sources:
+  - { title: "Plan (/plan) (Antigravity)", url: "https://antigravity.google/docs/plan/" }
+  - { title: "Implementation plan (Antigravity)", url: "https://antigravity.google/docs/implementation-plan/" }
+---
+
+## Problem
+
+You want to refactor authentication middleware to support OIDC token verification with JWKS caching. A standard prompt begins modifying files right away, before edge cases or dependencies are checked.
+
+Instead of sending a standard prompt, you start with `/plan`:
+
+```text
+/plan Refactor our authentication middleware to support OIDC token verification with JWKS caching
+```
+
+## Predict
+
+<Ask
+  ask="What happens when you send that /plan prompt?"
+  options={[
+    { text: 'The agent edits the middleware files and writes a summary', why: 'That is what a standard prompt does. /plan explores without side effects and stops before modifying files.' },
+    { text: 'The agent reads files, asks clarifying questions if needed, and drafts a plan for review', right: true, why: '/plan inspects files and dependencies without writing code, clarifies open questions, and presents an implementation plan for your approval.' },
+    { text: 'The agent opens a new git branch and runs your test suite', why: '/plan does not create branches or modify your workspace; it builds a reviewable plan first.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<code>/plan</code> explores your workspace without modifying files, clarifies open questions, and drafts an <strong>implementation plan</strong> you review before any code changes happen.
+</Rule>
+
+During **Planning mode**, the agent reads files, inspects call graphs, and checks dependencies. If multiple technical approaches are viable or requirements are underspecified, it asks targeted questions with structured options before writing the plan.
+
+## Break it
+
+Send a broad task as a standard prompt without `/plan`:
+
+```text
+Add rate limiting middleware to all public API endpoints
+```
+
+Because there is no planning gate, the agent picks an approach on its own—such as an in-memory counter instead of Redis—and starts editing route files right away. You end up with unwanted diffs across multiple files.
+
+To recover, discard the unreviewed changes and restart the task with `/plan` so the agent surfaces the design choice before touching a file:
+
+```text
+/plan Add rate limiting middleware to all public API endpoints using Redis token buckets
+```
+
+## Change it
+
+Try invoking `/plan` without a goal after it:
+
+```text
+/plan
+```
+
+In the Antigravity App, the agent inspects your active file and recent conversation history, then asks clarifying questions to shape a plan. In the Antigravity CLI, `agy` enters planning mode, analyzes the codebase, and renders the structured plan directly in your terminal.
+
+## Check
+
+<Ask
+  final
+  ask="You need a database migration across three services, and two schema designs could work. Which prompt keeps the agent from editing files before you pick a design?"
+  options={[
+    { text: '/plan Migrate user sessions to the new schema', right: true, why: '/plan explores the codebase, surfaces the design trade-offs, and waits for your approval on the plan before changing files.' },
+    { text: 'Migrate user sessions to the new schema', why: 'A standard prompt begins modifying files right away instead of pausing with an implementation plan.' },
+    { text: 'Run the migration and revert it if the schema looks wrong', why: 'Editing first risks wasted effort and regressions when /plan can align on the schema before any file is touched.' },
+  ]}
+/>

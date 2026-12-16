@@ -1,0 +1,75 @@
+---
+title: "Artifact review policy"
+question: "You set Plan Review Policy to Always Proceed, then run /plan. Why did the agent still stop?"
+description: "Compare Always Ask and Always Proceed in Antigravity Plan Review Policy, and know when the agent still pauses."
+map:
+  - idea: Execution modes
+    points: ["Planning mode: plans before editing", "Fast mode: direct edits for small tasks"]
+  - idea: Plan Review Policy
+    points: ["Settings > General > Plan Review Policy", "Always Ask vs Always Proceed"]
+  - idea: What /plan still does
+    points: ["Always stops after /plan", "Say so in the prompt to keep going"]
+  - idea: Approving without a button
+    points: ["Always Proceed may hide Proceed", "Reply proceed in the message box"]
+sources:
+  - { title: "Artifact review (Antigravity)", url: "https://antigravity.google/docs/artifact-review/" }
+  - { title: "Plan (/plan) (Antigravity)", url: "https://antigravity.google/docs/plan/" }
+---
+
+## Problem
+
+You open **Settings** > **General** and set **Plan Review Policy** to **Always Proceed**. Then you type:
+
+```text
+/plan Add pagination to GET /v1/bookmarks/
+```
+
+You expect the agent to write the implementation plan and start editing files right away.
+
+## Predict
+
+<Ask
+  ask="What does the agent do after writing the implementation plan?"
+  options={[
+    { text: 'It reads the plan once and edits the files immediately', why: 'Always Proceed does not skip the pause after /plan. To continue automatically, your prompt must say so.' },
+    { text: 'It pauses and waits for your approval anyway', right: true, why: 'When you ask for a plan with /plan, the agent always stops and waits for your approval, whatever your Plan Review Policy is.' },
+    { text: 'It skips writing the plan and switches to Fast mode', why: '/plan still runs Planning mode and writes an implementation plan.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<strong>Request review</strong> (<strong>Always Ask</strong>) halts for your approval on every plan; <strong>Always Proceed</strong> still stops after <code>/plan</code> unless your prompt tells the agent to keep going.
+</Rule>
+
+When starting a conversation, you can also pick between two execution modes:
+
+- **Planning mode**: researches the codebase, organizes work in task groups, and creates implementation plans.
+- **Fast mode**: skips the dedicated planning phase for simple, localized tasks such as renaming a variable or running a specific command.
+
+## Break it
+
+With **Always Proceed** selected in **Settings** > **General**, the agent finishes a `/plan` artifact and stops. You look at the plan card to click **Proceed**, and the button is missing.
+
+Under **Always Proceed**, the plan card might not show a **Proceed** button. The agent is still waiting for your approval. To let it continue, reply in the message box:
+
+```text
+proceed
+```
+
+## Change it
+
+If you want the agent to write a plan and immediately start implementing without waiting, say so directly in your prompt. For small, localized edits where no plan is needed at all, switch to **Fast mode** instead of changing your review policy.
+
+## Check
+
+<Ask
+  final
+  ask="You want to rename a local helper function in one file without creating a plan or pausing for review. Which setup fits best?"
+  options={[
+    { text: 'Use Planning mode with Always Ask', why: 'Planning mode with Always Ask creates an implementation plan and halts for explicit approval.' },
+    { text: 'Run /plan with Always Proceed', why: 'Invoking /plan still stops and waits for approval after writing the plan.' },
+    { text: 'Use Fast mode for the localized rename', right: true, why: 'Fast mode executes simple, localized tasks directly without a dedicated planning phase.' },
+  ]}
+/>

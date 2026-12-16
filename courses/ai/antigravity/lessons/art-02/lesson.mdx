@@ -1,0 +1,73 @@
+---
+title: "The implementation plan"
+question: "The agent wrote a plan you mostly like, except for one detail. How do you change it before any code is edited?"
+description: "Read an implementation plan, attach inline comments, and choose between Proceed or revising the plan."
+map:
+  - idea: Plan layout
+    points: ["Card with Proceed in chat", "Full plan in the side panel"]
+  - idea: Inline comments
+    points: ["Highlight a passage and comment", "Comments attach as a chip"]
+  - idea: Two ways to submit
+    points: ["Proceed: build with your notes", "Send message: revise the plan first"]
+sources:
+  - { title: "Implementation plan (Antigravity)", url: "https://antigravity.google/docs/implementation-plan/" }
+  - { title: "Reviewing artifacts (Antigravity CLI)", url: "https://antigravity.google/docs/cli/artifacts/" }
+---
+import PlanReview from './PlanReview.svelte';
+
+## Problem
+
+You asked the agent to plan a new `GET /v1/bookmarks/` endpoint. It produced an **implementation plan** artifact, but one proposed response shape does not match your `DELETE` endpoint.
+
+You want to correct that detail before the agent edits any files.
+
+## Predict
+
+<Ask
+  ask="You highlight that line in the side panel and click Add Comment. What happens right away?"
+  options={[
+    { text: 'The comment attaches as a chip above the message box, waiting for your next action', right: true, why: 'Adding a comment queues it in a chip such as 1 Comment. Nothing is sent until you click Proceed or send a message.' },
+    { text: 'The agent immediately rewrites the plan as soon as you click Add Comment', why: 'Inline comments are batched with your next message or Proceed action so you can add several notes first.' },
+    { text: 'The comment edits the plan file directly without telling the agent', why: 'Comments are feedback for the agent, not direct edits to the Markdown.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the four stages of reading and steering an implementation plan.
+
+<PlanReview client:visible />
+
+## The rule
+
+<Rule>
+Highlight passages in the implementation plan to attach <strong>inline comments</strong> as a chip, then click <strong>Proceed</strong> to build with those notes or send a message to revise the plan first.
+</Rule>
+
+In the Antigravity CLI, press `Ctrl + R` (or run `/artifact`) to open the plan in the detail viewer, press `c` on a line to attach a comment, and press `Esc` to save it.
+
+## Break it
+
+Suppose you attach two comments asking to drop a whole feature from the plan and switch storage backends, and then click **Proceed** right away.
+
+Clicking **Proceed** tells the agent to start implementing immediately while folding in your comments. For major scope or architecture changes, you have not seen the revised steps yet.
+
+Instead of clicking **Proceed**, send a message in the composer—such as `Update the plan with these comments before editing`. The agent iterates on the implementation plan and requests another review before touching your codebase.
+
+## Change it
+
+Hover over the **2 Comments** chip above the message box before submitting.
+
+A preview lists every pending comment and the exact line of the implementation plan it refers to, so you can verify your notes before clicking **Proceed** or sending feedback.
+
+## Check
+
+<Ask
+  final
+  ask="You added three inline comments that change the database schema in the plan, and you want to verify the updated steps before any code is written. What should you do?"
+  options={[
+    { text: 'Click Proceed so the agent applies your comments while coding', why: 'Proceed begins implementation right away instead of showing you a revised plan first.' },
+    { text: 'Delete the comments and restart the conversation', why: 'You do not need to start over; the comments are already attached to your next message.' },
+    { text: 'Send a message asking the agent to update the plan instead of clicking Proceed', right: true, why: 'Sending a message submits your attached comments and lets the agent revise the plan for another review before editing files.' },
+  ]}
+/>

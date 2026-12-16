@@ -1,0 +1,83 @@
+---
+title: Prompting
+question: How do you write multiline prompts, attach files or media, and interrupt a turn?
+description: Compose multiline prompts in agy with Shift+Enter or $EDITOR, mention files with @, and paste images.
+map:
+  - idea: Submit and cancel
+    points: ["`Enter` sends the prompt", "`Esc` stops an active turn or closes overlays"]
+  - idea: Multiline
+    points: ["`Shift+Enter`, `Ctrl+J`, or trailing `\\` + `Enter`", "`Ctrl+G` opens `$EDITOR` on an empty prompt"]
+  - idea: Context
+    points: ["`@` attaches files, folders, or messages a subagent", "`Ctrl+V` pastes images or videos"]
+sources:
+  - { title: "Prompting and interaction (Antigravity)", url: "https://antigravity.google/docs/cli/prompting/" }
+  - { title: "CLI settings and tips (Antigravity)", url: "https://antigravity.google/docs/cli/using/" }
+---
+
+## Problem
+
+You want to send a three-paragraph specification, attach `src/auth.ts`, and include a screenshot of a layout bug. If you press `Enter` after the first paragraph, the agent starts working before you finish writing.
+
+```text
+───────────────────────────────────────────────────────────────────────────
+> Fix the login form alignment in @src/auth.ts\
+  1. Keep the submit button pinned to the bottom.
+───────────────────────────────────────────────────────────────────────────
+```
+
+## Predict
+
+<Ask
+  ask="You are typing in the prompt box and press Ctrl+G while the prompt is empty. What opens?"
+  options={[
+    { text: 'The file picker for @-mentions', why: 'File suggestions open when you type @ in the prompt box.' },
+    { text: 'The Artifact Review panel', why: 'Ctrl+R opens the Artifact Review panel. Ctrl+G is for editing text.' },
+    { text: 'Your external text editor ($EDITOR)', right: true, why: 'Pressing Ctrl+G on an empty prompt opens your configured editor (such as vim, nano, or code) and imports the text back when you save and exit.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`Enter` submits the prompt and `Esc` halts a running turn. Use `Shift+Enter`, `Ctrl+J`, a trailing `\`, or `Ctrl+G` for `$EDITOR` to write across multiple lines.
+</Rule>
+
+## Mentions and media in the prompt box
+
+You can attach both code context and clipboard media before pressing `Enter`:
+
+- **Files and folders:** type `@` anywhere in the prompt to search and attach paths.
+- **Direct subagent messages:** start the prompt with `@` followed by a subagent name to message it directly.
+- **Images and videos:** press `Ctrl+V` (or use your terminal's paste shortcut) to attach clipboard screenshots or recordings. Supported formats include PNG, JPEG, GIF, WebP, BMP, TIFF, SVG, MP4, MOV, WebM, and AVI.
+
+## Break it
+
+Pressing `Enter` at the end of a line without a modifier or trailing `\` submits the incomplete prompt right away, and the agent begins planning on half an instruction.
+
+```text
+> Refactor the parser to handle
+```
+
+You do not have to wait for the turn to finish. Press `Esc` once to cancel the active stream and return focus to the prompt box.
+
+## Change it
+
+Test `Ctrl+G` on an empty prompt in `agy` with `EDITOR=nano` (or your preferred editor):
+
+1. Press `Ctrl+G` to open a temporary buffer in your editor.
+2. Write a multi-line prompt with `@` file paths, save, and exit.
+3. Confirm the full text lands back in the prompt box ready for you to review and submit with `Enter`.
+
+Note that when `agy` is paused asking to approve a terminal command, `Ctrl+G` expands that command inside the CLI's built-in editor instead of opening `$EDITOR`.
+
+## Check
+
+<Ask
+  final
+  ask="On macOS Apple Terminal, Shift+Enter submits the prompt instead of adding a newline. Which two options work without submitting?"
+  options={[
+    { text: 'Ctrl+J, or a trailing backslash (\\) followed by Enter', right: true, why: 'Both Ctrl+J and a trailing \\ + Enter insert a newline in any terminal. On Apple Terminal, Option+Enter also works when Option is set as Meta.' },
+    { text: 'Esc followed by Enter', why: 'Esc clears the prompt or closes overlays; it does not escape Enter.' },
+    { text: 'Tab followed by Enter', why: 'Tab triggers auto-completion or switches focus; it does not insert a newline.' },
+  ]}
+/>

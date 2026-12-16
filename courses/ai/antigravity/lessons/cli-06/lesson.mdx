@@ -1,0 +1,115 @@
+---
+title: "The ACP server"
+question: "How does another editor run the Antigravity CLI agent inside its own chat panel?"
+description: "Connect Zed, JetBrains IDEs, or VS Code to agy acp over stdio JSON-RPC with your CLI settings."
+map:
+  - idea: "How agy acp runs"
+    points: ["Editor launches agy acp as a subprocess", "Talks JSON-RPC over stdin and stdout", "Reuses your CLI tools, settings, and login"]
+  - idea: "Setup and flags"
+    points: ["Sign in once with agy or agy acp --login", "Pass --process-per-session to isolate sessions", "JetBrains, Android Studio, and Zed offer ACP Registry install"]
+sources:
+  - { title: "ACP server (agy acp) (Antigravity Docs)", url: "https://antigravity.google/docs/cli/acp" }
+  - { title: "Agent Client Protocol (ACP) (Antigravity Docs)", url: "https://antigravity.google/docs/ide/extensions/acp" }
+---
+
+## Problem
+
+You want the Antigravity agent inside Zed, a JetBrains IDE, Android Studio, or VS Code, using the same tools, settings, and login you already configured for `agy`.
+
+In Zed's `settings.json`, you register `agy` with the `acp` argument:
+
+```json
+{
+  "agent_servers": {
+    "Antigravity": {
+      "type": "custom",
+      "command": "agy",
+      "args": ["acp"]
+    }
+  }
+}
+```
+
+## Predict
+
+<Ask
+  ask="Who runs the agy acp command, and how does the editor talk to it?"
+  options={[
+    { text: "You start agy acp in a terminal first, and the editor connects over HTTP.", why: "agy acp uses stdio JSON-RPC, not an HTTP port. You do not start it yourself." },
+    { text: "The editor launches agy acp as a subprocess and exchanges JSON-RPC over stdin and stdout.", right: true, why: "Your editor spawns agy acp in the background and communicates over standard input and output." },
+    { text: "The editor reads your settings.json and runs its own built-in copy of the agent.", why: "A custom agent server delegates the work to the agy acp subprocess rather than reimplementing the agent." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`agy acp` starts an **Agent Client Protocol** (ACP) server that talks JSON-RPC over `stdin` and `stdout`. Your editor launches it as a subprocess and reuses your Antigravity CLI tools, settings, and cached sign-in.
+</Rule>
+
+JetBrains IDEs, Android Studio, and Zed also offer one-click installation from the **ACP Registry**, which downloads and runs `agy acp --process-per-session` automatically. When you wire a local `agy` binary yourself, sign in once with an interactive `agy` session or run `agy acp --login` for a personal Google Account so `agy acp` has cached credentials.
+
+Verify your installed binary supports ACP with `agy acp --help`:
+
+```sh
+agy acp --help
+```
+
+```text
+Usage: agy acp [flags]
+
+Start the Agent Client Protocol (ACP) stdio server
+
+Flags:
+  --add-dir                         Add a directory to the workspace (repeatable) (default [])
+  --agent                           Agent for the ACP session
+  --dangerously-skip-permissions    Auto-approve all tool permission requests
+  --login                           Log in with Google interactively, then exit (ACP terminal auth)
+  --process-per-session             Serve each session from an isolated worker process
+  --sandbox                         Run in a sandbox with terminal restrictions enabled
+  --stdio                           Use stdio JSON-RPC transport (default)
+```
+
+## Break it
+
+Passing an unknown flag in your editor's `args` array stops the server before it can accept JSON-RPC messages:
+
+```sh
+agy acp --bad-flag
+```
+
+```text
+Error: flags provided but not defined: -bad-flag
+```
+
+The CLI prints the full `Usage: agy acp [flags]` help text and exits with the `Error: flags provided but not defined` line at the end. In an editor, the agent fails to connect because the subprocess exits right away. Some editors also launch without your shell `PATH`, so use `which agy` to find the absolute path if the editor cannot find `agy`.
+
+## Change it
+
+To isolate each ACP session in its own worker process, add `--process-per-session` to `args` in your editor config:
+
+```json
+{
+  "agent_servers": {
+    "Antigravity": {
+      "type": "custom",
+      "command": "agy",
+      "args": ["acp", "--process-per-session"]
+    }
+  }
+}
+```
+
+When you start a new thread in your editor's agent panel, each session runs in an isolated worker process instead of sharing one process. Add `--sandbox` to `args` as well if you want terminal restrictions enabled on every session.
+
+## Check
+
+<Ask
+  final
+  ask="You configure agy acp in Zed on a new machine, but Zed fails to connect because you have not signed in yet. Which command caches credentials for a personal Google Account?"
+  options={[
+    { text: "agy acp --stdio", why: "--stdio selects the default JSON-RPC transport and does not open an interactive sign-in." },
+    { text: "agy acp --process-per-session", why: "--process-per-session isolates each session in a worker process; it does not sign you in." },
+    { text: "agy acp --login", right: true, why: "--login runs interactive Google sign-in in the terminal and exits, caching credentials for agy acp to reuse." },
+  ]}
+/>

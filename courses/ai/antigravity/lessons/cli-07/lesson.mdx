@@ -1,0 +1,114 @@
+---
+title: "Status line, title and Vim mode"
+question: "How do you customize the CLI status bar, terminal window title, and prompt editing mode?"
+description: "Configure usageIndicators, custom statusLine and title scripts, and Vim modal editing in Antigravity CLI."
+map:
+  - idea: "Status line"
+    points: ["Turn on context, quota, and reset in usageIndicators", "Set statusLine to an object with a command", "After 30 consecutive failures, the script stops"]
+  - idea: "Window title"
+    points: ["Toggle updates with /title on or /title off", "Set title to an object with a plain-text script"]
+  - idea: "Vim editor mode"
+    points: ["Set editorMode to vim in settings.json or /settings", "editor picks the Ctrl + G external editor, not prompt mode", "vimInsertFirst starts prompts in INSERT mode"]
+sources:
+  - { title: "Status line customization (Antigravity Docs)", url: "https://antigravity.google/docs/cli/statusline" }
+  - { title: "Terminal title customization (Antigravity Docs)", url: "https://antigravity.google/docs/cli/title" }
+  - { title: "Vim editor mode (Antigravity Docs)", url: "https://antigravity.google/docs/cli/vim-editor-mode" }
+---
+
+## Problem
+
+You want to see your context window usage and model quota at the bottom of the CLI, update your terminal tab title when the agent finishes a turn, and edit multi-line prompts with Vim motions.
+
+All three live in `~/.gemini/antigravity-cli/settings.json`:
+
+```json
+{
+  "usageIndicators": ["context", "quota", "reset"],
+  "editorMode": "vim",
+  "vimInsertFirst": false
+}
+```
+
+## Predict
+
+<Ask
+  ask="If you set &quot;editor&quot;: &quot;vim&quot; instead of &quot;editorMode&quot;: &quot;vim&quot;, what happens inside the CLI prompt box?"
+  options={[
+    { text: "Nothing changes in the prompt box; editor only sets the external program launched by Ctrl + G.", right: true, why: "editor selects the external editor for Ctrl + G, whereas editorMode controls modal editing inside the prompt box and review comment editors." },
+    { text: "The prompt box switches to Vim NORMAL mode.", why: "Prompt modal editing is controlled by editorMode, not editor." },
+    { text: "The CLI launches Vim immediately on startup.", why: "The CLI always starts in its own TUI and only opens the external editor when you press Ctrl + G." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Shape the terminal in `~/.gemini/antigravity-cli/settings.json` or with slash commands: **usage indicators** (`usageIndicators`) add context and quota meters, `statusLine` and `title` run shell commands piped session JSON on `stdin`, and `editorMode` switches the prompt box to modal **Vim editor mode**.
+</Rule>
+
+### Status line and window title
+
+Enable built-in meters with `"usageIndicators": ["context", "quota", "reset"]` or via `/config`. To replace the status line with your own script, point `statusLine` at a command and read the JSON payload from `stdin`:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "~/.gemini/antigravity-cli/statusline.sh"
+  },
+  "title": {
+    "type": "command",
+    "command": "~/.gemini/antigravity-cli/title.sh"
+  }
+}
+```
+
+A custom `statusLine` supports ANSI color codes and multi-line output, and replaces the built-in `quota` and `reset` meters unless you set `"stack_with_default": true`. A `title` script should print a single line of plain text, because the CLI strips control characters and does not interpret ANSI color codes. Toggle the window title anytime with `/title on` or `/title off`, or toggle the status line with `/statusline`.
+
+### Vim editor mode
+
+Set `"editorMode": "vim"` in `settings.json` (or under **Editor Mode** in `/settings`) to enable NORMAL, INSERT, VISUAL, and VISUAL LINE modes in the prompt box, `/diff` comment editor, and artifact review comments. By default (`"vimInsertFirst": false`), each prompt starts in NORMAL mode where `Enter` submits; in INSERT mode `Enter` adds a newline and `Ctrl + S` submits.
+
+## Break it
+
+Setting `statusLine` or `title` to a boolean instead of an object stops your script from running:
+
+```json
+{
+  "statusLine": true
+}
+```
+
+The CLI reads a boolean as an object with no `command`, so no script runs. And if a configured `statusLine` script fails 30 times in a row (or exceeds the 5-second timeout 30 times), the CLI disables it for the rest of the session:
+
+```text
+⚠ Statusline disabled after 30 consecutive failures.
+```
+
+Run `/statusline enable` after fixing your script to re-enable it, or `/statusline delete` to remove the command.
+
+## Change it
+
+Test a status line formatter against a sample JSON payload in your terminal before wiring it into `settings.json`:
+
+```sh
+echo '{"model":{"display_name":"Gemini 4 Neon"},"context_window":{"used_percentage":42},"workspace":{"current_dir":"/home/user/repo"}}' | jq -r '"\(.model.display_name) | ctx \(.context_window.used_percentage)%"'
+```
+
+```text
+Gemini 4 Neon | ctx 42%
+```
+
+Save that `jq` command into `~/.gemini/antigravity-cli/statusline.sh`, make it executable with `chmod +x`, and add `"stack_with_default": true` inside `"statusLine"` if you still want the built-in quota bar above your custom line.
+
+## Check
+
+<Ask
+  final
+  ask="You configure a custom statusLine script and notice your model quota meter disappeared from the status bar. How do you keep both your custom line and the built-in quota meter?"
+  options={[
+    { text: "Add \"quota\" to title in settings.json.", why: "title updates your terminal window title, not the TUI status bar." },
+    { text: "Set \"stack_with_default\": true inside the statusLine object.", right: true, why: "A custom statusLine replaces the built-in status bar by default; stack_with_default places your script output below the built-in line." },
+    { text: "Set \"editorMode\": \"vim\" so the status bar shows badges.", why: "editorMode adds Vim mode badges to the default status bar, which a custom statusLine still replaces unless stacked." },
+  ]}
+/>

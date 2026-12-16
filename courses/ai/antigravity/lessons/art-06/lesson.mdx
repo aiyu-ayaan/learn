@@ -1,0 +1,83 @@
+---
+title: "/grill-me"
+question: Your request has open design decisions. How do you settle them before the agent starts coding?
+description: Use /grill-me in Antigravity App, CLI, and IDE to run a one-question-at-a-time design interview before coding.
+map:
+  - idea: "/grill-me"
+    points: ["Explores the codebase first", "Asks one question at a time", "Lists a (Recommended) answer first"]
+  - idea: Answering
+    points: ["Pick an option, write your own, or Skip", "Each answer shapes the next question"]
+  - idea: Combining with /plan
+    points: ["/plan /grill-me <task>", "Writes an Implementation Plan after the interview", "Waits for Proceed before editing"]
+sources:
+  - { title: "Grill me command /grill-me (Antigravity)", url: "https://antigravity.google/docs/commands/grill-me/" }
+  - { title: "Plan /plan (Antigravity)", url: "https://antigravity.google/docs/plan/" }
+---
+
+## Problem
+
+You type a short prompt for a feature with several open design choices:
+
+```text
+Add per-user rate limiting to the bookmarks API
+```
+
+That leaves key decisions unsettled: which limits apply to which users, where request counts are stored, and what status code the API returns when throttled. If you send the prompt directly, the agent fills those gaps with its own assumptions.
+
+To settle those decisions before any code is written, start with `/grill-me`:
+
+```text
+/grill-me Add per-user rate limiting to the bookmarks API
+```
+
+## Predict
+
+<Ask
+  ask="You run /grill-me Add per-user rate limiting to the bookmarks API. Which questions will the agent ask you?"
+  options={[
+    { text: 'Only decisions the codebase cannot answer on its own, one question at a time', right: true, why: 'The agent explores your codebase first rather than asking anything the code can answer, then asks one question at a time with a recommended option first.' },
+    { text: 'A single form with every architecture question listed at once', why: '/grill-me asks one question at a time so each answer can shape the next question.' },
+    { text: 'Questions about which files exist in the repository and what framework you use', why: 'The agent reads your files itself instead of asking you facts already present in the codebase.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`/grill-me` has the agent interview you **one question at a time** until you share the same understanding of the task. It explores your codebase first, puts its **(Recommended)** answer at the top of each question, and uses each answer to shape the next question.
+</Rule>
+
+How you answer depends on your surface:
+
+- In the **Antigravity App**, each question appears in a card above the message box. Pick an option or type in **Other (write your answer)** and click **Submit**, click **Skip** to pass, or click **X** to cancel and stop the agent.
+- In the **Antigravity CLI**, each question opens a numbered list. Press `↑` / `↓` and `Enter` (or press the number), choose **Write-in…** to type your own answer, or press `Esc` to skip.
+
+Your tool permissions still apply while the agent explores, so you may be asked to approve read or shell commands during the interview.
+
+## Break it
+
+When `/grill-me` finishes its last question and no open decisions remain, the agent continues straight into implementing the task using your answers.
+
+If you expected a written plan to review and approve before any file changes, running `/grill-me` on its own will not pause for plan approval after the interview ends.
+
+## Change it
+
+Combine `/plan` and `/grill-me` in the same prompt:
+
+```text
+/plan /grill-me Add per-user rate limiting to the bookmarks API
+```
+
+The agent runs the same one-question-at-a-time interview, writes an **Implementation Plan** artifact based on your answers, and pauses for your approval—whatever your artifact review policy is. In the Antigravity App, click **Proceed** when the plan matches what you want.
+
+## Check
+
+<Ask
+  final
+  ask="You want the agent to clarify open design trade-offs first, and then pause for your approval on a written plan before touching any code. What should you type?"
+  options={[
+    { text: '/grill-me followed by your task', why: '/grill-me alone starts implementing as soon as the interview ends, without pausing for a written plan.' },
+    { text: '/plan /grill-me followed by your task', right: true, why: 'Stacking /plan and /grill-me runs the interview first, writes an Implementation Plan from your answers, and waits for your approval before editing code.' },
+    { text: '/grill-me without a task description', why: 'Running /grill-me without a task makes the agent explore the workspace and ask what you want to work on; it does not add a plan approval gate.' },
+  ]}
+/>
