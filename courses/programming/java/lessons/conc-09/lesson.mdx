@@ -1,0 +1,109 @@
+---
+title: Virtual threads
+question: How can Java run 10 000 blocking tasks at once without 10 000 OS threads?
+description: "Use Java 21 virtual threads for blocking I/O and avoid pinning carrier threads in synchronized."
+map:
+  - idea: Virtual threads
+    points: ["Managed by the JVM, not 1:1 with OS threads", "Blocking unmounts the virtual thread from its carrier"]
+  - idea: When to use
+    points: ["High-concurrency blocking I/O", "Do not pool virtual threads"]
+  - idea: Pinning
+    points: ["Blocking inside `synchronized` pins the carrier in Java 21", "Prefer `ReentrantLock` around blocking calls"]
+sources:
+  - { title: "Virtual Threads (Java SE 21)", url: "https://docs.oracle.com/en/java/javase/21/core/virtual-threads.html" }
+  - { title: "Executors.newVirtualThreadPerTaskExecutor (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Executors.html#newVirtualThreadPerTaskExecutor()" }
+---
+import Pinning from './Pinning.svelte';
+
+## Problem
+
+Platform threads wrap OS threads, so creating 10 000 of them is heavy. With **virtual threads**, Java 21 lets you give every blocking task its own thread:
+
+```java
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class Main {
+    public static void main(String[] args) {
+        AtomicInteger done = new AtomicInteger();
+        try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 10_000; i++) {
+                exec.submit(() -> {
+                    Thread.sleep(20);
+                    done.incrementAndGet();
+                    return null;
+                });
+            }
+        }
+        System.out.println(done.get());
+    }
+}
+```
+
+```text
+10000
+```
+
+All 10 000 tasks sleep concurrently and finish in tens of milliseconds on a handful of OS **carrier threads**.
+
+## Predict
+
+<Ask
+  ask="Why should you create a new virtual thread per task instead of putting virtual threads in a fixed-size pool?"
+  options={[
+    { text: 'Virtual threads are cheap to create and exist for one task; pooling them limits concurrency for no reason', right: true, why: 'A virtual thread costs little memory and unmounts when blocked. Use a Semaphore if you need to limit concurrency.' },
+    { text: 'Virtual threads cannot run more than one task in their lifetime', why: 'The executor creates one virtual thread per task because threads are cheap, not because of a hard limit.' },
+    { text: 'Executors.newFixedThreadPool refuses virtual threads at compile time', why: 'You can pass a virtual thread factory to a fixed pool, though doing so defeats the point.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a virtual thread blocking inside `ReentrantLock` versus `synchronized` (pinning) and a platform thread.
+
+<Pinning client:visible />
+
+## The rule
+
+<Rule>
+A **virtual thread** runs on a **carrier thread** and unmounts whenever it blocks on I/O or `sleep()`. Never pool virtual threads; use `Executors.newVirtualThreadPerTaskExecutor()` or `Thread.startVirtualThread(...)`.
+</Rule>
+
+## Break it
+
+In Java 21, a virtual thread becomes **pinned** to its carrier thread if it blocks while inside a `synchronized` block or method:
+
+```java
+synchronized (lock) {
+    Thread.sleep(500); // pins the carrier thread in Java 21
+}
+```
+
+Nothing throws an error, and the result is still correct—but while that virtual thread sleeps, its OS carrier thread cannot run other virtual threads. You can spot pinning at runtime with `-Djdk.tracePinnedThreads=full`.
+
+## Change it
+
+Replace `synchronized (lock)` around any blocking call with `ReentrantLock`:
+
+```java
+lock.lock();
+try {
+    Thread.sleep(500); // unmounts cleanly
+} finally {
+    lock.unlock();
+}
+```
+
+Now the virtual thread parks and frees the carrier thread for other tasks.
+
+## Check
+
+<Ask
+  final
+  ask="You have a CPU-bound loop crunching numbers on an 8-core machine. Will switching to 10 000 virtual threads make it faster?"
+  options={[
+    { text: 'Yes, because virtual threads run 10 000 times faster than platform threads', why: 'Virtual threads still run on OS carrier threads; they do not multiply your CPU cores.' },
+    { text: 'No, because virtual threads help when tasks spend time waiting on I/O, not when all cores are busy computing', right: true, why: 'Only 8 cores exist to do CPU work. Virtual threads shine when thousands of tasks block on network or disk.' },
+    { text: 'Yes, because virtual threads bypass the OS scheduler completely', why: 'The JVM schedules virtual threads onto OS carrier threads, which still share the 8 physical cores.' },
+  ]}
+/>

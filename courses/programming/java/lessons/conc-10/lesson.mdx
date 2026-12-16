@@ -1,0 +1,94 @@
+---
+title: Structured concurrency
+question: How do you guarantee that child tasks never outlive the method that started them?
+description: "Use Java 21 preview StructuredTaskScope to fork subtasks and cancel siblings on failure."
+map:
+  - idea: Scoped lifetime
+    points: ["Subtasks belong to a `try` block", "Leaving `close()` waits for all subtasks"]
+  - idea: "`ShutdownOnFailure`"
+    points: ["First failure cancels sibling tasks", "`throwIfFailed()` surfaces the error"]
+  - idea: Java 21 preview
+    points: ["Needs `--enable-preview` to compile and run", "Part of `java.util.concurrent`"]
+sources:
+  - { title: "StructuredTaskScope (Java SE 21 API, Preview)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/StructuredTaskScope.html" }
+  - { title: "Structured Concurrency (Java SE 21)", url: "https://docs.oracle.com/en/java/javase/21/core/structured-concurrency.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+With `ExecutorService`, if task A fails while task B is still sleeping for 10 seconds, `B` keeps running in the background unless you manually track and cancel every `Future`. **Structured concurrency** ties child tasks to a `try` block, like local variables.
+
+In Java 21, `StructuredTaskScope` is a **preview API** (compile with `--release 21 --enable-preview` and run with `--enable-preview`):
+
+```java
+import java.util.concurrent.StructuredTaskScope;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (var scope = new StructuredTaskScope.ShutdownOnFailure()) {
+            var user = scope.fork(() -> "ada");
+            var score = scope.fork(() -> 42);
+            scope.join().throwIfFailed();
+            System.out.println(user.get() + " " + score.get());
+        }
+    }
+}
+```
+
+```text
+ada 42
+```
+
+## Predict
+
+<Ask
+  ask="In ShutdownOnFailure, user sleeps 500 ms and fail throws immediately. How long does scope.join() wait?"
+  options={[
+    { text: 'It returns right after fail throws, because ShutdownOnFailure interrupts user', right: true, why: 'ShutdownOnFailure cancels all remaining subtasks as soon as one fails, so join() does not waste 500 ms.' },
+    { text: 'It waits the full 500 ms for user to finish before throwing', why: 'That is what happens with manual Future.get() calls; ShutdownOnFailure cancels siblings early.' },
+    { text: 'It ignores fail because user was forked first', why: 'Order of fork() does not mask errors; any failed subtask triggers shutdown.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a successful scope, automatic sibling cancellation, and compiling without `--enable-preview`.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+In **`StructuredTaskScope`**, every `fork()` creates a virtual-thread subtask whose lifetime cannot exceed the `try` block. `ShutdownOnFailure` cancels all siblings on the first exception; `ShutdownOnSuccess` cancels siblings as soon as one result arrives.
+</Rule>
+
+## Break it
+
+Compiling `StructuredTaskScope` in Java 21 without `--enable-preview` fails at compile time:
+
+```text
+Main.java:1: error: StructuredTaskScope is a preview API and is disabled by default.
+import java.util.concurrent.StructuredTaskScope;
+                           ^
+  (use --enable-preview to enable preview APIs)
+```
+
+Read the hint in parentheses: pass `--release 21 --enable-preview` to `javac` and `--enable-preview` to `java`.
+
+## Change it
+
+Replace `ShutdownOnFailure` with `new StructuredTaskScope.ShutdownOnSuccess<String>()` when querying two mirrors for the same data. As soon as the fastest mirror returns a value, the slower mirror is cancelled and `scope.result()` returns the winner.
+
+## Check
+
+<Ask
+  final
+  ask="Why must you call scope.join() before calling subtask.get()?"
+  options={[
+    { text: 'Because fork() runs on the main thread if you skip join()', why: 'fork() starts a virtual thread right away; join() is what waits for it to finish.' },
+    { text: 'Because subtask.get() throws IllegalStateException if join() has not completed', right: true, why: 'Calling get() before join() is a contract error: the scope enforces that you wait for completion first.' },
+    { text: 'Because join() is what enables --enable-preview at runtime', why: '--enable-preview is a JVM flag, unrelated to join().' },
+  ]}
+/>

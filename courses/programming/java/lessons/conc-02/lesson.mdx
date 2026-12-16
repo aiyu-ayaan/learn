@@ -1,0 +1,89 @@
+---
+title: Races and synchronized
+question: How can two threads each add 100 000 to zero and end up at 121 582?
+description: "See why count++ loses updates across threads and how a synchronized monitor makes read-modify-write exclusive."
+map:
+  - idea: Data race
+    points: ["`count++` is read, add, write", "Interleaving loses updates"]
+  - idea: Monitor
+    points: ["Every object has one monitor", "`synchronized (lock)` lets one thread in"]
+  - idea: Common mistake
+    points: ["Both threads must lock the same object", "A `new Object()` per call protects nothing"]
+sources:
+  - { title: "Synchronized Statements (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-14.19" }
+  - { title: "Synchronization (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/concurrency/sync.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Two threads each increment the same `count` 100 000 times:
+
+```java
+static int count = 0;
+
+public static void main(String[] args) throws InterruptedException {
+    Runnable add = () -> {
+        for (int i = 0; i < 100_000; i++) count++;
+    };
+    Thread t1 = new Thread(add);
+    Thread t2 = new Thread(add);
+    t1.start(); t2.start();
+    t1.join(); t2.join();
+    System.out.println(count);
+}
+```
+
+In one run, this printed `121582` instead of `200000`. That output is not reliable: another run will give a different number.
+
+## Predict
+
+<Ask
+  ask="Why does count++ lose updates when two threads run it at the same time?"
+  options={[
+    { text: 'count++ is three steps: read, add 1, write; two threads can read the same old value', right: true, why: 'If both threads read 50, both compute 51 and write 51. One increment is lost.' },
+    { text: 'int overflows before reaching 200 000', why: 'int holds up to 2 147 483 647. 200 000 fits with room to spare.' },
+    { text: 'Each thread gets its own copy of static fields', why: 'Static fields live once in shared memory. Both threads touch the same count.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare the unprotected race, a shared monitor, and locking on a fresh object. The results come from real runs.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A **data race** happens when two threads access the same mutable state and at least one writes without coordination. A `synchronized` block acquires an object's **monitor** so only one thread runs that block at a time.
+</Rule>
+
+Every Java object has a monitor. You can write `synchronized (lock) { ... }` with a `final` lock object, or put `synchronized` on a method (which locks `this`, or the `Class` object for a `static` method).
+
+## Break it
+
+Using `synchronized` only works if every thread locks the **same** object:
+
+```java
+synchronized (new Object()) { count++; }
+```
+
+In the "wrong lock" case above, that printed `189282`—still wrong, because each thread acquired the monitor of its own newly allocated object. Keeping the lock field `final` prevents accidentally swapping the lock object mid-run.
+
+## Change it
+
+Put `synchronized` on a helper method `static synchronized void inc() { count++; }` and call `inc()` inside the loop. Because `inc` is `static`, both threads lock on `Main.class`, and the output is `200000` every time.
+
+## Check
+
+<Ask
+  final
+  ask="Thread A runs synchronized (lockA) { count++; } and Thread B runs synchronized (lockB) { count++; }. What happens?"
+  options={[
+    { text: 'count reaches 200 000 safely because both blocks are synchronized', why: 'synchronized only excludes threads that ask for the same monitor.' },
+    { text: 'It throws IllegalMonitorStateException at runtime', why: 'Each thread holds its own valid monitor, so no exception is thrown.' },
+    { text: 'Both threads can enter at once, and updates can still be lost', right: true, why: 'lockA and lockB are two different monitors. Neither thread blocks the other.' },
+  ]}
+/>

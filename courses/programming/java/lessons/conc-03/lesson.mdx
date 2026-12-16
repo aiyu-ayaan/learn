@@ -1,0 +1,109 @@
+---
+title: Visibility
+question: Why can one thread change a boolean and another thread never see it?
+description: "See how volatile creates a happens-before edge for visibility and why count++ still loses updates."
+map:
+  - idea: Visibility
+    points: ["Threads may cache or reorder reads", "A write in one thread is not automatically visible to another"]
+  - idea: "`volatile`"
+    points: ["Write happens-before later read", "Publishes earlier writes like `data = 42`"]
+  - idea: Limit
+    points: ["Visibility is not atomicity", "`volatile` `count++` still loses updates"]
+sources:
+  - { title: "Memory Model (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.4" }
+  - { title: "volatile Fields (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.3.1.4" }
+---
+import Visibility from './Visibility.svelte';
+
+## Problem
+
+One thread sets `data = 42` and raises a `ready` flag. Another thread waits for `ready` and prints `data`:
+
+```java
+public class Main {
+    static volatile boolean ready = false;
+    static int data = 0;
+
+    public static void main(String[] args) throws InterruptedException {
+        Thread reader = new Thread(() -> {
+            while (!ready) {}
+            System.out.println(data);
+        });
+        reader.start();
+        Thread.sleep(10);
+        data = 42;
+        ready = true;
+        reader.join();
+    }
+}
+```
+
+```text
+42
+```
+
+Without `volatile` on `ready`, the reader thread is not guaranteed to ever see `ready` become `true`—or even if it does, it is not guaranteed to see `42`.
+
+## Predict
+
+<Ask
+  ask="In the program above, why is data = 42 visible to the reader thread even though data itself is not volatile?"
+  options={[
+    { text: 'Because int fields are always shared without caching', why: 'Ordinary int fields can be cached or reordered like boolean fields.' },
+    { text: 'Because Thread.sleep(10) flushes all static fields', why: 'sleep() does not create a happens-before relationship between the two threads.' },
+    { text: 'Because writing volatile ready happens-before reading volatile ready, carrying earlier writes with it', right: true, why: 'The Java Memory Model guarantees that everything written before ready = true is visible after a thread reads ready == true.' },
+  ]}
+/>
+
+## Watch it run
+
+Toggle `volatile` on `ready` and step through what the writer and reader threads are guaranteed to see.
+
+<Visibility client:visible />
+
+## The rule
+
+<Rule>
+A write to a `volatile` field **happens-before** every subsequent read of that same field. That edge guarantees both **visibility** of the flag and that earlier writes before the flag are visible too.
+</Rule>
+
+Entering and exiting a `synchronized` block on the same monitor, `Thread.start()`, and `Thread.join()` also create happens-before edges.
+
+## Break it
+
+`volatile` gives visibility and ordering, not mutual exclusion. Putting `volatile` on `count` does not fix `count++`:
+
+```java
+public class Main {
+    static volatile int count = 0;
+
+    public static void main(String[] args) throws InterruptedException {
+        Runnable add = () -> {
+            for (int i = 0; i < 100_000; i++) count++;
+        };
+        Thread t1 = new Thread(add);
+        Thread t2 = new Thread(add);
+        t1.start(); t2.start();
+        t1.join(); t2.join();
+        System.out.println(count);
+    }
+}
+```
+
+In one real run, this printed `114551` (not reliable—every run differs). Each thread still reads the latest `count`, adds 1 locally, and overwrites the other thread's write.
+
+## Change it
+
+Move `data = 42;` to the line **after** `ready = true;`. Now `data = 42` is no longer before the volatile write, so the reader can see `ready == true` and still print `0`.
+
+## Check
+
+<Ask
+  final
+  ask="When is volatile enough on its own, without synchronized or a lock?"
+  options={[
+    { text: 'When one thread writes a flag or new value and other threads only read it', right: true, why: 'A single writer publishing a value or stop flag has no read-modify-write race; volatile gives the visibility it needs.' },
+    { text: 'When two threads increment a shared counter with count++', why: 'count++ reads, adds, and writes in three steps, so volatile still loses updates.' },
+    { text: 'When two threads check if a list is empty and then add an item', why: 'Check-then-act is a compound operation that needs a lock or concurrent collection.' },
+  ]}
+/>

@@ -1,0 +1,87 @@
+---
+title: Concurrent collections
+question: Why does a ConcurrentHashMap still need merge() or compute() for counters?
+description: "Use ConcurrentHashMap, BlockingQueue for handoff, and avoid ConcurrentModificationException."
+map:
+  - idea: "`ConcurrentHashMap`"
+    points: ["Thread-safe per operation", "Use `merge` or `compute` for read-modify-write"]
+  - idea: "`BlockingQueue`"
+    points: ["`put()` waits when full", "`take()` waits when empty"]
+  - idea: Fail-fast iterators
+    points: ["`HashMap` throws `ConcurrentModificationException`", "`ConcurrentHashMap` iterates weakly consistently"]
+sources:
+  - { title: "ConcurrentHashMap (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html" }
+  - { title: "BlockingQueue (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/BlockingQueue.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`HashMap` and `ArrayList` are not thread-safe: concurrent writes can corrupt their internal structure or lose entries. Even with a `ConcurrentHashMap`, writing `map.put(k, map.get(k) + 1)` still loses updates because `get` and `put` are two separate calls.
+
+```java
+var counts = new ConcurrentHashMap<String, Integer>();
+counts.merge("hits", 1, Integer::sum);
+```
+
+## Predict
+
+<Ask
+  ask="Two threads both run: if (!map.containsKey(k)) map.put(k, v); on a ConcurrentHashMap. Is that safe?"
+  options={[
+    { text: 'Yes, because ConcurrentHashMap makes every method call thread-safe', why: 'Each call is safe alone, but another thread can insert k between containsKey and put.' },
+    { text: 'No, because another thread can insert k in between; use putIfAbsent or computeIfAbsent', right: true, why: 'Check-then-act across two calls is still a race. Compound methods like putIfAbsent run atomically.' },
+    { text: 'It throws ConcurrentModificationException', why: 'ConcurrentHashMap does not throw ConcurrentModificationException; it overwrites the key.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare `ConcurrentHashMap.merge`, `BlockingQueue`, and a `HashMap` modified while iterating.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Use **`ConcurrentHashMap`** for shared maps and **`BlockingQueue`** to pass work between threads. For compound updates on a key, use atomic methods like `merge`, `computeIfAbsent`, or `putIfAbsent`.
+</Rule>
+
+## Break it
+
+Regular collections like `HashMap` and `ArrayList` have **fail-fast** iterators. Changing the collection directly while looping over it throws at once—even on a single thread:
+
+```java
+Map<String, Integer> m = new HashMap<>();
+m.put("a", 1);
+m.put("b", 2);
+for (String k : m.keySet()) {
+    if (k.equals("a")) m.remove(k);
+}
+```
+
+```text
+Exception in thread "main" java.util.ConcurrentModificationException
+	at java.base/java.util.HashMap$HashIterator.nextNode(HashMap.java:1605)
+	at java.base/java.util.HashMap$KeyIterator.next(HashMap.java:1628)
+	at Main.main(Main.java:9)
+```
+
+`ConcurrentHashMap` does not throw `ConcurrentModificationException`: its iterators are **weakly consistent**, meaning they reflect the state at or after iteration began without locking the whole map.
+
+## Change it
+
+Replace `new HashMap<>()` with `new ConcurrentHashMap<>()` in the snippet above. The loop finishes without throwing, and `"a"` is removed.
+
+## Check
+
+<Ask
+  final
+  ask="Which collection blocks the calling thread automatically when a queue is empty until another thread adds an item?"
+  options={[
+    { text: 'ArrayList', why: 'ArrayList is not thread-safe and never blocks.' },
+    { text: 'ConcurrentHashMap', why: 'ConcurrentHashMap is a key-value map; get() returns null immediately if a key is absent.' },
+    { text: 'BlockingQueue (via take())', right: true, why: 'BlockingQueue.take() waits until an element is available, and put() waits if a bounded queue is full.' },
+  ]}
+/>

@@ -1,0 +1,101 @@
+---
+title: Executors and futures
+question: Why reuse a pool of threads instead of creating new Thread(...) for every task?
+description: "Run tasks on an ExecutorService, read results with Future.get(), and close pools cleanly."
+map:
+  - idea: "`ExecutorService`"
+    points: ["Reuses worker threads", "Decouples tasks from threads"]
+  - idea: "`Future<T>`"
+    points: ["Returned by `submit(Callable)`", "`get()` blocks until the result is ready"]
+  - idea: Shutdown
+    points: ["`try (ExecutorService pool = ...)` calls `close()`", "`shutdown()` rejects new tasks"]
+sources:
+  - { title: "ExecutorService (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ExecutorService.html" }
+  - { title: "Future (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Future.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Creating a new `Thread` for every small task wastes OS resources, and `Runnable` cannot return a value or throw a checked exception. An `ExecutorService` manages a pool of worker threads and returns a `Future` for each submitted task:
+
+```java
+import java.util.concurrent.*;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Integer> a = pool.submit(() -> 20 + 1);
+            Future<Integer> b = pool.submit(() -> 20 + 1);
+            System.out.println(a.get() + b.get());
+        }
+    }
+}
+```
+
+```text
+42
+```
+
+## Predict
+
+<Ask
+  ask="If you create Executors.newFixedThreadPool(2) without try-with-resources and never call shutdown() or close(), what happens after main() finishes?"
+  options={[
+    { text: 'The JVM exits immediately when main returns', why: 'Fixed thread pools use non-daemon worker threads that keep the JVM alive.' },
+    { text: 'The idle pool threads stay alive and the JVM does not exit', right: true, why: 'Pool threads wait for more tasks until shutdown() or close() tells them to stop.' },
+    { text: 'The garbage collector shuts down the pool', why: 'Running threads are GC roots, so an unclosed pool is never collected.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a pool managed with `try-with-resources` against submitting after `shutdown()`.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Submit `Callable` tasks to an **`ExecutorService`** to get a **`Future`** back, and call `future.get()` to wait for the result. Always close or `shutdown()` the pool so its threads can exit.
+</Rule>
+
+In Java 21, `ExecutorService` extends `AutoCloseable`: `try (ExecutorService pool = ...)` calls `close()`, which initiates `shutdown()` and waits for tasks to finish.
+
+## Break it
+
+Calling `submit()` after `shutdown()` is rejected immediately:
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(2);
+pool.shutdown();
+pool.submit(() -> 1);
+```
+
+```text
+Exception in thread "main" java.util.concurrent.RejectedExecutionException: Task java.util.concurrent.FutureTask@5e481248[Not completed, task = Main$$Lambda/0x000073f8c4000a08@6f94fa3e] rejected from java.util.concurrent.ThreadPoolExecutor@3d4eac69[Terminated, pool size = 0, active threads = 0, queued tasks = 0, completed tasks = 0]
+	at java.base/java.util.concurrent.ThreadPoolExecutor$AbortPolicy.rejectedExecution(ThreadPoolExecutor.java:2081)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.reject(ThreadPoolExecutor.java:841)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.execute(ThreadPoolExecutor.java:1376)
+	at java.base/java.util.concurrent.AbstractExecutorService.submit(AbstractExecutorService.java:145)
+	at Main.main(Main.java:7)
+```
+
+Read the pool summary in the message: `Terminated, pool size = 0`. Use `shutdownNow()` only when you want to interrupt running tasks and drop queued ones.
+
+## Change it
+
+Replace `a.get()` with `a.get(100, TimeUnit.MILLISECONDS)` on a task that sleeps for 1 second. `get` throws `TimeoutException`, letting you cancel with `a.cancel(true)` instead of waiting forever.
+
+## Check
+
+<Ask
+  final
+  ask="If a Callable submitted to an ExecutorService throws an IllegalStateException, when does the caller see it?"
+  options={[
+    { text: 'Immediately on the line that calls pool.submit(...)', why: 'submit() only queues the task and returns the Future right away.' },
+    { text: 'Never, because ExecutorService swallows task exceptions', why: 'Future stores the exception instead of dropping it.' },
+    { text: 'When the caller calls future.get(), wrapped in ExecutionException', right: true, why: 'future.get() rethrows the task failure wrapped in ExecutionException, with the original exception as getCause().' },
+  ]}
+/>

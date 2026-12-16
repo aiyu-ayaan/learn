@@ -1,0 +1,94 @@
+---
+title: Deadlock
+question: How do two threads freeze forever without throwing an exception?
+description: "See how opposite lock order causes deadlock, detect it with ThreadMXBean, and prevent cycles."
+map:
+  - idea: Deadlock
+    points: ["T1 holds A and waits for B", "T2 holds B and waits for A"]
+  - idea: Prevention
+    points: ["Acquire locks in one global order", "Or use `tryLock` with a timeout"]
+  - idea: Finding one
+    points: ["`jstack <pid>` prints deadlocked threads", "`ThreadMXBean.findDeadlockedThreads()`"]
+sources:
+  - { title: "Deadlock (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/concurrency/deadlock.html" }
+  - { title: "ThreadMXBean.findDeadlockedThreads (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.management/java/lang/management/ThreadMXBean.html#findDeadlockedThreads()" }
+---
+import DeadlockSim from './DeadlockSim.svelte';
+
+## Problem
+
+Two threads each need `lockA` and `lockB`, but acquire them in opposite order:
+
+```java
+Thread t1 = new Thread(() -> {
+    synchronized (lockA) {
+        sleep(20);
+        synchronized (lockB) { System.out.println("t1"); }
+    }
+});
+Thread t2 = new Thread(() -> {
+    synchronized (lockB) {
+        sleep(20);
+        synchronized (lockA) { System.out.println("t2"); }
+    }
+});
+```
+
+Neither thread prints, and neither thread ever exits.
+
+## Predict
+
+<Ask
+  ask="Does the JVM throw an exception or stop the program when t1 and t2 deadlock?"
+  options={[
+    { text: 'Yes, it throws DeadlockException after a short wait', why: 'Java has no DeadlockException; monitor acquisition waits indefinitely.' },
+    { text: 'No, both threads stay in BLOCKED state forever unless you inspect or kill the process', right: true, why: 'Each thread holds one monitor and waits for the other forever.' },
+    { text: 'The JVM automatically releases lockB so t1 can proceed', why: 'The JVM never breaks a synchronized lock cycle on its own.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between opposite lock order and a shared `A -> B` lock order, then step through the locks.
+
+<DeadlockSim client:visible />
+
+## The rule
+
+<Rule>
+A **deadlock** happens when threads wait in a cycle for locks held by one another. Prevent it by always acquiring multiple locks in the same global order.
+</Rule>
+
+When two accounts `from` and `to` each have their own lock, order them by a unique ID (such as `System.identityHashCode` or an account ID) so every thread locks the smaller ID first.
+
+## Break it
+
+You can detect a deadlock in code with `ThreadMXBean` (or from the terminal with `jstack <pid>`):
+
+```java
+ThreadMXBean mx = ManagementFactory.getThreadMXBean();
+long[] ids = mx.findDeadlockedThreads();
+System.out.println("deadlocked: " + (ids == null ? 0 : ids.length));
+```
+
+```text
+deadlocked: 2
+```
+
+When `t1` and `t2` are daemon threads in a test harness, `findDeadlockedThreads()` reports the `2` stuck thread IDs immediately instead of hanging your terminal.
+
+## Change it
+
+In `t2`, swap the two `synchronized` blocks so `t2` locks `lockA` first and `lockB` second. Now `findDeadlockedThreads()` returns `null` (`deadlocked: 0`), and both `"t1"` and `"t2"` print.
+
+## Check
+
+<Ask
+  final
+  ask="Two threads transfer money between accounts using transfer(Account from, Account to). Thread 1 calls transfer(ada, bob) while Thread 2 calls transfer(bob, ada). How do you prevent deadlock?"
+  options={[
+    { text: 'Always lock the account with the smaller ID first, regardless of whether it is from or to', right: true, why: 'A consistent global lock order breaks the cycle: both threads try to lock the same account first.' },
+    { text: 'Mark both Account balances volatile', why: 'volatile does not prevent deadlock or make two-account transfers atomic.' },
+    { text: 'Use ReentrantLock instead of synchronized', why: 'ReentrantLock in opposite order deadlocks the same way unless you use tryLock with backoff or a global order.' },
+  ]}
+/>

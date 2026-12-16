@@ -1,0 +1,130 @@
+---
+title: "Project: web crawler"
+question: Can you crawl a graph concurrently while respecting concurrency limits, page caps, and cancellation?
+description: "Build a concurrent web crawler with virtual threads, a Semaphore limit, and cancellation."
+map:
+  - idea: Shared state
+    points: ["`ConcurrentHashMap.newKeySet()`", "`add(url)` deduplicates atomically"]
+  - idea: Concurrency limit
+    points: ["`Semaphore(maxConcurrent)`", "Acquire before submit, release in `finally`"]
+  - idea: Cancellation
+    points: ["`AtomicBoolean cancelled`", "Check before queuing and inside workers"]
+sources:
+  - { title: "Semaphore (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Semaphore.html" }
+  - { title: "ConcurrentHashMap.newKeySet (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html#newKeySet()" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Build a concurrent crawler in `Main.java` over an in-memory link graph with cycles. It must visit each URL at most once, cap how many fetches run at the same time, respect a `maxPages` limit, and stop early when `cancelled` becomes `true`.
+
+```text
+$ java -ea Main.java
+crawled 5 pages
+capped 3 pages
+cancelled 1 page
+all checks passed
+```
+
+<Cases client:visible cases={cases} result="Output" />
+
+## Step 1: the graph and simulated fetch
+
+Represent the site as a `Map<String, List<String>>` with a cycle (`/` -> `/b` -> `/`) and a short `Thread.sleep(10)` in `fetch` to simulate network latency:
+
+```java
+static final Map<String, List<String>> GRAPH = Map.of(
+    "/", List.of("/a", "/b"),
+    "/a", List.of("/b", "/c"),
+    "/b", List.of("/"),
+    "/c", List.of("/d"),
+    "/d", List.of()
+);
+
+static List<String> fetch(String url) throws InterruptedException {
+    Thread.sleep(10);
+    return GRAPH.getOrDefault(url, List.of());
+}
+```
+
+## Step 2: shared visited set and work queue
+
+Use `ConcurrentHashMap.newKeySet()` for `visited` and `LinkedBlockingQueue` for pending URLs. Because `visited.add(url)` is atomic, two workers finding `/b` at the same time will never both enqueue `/b`:
+
+```java
+Set<String> visited = ConcurrentHashMap.newKeySet();
+Semaphore limit = new Semaphore(maxConcurrent);
+BlockingQueue<String> queue = new LinkedBlockingQueue<>();
+if (visited.add(start)) queue.add(start);
+```
+
+## Step 3: bounded virtual-thread workers and cancellation
+
+Run tasks on `Executors.newVirtualThreadPerTaskExecutor()`, acquire a `Semaphore` permit before submitting, and always release it in `finally`:
+
+```java
+try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+    List<Future<?>> inFlight = new ArrayList<>();
+    while (!cancelled.get() && visited.size() < maxPages) {
+        String url = queue.poll(30, TimeUnit.MILLISECONDS);
+        if (url == null) {
+            boolean anyRunning = inFlight.stream().anyMatch(f -> !f.isDone());
+            if (!anyRunning) break;
+            continue;
+        }
+        limit.acquire();
+        inFlight.add(pool.submit(() -> {
+            try {
+                if (cancelled.get()) return;
+                for (String next : fetch(url)) {
+                    if (!cancelled.get() && visited.size() < maxPages && visited.add(next)) {
+                        queue.add(next);
+                    }
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                limit.release();
+            }
+        }));
+    }
+}
+return visited;
+```
+
+## Step 4: verify all three cases
+
+Put `import java.util.*;`, `import java.util.concurrent.*;`, and `import java.util.concurrent.atomic.AtomicBoolean;` at the top, and run with `java -ea Main.java`:
+
+```java
+public static void main(String[] args) throws InterruptedException {
+    Set<String> all = crawl("/", 2, 10, new AtomicBoolean(false));
+    System.out.println("crawled " + all.size() + " pages");
+    assert all.equals(Set.of("/", "/a", "/b", "/c", "/d"));
+
+    Set<String> capped = crawl("/", 2, 3, new AtomicBoolean(false));
+    System.out.println("capped " + capped.size() + " pages");
+    assert capped.size() <= 3;
+
+    AtomicBoolean cancel = new AtomicBoolean(true);
+    Set<String> stopped = crawl("/", 2, 10, cancel);
+    System.out.println("cancelled " + stopped.size() + " page");
+    assert stopped.equals(Set.of("/"));
+
+    System.out.println("all checks passed");
+}
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does the crawler use a Semaphore(maxConcurrent) alongside newVirtualThreadPerTaskExecutor()?"
+  options={[
+    { text: 'To limit how many pages are fetched at the same time without pooling virtual threads', right: true, why: 'Virtual threads should not be pooled; a Semaphore caps concurrent I/O operations cleanly.' },
+    { text: 'Because newVirtualThreadPerTaskExecutor() runs only one task unless a Semaphore is given', why: 'newVirtualThreadPerTaskExecutor() starts a new virtual thread for every submitted task.' },
+    { text: 'Because ConcurrentHashMap.newKeySet() is not thread-safe without a Semaphore', why: 'ConcurrentHashMap.newKeySet() is already thread-safe; the Semaphore bounds concurrency.' },
+  ]}
+/>

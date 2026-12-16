@@ -1,0 +1,102 @@
+---
+title: CompletableFuture
+question: How do you chain async steps without calling Future.get() in the middle?
+description: "Compose async work with CompletableFuture using supplyAsync, thenApply, thenCombine, and exceptionally."
+map:
+  - idea: Chaining
+    points: ["`thenApply` transforms a result", "`thenCompose` chains another future"]
+  - idea: Combining
+    points: ["`thenCombine` merges two futures", "`allOf` waits for many"]
+  - idea: Errors
+    points: ["`exceptionally` provides a fallback", "`join()` throws `CompletionException`"]
+sources:
+  - { title: "CompletableFuture (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CompletableFuture.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+With plain `Future`, combining two results forces you to call `get()` and block a thread before starting the next step. `CompletableFuture` lets you attach the next step as a pipeline:
+
+```java
+import java.util.concurrent.CompletableFuture;
+
+public class Main {
+    public static void main(String[] args) {
+        CompletableFuture<Integer> price = CompletableFuture.supplyAsync(() -> 20);
+        CompletableFuture<Integer> tax = CompletableFuture.supplyAsync(() -> 3);
+        int total = price
+            .thenCombine(tax, Integer::sum)
+            .thenApply(n -> n * 2)
+            .join();
+        System.out.println(total);
+    }
+}
+```
+
+```text
+46
+```
+
+## Predict
+
+<Ask
+  ask="If a stage inside CompletableFuture.supplyAsync throws an unchecked exception and you call .join() without exceptionally(), what happens?"
+  options={[
+    { text: 'join() returns null', why: 'join() never swallows exceptions; it propagates the failure.' },
+    { text: 'join() throws CompletionException wrapping the original exception', right: true, why: 'Unlike Future.get() (checked ExecutionException), join() throws unchecked CompletionException.' },
+    { text: 'The exception is printed and ignored on the worker thread', why: 'CompletableFuture captures the exception and delivers it to downstream handlers or join().' },
+  ]}
+/>
+
+## Watch it run
+
+Step through chaining, recovering with `exceptionally`, and an unhandled failure.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+**`CompletableFuture`** builds a non-blocking pipeline: `supplyAsync` starts work, `thenApply` and `thenCombine` attach follow-up stages, `exceptionally` recovers from errors, and `join()` waits once at the end.
+</Rule>
+
+When your next step itself returns a `CompletableFuture`, use `thenCompose` instead of `thenApply` so you do not end up with `CompletableFuture<CompletableFuture<T>>`.
+
+## Break it
+
+Calling `join()` on a failed future without an error handler throws `CompletionException`:
+
+```java
+CompletableFuture<Integer> bad = CompletableFuture.supplyAsync(() -> {
+    throw new IllegalStateException("offline");
+});
+bad.join();
+```
+
+```text
+Exception in thread "main" java.util.concurrent.CompletionException: java.lang.IllegalStateException: offline
+	at java.base/java.util.concurrent.CompletableFuture.encodeThrowable(CompletableFuture.java:315)
+...
+Caused by: java.lang.IllegalStateException: offline
+	at Main.lambda$main$0(Main.java:6)
+```
+
+Look at the `Caused by:` line at the bottom—that points directly to line 6 where the stage threw.
+
+## Change it
+
+Pass your own `ExecutorService` as the second argument to `supplyAsync(() -> 20, pool)` when tasks do blocking I/O. By default, `supplyAsync` uses `ForkJoinPool.commonPool()`, which is sized for CPU work and can be starved by blocking calls.
+
+## Check
+
+<Ask
+  final
+  ask="A function fetchUser(id) returns CompletableFuture<User>. Which method turns CompletableFuture<Integer> idFuture into CompletableFuture<User>?"
+  options={[
+    { text: 'idFuture.thenApply(id -> fetchUser(id))', why: 'thenApply wraps the return value, giving CompletableFuture<CompletableFuture<User>>.' },
+    { text: 'idFuture.thenAccept(id -> fetchUser(id))', why: 'thenAccept returns CompletableFuture<Void> and discards the User.' },
+    { text: 'idFuture.thenCompose(id -> fetchUser(id))', right: true, why: 'thenCompose flattens the nested future, like flatMap.' },
+  ]}
+/>

@@ -1,0 +1,96 @@
+---
+title: Atomics
+question: How can two threads increment a counter safely without taking a lock?
+description: "Replace synchronized counters with AtomicInteger and see how compareAndSet retries without blocking."
+map:
+  - idea: "`AtomicInteger`"
+    points: ["`incrementAndGet()` is atomic", "No lock needed for a single value"]
+  - idea: Compare and set
+    points: ["Check expected value, swap if it matches", "Return `false` and retry if another thread won"]
+  - idea: When not to use
+    points: ["Protects one variable, not two together", "Compound invariants still need a lock"]
+sources:
+  - { title: "AtomicInteger (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/AtomicInteger.html" }
+  - { title: "LongAdder (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/LongAdder.html" }
+---
+import CasSim from './CasSim.svelte';
+
+## Problem
+
+Taking a `synchronized` lock for every single `count++` works, but threads have to wait in line for the monitor. For a single counter, `AtomicInteger` updates the value in one hardware step:
+
+```java
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class Main {
+    static final AtomicInteger count = new AtomicInteger(0);
+
+    public static void main(String[] args) throws InterruptedException {
+        Runnable add = () -> {
+            for (int i = 0; i < 100_000; i++) count.incrementAndGet();
+        };
+        Thread t1 = new Thread(add);
+        Thread t2 = new Thread(add);
+        t1.start(); t2.start();
+        t1.join(); t2.join();
+        System.out.println(count.get());
+    }
+}
+```
+
+```text
+200000
+```
+
+## Predict
+
+<Ask
+  ask="AtomicInteger n = new AtomicInteger(10); n.compareAndSet(10, 20); n.compareAndSet(10, 30); What is n.get()?"
+  options={[
+    { text: '30, because the second call overwrites 20', why: 'compareAndSet(10, 30) only writes 30 if the current value is still 10.' },
+    { text: '10, because both calls fail', why: 'The first call sees 10, which matches its expected value, so it succeeds.' },
+    { text: '20, because the second compareAndSet sees 20 instead of 10 and returns false', right: true, why: 'The first call swaps 10 for 20 and returns true. The second expects 10, finds 20, and leaves it as 20.' },
+  ]}
+/>
+
+## Watch it run
+
+Click either thread to run `compareAndSet` first, then run the other thread to see what happens when its expected value is stale.
+
+<CasSim client:visible />
+
+## The rule
+
+<Rule>
+**Compare-and-set** (`compareAndSet(expected, update)`) checks the current value and writes the new one in a single **atomic** CPU instruction. If another thread changed the value first, it returns `false` so the caller can read the new value and retry.
+</Rule>
+
+`incrementAndGet()` loops on compare-and-set under the hood. When many threads hammer one counter at high contention, `LongAdder` spreads updates across cells and sums them only when you call `sum()`.
+
+## Break it
+
+Atomics only protect one variable at a time. Combining two separate `AtomicInteger` calls is still a race:
+
+```java
+if (stock.get() > 0) {
+    stock.decrementAndGet();
+}
+```
+
+Two threads can both see `stock.get() == 1`, both pass the `if`, and both decrement—leaving `stock` at `-1`. Each call is atomic on its own, not the pair together.
+
+## Change it
+
+Use `stock.updateAndGet(n -> n > 0 ? n - 1 : n)` instead of `get()` followed by `decrementAndGet()`. Now the check and the update happen inside one compare-and-set loop, so `stock` never drops below `0`.
+
+## Check
+
+<Ask
+  final
+  ask="You need to transfer money between two AtomicLong balances so the total across both accounts never changes during a read. Is AtomicLong enough?"
+  options={[
+    { text: 'No, because updating two separate atomics is not one atomic step; you need a lock', right: true, why: 'A reader between the two updates would see the money missing from both accounts or counted twice.' },
+    { text: 'Yes, because AtomicLong is thread-safe', why: 'Each AtomicLong is safe alone, but Java has no single atomic operation across two objects.' },
+    { text: 'Yes, if both fields are also marked volatile', why: 'AtomicLong already has volatile visibility; it still cannot coordinate two separate fields.' },
+  ]}
+/>

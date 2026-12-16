@@ -1,0 +1,118 @@
+---
+title: Threads
+question: What is the difference between calling run() and calling start()?
+description: "Start a Java Thread, wait for it with join(), and see why Thread.run() does not start a new thread."
+map:
+  - idea: Starting a thread
+    points: ["`start()` creates a new call stack", "`run()` runs on the caller thread"]
+  - idea: Ordering
+    points: ["Runnable threads interleave freely", "`join()` waits for a thread to finish"]
+  - idea: Thread states
+    points: ["`NEW`, `RUNNABLE`, `WAITING`, `TERMINATED`", "`start()` works only once"]
+sources:
+  - { title: "Thread (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Thread.html" }
+  - { title: "Thread.State (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Thread.State.html" }
+---
+import Interleave from './Interleave.svelte';
+
+## Problem
+
+You want two pieces of code to run at the same time:
+
+```java
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        Thread worker = new Thread(() -> System.out.println("worker"));
+        worker.start();
+        worker.join();
+        System.out.println("main");
+    }
+}
+```
+
+```text
+worker
+main
+```
+
+Without `worker.join()`, the output can swap order between runs.
+
+## Predict
+
+<Ask
+  ask="If you replace worker.start() with worker.run() and remove join(), which thread executes the lambda?"
+  options={[
+    { text: 'A new worker thread, the same as start()', why: 'run() is an ordinary method on the Thread object. Only start() asks the JVM and OS for a new thread.' },
+    { text: 'The main thread, one line after the other', right: true, why: 'Calling run() directly runs the lambda on the caller thread, with no concurrency.' },
+    { text: 'It fails to compile because run() is private', why: 'run() is public on Thread and Runnable, so the compiler accepts it.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between `start() + join()`, `start()` alone, and `run()` directly, then step through the thread states.
+
+<Interleave client:visible />
+
+## The rule
+
+<Rule>
+A **thread** has its own call stack and shares the heap with every other thread. Call `start()` to begin a new thread, and `join()` to wait until it finishes.
+</Rule>
+
+## Interleaving
+
+Once `start()` returns, two threads are `RUNNABLE`. The operating system scheduler decides when each thread runs and for how long. When a thread calls `join()`, it enters `WAITING` until the target thread reaches `TERMINATED`.
+
+## Break it
+
+A `Thread` can only be started once. Calling `start()` a second time throws an exception, even if the first run already finished:
+
+```java
+public class Main {
+    public static void main(String[] args) {
+        Thread worker = new Thread(() -> System.out.println("worker"));
+        worker.start();
+        worker.start();
+    }
+}
+```
+
+```text
+Exception in thread "main" worker
+java.lang.IllegalThreadStateException
+	at java.base/java.lang.Thread.start(Thread.java:1525)
+	at Main.main(Main.java:5)
+```
+
+Notice how `worker` and the exception message even interleaved on the console. To run the same task twice, create a second `Thread`, or use an executor from a later lesson.
+
+## Change it
+
+Replace `worker.start();` with `worker.run();` and print `Thread.currentThread().getName()` inside the lambda:
+
+```java
+Thread worker = new Thread(() ->
+    System.out.println(Thread.currentThread().getName()));
+worker.run();
+worker.start();
+```
+
+```text
+main
+Thread-0
+```
+
+`run()` prints `main` on the caller thread; `start()` prints `Thread-0` on the new thread.
+
+## Check
+
+<Ask
+  final
+  ask="Why might a program without join() print main before worker on one run and worker before main on the next?"
+  options={[
+    { text: 'Because start() randomises the lambda return value', why: 'start() does not return a value or randomise anything. Both threads are runnable at once.' },
+    { text: 'Because Thread.println buffers lines in reverse', why: 'Each thread calls println independently; the order depends on which thread gets CPU time first.' },
+    { text: 'Because the OS scheduler interleaves runnable threads without a fixed order', right: true, why: 'After start(), main and worker race to reach println. Only join() forces main to wait.' },
+  ]}
+/>

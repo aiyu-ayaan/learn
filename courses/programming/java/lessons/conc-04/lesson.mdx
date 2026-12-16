@@ -1,0 +1,119 @@
+---
+title: Locks and conditions
+question: When do you reach for ReentrantLock instead of synchronized?
+description: "Use ReentrantLock with try-finally, wait with Condition.await(), and choose fair locking."
+map:
+  - idea: "`ReentrantLock`"
+    points: ["Explicit `lock()` and `unlock()`", "Always unlock in `finally`"]
+  - idea: "`Condition`"
+    points: ["Created by `lock.newCondition()`", "Wait in a `while` loop with `await()`"]
+  - idea: Fairness
+    points: ["Default is non-fair (faster)", "`new ReentrantLock(true)` serves longest waiter"]
+sources:
+  - { title: "ReentrantLock (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/ReentrantLock.html" }
+  - { title: "Condition (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/Condition.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`synchronized` is simple, but it cannot try a lock without blocking, cannot time out, and cannot give strict turn order to waiting threads. `ReentrantLock` gives you those controls:
+
+```java
+import java.util.concurrent.locks.ReentrantLock;
+
+public class Main {
+    static int count = 0;
+    static final ReentrantLock lock = new ReentrantLock();
+
+    public static void main(String[] args) throws InterruptedException {
+        Runnable add = () -> {
+            for (int i = 0; i < 100_000; i++) {
+                lock.lock();
+                try {
+                    count++;
+                } finally {
+                    lock.unlock();
+                }
+            }
+        };
+        Thread t1 = new Thread(add);
+        Thread t2 = new Thread(add);
+        t1.start(); t2.start();
+        t1.join(); t2.join();
+        System.out.println(count);
+    }
+}
+```
+
+```text
+200000
+```
+
+## Predict
+
+<Ask
+  ask="Why is lock.unlock() placed inside a finally block?"
+  options={[
+    { text: 'Because Java refuses to compile lock() without finally', why: 'The compiler does not require finally for ReentrantLock; forgetting it is a silent bug.' },
+    { text: 'So the lock is still released if the code inside try throws an exception', right: true, why: 'Unlike synchronized, ReentrantLock does not unlock on exception unless you put unlock() in finally.' },
+    { text: 'Because finally makes the lock fair', why: 'Fairness is set in the constructor with new ReentrantLock(true).' },
+  ]}
+/>
+
+## Watch it run
+
+Explore `ReentrantLock`, `Condition`, fairness, and what happens when you forget to hold the lock.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A **`ReentrantLock`** gives explicit mutual exclusion with `lock()`, `tryLock()`, optional **fairness** (`new ReentrantLock(true)`), and one or more **`Condition`** queues. Always pair `lock()` with `finally { lock.unlock(); }`.
+</Rule>
+
+"Reentrant" means the thread that already holds the lock can call `lock()` again (for instance, in a helper method) without blocking itself, as long as it calls `unlock()` the same number of times.
+
+## Break it
+
+Calling `await()` or `signal()` on a `Condition` without holding its lock fails at runtime:
+
+```java
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        ReentrantLock lock = new ReentrantLock();
+        Condition ready = lock.newCondition();
+        ready.await();
+    }
+}
+```
+
+```text
+Exception in thread "main" java.lang.IllegalMonitorStateException
+	at java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject.enableWait(AbstractQueuedSynchronizer.java:1613)
+	at java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject.await(AbstractQueuedSynchronizer.java:1734)
+	at Main.main(Main.java:8)
+```
+
+Read the exception name: `IllegalMonitorStateException` always means the current thread does not own the lock or monitor it is trying to wait on or signal.
+
+## Change it
+
+Replace `lock.lock()` with `if (lock.tryLock()) { try { ... } finally { lock.unlock(); } }`. Now a thread never waits if the lock is busy; it skips or does fallback work instead.
+
+## Check
+
+<Ask
+  final
+  ask="Why should ready.await() sit inside a while (!done) loop instead of an if (!done) statement?"
+  options={[
+    { text: 'Because await() can return spuriously or another thread may change the state before you re-acquire the lock', right: true, why: 'Waking up from await() does not guarantee the condition is still true when the thread runs again.' },
+    { text: 'Because Condition.await() only waits for 1 millisecond at a time', why: 'await() waits until signalled, interrupted, or a spurious wakeup occurs—not on a 1 ms timer.' },
+    { text: 'Because if (!done) does not release the lock', why: 'await() releases the lock either way; the loop is needed to re-check the predicate after waking.' },
+  ]}
+/>
