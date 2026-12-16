@@ -1,0 +1,64 @@
+---
+title: Bundled skills
+question: Which skills ship with Claude Code out of the box, and how do they differ from built-in commands?
+description: Use bundled skills like /doctor, /simplify, /batch, and /debug that ship with Claude Code.
+map:
+  - idea: Bundled skills
+    points: ["`/doctor` diagnoses installation and config", "`/simplify` cleans up recent changes", "`/batch`, `/debug`, `/loop`, `/claude-api`"]
+  - idea: Skill vs built-in command
+    points: ["Built-in commands run fixed CLI logic", "Bundled skills give Claude prompt instructions"]
+sources:
+  - { title: "Extend Claude with skills", url: "https://code.claude.com/docs/en/skills" }
+---
+
+## Problem
+
+Before writing your own workflows, you want common tasks—checking your setup, cleaning up a messy diff, or running a task across many files—without building them from scratch.
+
+## Predict
+
+<Ask
+  ask="How does a bundled skill like `/simplify` differ from a built-in command like `/compact`?"
+  options={[
+    { text: '`/simplify` runs fixed CLI logic without calling the model', why: 'Fixed CLI logic describes built-in commands such as `/help` or `/compact`, not bundled skills.' },
+    { text: '`/simplify` loads prompt instructions so Claude orchestrates the work with its tools', right: true, why: 'Bundled skills are prompt-based workflows that guide Claude through steps using its built-in tools.' },
+    { text: '`/simplify` must be installed from a plugin marketplace first', why: 'Bundled skills ship with Claude Code and are available immediately in any session.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Claude Code ships with **bundled skills**—prompt-based workflows invoked with `/` that guide Claude using its tools—alongside fixed built-in commands.
+</Rule>
+
+The skills documentation lists these bundled skills:
+
+* `/doctor` — diagnoses installation and configuration issues.
+* `/simplify` — reviews recent code changes to remove duplication and unnecessary complexity.
+* `/batch` — processes large, parallelizable edits across multiple files.
+* `/debug` — inspects logs and traces runtime problems.
+* `/loop` — repeats a prompt on an interval.
+* `/claude-api` — provides reference documentation and patterns for building with the Claude API.
+
+You can invoke any of them by typing `/skill-name` in an interactive session, or chain multiple skills in one prompt. These behaviors come from the skills documentation and were not run against a live session.
+
+## Break it
+
+Running `/simplify` before you have made any changes gives Claude nothing recent to review. Check `git status` or `git diff` first so there are edits for `/simplify` to inspect.
+
+## Change it
+
+In an interactive session after making a few edits, type `/simplify` instead of writing a multi-sentence cleanup prompt. Expect Claude to inspect your recent changes and propose targeted simplifications using the bundled instructions. This was not run in a live session.
+
+## Check
+
+<Ask
+  final
+  ask="Your Claude Code installation or configuration is behaving strangely and you want a quick diagnostic checkup. Which bundled skill should you run?"
+  options={[
+    { text: '`/batch`', why: '`/batch` groups and runs repetitive edits across many files, not setup diagnostics.' },
+    { text: '`/claude-api`', why: '`/claude-api` supplies SDK and API reference docs for building apps with Anthropic APIs.' },
+    { text: '`/doctor`', right: true, why: '`/doctor` runs a diagnostic checkup on your Claude Code installation and configuration.' },
+  ]}
+/>

@@ -1,0 +1,71 @@
+---
+title: Write your first skill
+question: How do you write a `SKILL.md` so Claude loads it automatically for the right task?
+description: Create a SKILL.md file with a clear description so Claude triggers your skill when needed.
+map:
+  - idea: Minimal SKILL.md
+    points: ["YAML frontmatter with `name` and `description`", "Markdown instructions below `---`"]
+  - idea: Triggering
+    points: ["Claude reads `description` to match requests", "Or invoke directly with `/skill-name`"]
+sources:
+  - { title: "Extend Claude with skills", url: "https://code.claude.com/docs/en/skills" }
+---
+
+## Problem
+
+You keep typing the same instructions every time you ask Claude to write a commit message or review a pull request. You want to save those instructions once and let Claude pick them up whenever the task matches.
+
+## Predict
+
+<Ask
+  ask="You create `.claude/skills/pr-summary/SKILL.md` with `description: Helpful helper` and a 30-line checklist. You ask Claude to summarize your branch changes for a pull request. Why might Claude skip your skill?"
+  options={[
+    { text: 'The `description` does not tell Claude what the skill does or when to use it', right: true, why: 'At startup Claude sees only `name` and `description`. A vague description like "Helpful helper" gives no signal that it applies to pull request summaries.' },
+    { text: 'Project skills in `.claude/skills/` never trigger automatically', why: 'Project skills can trigger automatically when the request matches the `description`, unless `disable-model-invocation: true` is set.' },
+    { text: 'A skill must be 10 lines or fewer to trigger', why: 'The body can be up to 500 lines; only the `name` and `description` are checked before loading.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A `SKILL.md` file starts with YAML frontmatter (`name` and `description`) followed by markdown instructions. Write the `description` to state both what the skill does and when Claude should use it.
+</Rule>
+
+Here is a minimal project skill at `.claude/skills/pr-summary/SKILL.md`:
+
+```markdown
+---
+name: pr-summary
+description: Summarize branch changes for a pull request. Use when the user asks for a PR description or summary of changes.
+---
+
+1. Run `git diff --stat main...HEAD` to list changed files.
+2. Group the summary into Behavior changes, Fixes, and Tests.
+3. Keep each bullet to one sentence.
+```
+
+Rules from the skills documentation:
+* `name` uses lowercase letters, numbers, and hyphens only (max 64 characters). If omitted in Claude Code, it defaults to the folder name.
+* `description` is up to 1,024 characters.
+* Legacy single-file commands under `.claude/commands/` still work, while `.claude/skills/<name>/SKILL.md` is the standard format and supports extra files.
+
+## Break it
+
+Using uppercase letters or spaces in `name` (such as `PR Summary`) violates the Agent Skills naming rule. Stick to lowercase letters, numbers, and hyphens like `pr-summary` so `/pr-summary` resolves cleanly.
+
+## Change it
+
+Add an explicit trigger phrase to `description` (for example, `Use when the user asks to draft release notes`). Expect Claude to match requests mentioning release notes more reliably, while you can still invoke `/pr-summary` directly at any time. This was not run in a live session.
+
+## Check
+
+<Ask
+  final
+  ask="Which `description` is best for a skill at `.claude/skills/sql-review/SKILL.md`?"
+  options={[
+    { text: '`Reviews things carefully and follows best practices.`', why: 'It does not mention SQL or when the skill applies, so Claude cannot match it to database queries.' },
+    { text: '`Review SQL queries for missing indexes and unsafe string interpolation. Use when the user asks to check or optimize SQL.`', right: true, why: 'It states both what the skill does and the exact situations when Claude should load it.' },
+    { text: '`SQL`', why: 'One word gives no clue whether the skill writes, migrates, or reviews SQL.' },
+  ]}
+/>

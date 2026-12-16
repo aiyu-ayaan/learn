@@ -1,0 +1,107 @@
+---
+title: "Project: a skill for your release checklist"
+question: How do you combine frontmatter, arguments, dynamic context, and supporting files into one safe release skill?
+description: Build a release-check skill with frontmatter, $ARGUMENTS, dynamic context, and supporting files.
+map:
+  - idea: Safe frontmatter
+    points: ["`disable-model-invocation: true`", "`argument-hint` and `allowed-tools`"]
+  - idea: Dynamic context
+    points: ["`$ARGUMENTS[0]` for the target version", "`!` runs the preflight script up front"]
+  - idea: Supporting files
+    points: ["`scripts/preflight.sh`", "`references/checklist.md`"]
+sources:
+  - { title: "Extend Claude with skills", url: "https://code.claude.com/docs/en/skills" }
+---
+
+## Problem
+
+Your team runs the same release checks before every tag: inspect git state, verify the version, and walk through a checklist. You want a `/release-check [version]` skill that only runs when you invoke it, injects live git status up front, and keeps the full checklist out of `SKILL.md`.
+
+## Checkpoint 1: write the preflight script and checklist
+
+Put the deterministic git check in `.claude/skills/release-check/scripts/preflight.sh` and make it executable:
+
+```bash
+#!/bin/bash
+set -e
+echo "branch: $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'no-git')"
+echo "dirty_files: $(git status --short 2>/dev/null | wc -l | tr -d ' ')"
+```
+
+Run it in a scratch git repository to verify its output:
+
+```bash
+bash .claude/skills/release-check/scripts/preflight.sh
+```
+
+```text
+branch: master
+dirty_files: 1
+```
+
+Put the checklist in `.claude/skills/release-check/references/checklist.md`:
+
+```markdown
+# Release Checklist
+
+- Verify `git status --short` is clean before tagging.
+- Confirm the version bump matches the changelog entry.
+- Run the full test suite and build before publishing.
+```
+
+## Checkpoint 2: write `SKILL.md`
+
+Combine `disable-model-invocation: true`, `argument-hint`, `allowed-tools`, `$ARGUMENTS[0]`, dynamic context injection (`!`), and `${CLAUDE_SKILL_DIR}` in `.claude/skills/release-check/SKILL.md`:
+
+```markdown
+---
+name: release-check
+description: Run the repository release checklist for a target version before tagging.
+argument-hint: "[version]"
+disable-model-invocation: true
+allowed-tools: Bash(bash ${CLAUDE_SKILL_DIR}/scripts/preflight.sh *), Read
+---
+
+# Release check for $ARGUMENTS[0]
+
+Current repository state:
+!`bash ${CLAUDE_SKILL_DIR}/scripts/preflight.sh`
+
+1. Read `${CLAUDE_SKILL_DIR}/references/checklist.md`.
+2. Check every item against the target version `$ARGUMENTS[0]`.
+3. Report pass or fail for each item.
+```
+
+## Checkpoint 3: verify the folder and line count
+
+Check the files and the length of `SKILL.md`:
+
+```bash
+wc -l .claude/skills/release-check/SKILL.md
+find .claude/skills/release-check -type f | sort
+```
+
+```text
+16 .claude/skills/release-check/SKILL.md
+.claude/skills/release-check/references/checklist.md
+.claude/skills/release-check/scripts/preflight.sh
+.claude/skills/release-check/SKILL.md
+```
+
+`SKILL.md` is 16 lines, well under the 500-line guideline, and every supporting file sits inside the skill folder.
+
+## Checkpoint 4: trigger and refine
+
+In an interactive Claude Code session, run `/release-check v1.4.0`. Because `disable-model-invocation: true` is set, Claude never runs this skill on its own. If the checklist grows or needs a read-only codebase scan, add `context: fork` and `agent: Explore` to keep the scan output out of your main session. Interactive triggering was not run in a live session.
+
+## Check
+
+<Ask
+  final
+  ask="You want `/release-check` to run only when you type it, never automatically when someone mentions a release in chat. Which setting in `SKILL.md` guarantees that?"
+  options={[
+    { text: '`allowed-tools: Read`', why: 'Restricting tools limits what the skill can run, not when Claude can load it.' },
+    { text: '`disable-model-invocation: true`', right: true, why: 'This blocks automatic model invocation so only an explicit `/release-check` command triggers the skill.' },
+    { text: '`user-invocable: false`', why: 'That hides `/release-check` from your menu instead of blocking automatic invocation.' },
+  ]}
+/>

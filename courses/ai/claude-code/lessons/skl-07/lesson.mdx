@@ -1,0 +1,69 @@
+---
+title: Skills that run in a subagent
+question: How do you run a heavy audit skill without filling your main conversation with dozens of file reads?
+description: "Run heavy skills in an isolated subagent with context: fork so verbose work stays out of your session."
+map:
+  - idea: Forked execution
+    points: ["`context: fork` runs the skill in a subagent", "Main conversation receives only the summary"]
+  - idea: Choosing an agent
+    points: ["`agent` selects a built-in or custom subagent", "Example: `agent: Explore` for read-only search"]
+sources:
+  - { title: "Extend Claude with skills", url: "https://code.claude.com/docs/en/skills" }
+---
+
+## Problem
+
+You run a `/deep-audit` skill that searches thirty files and reads test logs. Even if the skill finds two small issues, all thirty file reads now sit in your main conversation, eating context for the rest of your session.
+
+## Predict
+
+<Ask
+  ask="You add `context: fork` to `.claude/skills/deep-audit/SKILL.md` and run `/deep-audit`. What happens to the file reads and tool output produced while the skill runs?"
+  options={[
+    { text: 'They stay in the subagent context, and your main session gets only the final summary', right: true, why: '`context: fork` runs the skill in an isolated subagent so intermediate tool output does not bloat the main conversation.' },
+    { text: 'They are appended to your main conversation as collapsed blocks', why: 'The main session receives the subagent summary, not the raw intermediate tool history.' },
+    { text: 'They are discarded and nothing is returned to the main session', why: 'The subagent returns its final response so you can act on the findings in your main session.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Set `context: fork` in `SKILL.md` frontmatter to run a skill in a subagent, keeping verbose reads and tool output out of your main conversation. Add `agent` to choose which subagent runs it.
+</Rule>
+
+Example frontmatter for an isolated audit skill:
+
+```yaml
+---
+name: deep-audit
+description: Audit the codebase for unused exports and missing tests.
+context: fork
+agent: Explore
+---
+```
+
+* **`context: fork`** — runs the skill in a forked subagent context and returns a concise summary to the main session.
+* **`agent`** — names the subagent type to run the skill (such as `Explore` for read-only codebase exploration, or a custom subagent you defined).
+
+These behaviors come from the skills documentation and were not run in a live session.
+
+## Break it
+
+Using `context: fork` for a tiny skill that only needs to answer one quick question from your current message adds subagent startup overhead for no context savings. Reserve `context: fork` for skills that read many files or run noisy checks.
+
+## Change it
+
+Pair `context: fork` with `agent: Explore` on a codebase-search skill, then ask it to list every API endpoint in your repository. Expect the subagent to search across files in isolation and hand back a clean list without filling your main context. This was not run in a live session.
+
+## Check
+
+<Ask
+  final
+  ask="Which frontmatter pair runs a skill in an isolated, read-only exploration subagent so its file searches do not clutter your main session?"
+  options={[
+    { text: '`disable-model-invocation: true` and `effort: low`', why: 'Those control who can trigger the skill and how hard the model thinks, not subagent isolation.' },
+    { text: '`context: fork` and `agent: Explore`', right: true, why: '`context: fork` isolates execution in a subagent, and `agent: Explore` selects the built-in read-only explorer.' },
+    { text: '`user-invocable: false` and `shell: bash`', why: 'Those hide the skill from `/` and pick a shell; the skill still runs inline in your main context.' },
+  ]}
+/>

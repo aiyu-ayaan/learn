@@ -1,0 +1,76 @@
+---
+title: Arguments and dynamic context
+question: How do you pass an issue number or live `git` output into a skill before Claude starts thinking?
+description: Pass arguments with $ARGUMENTS and inject live shell output into a skill before Claude sees it.
+map:
+  - idea: Arguments
+    points: ["`$ARGUMENTS` inserts all arguments", "`$ARGUMENTS[0]`, `$ARGUMENTS[1]` pick individual ones"]
+  - idea: Dynamic context
+    points: ["`!` followed by backticked command", "Runs before Claude sees the prompt; replaced by stdout"]
+sources:
+  - { title: "Extend Claude with skills", url: "https://code.claude.com/docs/en/skills" }
+---
+
+## Problem
+
+You write a `/fix-issue` skill. Every time you run it, you want to pass an issue number like `/fix-issue 142`, and you want Claude to see the current branch and recent commits right away without spending a tool call to fetch them.
+
+## Predict
+
+<Ask
+  ask="Your `SKILL.md` contains the line `- Branch: !`git branch --show-current``. When does `git branch --show-current` run?"
+  options={[
+    { text: 'Before Claude sees the skill prompt—Claude receives the command output in place of the placeholder', right: true, why: 'The `!` syntax is preprocessing: Claude Code runs the command locally first and substitutes stdout into the prompt.' },
+    { text: 'Never—Claude reads the backticks as markdown code and decides whether to call Bash', why: 'Without `!`, backticks are plain markdown. Adding `!` at the start of a line or after whitespace tells Claude Code to run it before sending the prompt.' },
+    { text: 'After Claude finishes its answer, as a post-check', why: 'Dynamic context injection prepares the prompt up front; post-checks belong in hooks.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Use `$ARGUMENTS` (or `$ARGUMENTS[0]`, `$ARGUMENTS[1]`) to substitute user arguments, and prefix a backticked command with `!` to inject its stdout before Claude reads the skill.
+</Rule>
+
+Example `.claude/skills/fix-issue/SKILL.md`:
+
+```markdown
+---
+name: fix-issue
+description: Investigate and fix a GitHub issue by number.
+argument-hint: "[issue-number]"
+---
+
+# Issue $ARGUMENTS[0]
+
+Current git state:
+- Branch: !`git branch --show-current`
+- Recent commits: !`git log -n 3 --oneline`
+
+1. Read the files related to issue $ARGUMENTS[0].
+2. Propose and test a minimal fix.
+```
+
+* `$ARGUMENTS` inserts the full argument string passed after `/fix-issue`.
+* `$ARGUMENTS[0]`, `$ARGUMENTS[1]`, and so on pick individual arguments by zero-based index.
+* Dynamic context injection runs the shell command before the model sees the text and replaces the placeholder with its output. Administrators can turn this off with `"disableSkillShellExecution": true` in settings.
+
+## Break it
+
+Writing `KEY=!` followed directly by a backticked command with no space (for example `BRANCH=!`git branch --show-current``) does not execute the command. The skills documentation notes that `!` is recognized only at the start of a line or after whitespace, so `KEY=!...` stays literal text.
+
+## Change it
+
+Replace `$ARGUMENTS[0]` with `$ARGUMENTS` in a skill that takes a free-form note, such as `/changelog fixed login timeout on Safari`. Expect the entire phrase after `/changelog` to appear where `$ARGUMENTS` sits, instead of only the first word. This was not run in a live session.
+
+## Check
+
+<Ask
+  final
+  ask="You run `/deploy staging v1.4` against a skill that uses `$ARGUMENTS[0]` and `$ARGUMENTS[1]`. What does `$ARGUMENTS[1]` resolve to?"
+  options={[
+    { text: '`staging v1.4`', why: 'The full argument string is `$ARGUMENTS`, not `$ARGUMENTS[1]`.' },
+    { text: '`staging`', why: 'Indexing starts at 0, so `staging` is `$ARGUMENTS[0]`.' },
+    { text: '`v1.4`', right: true, why: 'Zero-based indexing puts the first argument at `$ARGUMENTS[0]` and the second at `$ARGUMENTS[1]`.' },
+  ]}
+/>

@@ -1,0 +1,80 @@
+---
+title: Frontmatter
+question: How do you stop Claude from running a deploy skill on its own, or limit which tools a skill can use?
+description: Control who can invoke a skill, which tools it can use, and which model runs it via frontmatter.
+map:
+  - idea: Invocation control
+    points: ["`disable-model-invocation: true` blocks auto-trigger", "`user-invocable: false` hides from `/` menu"]
+  - idea: Tools and model
+    points: ["`allowed-tools` pre-approves specific tools", "`model` and `effort` override defaults"]
+  - idea: Hints and scoping
+    points: ["`argument-hint` guides autocomplete", "`paths` limits auto-activation to matching files"]
+sources:
+  - { title: "Extend Claude with skills", url: "https://code.claude.com/docs/en/skills" }
+---
+
+## Problem
+
+You write a `/deploy` skill. You want to run it yourself when you are ready, never because Claude guessed from a chat message that it was time to ship. You also want a read-only audit skill that cannot edit files.
+
+## Predict
+
+<Ask
+  ask="You set `disable-model-invocation: true` in `.claude/skills/deploy/SKILL.md`. Who can trigger `/deploy`?"
+  options={[
+    { text: 'Only you, by typing `/deploy`', right: true, why: 'Setting `disable-model-invocation: true` stops Claude from invoking the skill automatically while keeping `/deploy` available to you.' },
+    { text: 'Neither you nor Claude, because the skill is disabled', why: 'Only automatic model invocation is disabled; manual `/deploy` still works.' },
+    { text: 'Claude can still trigger it if the prompt matches the description closely', why: 'The flag blocks automatic model invocation completely, regardless of the prompt.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Frontmatter fields in `SKILL.md` control who can invoke a skill (`disable-model-invocation`, `user-invocable`), which tools are pre-approved (`allowed-tools`), and which `model` or `effort` runs it.
+</Rule>
+
+Common frontmatter fields from the skills reference:
+
+```yaml
+---
+name: deploy
+description: Deploy the current build to staging.
+argument-hint: "[environment]"
+disable-model-invocation: true
+user-invocable: true
+allowed-tools:
+  - Bash(pnpm build *)
+  - Read
+model: sonnet
+effort: medium
+---
+```
+
+* **`disable-model-invocation: true`** — only you can trigger the skill with `/name`. Use this for actions with side effects like deploys or releases.
+* **`user-invocable: false`** — hides the skill from the `/` menu so only Claude loads it as background knowledge.
+* **`allowed-tools`** — pre-approves matching tools (using the same `Tool(specifier)` syntax as permission rules) while the skill runs.
+* **`model`** and **`effort`** — override the session model (such as `sonnet`, `haiku`, `opus`) and reasoning effort (`low`, `medium`, `high`, `max`).
+* **`argument-hint`** — displays expected arguments in autocomplete (for example, `[environment]`).
+* **`paths`** — glob patterns so the skill auto-activates only when working with matching files.
+* **`shell`** — overrides the shell used for inline commands (such as `bash` or `powershell`).
+
+## Break it
+
+Setting both `disable-model-invocation: true` and `user-invocable: false` leaves no one able to run the skill: Claude cannot auto-trigger it, and you do not see it in the `/` menu. Pick one side depending on whether the skill is user-only or model-only.
+
+## Change it
+
+For a background coding-convention skill that you never need to type as a slash command, remove `disable-model-invocation: true` and set `user-invocable: false`. Expect the `/` menu to stay uncluttered while Claude still loads the skill when its `description` or `paths` match. This was not run in a live session.
+
+## Check
+
+<Ask
+  final
+  ask="You are writing a database migration skill that drops old tables. You want to be sure Claude never runs it on its own. Which frontmatter line do you add?"
+  options={[
+    { text: '`user-invocable: false`', why: 'That hides the skill from your `/` menu while still letting Claude load it automatically.' },
+    { text: '`disable-model-invocation: true`', right: true, why: 'This prevents Claude from auto-invoking the skill; only your explicit `/command` can run it.' },
+    { text: '`effort: low`', why: '`effort` adjusts reasoning depth, not who can invoke the skill.' },
+  ]}
+/>

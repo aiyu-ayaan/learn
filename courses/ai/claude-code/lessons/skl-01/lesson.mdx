@@ -1,0 +1,64 @@
+---
+title: What a skill is
+question: You have ten team checklists. How does Claude know about all of them without loading every line at startup?
+description: A skill is a folder with SKILL.md whose description loads at startup and whose body loads on demand.
+map:
+  - idea: Skill
+    points: ["A folder containing `SKILL.md`", "Optional scripts and reference files beside it"]
+  - idea: Loading on demand
+    points: ["Only `name` and `description` load at session start", "Full `SKILL.md` loads when triggered"]
+  - idea: Where skills live
+    points: ["Project: `.claude/skills/<name>/SKILL.md`", "Personal: `~/.claude/skills/<name>/SKILL.md`"]
+sources:
+  - { title: "Extend Claude with skills", url: "https://code.claude.com/docs/en/skills" }
+---
+import SkillLoad from './SkillLoad.svelte';
+
+## Problem
+
+You have ten workflows: release checks, API reviews, migration steps. Putting all ten into `CLAUDE.md` loads every line into every session, even when you are fixing a typo in a README.
+
+## Predict
+
+<Ask
+  ask="You save a 200-line workflow in `.claude/skills/release/SKILL.md` with a two-line description. You start a new session and ask Claude to rename a local variable. How much of `SKILL.md` is in context at startup?"
+  options={[
+    { text: 'All 200 lines, because everything under `.claude/` loads at startup', why: 'Only `CLAUDE.md` and always-on rules load in full at startup. A skill loads its body only when triggered.' },
+    { text: 'Only the name and description from the frontmatter', right: true, why: 'Claude Code keeps only the skill metadata in context so it knows when the skill applies. The 200-line body stays on disk.' },
+    { text: 'Nothing at all, until you type `/release` yourself', why: 'Claude needs the description in context so it can recognize when a request matches the skill.' },
+  ]}
+/>
+
+## Watch it run
+
+A **skill** is a folder containing a `SKILL.md` file, plus any optional scripts or reference files. Choose a stage:
+
+<SkillLoad client:visible />
+
+Skills follow the open Agent Skills standard, extended by Claude Code. You can invoke one yourself with `/skill-name`, or let Claude load it when your prompt matches its description.
+
+## The rule
+
+<Rule>
+A skill keeps its `name` and `description` in context at startup and loads its `SKILL.md` body only when triggered. Put project skills in `.claude/skills/<name>/SKILL.md` and personal skills in `~/.claude/skills/<name>/SKILL.md`.
+</Rule>
+
+## Break it
+
+Putting `SKILL.md` directly at `.claude/skills/SKILL.md` instead of inside a named subfolder breaks discovery. Claude Code looks for `.claude/skills/<skill-name>/SKILL.md`, where the folder name identifies the skill. This layout rule comes from the skills documentation and was not run against a live session.
+
+## Change it
+
+Move a long checklist out of `CLAUDE.md` into `.claude/skills/<name>/SKILL.md` and keep only a clear two-line `description` at the top. Expect startup context to drop while Claude still finds the checklist whenever you ask for that workflow. This edit was not run.
+
+## Check
+
+<Ask
+  final
+  ask="You want every teammate who clones the repository to get your `/deploy-check` skill automatically. Where should you put `SKILL.md`?"
+  options={[
+    { text: '`.claude/skills/deploy-check/SKILL.md`', right: true, why: 'Skills under `.claude/skills/` in the repository are shared with everyone who clones it.' },
+    { text: '`~/.claude/skills/deploy-check/SKILL.md`', why: 'Files under `~/.claude/` are personal to your machine and are not committed to the repository.' },
+    { text: '`.claude/CLAUDE.md`', why: 'Putting the workflow in `CLAUDE.md` loads it into every session instead of on demand.' },
+  ]}
+/>

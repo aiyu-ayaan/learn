@@ -1,0 +1,86 @@
+---
+title: Supporting files
+question: Where do long checklists and helper scripts go when `SKILL.md` starts growing past 500 lines?
+description: Keep SKILL.md concise by moving scripts and reference docs into supporting files in the skill folder.
+map:
+  - idea: Folder layout
+    points: ["Keep `SKILL.md` under 500 lines", "Put scripts in `scripts/` and docs in `references/`"]
+  - idea: Path variable
+    points: ["`${CLAUDE_SKILL_DIR}` resolves to the skill folder", "Works even if Claude changes working directory"]
+sources:
+  - { title: "Extend Claude with skills", url: "https://code.claude.com/docs/en/skills" }
+---
+
+## Problem
+
+Your release skill needs a 300-line compliance checklist and a shell script that inspects git state. Putting all 300 lines inside `SKILL.md` bloats context every time the skill runs, even when only one section is needed.
+
+## Predict
+
+<Ask
+  ask="Your skill lives at `~/.claude/skills/release-check/SKILL.md`, and you are working inside `/repos/shop`. How should `SKILL.md` refer to `scripts/preflight.sh` next to it?"
+  options={[
+    { text: 'Use `./scripts/preflight.sh` because skills run from the skill folder', why: 'Commands run from your project working directory (`/repos/shop`), not from `~/.claude/skills/release-check/`.' },
+    { text: 'Use `${CLAUDE_SKILL_DIR}/scripts/preflight.sh`', right: true, why: '`${CLAUDE_SKILL_DIR}` resolves to the directory containing `SKILL.md`, whether the skill is personal, project, or plugin-scoped.' },
+    { text: 'Copy the script into `SKILL.md` because skills are single-file', why: 'A skill is a folder specifically so it can hold supporting scripts and reference files.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Keep `SKILL.md` under 500 lines by moving detailed guides to `references/` and helper programs to `scripts/` inside the skill folder. Reference them with `${CLAUDE_SKILL_DIR}`.
+</Rule>
+
+Layout of a skill folder with supporting files:
+
+```text
+.claude/skills/release-check/
+├── SKILL.md
+├── references/
+│   └── checklist.md
+└── scripts/
+    └── preflight.sh
+```
+
+Here is `scripts/preflight.sh`, tested in a scratch git repository:
+
+```bash
+#!/bin/bash
+set -e
+echo "branch: $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'no-git')"
+echo "dirty_files: $(git status --short 2>/dev/null | wc -l | tr -d ' ')"
+```
+
+Running it directly in the scratch repository produced:
+
+```text
+branch: master
+dirty_files: 1
+```
+
+In `SKILL.md`, you can both pre-approve the script and run it via `${CLAUDE_SKILL_DIR}`:
+
+```yaml
+allowed-tools: Bash(bash ${CLAUDE_SKILL_DIR}/scripts/preflight.sh *), Read
+```
+
+## Break it
+
+Hardcoding `.claude/skills/release-check/scripts/preflight.sh` in `SKILL.md` breaks if someone installs the skill as a personal skill in `~/.claude/skills/` or inside a plugin. Using `${CLAUDE_SKILL_DIR}` keeps the path working in every scope.
+
+## Change it
+
+Move a large reference table out of `SKILL.md` into `references/checklist.md` and tell Claude in `SKILL.md` to read `${CLAUDE_SKILL_DIR}/references/checklist.md` only when checking a release. Expect `SKILL.md` to stay short while Claude loads the table only on steps that need it.
+
+## Check
+
+<Ask
+  final
+  ask="Why does the skills guide recommend keeping `SKILL.md` under 500 lines and moving long material into `references/`?"
+  options={[
+    { text: 'Files over 500 lines fail to parse YAML frontmatter', why: 'Frontmatter is at the top of the file; the 500-line guideline is about context size, not YAML parsing.' },
+    { text: 'Scripts cannot run from `SKILL.md`', why: 'Dynamic context commands can run from `SKILL.md`, though helper scripts in `scripts/` are easier to test and reuse.' },
+    { text: 'Claude Code loads all of `SKILL.md` when triggered, while `references/` files load only when read', right: true, why: 'Splitting heavy docs into `references/` keeps the skill prompt focused and saves context tokens until a specific reference is needed.' },
+  ]}
+/>
