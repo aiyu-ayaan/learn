@@ -1,0 +1,103 @@
+---
+title: Type sets
+question: How do you let a generic function use ==, <, or + on a type parameter?
+description: Express constraints as type sets using comparable, cmp.Ordered, unions, and ~T for defined types.
+map:
+  - idea: Constraint as type set
+    points: ["Interface lists allowed types", "Operations valid on all of them work"]
+  - idea: Built-in constraints
+    points: ["`comparable` allows `==` and `!=`", "`cmp.Ordered` allows `<`, `<=`, `>`, `>=`"]
+  - idea: Approximation `~T`
+    points: ["`int` matches only `int`", "`~int` matches `type UserID int` too"]
+sources:
+  - { title: "Interface types (Go specification)", url: "https://go.dev/ref/spec#Interface_types" }
+  - { title: "cmp package (Go standard library)", url: "https://pkg.go.dev/cmp" }
+---
+import TypeSets from './TypeSets.svelte';
+
+## Problem
+
+You want a generic `double` function for integers, and a `maxOf` function that compares two values with `>`. `any` does not allow `*` or `>`. You also have `type UserID int`, and you want `double(UserID(21))` to work:
+
+```go
+type UserID int
+
+type Integer interface {
+	~int | ~int64
+}
+
+func double[T Integer](x T) T {
+	return x * 2
+}
+```
+
+## Predict
+
+<Ask
+  ask="If Integer were written as int | int64 (without ~), what would happen when calling double(UserID(21))?"
+  options={[
+    { text: 'It prints 42, because UserID is an int underneath', why: 'Without ~, a union like int | int64 matches only the exact types int and int64, not defined types.' },
+    { text: 'It fails to compile because UserID is not int', right: true, why: 'UserID is a distinct type whose underlying type is int. It needs ~int in the constraint.' },
+    { text: 'It panics at runtime', why: 'Type constraints are checked at compile time.' },
+  ]}
+/>
+
+## Watch it run
+
+Pick a type and a constraint to see which combinations compile and what operators they unlock.
+
+<TypeSets client:visible />
+
+## The rule
+
+<Rule>
+A constraint interface defines a **type set**: the operations allowed on `T` are the ones supported by every type in that set. Use `~T` to include defined types whose underlying type is `T`, `comparable` for `==`, and `cmp.Ordered` for `<` and `>`.
+</Rule>
+
+```go
+fmt.Println(double(UserID(21)))
+fmt.Println(maxOf("apple", "pear"))
+fmt.Println(indexOf([]int{4, 7, 9}, 7))
+```
+
+```text
+42
+pear
+1
+```
+
+## Break it
+
+Remove the `~` from `Integer` and call `double(UserID(21))`:
+
+```go
+type StrictInt interface {
+	int | int64
+}
+
+func double[T StrictInt](x T) T {
+	return x * 2
+}
+```
+
+```text
+./gen02_break.go:16:20: UserID does not satisfy StrictInt (possibly missing ~ for int in StrictInt)
+```
+
+The compiler points out the exact fix: `possibly missing ~ for int in StrictInt`.
+
+## Change it
+
+Pass `[]int` to `indexOf[T comparable](s []T, target T)`. Since slices cannot be compared with `==`, `[]int` does not satisfy `comparable` and the call is rejected at compile time.
+
+## Check
+
+<Ask
+  final
+  ask="You write func maxOf[T cmp.Ordered](a, b T) T. Which call will NOT compile?"
+  options={[
+    { text: 'maxOf("apple", "pear")', code: true, why: 'string is in cmp.Ordered and supports >.' },
+    { text: 'maxOf(UserID(1), UserID(2))', code: true, why: 'cmp.Ordered uses ~int, so UserID satisfies it.' },
+    { text: 'maxOf([]int{1}, []int{2})', code: true, right: true, why: 'Slices have no < or > operator, so []int is not in cmp.Ordered.' },
+  ]}
+/>

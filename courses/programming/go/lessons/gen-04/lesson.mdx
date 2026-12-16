@@ -1,0 +1,124 @@
+---
+title: Range over functions
+question: How does ranging over a function work, and how does break stop the producer?
+description: Write push iterators with func(yield func(V) bool), handle early break, and understand range-over-func.
+map:
+  - idea: Iterator signature
+    points: ["`func(yield func(V) bool)`", "`iter.Seq[V]` in Go 1.23+"]
+  - idea: "`yield` return value"
+    points: ["`true` means send next item", "`false` means caller broke out"]
+  - idea: Early stop rule
+    points: ["If `!yield(v)`, return immediately", "Never call `yield` again after `false`"]
+sources:
+  - { title: "Rangefunc Experiment (Go Wiki)", url: "https://go.dev/wiki/RangefuncExperiment" }
+  - { title: "For statements with range clause (Go specification)", url: "https://go.dev/ref/spec#For_range" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want a caller to `range` over values from a tree, a stream, or a generated sequence without allocating a slice of all items first. An iterator is a function that takes a `yield` callback and pushes values into it one by one:
+
+```go
+func countUp(limit int) func(yield func(int) bool) {
+	return func(yield func(int) bool) {
+		for i := 1; i <= limit; i++ {
+			if !yield(i) {
+				return
+			}
+		}
+	}
+}
+```
+
+## Predict
+
+<Ask
+  ask="If the loop body executes break when v == 3, what does yield(3) return to countUp?"
+  options={[
+    { text: 'true, because 3 was delivered', why: 'yield returns whether the loop wants more values, not whether the current value arrived.' },
+    { text: 'false, telling countUp to return and stop', right: true, why: 'break in the loop body makes yield return false so the producer stops immediately.' },
+    { text: 'yield never returns after break', why: 'yield returns false so the iterator can run its own cleanup (such as defer) and exit cleanly.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through how `countUp(5)` pushes `1`, `2`, `3` into `yield`, and stops as soon as `yield` returns `false`.
+
+<Trace traces={traces} name="Push iterator with yield" focus={0} />
+
+## The rule
+
+<Rule>
+A Go **iterator** is a function `func(yield func(V) bool)` that calls `yield(v)` for each value and returns immediately when `yield` returns `false`.
+</Rule>
+
+In Go 1.23+ (or Go 1.22 with `GOEXPERIMENT=rangefunc`), `for v := range countUp(5)` turns your loop body into that `yield` function:
+
+```go
+for v := range countUp(5) {
+	fmt.Println("got:", v)
+	if v == 3 {
+		break
+	}
+}
+```
+
+```text
+got: 1
+got: 2
+got: 3
+```
+
+Without `GOEXPERIMENT=rangefunc` on Go 1.22.2, `for v := range countUp(5)` is rejected (`cannot range over countUp(5)`), while calling `seq(func(v int) bool { ... })` directly works on every Go version.
+
+## Break it
+
+Ignoring `yield`'s return value and calling `yield` again after `false` panics at runtime:
+
+```go
+func badSeq(yield func(int) bool) {
+	yield(1)
+	yield(2)
+}
+
+func main() {
+	for v := range badSeq {
+		fmt.Println("got:", v)
+		break
+	}
+}
+```
+
+```text
+got: 1
+panic: runtime error: range function continued iteration after exit
+
+goroutine 1 [running]:
+main.main.func1(0x2)
+	gen04_break.go:11 +0x2c
+main.badSeq(0xc0000a4f30)
+	gen04_break.go:7 +0x31
+main.main()
+	gen04_break.go:11 +0x39
+exit status 2
+```
+
+When `break` runs after `1`, `yield(1)` returns `false`. Calling `yield(2)` anyway triggers a runtime panic.
+
+## Change it
+
+In `countUp`, remove `if v == 3 { break }` (or change `v < 3` to `true`). Now `yield` returns `true` every time and the loop prints all five numbers from `1` to `5`.
+
+## Check
+
+<Ask
+  final
+  ask="You are writing a two-value iterator func(yield func(int, string) bool). What must your function do when yield(i, s) returns false?"
+  options={[
+    { text: 'Call yield one last time with zero values', why: 'Calling yield again after it returns false panics at runtime.' },
+    { text: 'Continue the loop and skip remaining yields', why: 'Returning immediately stops extra work and lets deferred cleanup run.' },
+    { text: 'Return from the iterator function right away', right: true, why: 'Returning when !yield(i, s) stops iteration cleanly and respects break or early return in the caller.' },
+  ]}
+/>

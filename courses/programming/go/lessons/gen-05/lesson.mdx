@@ -1,0 +1,88 @@
+---
+title: Generics or interfaces
+question: When should you write a generic function, and when is a plain interface better?
+description: Choose between interfaces for mixed runtime values and generics for type-safe containers and operators.
+map:
+  - idea: Use an interface
+    points: ["Mixed types in one slice", "Behaviour varies at runtime"]
+  - idea: Use generics
+    points: ["Containers like `Stack[T]`", "Operators (`==`, `<`), return exact `T`"]
+  - idea: Rule of thumb
+    points: ["Write the concrete or interface version first", "Add `[T]` when you repeat identical logic"]
+sources:
+  - { title: "When To Use Generics (The Go Blog)", url: "https://go.dev/blog/when-generics" }
+  - { title: "Effective Go: Interfaces", url: "https://go.dev/doc/effective_go#interfaces" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have `Dog` and `Cat`, and both have `Greet() string`. You want a function `sayAll` that greets a list of them. Both interfaces and generics exist in Go, so which one fits?
+
+```go
+sayAll([]Greeter{Dog{"Rex"}, Cat{"Milo"}})
+```
+
+## Predict
+
+<Ask
+  ask="Can a generic function func say[T Greeter](list []T) accept []Greeter{Dog{&quot;Rex&quot;}, Cat{&quot;Milo&quot;}}?"
+  options={[
+    { text: 'Yes, if every item is a Greeter; no if you pass []any', right: true, why: 'When T = Greeter, Greeter itself satisfies Greeter. If you tried []any instead, any does not have Greet().' },
+    { text: 'No, T can only be a concrete struct like Dog or Cat', why: 'A type argument T can itself be an interface type like Greeter, as long as it satisfies the constraint.' },
+    { text: 'Yes, and T becomes both Dog and Cat at once', why: 'T is always a single type per call. To hold Dog and Cat together, the slice element type must be Greeter.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare when an interface shines, when generics shine, and what fails when you mix them up.
+
+<Cases client:visible cases={cases} result="Result" />
+
+## The rule
+
+<Rule>
+Use an **interface** when you need different concrete types behind one variable or in one slice at runtime. Use **generics** when you write a container, need operators (`==`, `<`), or want to preserve the caller's exact type `T` without copying into an interface slice.
+</Rule>
+
+Do not add type parameters to a function that only calls methods on a single parameter: `func Print(s fmt.Stringer)` is simpler to read and call than `func Print[T fmt.Stringer](s T)`.
+
+## Break it
+
+Trying to pass a mixed `[]any` slice to a generic function constrained by `Greet() string` fails:
+
+```go
+func sayGeneric[T interface{ Greet() string }](list []T) {
+	for _, x := range list {
+		fmt.Println(x.Greet())
+	}
+}
+
+func main() {
+	sayGeneric([]any{Dog{}, Cat{}})
+}
+```
+
+```text
+./gen05_break.go:18:12: T (type any) does not satisfy interface{Greet() string} (missing method Greet)
+```
+
+`T` is inferred as `any`, and `any` does not have a `Greet()` method.
+
+## Change it
+
+Change `[]any{Dog{}, Cat{}}` to `[]Greeter{Dog{}, Cat{}}` (where `type Greeter interface { Greet() string }`), or better yet, drop `[T ...]` from `sayGeneric` and take `[]Greeter` directly.
+
+## Check
+
+<Ask
+  final
+  ask="You are writing a function that reverses any slice []T in place and returns nothing. Should it use an interface or generics?"
+  options={[
+    { text: 'An interface []any parameter', why: 'Callers with []int would have to copy every element into a new []any slice and back.' },
+    { text: 'Generics: func reverse[T any](s []T)', right: true, why: 'Reversing only swaps elements in place without caring what T is, and works directly on []int or []string.' },
+    { text: 'Generics with comparable', why: 'Reversing never compares elements with ==, so any is enough and works on slices of structs or slices too.' },
+  ]}
+/>

@@ -1,0 +1,90 @@
+---
+title: Generic types
+question: How do you build a reusable container like Stack[T], and what can its methods not do?
+description: Define generic structs like Stack[T], write receiver methods, and handle the no-type-parameters method limit.
+map:
+  - idea: Generic struct
+    points: ["`type Stack[T any] struct { ... }`", "Must name `[T]` when used"]
+  - idea: Receiver methods
+    points: ["`func (s *Stack[T]) Pop()`", "Uses `T` from the struct"]
+  - idea: Method limit
+    points: ["Methods cannot add `[U any]`", "Use a top-level function instead"]
+sources:
+  - { title: "Type declarations (Go specification)", url: "https://go.dev/ref/spec#Type_declarations" }
+  - { title: "When To Use Generics (The Go Blog)", url: "https://go.dev/blog/when-generics" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want a stack of strings in one place and a stack of ints in another. A `[]any` slice forces type assertions on every pop. A generic struct keeps the element type fixed:
+
+```go
+type Stack[T any] struct {
+	items []T
+}
+
+func (s *Stack[T]) Push(v T) {
+	s.items = append(s.items, v)
+}
+```
+
+## Predict
+
+<Ask
+  ask="You declare var s Stack[string], push &quot;a&quot; and &quot;b&quot;, and call v, ok := s.Pop(). What does fmt.Println(v, ok, len(s.items)) print?"
+  options={[
+    { text: 'a true 1', why: 'Pop takes the last item pushed, not the first.' },
+    { text: 'b true 1', right: true, why: '"b" was pushed last so Pop returns "b", true, leaving 1 item ("a") in items.' },
+    { text: 'It panics because s was never initialized with make', why: 'items starts as a nil slice, and append in Push allocates the backing array.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through how `Stack[T]` is declared, how its methods bind `T`, and where Go draws a line on method type parameters.
+
+<Cases client:visible cases={cases} result="Result" />
+
+## The rule
+
+<Rule>
+A **generic type** like `type Stack[T any] struct` takes type parameters in its declaration and repeats `[T]` on every method receiver. Unlike functions, Go does not allow methods to introduce their own extra type parameters.
+</Rule>
+
+When you need a transformation from `T` to a new type `U` (such as `Map`), write a top-level function `func Map[T, U any](b Box[T], f func(T) U) Box[U]` instead of a method.
+
+## Break it
+
+Adding `[U any]` to a method fails to parse:
+
+```go
+type Box[T any] struct{ val T }
+
+func (b Box[T]) Map[U any](f func(T) U) Box[U] {
+	return Box[U]{val: f(b.val)}
+}
+```
+
+```text
+./gen03_break.go:7:20: syntax error: method must have no type parameters
+```
+
+Interfaces in Go are checked statically at compile time, and allowing parameterized methods would make it impossible to know all method instantiations in advance.
+
+## Change it
+
+Move `Map` out of `Box[T]` into a top-level function `func Map[T, U any](b Box[T], f func(T) U) Box[U]`. Calling `Map(Box[int]{1}, strconv.Itoa)` compiles and infers both `T = int` and `U = string`.
+
+## Check
+
+<Ask
+  final
+  ask="You have type Pair[A, B any] struct { First A; Second B }. How do you write a Swap method on it?"
+  options={[
+    { text: 'func (p Pair[A, B]) Swap() Pair[B, A]', code: true, right: true, why: 'The receiver binds A and B from Pair, and the return type reuses those same parameters in swapped order.' },
+    { text: 'func (p Pair) Swap[A, B any]() Pair[B, A]', code: true, why: 'Methods cannot declare type parameters, and Pair must include [A, B] on the receiver.' },
+    { text: 'func (p Pair[A, B]) Swap[C any]() Pair[B, A]', code: true, why: 'Adding [C any] to a method is a syntax error.' },
+  ]}
+/>

@@ -1,0 +1,91 @@
+---
+title: Type parameters
+question: How can one function work on slices of any type without losing static type safety?
+description: Write generic functions with type parameters, constraints like any, and type inference in Go.
+map:
+  - idea: Type parameter `[T any]`
+    points: ["`T` is a type chosen at the call", "`any` allows any type"]
+  - idea: Constraints
+    points: ["Say what `T` must support", "`any` allows only copy, assign, return"]
+  - idea: Type inference
+    points: ["Compiler reads `T` from arguments", "`first([]int{1})` infers `T = int`"]
+sources:
+  - { title: "Type parameters (Go specification)", url: "https://go.dev/ref/spec#Type_parameter_declarations" }
+  - { title: "Type inference (Go specification)", url: "https://go.dev/ref/spec#Type_inference" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want a helper that returns the first item of a slice, or `false` if the slice is empty. Without generics, you would write `firstInt`, `firstString`, and one more copy for every struct type, or give up static types with `[]any`:
+
+```go
+func first[T any](s []T) (T, bool) {
+	if len(s) == 0 {
+		var zero T
+		return zero, false
+	}
+	return s[0], true
+}
+```
+
+## Predict
+
+<Ask
+  ask="When you call first([]string{&quot;go&quot;, &quot;rust&quot;}), what type does the first return value have?"
+  options={[
+    { text: 'any, so you need a type assertion', why: 'T is replaced by string at compile time. There is no boxing into any.' },
+    { text: 'string', right: true, why: 'The compiler infers T = string from []string and gives the first return value type string.' },
+    { text: 'It does not compile unless you write first[string](...)', why: 'Go infers T from the argument type []string, so [string] is optional.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a call to `first` and see what `T` the compiler infers and what comes out.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A **type parameter** `[T Constraint]` lets a function take types as parameters. The **constraint** limits which types are allowed and which operations the function body can use on `T`.
+</Rule>
+
+When the type of `T` appears in a function argument, Go's **type inference** fills in `[T]` automatically. If `T` only appears in the return type, you must pass it explicitly at the call site.
+
+## Break it
+
+Using an operator that the constraint does not guarantee fails to compile:
+
+```go
+func minVal[T any](a, b T) T {
+	if a < b {
+		return a
+	}
+	return b
+}
+```
+
+```text
+./gen01_break.go:6:5: invalid operation: a < b (type parameter T is not comparable with <)
+```
+
+Because `any` allows types like structs and slices that have no `<` operator, the compiler rejects `a < b`.
+
+## Change it
+
+In `first`, try calling `first([]string(nil))`. Because `s` is empty, `var zero T` returns `""` and `false`.
+
+## Check
+
+<Ask
+  final
+  ask="You write func zero[T any]() T { var z T; return z }. How must a caller call it?"
+  options={[
+    { text: 'zero[int]()', code: true, right: true, why: 'zero takes no arguments, so the compiler has no value to infer T from. You must supply [int].' },
+    { text: 'zero()', code: true, why: 'With no arguments, type inference cannot guess which type T should be.' },
+    { text: 'zero(int)', code: true, why: 'Type arguments go in square brackets [int], not parentheses.' },
+  ]}
+/>
