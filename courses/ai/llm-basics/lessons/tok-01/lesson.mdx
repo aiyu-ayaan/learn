@@ -1,0 +1,118 @@
+---
+title: Tokens
+question: A model reads "unbreakable". What does it actually receive?
+description: How text becomes a list of numbers called tokens before a model reads it, with a tiny tokenizer to run.
+map:
+  - idea: Tokens
+    points: ["The pieces a model reads", "Words, parts of words or single letters"]
+  - idea: The vocabulary
+    points: ["A list of pieces", "A piece's number is its place in the list"]
+  - idea: Encoding
+    points: ["Text in, a list of numbers out", "Each step takes the first piece that fits"]
+  - idea: What the model gets
+    points: ["Numbers, never letters", "A letter with no piece is an error"]
+sources:
+  - { title: "Tokens (Glossary, Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You type `unbreakable` into a chat. The model answers. But a model is a program that works on numbers, not on letters. Something must turn your text into numbers first. Here is a small version of that step:
+
+```python
+vocab = ['un', 'break', 'able']
+text = 'unbreakable'
+ids = []
+i = 0
+while i < len(text):
+    for n, piece in enumerate(vocab):
+        if text.startswith(piece, i):
+            ids.append(n)
+            i += len(piece)
+            break
+print(ids)
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: '[0, 1, 2]', right: true, why: 'The text splits into un, break and able. Each piece is replaced by its place in vocab.' },
+    { text: "['un', 'break', 'able']", why: 'The program appends n, the number of the piece, not the piece itself. The model gets numbers.' },
+    { text: '[0]', why: 'The loop does not stop after the first match. It moves i on and looks at the rest of the text.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through it. Watch `i` move along the text while `ids` grows.
+
+<Trace traces={traces} name="Text to ids" />
+
+## The rule
+
+<Rule>
+A **token** is one piece of text that has a number. The list of all pieces is the **vocabulary**. A model reads a list of numbers, never letters.
+</Rule>
+
+The Claude documentation says tokens can be words, subwords, characters, or even bytes. Here every token is a part of a word.
+
+## Break it
+
+The text has a `!`, and no piece in the vocabulary matches it. The program above never finishes: `i` stops moving, and the loop runs forever. Run it with a 3 second timeout and the timeout stops it, with nothing printed.
+
+Add an `else` to the `for` loop, so it reports the problem:
+
+```python
+    else:
+        raise ValueError(f'no piece for {text[i]!r}')
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 12, in <module>
+    raise ValueError(f'no piece for {text[i]!r}')
+ValueError: no piece for '!'
+```
+
+Read the last line first: the vocabulary has no piece for `!`. Real tokenizers avoid this by keeping a piece for every single byte, so any text can be split.
+
+## Change it
+
+Put the loop in a function called `encode`, and call it with other text:
+
+```python
+def encode(text):
+    ids, i = [], 0
+    while i < len(text):
+        for n, piece in enumerate(vocab):
+            if text.startswith(piece, i):
+                ids.append(n)
+                i += len(piece)
+                break
+    return ids
+
+print(encode('unbreakable'))
+print(encode('breakable'))
+```
+
+```text
+[0, 1, 2]
+[1, 2]
+```
+
+`breakable` is made of two pieces that are already in the vocabulary, so it needs no new piece.
+
+## Check
+
+<Ask
+  final
+  ask="The vocabulary is changed to ['able', 'break', 'un'], with the same program. What does 'unbreakable' give?"
+  options={[
+    { text: '[0, 1, 2]', why: "That was the answer for the old order. A piece's number is its place in the list, and the list changed." },
+    { text: '[2, 1, 0]', right: true, why: 'The same three pieces match in the same places. But un is now at place 2 and able at place 0.' },
+    { text: 'An error, because the order is wrong', why: 'The program finds pieces by looking at the text, not by the order of the list. Any order works.' },
+  ]}
+/>

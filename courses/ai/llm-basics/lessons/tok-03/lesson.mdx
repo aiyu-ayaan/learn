@@ -1,0 +1,126 @@
+---
+title: Counting tokens
+question: Two texts have the same length. Why can one cost four times as much?
+description: Count tokens with a real tokenizer and see why equal lengths of text can give very different token counts.
+map:
+  - idea: Count
+    points: ["Characters and tokens are different numbers", "`len(enc.encode(text))` gives the token count"]
+  - idea: What changes the count
+    points: ["Common English words are cheap", "Rare scripts, emoji and long numbers cost more"]
+  - idea: Why it matters
+    points: ["The context window is measured in tokens", "Usage is counted in tokens"]
+  - idea: Exact numbers
+    points: ["Each model counts its own way", "Count with the model you will use"]
+sources:
+  - { title: "Tokens (Glossary, Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+  - { title: "Token counting (Claude Platform)", url: "https://platform.claude.com/docs/en/build-with-claude/token-counting" }
+  - { title: "tiktoken (GitHub)", url: "https://github.com/openai/tiktoken" }
+---
+
+## Problem
+
+A prompt has a limit, and a bill, and both are in tokens, not characters. So you need to count tokens before you send a text. This program counts them for five short texts. It uses `tiktoken`, a library that ships the tokenizer of some OpenAI models. Install it with `pip install tiktoken`.
+
+```python
+import tiktoken
+
+enc = tiktoken.get_encoding('cl100k_base')
+samples = {
+    'English': 'The cat sat on the mat.',
+    'Code': 'for i in range(10): print(i)',
+    'Digits': '1234567890',
+    'Hindi': 'बिल्ली चटाई पर बैठी।',
+    'Emoji': '🐱🐱🐱',
+}
+for name, text in samples.items():
+    ids = enc.encode(text)
+    print(f'{name:8} {len(text):3} characters  {len(ids):3} tokens')
+```
+
+## Predict
+
+<Ask
+  ask="Which text needs the most tokens for each character?"
+  options={[
+    { text: 'The Hindi sentence', why: 'It is costly: 24 tokens for 20 characters. But another text needs more tokens for each character.' },
+    { text: 'The English sentence', why: 'English is the cheapest here, because common English words are single tokens in this vocabulary.' },
+    { text: 'The three emoji', right: true, why: 'Three characters need 9 tokens, 3 tokens for each one. A rare character is not in the vocabulary as one piece, so it is spelled out in small pieces.' },
+  ]}
+/>
+
+## The result
+
+```text
+English   23 characters    7 tokens
+Code      28 characters   10 tokens
+Digits    10 characters    4 tokens
+Hindi     20 characters   24 tokens
+Emoji      3 characters    9 tokens
+```
+
+The English sentence is 7 tokens. Print the pieces and you see why:
+
+```text
+['The', ' cat', ' sat', ' on', ' the', ' mat', '.']
+```
+
+Each common word is one token, and the space in front of it belongs to the token. This is the merging from the last lesson at work: common text becomes big pieces.
+
+## The rule
+
+<Rule>
+A **token count** is not a character count. It depends on the text and on the tokenizer, so you count tokens with the tokenizer of the model you use.
+</Rule>
+
+The limit on how much text a model can look at, the **context window**, is a number of tokens. So is what you use of the service. Anthropic's token counting page says token counting is free to use, with its own rate limits.
+
+The Claude documentation also says that the number of characters in a Claude token depends on the model and the language, and that newer models use a tokenizer that gives about 30 percent more tokens for the same text. This lesson used another vocabulary. Do not take its numbers as Claude's.
+
+## Break it
+
+A token id is only a number in a list. An id that is not in the vocabulary cannot be turned back into text:
+
+```python
+print(enc.decode([99999999]))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    print(enc.decode([99999999]))
+          ~~~~~~~~~~^^^^^^^^^^^^
+  File "core.py", line 287, in decode
+    return self._core_bpe.decode_bytes(tokens).decode("utf-8", errors=errors)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+KeyError: 'Invalid token for decoding: 99999999'
+```
+
+Read the last line: this vocabulary has no piece with that number. `enc.n_vocab` is 100277 here.
+
+## Change it
+
+Count a text that repeats the same sentence ten times:
+
+```python
+for text in ['The cat sat on the mat.', 'The cat sat on the mat. ' * 10]:
+    print(len(text), 'characters', len(enc.encode(text)), 'tokens')
+```
+
+```text
+23 characters 7 tokens
+240 characters 71 tokens
+```
+
+Ten times the text is 71 tokens, not 70. The extra token is the space after the last full stop. It stands alone at the end, as the token `' '`.
+
+## Check
+
+<Ask
+  final
+  ask="The count above for 'The cat sat on the mat.' was 7 tokens. Is 7 also the count you will pay for with a Claude model?"
+  options={[
+    { text: 'Yes, 7 tokens is a property of the sentence', why: 'A count belongs to the sentence and one tokenizer. Another model has another vocabulary and can split it differently.' },
+    { text: 'Not necessarily: count with the Claude model you will use', right: true, why: 'Each model family has its own tokenizer. The Claude documentation says to use token counting with the model you plan to use for exact counts.' },
+    { text: 'No, Claude counts words, so it is 6', why: 'No model counts words. All of them read tokens, and a token can be part of a word or include a space.' },
+  ]}
+/>
