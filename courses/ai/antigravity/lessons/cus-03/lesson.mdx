@@ -1,0 +1,83 @@
+---
+title: Skills
+question: How do you teach the agent a multi-step procedure without loading its full instructions into every chat?
+description: Package repeatable workflows in SKILL.md folders so the agent loads instructions only when relevant.
+map:
+  - idea: What a skill is
+    points: ["Folder with a `SKILL.md` entry point", "Teaches multi-step procedures"]
+  - idea: Frontmatter
+    points: ["`name` and `description` act as the routing menu", "Write `description` in third person"]
+  - idea: Progressive disclosure
+    points: ["Startup injects only `name` and `description`", "Full body loads on demand when matched"]
+  - idea: Where skills live
+    points: ["Workspace `.agents/skills/`", "Global `~/.gemini/config/skills/`"]
+sources:
+  - { title: "Skills (Antigravity)", url: "https://antigravity.google/docs/skills/" }
+---
+
+## Problem
+
+A rule tells the agent what constraint to obey, like "use `pnpm`". A database migration or release checklist has ordered steps, commands, and verification checks. Putting ten multi-step procedures into `AGENTS.md` bloats every conversation. Instead, you create `.agents/skills/db-migrate/SKILL.md`:
+
+```markdown
+---
+name: db-migrate
+description: >-
+  Generates, validates, and applies database migrations.
+  Use when asked to change a schema, add a column, or run a migration.
+---
+
+# Database migration
+
+1. Run `pnpm db:generate` to create the migration file.
+2. Inspect the generated SQL before applying.
+3. Run `pnpm db:migrate` and verify with `pnpm test`.
+```
+
+## Predict
+
+<Ask
+  ask='You have 15 skills in .agents/skills/. You start a new chat and ask "Fix the typo in README.md". What does Antigravity inject into the initial context?'
+  options={[
+    { text: 'The full SKILL.md body of all 15 skills', why: 'Loading every procedure upfront would exhaust the context window before you even start working.' },
+    { text: 'Nothing at all until you type /db-migrate', why: 'Antigravity still needs a menu of available skills so the agent knows what it can activate.' },
+    { text: "Only each skill's name and description metadata", right: true, why: 'Through progressive disclosure, Antigravity exposes only name and description at startup and loads a skill body only when the task matches.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A <strong>skill</strong> is a folder with a <code>SKILL.md</code> file whose <code>name</code> and <code>description</code> frontmatter act as a menu; Antigravity loads the full instructions on demand through <strong>progressive disclosure</strong>.
+</Rule>
+
+Store team-shared skills in `.agents/skills/<name>/SKILL.md` and personal cross-project skills in `~/.gemini/config/skills/<name>/SKILL.md`. At startup, the agent reads only the `name` and `description` of each skill. When your prompt matches a skill's `description`, the agent reads the full `SKILL.md` and follows its steps. Active user skills share a 20,000-token customization budget alongside custom subagents and MCP tools.
+
+## Break it
+
+You write `.agents/skills/release/SKILL.md` with a vague description:
+
+```yaml
+---
+name: release
+description: Helps with the project.
+---
+```
+
+When you ask "Cut a new minor release and tag it", the agent skips the `release` skill because `"Helps with the project."` gives no signal about releases or version tags. Write `description` in the third person and state both *what* the skill does and *when* to use it.
+
+## Change it
+
+Update `description` in `.agents/skills/release/SKILL.md` to `"Prepares, tags, and publishes a release. Use when asked to cut a release, bump version numbers, or write release notes."` On your next release prompt, the agent matches your request against that description and loads `SKILL.md`.
+
+## Check
+
+<Ask
+  final
+  ask="You want the agent to follow a 12-step incident triage runbook only during outage investigations, without spending context tokens during normal feature work. What should you create?"
+  options={[
+    { text: 'An always_on rule in .agents/rules/triage.md', why: 'An always_on rule injects the full 12-step runbook into every conversation turn, even during routine feature work.' },
+    { text: 'A skill in .agents/skills/incident-triage/SKILL.md with a clear description of when to trigger', right: true, why: 'A skill keeps only its name and description in context until an outage prompt matches, then loads the full runbook on demand.' },
+    { text: 'A global AGENTS.md file in ~/.gemini/AGENTS.md', why: 'Global AGENTS.md is always active across every project and every prompt.' },
+  ]}
+/>

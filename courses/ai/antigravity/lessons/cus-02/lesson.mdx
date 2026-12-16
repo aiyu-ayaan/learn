@@ -1,0 +1,78 @@
+---
+title: Activation modes
+question: How do you load a rule only when it is needed, and what happens if rules grow too large?
+description: Control when modular rules load with YAML frontmatter triggers, file includes, and context size limits.
+map:
+  - idea: Triggers
+    points: ["`always_on` loads every turn", "`glob` matches file paths", "`model_decision` loads by description", "`manual` waits for `@` mention"]
+  - idea: File includes
+    points: ["`@[label](path)` expands external files inline"]
+  - idea: Size limits
+    points: ["24,000 bytes per file after includes", "20,000-token aggregate rules budget"]
+sources:
+  - { title: "Rules (Antigravity)", url: "https://antigravity.google/docs/rules/" }
+---
+
+## Problem
+
+Your `.agents/rules/` folder holds five modular rules, including a 300-line SQL migration guide. Loading every rule on every prompt wastes context when you are only editing CSS. You add YAML frontmatter to `.agents/rules/sql.md`:
+
+```markdown
+---
+trigger: glob
+globs: "*.sql, migrations/**/*.ts"
+---
+
+Always wrap schema changes in a transaction.
+```
+
+## Predict
+
+<Ask
+  ask="You misspell the frontmatter as trigger: alwaysOn (camelCase) in .agents/rules/style.md. What does Antigravity do when starting a session?"
+  options={[
+    { text: 'It treats the file as always_on by default', why: 'Modular files under rules/ require an exact valid trigger value; Antigravity does not fall back to always_on.' },
+    { text: 'It silently skips the rule without showing an error', right: true, why: 'Antigravity validates modular rule frontmatter strictly and silently discards rules with missing or unrecognized trigger values.' },
+    { text: 'It exits with a YAML validation error before the prompt opens', why: 'Invalid modular rules are ignored quietly rather than blocking the session.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Every modular rule in <code>.agents/rules/*.md</code> needs YAML frontmatter with an <strong>activation mode</strong> (<code>trigger</code>), and all rules are bounded by per-file and aggregate context limits.
+</Rule>
+
+The four activation modes let you trade automatic loading for token savings:
+
+| Trigger | Extra field | When it loads |
+| --- | --- | --- |
+| `always_on` | — | Every conversation turn |
+| `glob` | `globs` (quoted pattern, e.g. `"*.py, src/**/*.ts"`) | When the agent reads, creates, or edits matching files |
+| `model_decision` | `description` | Agent sees path and description; loads full text when relevant |
+| `manual` | — | Only when you `@` mention the rule in a prompt |
+
+You can pull shared Markdown into a rule with **file includes** using `@[label](path)`. To keep rules from crowding out your code, Antigravity enforces two **size limits**:
+
+- **24,000 bytes (24 KB) per file**, measured *after* expanding `@[label](path)` includes and truncated on a line boundary if larger.
+- **20,000-token aggregate rules budget** shared by active global and `always_on` rules; over-budget rules are demoted from inline text to file path pointers so the agent can read them on demand.
+
+## Break it
+
+You write `.agents/rules/onboarding.md` and include a large generated API dump with `@[API](docs/openapi.md)` that pushes the expanded file past 24,000 bytes. Antigravity truncates the expanded rule at the 24,000-byte mark on a line boundary, so any instructions below the include disappear silently. Keep rule files concise and let the agent read large reference docs on demand.
+
+## Change it
+
+Change `trigger: always_on` on a specialized deployment checklist in `.agents/rules/deploy.md` to `trigger: model_decision` with `description: "Checklist for production deployments"`. On normal coding tasks, only the path and description enter context, leaving your 20,000-token rules budget free for everyday rules.
+
+## Check
+
+<Ask
+  final
+  ask="You have a rule that must apply only when the agent edits test files under tests/. Which frontmatter loads it automatically for those files without spending tokens during unrelated edits?"
+  options={[
+    { text: 'trigger: glob with globs: "tests/**/*"', right: true, why: 'The glob trigger loads the rule automatically whenever the agent reads, creates, or edits files matching the pattern.' },
+    { text: 'trigger: manual with globs: "tests/**/*"', why: 'A manual rule never loads automatically; you must @ mention it in the prompt.' },
+    { text: 'trigger: always_on with a note saying "Use for tests only"', why: 'An always_on rule injects its full text into every conversation, even when no test files are touched.' },
+  ]}
+/>

@@ -1,0 +1,77 @@
+---
+title: Better skills
+question: How do you stop a skill from firing on the wrong task, bundle helper scripts, and capture new skills from a session?
+description: Sharpen skill routing with negative triggers, offload work to scripts/, and capture procedures with /learn.
+map:
+  - idea: Negative triggers
+    points: ["State what the skill must not handle", "Name the right alternative in `description`"]
+  - idea: Skill folders
+    points: ["`scripts/` for deterministic commands", "`references/` for bulky docs"]
+  - idea: "/learn"
+    points: ["Turns a session fix into a rule or skill"]
+sources:
+  - { title: "Skills (Antigravity)", url: "https://antigravity.google/docs/skills/" }
+---
+
+## Problem
+
+You have two skills: `db-migrate` (which alters schemas) and `sql-inspect` (which runs read-only queries). When you ask "Show me the columns on the `users` table", the agent loads `db-migrate` by mistake because both descriptions mention SQL and schemas. You add a **negative trigger** to `db-migrate/SKILL.md`:
+
+```yaml
+---
+name: db-migrate
+description: >-
+  Creates and applies database schema migrations.
+  Use when asked to alter tables, add columns, or run migrations.
+  Don't use for read-only SQL queries or inspecting table columns (use sql-inspect instead).
+---
+```
+
+## Predict
+
+<Ask
+  ask="Why does naming sql-inspect inside the negative trigger of db-migrate improve skill routing?"
+  options={[
+    { text: 'It prevents sql-inspect from running without db-migrate', why: 'Negative triggers exclude tasks from the current skill; they never block the named alternative.' },
+    { text: 'It tells the agent both when to skip db-migrate and which skill to pick instead', right: true, why: 'Calling out look-alike tasks stops over-triggering, and naming the right skill guides the agent straight to it.' },
+    { text: 'It merges both skills into one SKILL.md file at startup', why: 'Each skill stays separate; the description only guides the agent when picking a skill.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Keep skills sharp by adding <strong>negative triggers</strong> to <code>description</code>, moving deterministic commands into <code>scripts/</code> and bulky docs into <code>references/</code>, and capturing proven fixes with <code>/learn</code>.
+</Rule>
+
+A skill folder can hold more than `SKILL.md`:
+
+```text
+my-skill/
+├── SKILL.md       # Short routing frontmatter + core steps
+├── scripts/       # Deterministic helper scripts to run
+├── references/    # Detailed manuals loaded only when needed
+└── assets/        # Templates or boilerplate files
+```
+
+When you correct the agent or solve a tricky multi-step setup in a chat, run `/learn`. Antigravity reviews the session and proposes a reusable rule or skill update saved to `.agents/skills/` or `~/.gemini/config/skills/`.
+
+## Break it
+
+You paste a 400-line API specification and 80 lines of shell commands directly into `SKILL.md`. Every time the skill activates, all 480 lines load into context at once, crowding out your source files. Move the commands into `scripts/` and the specification into `references/`, and link to them with relative paths from a concise `SKILL.md`.
+
+## Change it
+
+After correcting the agent on a multi-step build or test workaround in a session, type `/learn` in the prompt box. Antigravity drafts a skill or rule capturing the working steps and asks where to save it so the next session gets it right on the first try.
+
+## Check
+
+<Ask
+  final
+  ask='A deploy-prod skill keeps triggering when someone asks "Check why staging failed". Which edit to deploy-prod/SKILL.md fixes the over-triggering?'
+  options={[
+    { text: `Add "Don't use for staging checks or read-only log inspection" to description`, right: true, why: 'A brief negative trigger in description excludes look-alike staging or read-only tasks without bloating context.' },
+    { text: 'Remove the name field from the YAML frontmatter', why: 'Every SKILL.md requires a unique name field in its frontmatter.' },
+    { text: 'Move SKILL.md into scripts/deploy.sh', why: 'SKILL.md must stay at the root of the skill folder; scripts/ is only for executable helper scripts.' },
+  ]}
+/>

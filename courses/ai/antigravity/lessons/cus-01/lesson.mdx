@@ -1,0 +1,81 @@
+---
+title: Rules
+question: Where do persistent instructions live so the agent follows them in every session?
+description: Store persistent instructions in workspace AGENTS.md, modular .agents/rules/ files, or global rules.
+map:
+  - idea: Workspace rules
+    points: ["`AGENTS.md` or `GEMINI.md` in any folder", "Walks up from working directory to repo root"]
+  - idea: Modular rules
+    points: ["`.agents/rules/*.md` for separate topics", "Flat scan; nested subfolders need `rules.json`"]
+  - idea: Global rules
+    points: ["`~/.gemini/AGENTS.md` or `~/.gemini/config/`", "Apply across every project on your machine"]
+  - idea: Deduplication
+    points: ["Same resolved file path loads once per conversation"]
+sources:
+  - { title: "Rules (Antigravity)", url: "https://antigravity.google/docs/rules/" }
+---
+
+## Problem
+
+You want the agent to use `pnpm` instead of `npm` and run your test command before finishing any edit. Repeating that in every new chat wastes time. You create an `AGENTS.md` file at the root of your repository:
+
+```markdown
+# Project rules
+
+- Use `pnpm`, never `npm`.
+- Run `pnpm test` before finishing any change.
+```
+
+## Predict
+
+<Ask
+  ask="You launch a new session inside a subdirectory packages/api/ of that repository. Does the agent see the root AGENTS.md?"
+  options={[
+    { text: 'Yes — Antigravity walks up from your working directory to the repository root', right: true, why: 'Antigravity traverses parent directories from your current working directory up to the repository root and loads every AGENTS.md or GEMINI.md it finds.' },
+    { text: 'No — only files inside the exact folder where you launch the session are read', why: 'Directory-based rules are hierarchical: child folders inherit rules from their ancestors up to the repo root.' },
+    { text: 'Only if you @mention AGENTS.md in your first prompt', why: 'Standalone AGENTS.md and GEMINI.md files are always active for their directory scope without manual mentions.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A <strong>rule</strong> is a persistent instruction written in Markdown that Antigravity discovers from your workspace or home directory and injects into the agent's context.
+</Rule>
+
+Antigravity combines **workspace rules** (shared with your team in git) and **global rules** (stored in your home directory for all projects):
+
+| Scope | Location | When it applies |
+| --- | --- | --- |
+| Directory | `AGENTS.md` or `GEMINI.md` | Current folder and all subdirectories |
+| Modular workspace | `.agents/rules/*.md` | Workspace, controlled by frontmatter |
+| Global standalone | `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md`, or `~/.gemini/config/` | Every project on your machine |
+| Modular global | `~/.gemini/config/rules/*.md` | Every project, controlled by frontmatter |
+
+If the same rule file is reached through multiple paths, Antigravity deduplicates it by resolved file path so it is applied only once per conversation.
+
+## Break it
+
+You organize your modular workspace rules into a nested subfolder:
+
+```text
+.agents/rules/backend/database.md
+```
+
+When you start a session, the agent ignores the database rule. Antigravity uses a flat scan for `.agents/rules/`—it reads immediate `.md` children and ignores nested subdirectories unless you register them in `.agents/rules.json`. Move the file directly under `.agents/rules/database.md` so it is discovered automatically.
+
+## Change it
+
+Move a personal preference (such as "Keep replies under five lines") out of the repository's `AGENTS.md` and into `~/.gemini/config/AGENTS.md`. That instruction now applies to every project you open on your machine without cluttering your team's repository.
+
+## Check
+
+<Ask
+  final
+  ask="You want a coding standard to apply to everyone on your team for one repository, while a personal formatting preference applies across all your repositories. Where do you put each file?"
+  options={[
+    { text: 'Both in ~/.gemini/config/AGENTS.md', why: 'Files in ~/.gemini/config/ stay on your machine only, so teammates will not receive the repository coding standard.' },
+    { text: 'Team standard in ~/.gemini/AGENTS.md; personal preference in .agents/rules/', why: 'That reverses the scopes: workspace files are shared with the team, and ~/.gemini/ files are local to your machine.' },
+    { text: 'Team standard in workspace AGENTS.md; personal preference in ~/.gemini/config/AGENTS.md', right: true, why: 'Workspace AGENTS.md is checked into the repository for the whole team, while ~/.gemini/config/AGENTS.md applies globally on your machine.' },
+  ]}
+/>
