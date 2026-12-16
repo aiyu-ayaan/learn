@@ -1,0 +1,92 @@
+---
+title: Subagents
+question: How do you let an agent search dozens of files without filling up your main context window?
+description: Delegate noisy searches and tests to a subagent with a fresh context that returns only a summary.
+map:
+  - idea: Fresh context
+    points: ["Starts empty with only the task prompt", "Holds its own file reads and tool output"]
+  - idea: Summary back
+    points: ["Returns one compact answer to the parent", "Raw logs stay out of the main history"]
+  - idea: When to use one
+    points: ["Searching codebases, running tests, reviewing diffs", "Not for tasks that need back-and-forth with you"]
+sources:
+  - { title: "Create custom subagents (Claude Code)", url: "https://code.claude.com/docs/en/sub-agents" }
+  - { title: "How AI agents work (Antigravity)", url: "https://antigravity.google/docs/learn/how-agents-work/" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Your agent is fixing a login bug. Before it edits code, it needs to inspect `auth.log` and `db.log` to find which line failed. If it reads both logs into its own conversation, every future turn carries hundreds of irrelevant log lines.
+
+Instead, the main agent delegates the search to a **subagent**:
+
+```python
+def run_subagent(files):
+    sub_ctx = []
+    for f in files:
+        sub_ctx.append(f)
+    return f"error in {files[1]}"
+
+main_ctx = ["fix login"]
+summary = run_subagent(["auth.log", "db.log"])
+main_ctx.append(summary)
+print(main_ctx)
+```
+
+## Predict
+
+<Ask
+  ask="After run_subagent returns, what is inside main_ctx?"
+  options={[
+    { text: '["fix login", "auth.log", "db.log", "error in db.log"]', why: 'auth.log and db.log were appended to sub_ctx inside the subagent, not to main_ctx.' },
+    { text: '["fix login", "error in db.log"]', right: true, why: 'The subagent reads the files in its own fresh context and returns only the summary string.' },
+    { text: '["error in db.log"]', why: 'The main agent keeps its existing context ("fix login") and appends the summary.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through both versions. Compare how `main_ctx` stays small when `run_subagent` holds the raw files.
+
+<Trace traces={traces} name="Subagents and context" choose="Compare" focus={1} />
+
+## The rule
+
+<Rule>
+A **subagent** runs in a fresh, isolated context window with its own tools and permissions, and returns only a summary to the parent agent.
+</Rule>
+
+In Claude Code and Antigravity, subagents are built for tasks that produce high-volume output—searching files, running test suites, or reviewing diffs—so that noise never pollutes the main conversation.
+
+## Break it
+
+Delegating a tiny one-line check to a subagent wastes time and tokens because each subagent starts cold without the parent's conversation history:
+
+```text
+Subagent starts with 0 prior messages: it must re-read any file path or rule not written in its brief.
+```
+
+If you spawn a subagent with a vague prompt like `"check if it works"` and no file paths or success criteria, it burns turns guessing what `"it"` refers to.
+
+## Change it
+
+Switch the trace to **Direct read (bloated)** to see what happens when the main agent reads both logs itself:
+
+```text
+['fix login', 'auth.log', 'db.log', 'error in db.log']
+```
+
+Every subsequent edit, test run, and reply in the main session now re-sends those raw logs as part of the prompt.
+
+## Check
+
+<Ask
+  final
+  ask="You are debugging a failing build. You want an agent to scan 40 test logs, find the failing assertion, and bring back the file name and line number. Which setup fits best?"
+  options={[
+    { text: 'Ask the main agent to read all 40 logs in your current chat', why: 'Reading 40 logs into the main context fills the window with noise for every later turn.' },
+    { text: 'Run 40 parallel subagents without giving any of them the error pattern', why: 'Without a clear brief, cold subagents waste turns guessing what to look for.' },
+    { text: 'Spawn one subagent with the log directory and ask for the failing file and line only', right: true, why: 'A subagent absorbs the 40 log reads in its own context and returns only the short answer you need.' },
+  ]}
+/>

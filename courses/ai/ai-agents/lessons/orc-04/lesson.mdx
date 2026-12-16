@@ -1,0 +1,104 @@
+---
+title: Dynamic workflows
+question: How do you run the same check or staged pipeline across dozens of files without agents chatting on a board?
+description: Orchestrate isolated agents with Python fan-out, pipeline stages, and schema-checked JSON outputs.
+map:
+  - idea: Code over chat
+    points: ["Python script controls fan-out and order", "No shared board or peer messages needed"]
+  - idea: Two primitives
+    points: ["parallel() fans out across items at once", "pipeline() runs fixed stages in sequence"]
+  - idea: Structured gather
+    points: ["Each agent returns schema-checked JSON", "Failures surface with clear tracebacks"]
+sources:
+  - { title: "Dynamic Workflows (/run-workflow) (Antigravity)", url: "https://antigravity.google/docs/dynamic-workflows/" }
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+---
+
+## Problem
+
+You want to check 20 modules for unhandled exceptions and get one pass/fail record per file. Using a team board (`orc-03`) adds needless chatter because the workers do not need to talk to each other. The control flow is known in advance: fan out across the files, run one check per file, and gather the results.
+
+In Python, that fan-out and gather looks like this:
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+def check_file(path):
+    return {'file': path, 'ok': not path.endswith('bad.py')}
+
+files = ['auth.py', 'cart.py', 'bad.py']
+with ThreadPoolExecutor(max_workers=3) as pool:
+    results = list(pool.map(check_file, files))
+print(results)
+```
+
+```text
+[{'file': 'auth.py', 'ok': True}, {'file': 'cart.py', 'ok': True}, {'file': 'bad.py', 'ok': False}]
+```
+
+## Predict
+
+<Ask
+  ask="In a dynamic workflow like Antigravity's /run-workflow, why does the script ask each child agent for JSON matching a schema instead of free-form prose?"
+  options={[
+    { text: 'Because coding agents cannot write English inside a Python script', why: 'Agents can write prose, but prose is hard for Python code to filter, sort, or aggregate reliably.' },
+    { text: 'So the Python script can validate, filter, and combine every worker result deterministically', right: true, why: 'A JSON schema guarantees every worker returns the exact fields the next stage or aggregator expects.' },
+    { text: 'Because JSON uses zero tokens in the child agent context', why: 'Child agents still spend tokens in their own isolated context; schemas make the returned value machine-readable.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+When a multi-agent task has a predictable fan-out or staged sequence, use a **dynamic workflow** script (`parallel()` or `pipeline()`) to run isolated agents in code and gather schema-checked results.
+</Rule>
+
+In Antigravity, `/run-workflow` writes and executes a short Python script using `parallel()`, `pipeline()`, `phase()`, and `agent(..., schema=...)`. File reads stay inside each child agent's context, while your main chat receives only the gathered JSON summary.
+
+## Break it
+
+If one worker raises an unhandled exception inside `pool.map`, the gather step stops and raises the error from that worker:
+
+```python
+def check_file(path):
+    if path == 'bad.py':
+        raise ValueError(f'missing schema in {path}')
+    return {'file': path, 'ok': True}
+```
+
+```text
+Traceback (most recent call last):
+  ...
+  File "<string>", line 6, in check_file
+    raise ValueError(f'missing schema in {path}')
+ValueError: missing schema in bad.py
+```
+
+Read the last line first: `bad.py` failed to return the expected shape. Without per-item error handling or a strict output schema, one bad item aborts the whole batch.
+
+## Change it
+
+Use a lighter, faster model for the bulk per-file pass, then pass only the failing items to a stronger model in a second `phase()`:
+
+```python
+phase("Scan")
+scans = await parallel(files, lambda f: agent(f"Check {f}", schema=..., model="flash"))
+failing = [s["file"] for s in scans if not s["ok"]]
+
+phase("Fix")
+fixes = await parallel(failing, lambda f: agent(f"Fix {f}", schema=...))
+```
+
+Only the files that failed the scan reach the second stage, saving both time and quota.
+
+## Check
+
+<Ask
+  final
+  ask="You have 35 markdown lessons and want to verify every external URL in each file, then produce a single table of broken links. Should you use /swarm or a dynamic workflow?"
+  options={[
+    { text: 'A dynamic workflow, because the steps are fixed and workers do not need to coordinate with each other', right: true, why: 'Fanning out one independent check per file and gathering structured JSON is a textbook dynamic workflow.' },
+    { text: 'A /swarm with 35 writers posting on a shared board', why: 'Thirty-five agents on a shared board add coordination overhead when no peer-to-peer handoff is needed.' },
+    { text: 'One single-threaded chat reading all 35 files sequentially', why: 'Reading 35 files in one chat bloats the context window and runs much slower than parallel fan-out.' },
+  ]}
+/>

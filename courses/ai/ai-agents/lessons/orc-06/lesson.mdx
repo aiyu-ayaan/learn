@@ -1,0 +1,89 @@
+---
+title: Usage limits
+question: A multi-agent run hits a quota or rate limit halfway through. How do you save progress and pick it up cleanly?
+description: Manage token quotas in multi-agent runs, checkpoint partial work, and resume without losing state.
+map:
+  - idea: Multi-agent cost
+    points: ["Every active worker spends its own tokens", "Waiting board members cost 0 tokens"]
+  - idea: Stopping cleanly
+    points: ["Commit partial edits as wip(...)", "Write a handover note with checks run"]
+  - idea: Picking it up
+    points: ["Resume the saved session or switch models", "Keep the conversation instead of restarting cold"]
+sources:
+  - { title: "Choosing an agent pattern (Antigravity)", url: "https://antigravity.google/docs/learn/choosing-an-agent-pattern/" }
+  - { title: "How Claude Code works (Claude Code)", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+---
+
+## Problem
+
+You launch three parallel workers on a migration. Halfway through, your account hits a rate limit or token quota. If the workers leave uncommitted edits scattered across files and no record of which tests already passed, the next session wastes time rediscovering where things stopped.
+
+Checkpoint partial progress in Git right away:
+
+```sh
+git commit -m "wip(auth): 3 of 5 files migrated; tests 4/6 passing"
+git log -1 --oneline
+```
+
+```text
+[main (root-commit) 784aa2c] wip(auth): 3 of 5 files migrated; tests 4/6 passing
+ 1 file changed, 1 insertion(+)
+ create mode 100644 plan.md
+784aa2c (HEAD -> main) wip(auth): 3 of 5 files migrated; tests 4/6 passing
+```
+
+## Predict
+
+<Ask
+  ask="Why do agent teams and multi-worker runs hit usage limits faster than a single chat?"
+  options={[
+    { text: 'Because each active worker runs its own context window and model calls in parallel', right: true, why: 'Every active agent sends its own system prompt, file reads, and tool results, multiplying token usage.' },
+    { text: 'Because Git worktrees duplicate every model token on disk', why: 'Worktrees only share files on disk; token usage comes from each active agent making model calls.' },
+    { text: 'Because waiting agents on a swarm board poll every second', why: 'Waiting members sleep at zero token cost; active workers doing parallel turns drive the spend.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+When a run stops halfway on a **usage limit**, checkpoint edits with a `wip(...)` commit and a short handover note, then **resume the session** or **switch models** instead of restarting from scratch.
+</Rule>
+
+To stretch quota before hitting a limit:
+- Start in a single thread or turn up reasoning effort before spawning extra agents.
+- Use lighter models (such as `flash` or `Hydrogen`) for bulk scanning in dynamic workflows (`orc-04`).
+- In a swarm, switch a waiting worker's model in place so it keeps its conversation instead of killing and re-spawning it cold.
+
+## Break it
+
+Killing an isolated worker or closing a session with uncommitted work and no handover note forces the next agent to guess what is safe to keep:
+
+```text
+Unchecked partial edits look identical to finished work unless you record which checks actually ran.
+```
+
+Never call unchecked work done. If tests did not finish, the commit message and handover note must say which checks passed and which did not run.
+
+## Change it
+
+Write a three-line handover note in your status file or commit message before pausing, then resume the session later:
+
+```text
+Done & checked: auth/login.ts, auth/session.ts (unit tests pass)
+Written, not checked: auth/refresh.ts
+Next step: finish auth/callback.ts and run full integration suite
+```
+
+When quota resets—or after switching to another model—the resuming agent reads `git log -1` and the handover note and continues from step 3 instead of re-reading the whole repository.
+
+## Check
+
+<Ask
+  final
+  ask="Your /swarm worker @parser hits a model quota warning after editing two of four files. What is the best recovery step?"
+  options={[
+    { text: 'Delete its worktree immediately and start a fresh chat', why: 'Deleting the worktree discards its unmerged edits, and a fresh chat loses all context.' },
+    { text: 'Switch @parser to an available model (keeping its conversation) or commit wip(...) with a handover note', right: true, why: 'Switching models preserves @parser’s conversation, and a wip(...) commit plus handover lets work resume cleanly.' },
+    { text: 'Ask @parser to keep running without changing anything', why: 'Continuing on an exhausted quota will fail again on the next model call.' },
+  ]}
+/>

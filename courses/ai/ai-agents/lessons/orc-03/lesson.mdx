@@ -1,0 +1,88 @@
+---
+title: Teams and swarms
+question: How do parallel agents hand work to each other and a checker without sharing one bloated context?
+description: Coordinate parallel agents with shared task lists or message boards in agent teams and swarms.
+map:
+  - idea: Coordinator or lead
+    points: ["Splits work into non-overlapping slices", "Synthesizes the final verified result"]
+  - idea: Shared coordination
+    points: ["Agent teams share a task list and messages", "/swarm uses a board with @mentions"]
+  - idea: Reactive wakeup
+    points: ["Waiting members sleep at 0 token cost", "/teamwork adds milestones for multi-day work"]
+sources:
+  - { title: "Agent teams (Claude Code)", url: "https://code.claude.com/docs/en/agent-teams" }
+  - { title: "Swarm (/swarm) (Antigravity)", url: "https://antigravity.google/docs/swarm/" }
+  - { title: "Teamwork agent teams (/teamwork) (Antigravity)", url: "https://antigravity.google/docs/teamwork/" }
+---
+import TeamSimulator from './TeamSimulator.svelte';
+
+## Problem
+
+Subagents report back only to the parent that spawned them. If `@api-worker` and `@ui-worker` both finish and an independent `@verifier` finds a bug in the UI, you do not want every worker waking up or the coordinator copying full diffs back and forth.
+
+You need parallel workers that own separate contexts and files while coordinating through a **shared board** or **task list**:
+
+```text
+coordinator -> @api-worker, @ui-worker -> @verifier -> @coordinator [done]
+```
+
+## Predict
+
+<Ask
+  ask="In a swarm or agent team, why do peers use @mentions or direct messages instead of waking the whole group for every intermediate handoff?"
+  options={[
+    { text: 'Because only the coordinator is allowed to read messages on the board', why: 'All swarm members can read the shared board; @mentions control who wakes up to run a turn.' },
+    { text: 'Waking every agent for every handoff burns tokens and interrupts workers that have nothing to do', right: true, why: 'Targeted @mentions wake only the member that needs to act next, while idle members sleep at zero token cost.' },
+    { text: 'Because subagents cannot read files unless @all is posted', why: 'File permissions are set by the workspace and tool rules, not by @all.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the five stages to see how a **coordinator**, parallel workers, and a `@verifier` hand work off without mixing contexts.
+
+<TeamSimulator client:visible />
+
+## The rule
+
+<Rule>
+**Agent teams** and **`/swarm`** coordinate multiple independent agent contexts through a **lead** or **coordinator**, a shared task list or message board, and direct peer-to-peer handoffs.
+</Rule>
+
+Both Claude Code and Antigravity support this pattern at different scales:
+
+- **Claude Code agent teams** (experimental, enabled with `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`): a team lead manages a shared task list and coordinates independent teammate sessions that can message each other directly.
+- **Antigravity `/swarm`**: turns your chat into a coordinator with named workers, a `@verifier`, and a `@monitor` on a shared board. Waiting members sleep at zero token cost until `@mentioned`.
+- **Antigravity `/teamwork`**: adds a scoping interview, milestone plan, and audit gates for multi-hour or multi-day tasks.
+
+## Break it
+
+Assigning two teammates to edit the same file in one shared workspace—or spawning a team for a small single-file fix—breaks the pattern:
+
+```text
+Agent teams consume significantly more tokens than a single session and add coordination overhead.
+```
+
+If two workers edit the same file without separate worktrees (`orc-02`), their writes collide; if the task is small enough for one session, coordination overhead slows it down.
+
+## Change it
+
+Add an independent verifier on a separate model in `/swarm`, or split ownership by directory in an agent team:
+
+```prompt
+/swarm Implement order status filtering in src/api/ and src/ui/. Pin @verifier to a second model to review diffs and run tests.
+```
+
+Workers only wake when mentioned, so `@verifier` stays asleep until both writers finish and post `@verifier`.
+
+## Check
+
+<Ask
+  final
+  ask="You need to add a new billing endpoint, build its frontend form, and have an independent reviewer test both before merging. Which orchestration setup fits best?"
+  options={[
+    { text: 'An agent team or /swarm with separate file ownership for backend and frontend, plus a @verifier', right: true, why: 'Separate contexts and file slices let both writers work in parallel, and a verifier checks the combined result.' },
+    { text: 'A single-threaded chat with no subagents', why: 'One context window will mix backend, frontend, and test output in a single thread.' },
+    { text: 'Posting @all after every line of code is written', why: 'Broadcasting @all wakes every idle agent on every small update and wastes quota.' },
+  ]}
+/>

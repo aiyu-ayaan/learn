@@ -1,0 +1,78 @@
+---
+title: "Project: writers and a verifier"
+question: How do you combine isolated writers, an independent verifier, and a clean merge into one reliable run?
+description: "Put Section 3 together: split files across two writers, run an independent verifier, and merge cleanly."
+map:
+  - idea: Ownership split
+    points: ["Non-overlapping files per writer", "Separate worktrees when builds collide"]
+  - idea: Independent verifier
+    points: ["Never authored the code it checks", "Reviews diffs and runs the full test suite"]
+  - idea: Clean landing
+    points: ["Merge branches into main", "Re-run full checks after the merge"]
+sources:
+  - { title: "Swarm (/swarm) (Antigravity)", url: "https://antigravity.google/docs/swarm/" }
+  - { title: "Agent teams (Claude Code)", url: "https://code.claude.com/docs/en/agent-teams" }
+---
+
+## Problem
+
+You need to add two features to one repository at the same time—rate limiting in `src/middleware/rateLimit.ts` and request logging in `src/middleware/logger.ts`—and make sure both work together before landing on `main`.
+
+In this project, you walk through the four checkpoints of a multi-agent run: split ownership, brief each writer, run an independent verifier, and merge on `main`.
+
+## 1. Split the files
+
+Assign non-overlapping file paths so no two writers edit the same file:
+
+| Role | Owns | Workspace |
+| --- | --- | --- |
+| `writer-rate` | `src/middleware/rateLimit.ts` + its test | `.worktrees/rate-limit` |
+| `writer-log` | `src/middleware/logger.ts` + its test | `.worktrees/logger` |
+| `verifier` | Read-only diff review + full test run | Shared or merged tree |
+
+If both writers also run `pnpm test` or `pnpm build` while editing, give each writer its own Git worktree (`orc-02`) so build artifacts never collide.
+
+## 2. Brief each writer
+
+Every worker starts in a fresh context (`orc-01`). Write a brief that states:
+- Exact files it owns and files it must not touch.
+- The test command it must run before reporting back.
+- Who it hands off to when finished (`@verifier`).
+
+```text
+@writer-rate Implement sliding-window rate limiting in src/middleware/rateLimit.ts and add unit tests. Do not edit logger.ts. When tests pass, report to @verifier.
+```
+
+## 3. Run an independent verifier
+
+Never let a writer be the final judge of its own diff. Once both writers finish, `@verifier` inspects both diffs for:
+- Edits outside each writer's assigned files.
+- Weakened or skipped tests.
+- Real test output from running the suite, not a claim from memory.
+
+If `@verifier` finds a missing edge case in `logger.ts`, it tags only `@writer-log` (`orc-03`), leaving `@writer-rate` asleep at zero token cost.
+
+## 4. Merge and re-run
+
+After `@verifier` signs off, merge each branch into `main`, remove the temporary worktrees, and run the full test suite one last time on the combined tree:
+
+```sh
+git merge --no-ff worktree-rate-limit -m "merge: rate-limit"
+git merge --no-ff worktree-logger -m "merge: logger"
+git worktree remove .worktrees/rate-limit
+git worktree remove .worktrees/logger
+```
+
+Both features passed separately, and running the full suite after the merge proves they pass together.
+
+## Check
+
+<Ask
+  final
+  ask="Both @writer-rate and @writer-log passed their own unit tests in separate worktrees, and @verifier signed off on each branch. What must still happen before you call the project done?"
+  options={[
+    { text: 'Delete both worktrees first, then check if the files look right', why: 'Deleting a worktree before merging discards the branch checkout; always merge first.' },
+    { text: 'Merge both branches into main and re-run the full test suite on the combined code', right: true, why: 'Separate branches can still conflict or break shared integration when combined; only a post-merge run proves they work together.' },
+    { text: 'Ask @writer-rate to review @writer-log without merging', why: 'Reviewing unmerged branches separately does not test how the combined changes behave on main.' },
+  ]}
+/>

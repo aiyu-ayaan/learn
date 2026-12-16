@@ -1,0 +1,106 @@
+---
+title: Parallel sessions and worktrees
+question: Two agents want to edit and test the same repository at the same time. How do you keep them from overwriting each other?
+description: Isolate parallel agent sessions with Git worktrees so each branch has its own working directory.
+map:
+  - idea: File collision
+    points: ["Two agents in one folder overwrite each other", "Tests fail from half-written edits"]
+  - idea: Git worktree
+    points: ["Separate directory and branch per session", "Shares one .git history and object store"]
+  - idea: Landing work
+    points: ["Merge the worktree branch into main", "Remove the temporary worktree afterward"]
+sources:
+  - { title: "Common workflows (Claude Code)", url: "https://code.claude.com/docs/en/common-workflows" }
+  - { title: "git-worktree documentation (Git)", url: "https://git-scm.com/docs/git-worktree" }
+---
+import WorktreeMap from './WorktreeMap.svelte';
+
+## Problem
+
+You want one agent session to fix an authentication bug while a second session adds a new report endpoint in the same repository. If both run in the same checkout folder, one session edits or runs `git checkout` while the other is mid-test.
+
+Create a separate **Git worktree** for the second session instead:
+
+```sh
+git worktree add .worktrees/fix-auth -b worktree-fix-auth
+git worktree list
+```
+
+```text
+Preparing worktree (new branch 'worktree-fix-auth')
+HEAD is now at 44b47a3 init
+/tmp/wt-demo                      44b47a3 [main]
+/tmp/wt-demo/.worktrees/fix-auth  44b47a3 [worktree-fix-auth]
+```
+
+## Predict
+
+<Ask
+  ask="If Session B commits a fix inside .worktrees/fix-auth, can Session A in the main directory see that commit in git log --all?"
+  options={[
+    { text: 'Yes, both directories share the same .git repository and branch history', right: true, why: 'Worktrees share the underlying .git database while keeping their checked-out files and current branch separate.' },
+    { text: 'No, each worktree is an unrelated repository with its own separate history', why: 'A worktree is not a separate clone; both directories point to the same .git object store.' },
+    { text: 'Only after pushing to a remote server and pulling back down', why: 'Because both worktrees share the local .git database, commits are visible locally right away.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the three stages to see how worktrees separate working files while keeping one shared `.git` history.
+
+<WorktreeMap client:visible />
+
+## The rule
+
+<Rule>
+A **Git worktree** gives a parallel agent session its own working directory and branch while sharing one `.git` history, preventing file and build collisions.
+</Rule>
+
+Tools automate this pattern: Claude Code's `claude --worktree <name>` creates `.claude/worktrees/<name>/` on branch `worktree-<name>`, and Antigravity's `workspace: "share"` or `"branch"` gives parallel workers their own working copies.
+
+## Break it
+
+Trying to check out a branch that is already checked out in another worktree—or creating a second worktree on an existing branch name with `-b`—fails immediately:
+
+```sh
+git worktree add .worktrees/fix-auth-2 -b worktree-fix-auth
+```
+
+```text
+Preparing worktree (new branch 'worktree-fix-auth')
+fatal: a branch named 'worktree-fix-auth' already exists
+```
+
+Git blocks two worktrees from checking out the same branch at once so neither can corrupt the other's `HEAD`.
+
+## Change it
+
+Once Session B commits its fix on `worktree-fix-auth`, merge it back into `main` from your main checkout and delete the temporary worktree:
+
+```sh
+git merge --no-ff worktree-fix-auth -m "merge: fix-auth"
+git worktree remove .worktrees/fix-auth
+git branch -d worktree-fix-auth
+```
+
+```text
+Merge made by the 'ort' strategy.
+ auth.py | 1 +
+ 1 file changed, 1 insertion(+)
+ create mode 100644 auth.py
+Deleted branch worktree-fix-auth (was 5f35d79).
+```
+
+Always merge or extract changes before removing a worktree—deleting the worktree removes any uncommitted files inside it.
+
+## Check
+
+<Ask
+  final
+  ask="You run two coding agents at the same time in one repository: one refactors the database layer and runs migrations, while the other updates the UI. Which setup prevents them from breaking each other's builds?"
+  options={[
+    { text: 'Start both agents in the same directory and tell each one not to touch the other folder', why: 'Even if they edit different files, git commands, lockfiles, and build caches in one directory still collide.' },
+    { text: 'Give each agent its own Git worktree and branch, then merge and test on main afterward', right: true, why: 'Separate worktrees isolate working files, build outputs, and branches while keeping both changes in one repository.' },
+    { text: 'Run both inside one subagent so they share a single context window', why: 'A single subagent runs one conversation sequentially and does not isolate parallel file edits.' },
+  ]}
+/>

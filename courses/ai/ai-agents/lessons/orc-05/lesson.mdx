@@ -1,0 +1,76 @@
+---
+title: Long runs
+question: How do you keep an agent working until tests pass, or wake it later, without babysitting every turn?
+description: Run long-horizon and recurring agent tasks using goals, non-blocking schedules, and unattended permissions.
+map:
+  - idea: Goal mode
+    points: ["Stop hook blocks premature exit", "Requires concrete checks before finishing"]
+  - idea: Non-blocking schedules
+    points: ["Timers and cron yield the turn", "Wake the session when the trigger fires"]
+  - idea: Unattended runs
+    points: ["No human present to click approve", "Pre-approve scoped tools or runs fail"]
+sources:
+  - { title: "Goal command (/goal) (Antigravity)", url: "https://antigravity.google/docs/commands/goal/" }
+  - { title: "Schedule command (/schedule) (Antigravity)", url: "https://antigravity.google/docs/commands/schedule/" }
+  - { title: "Permissions and unattended runs (Antigravity)", url: "https://antigravity.google/docs/learn/permissions-and-unattended-runs/" }
+---
+
+## Problem
+
+On a large migration, an agent often finishes half the files, summarizes what it did so far, and stops—waiting for you to type `"keep going"`. On another task, you kick off a deploy and want the agent to check back in 10 minutes without sitting in a blocking `sleep` loop.
+
+Two tools solve these two sides of long runs:
+
+- **`/goal`**: keeps the agent in a loop until every deliverable is verified.
+- **`/schedule`**: sets a non-blocking timer or cron trigger that wakes the conversation later.
+
+## Predict
+
+<Ask
+  ask="You start an unattended nightly automation without pre-approving the test command it needs to run. What happens when the agent tries to run that command at midnight?"
+  options={[
+    { text: 'The agent pauses forever until morning when you click Approve', why: 'Unattended runs do not have an interactive prompt waiting for a click.' },
+    { text: 'The tool call is denied automatically because no one is there to approve it', right: true, why: 'Unattended runs auto-deny any action that would normally prompt for approval.' },
+    { text: 'Unattended mode grants full admin permissions to every command automatically', why: 'Permissions are never widened silently; only pre-approved scoped rules are allowed.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Use **goal mode** (`/goal`) to block early stops until concrete checks pass, **schedules** (`/schedule`) for non-blocking timers, and **pre-approved scoped permissions** for unattended runs.
+</Rule>
+
+In Antigravity, `/goal` installs a **goal stop hook**: whenever the agent tries to end its turn while the goal is still active, the hook sends a continuation reminder with elapsed time and your original objective until every deliverable is verified against real output. Meanwhile, `/schedule` lets the agent end its turn immediately and wakes it when the timer or cron fires.
+
+## Break it
+
+A vague `/goal` with no testable finish line leaves the agent guessing when to stop:
+
+```prompt
+/goal Clean up the auth package and make it better.
+```
+
+Because the goal stop hook tells the agent to verify every deliverable against real output, `"make it better"` gives no test or build command to prove completion. Either the agent loops needlessly or it invents its own stopping point.
+
+## Change it
+
+Replace vague wording with exact commands and exit conditions, and test unattended permissions before walking away:
+
+```prompt
+/goal Migrate src/auth/ to OAuth2 and verify that `pnpm test` and `pnpm build` pass with 0 errors.
+```
+
+Now the stop hook keeps the agent working through partial progress, and the final check has an objective pass/fail signal.
+
+## Check
+
+<Ask
+  final
+  ask="You want an agent to poll a CI build in 5 minutes and report any failed job, while letting you keep using the same chat in the meantime. Which mechanism should you use?"
+  options={[
+    { text: 'Ask the agent to run sleep 300 in bash and then check CI', why: 'A shell sleep command blocks the turn and prevents you from using the chat.' },
+    { text: 'Start /goal with "wait 5 minutes"', why: '/goal blocks the agent from ending its turn rather than scheduling a future wake-up.' },
+    { text: 'Set a non-blocking /schedule timer for 5 minutes', right: true, why: '/schedule creates a background timer, ends the turn so you can keep chatting, and wakes the agent when the timer fires.' },
+  ]}
+/>
