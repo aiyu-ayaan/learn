@@ -1,0 +1,91 @@
+---
+title: Maps
+question: How do you tell a missing key from a key whose value is zero?
+description: Store key-value pairs in a Go map, tell a missing key from zero with ok, and see what a nil map allows.
+map:
+  - idea: Creating a map
+    points: ["`make(map[K]V)` or literal `map[K]V{...}`", "`var m map[K]V` is `nil`"]
+  - idea: Reading and `ok`
+    points: ["Missing key returns the zero value", "`v, ok := m[k]` reports if `k` is present"]
+  - idea: Writing and `delete`
+    points: ["`m[k] = v` adds or replaces", "`delete(m, k)` removes a key"]
+  - idea: "`nil` map"
+    points: ["Read, `len`, and `delete` are safe", "Writing panics"]
+sources:
+  - { title: "Map types (Go specification)", url: "https://go.dev/ref/spec#Map_types" }
+  - { title: "Go maps in action (Go blog)", url: "https://go.dev/blog/maps" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to store each player's score by name. A slice uses numbers `0, 1, 2` for indexes, not names like `"ada"` and `"bob"`. A **map** pairs keys with values:
+
+```go
+scores := map[string]int{"ada": 10, "bob": 0}
+fmt.Println(scores["bob"], scores["cal"])
+```
+
+`"bob"` is in the map with score `0`. `"cal"` is not in the map at all.
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '0 nil', why: 'An int cannot be nil in Go. A missing key gives the zero value of the value type.' },
+    { text: '0 0', right: true, why: 'Both print 0: "bob" because its stored value is 0, and "cal" because 0 is the zero value of int.' },
+    { text: 'It panics on "cal"', why: 'Reading a missing key never panics in Go. It returns the zero value.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through reading with `ok`, then switch to `make` and `delete`, and then to a `nil` map.
+
+<Trace traces={traces} name="Maps" choose="Choose a program" focus={2} />
+
+## The rule
+
+<Rule>
+Reading a missing key from a **map** returns the zero value of the value type. Use `v, ok := m[k]` when you need to know whether the key is actually in the map.
+</Rule>
+
+You create an empty map ready for writes with `make(map[string]int)` or `map[string]int{}`. Removing an entry uses `delete(m, k)`. Calling `delete` on a missing key does nothing.
+
+A `var m map[string]int` declaration without `make` gives a **nil map**. Reading from a `nil` map returns the zero value and `false`, `len(m)` is `0`, and `delete(m, k)` is a no-op.
+
+## Break it
+
+Writing to a `nil` map fails at run time:
+
+```go
+var scores map[string]int
+scores["ada"] = 10
+```
+
+```text
+panic: assignment to entry in nil map
+
+goroutine 1 [running]:
+main.main()
+	./map01_brk.go:4 +0x28
+```
+
+A `nil` map has no storage allocated on the heap yet, so there is nowhere to put `"ada"`. Make the map with `make(map[string]int)` or `map[string]int{}` before writing to it.
+
+## Change it
+
+In the `nil` map program, replace `var scores map[string]int` with `scores := make(map[string]int)` and add `scores["ada"] = 10` before reading. Now `v` is `10`, `ok` is `true`, and `len(scores)` is `1`.
+
+## Check
+
+<Ask
+  final
+  ask="You declare var counts map[string]int and run n, ok := counts[\"go\"]. What happens?"
+  options={[
+    { text: 'n is 0 and ok is false, with no panic', right: true, why: 'Reading a nil map behaves like reading an empty map: it returns the zero value and false.' },
+    { text: 'The program panics because counts is nil', why: 'Only writing to a nil map panics. Reading is safe.' },
+    { text: 'The compiler rejects reading a nil map', why: 'The compiler allows reading any map variable, even if it might be nil at run time.' },
+  ]}
+/>

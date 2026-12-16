@@ -1,0 +1,106 @@
+---
+title: Maps share
+question: When you pass a map to a function, does the caller see new entries?
+description: See why passing or assigning a Go map shares entries, when reassigning stays local, and how maps.Clone copies.
+map:
+  - idea: A map variable is a pointer
+    points: ["`b := a` copies the pointer, not the entries", "Both variables share one map"]
+  - idea: Reassigning
+    points: ["`m = make(...)` only changes `m`", "The caller's variable keeps its old map"]
+  - idea: Copying entries
+    points: ["`maps.Clone(a)` makes a separate map", "The copy is shallow: nested slices still share"]
+sources:
+  - { title: "Map types (Go specification)", url: "https://go.dev/ref/spec#Map_types" }
+  - { title: "Package maps: Clone (Go standard library)", url: "https://pkg.go.dev/maps#Clone" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+In the lesson on values and pointers, passing an `int` copied it, so changes stayed inside the function. Now you pass a map instead:
+
+```go
+func addGuest(m map[string]int) {
+	m["guest"] = 0
+}
+
+func main() {
+	scores := map[string]int{"ada": 10}
+	addGuest(scores)
+	fmt.Println(len(scores), scores["guest"])
+}
+```
+
+Does `main` see `"guest"`?
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '1 0', why: 'Go passes every argument by value, including maps. What is inside a map variable is a pointer to the map, so the copy still points to the same entries.' },
+    { text: '2 0', right: true, why: 'Copying the map variable copies its pointer. addGuest writes into the same map that scores points to.' },
+    { text: 'It panics because m is a copy', why: 'Both scores and m point to a valid map allocated by the literal.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through passing a map, then try reassigning the parameter, and then `maps.Clone`.
+
+<Trace traces={traces} name="Maps share" choose="Choose a program" focus={2} />
+
+## The rule
+
+<Rule>
+A map variable holds a pointer to the underlying map. Assigning or passing a map copies that pointer, so both variables share the same entries; use `maps.Clone` when you need a separate map.
+</Rule>
+
+Reassigning the parameter (`m = ...`) only points the local copy at another map. The caller's variable is unchanged.
+
+Like struct copies, `maps.Clone` is shallow: if the map values are slices or pointers, the cloned map still points to the same underlying arrays or targets.
+
+## Break it
+
+Passing a `nil` map into a function that calls `make` does not initialize the caller's variable:
+
+```go
+func fill(m map[string]int) {
+	m = make(map[string]int)
+	m["ada"] = 10
+}
+
+func main() {
+	var scores map[string]int
+	fill(scores)
+	fmt.Println(scores == nil)
+	scores["bob"] = 1
+}
+```
+
+```text
+true
+panic: assignment to entry in nil map
+
+goroutine 1 [running]:
+main.main()
+	./map03_brk.go:11 +0xed
+```
+
+`m` received a copy of `nil`. `make` gave `m` a new map, while `scores` in `main` stayed `nil`, so the write on line 11 panicked.
+
+## Change it
+
+Have `fill` return the map (`return m`) and assign `scores = fill(scores)` in `main`. Then `scores == nil` is `false` and `scores["bob"] = 1` succeeds.
+
+## Check
+
+<Ask
+  final
+  ask="You run a := map[string]int{\"x\": 1}, then b := a, then b = nil. What is a[\"x\"]?"
+  options={[
+    { text: '0, because setting b to nil cleared the map', why: 'b = nil only changes the pointer in b. It does not touch the map on the heap.' },
+    { text: 'It panics because the map is nil', why: 'a is not nil. Only b was set to nil.' },
+    { text: '1, because a still points to the map', right: true, why: 'a and b were two variables holding the same pointer. Clearing b leaves a pointing at the map.' },
+  ]}
+/>

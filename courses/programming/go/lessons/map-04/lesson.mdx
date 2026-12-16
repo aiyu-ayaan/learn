@@ -1,0 +1,84 @@
+---
+title: Sets and counters
+question: Why does counts[w]++ work when w is not in the map yet?
+description: Use zero values for Go counters like counts[k]++, and build memory-light sets with map[T]struct{}.
+map:
+  - idea: Counters
+    points: ["`counts[k]++` reads 0 if missing, then writes 1", "No `if _, ok` check needed"]
+  - idea: Sets
+    points: ["`map[T]struct{}` stores unique keys", "`struct{}` uses 0 bytes"]
+  - idea: Map key rule
+    points: ["Keys must be comparable (`==`)", "Slices, maps and functions cannot be keys"]
+sources:
+  - { title: "Go maps in action (Go blog)", url: "https://go.dev/blog/maps" }
+  - { title: "Comparison operators (Go specification)", url: "https://go.dev/ref/spec#Comparison_operators" }
+---
+import SetCounter from './SetCounter.svelte';
+
+## Problem
+
+You want to count how many times each word appears in a list:
+
+```go
+counts := make(map[string]int)
+counts["go"]++
+counts["go"]++
+fmt.Println(counts["go"], counts["rust"])
+```
+
+`"go"` was not in `counts` before the first `counts["go"]++`.
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: 'It panics on the first counts["go"]++', why: 'Writing to a nil map panics, but counts was created with make. Reading a missing key gives 0.' },
+    { text: '1 0', why: 'counts["go"]++ ran twice, so "go" is incremented from 0 to 1, then from 1 to 2.' },
+    { text: '2 0', right: true, why: 'Missing keys return 0. The first ++ reads 0 and writes 1; the second reads 1 and writes 2. "rust" was never written, so reading it returns 0.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between **Counter** and **Set**, and click words to see how zero values and `struct{}` work.
+
+<SetCounter client:visible />
+
+## The rule
+
+<Rule>
+Because reading a missing key returns the zero value, `counts[k]++` works without checking first. For a **set** of unique keys, use `map[T]struct{}` because `struct{}` takes zero bytes.
+</Rule>
+
+You can check membership in a `map[string]struct{}` with `_, ok := seen[w]`. A `map[string]bool` also works and lets you write `if seen[w]`, at the cost of 1 byte per entry (`unsafe.Sizeof(true)` is `1`, while `unsafe.Sizeof(struct{}{})` is `0`).
+
+## Break it
+
+Not every type can be a map key. Try a slice as the key type:
+
+```go
+seen := make(map[[]string]bool)
+```
+
+```text
+./map04_brk.go:3:19: invalid map key type []string
+```
+
+Map keys must be comparable with `==`. Slices, maps, and functions cannot be compared with `==`, so the compiler rejects them as map keys.
+
+## Change it
+
+Use `seen := make(map[string]bool)` instead of `map[string]struct{}`, and test `if seen["go"]` alongside `_, ok := seen["go"]`. Both evaluate to `false` when `"go"` is absent and `true` after `seen["go"] = true`.
+
+## Check
+
+<Ask
+  final
+  ask="You want a set of int values and want each entry's value to use zero bytes. Which map type should you pick?"
+  options={[
+    { text: 'map[int]bool', why: 'A bool takes 1 byte per entry.' },
+    { text: 'map[int]struct{}', right: true, why: 'An empty struct struct{} has size 0 bytes, so the map stores only the keys.' },
+    { text: 'map[int]nil', why: 'nil is a value, not a type, so map[int]nil does not compile.' },
+  ]}
+/>

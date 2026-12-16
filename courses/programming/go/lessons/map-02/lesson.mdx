@@ -1,0 +1,115 @@
+---
+title: How a map works
+question: Why does ranging over a Go map print keys in a different order each time?
+description: See how a Go map hashes keys into buckets, grows when full, and why range visits keys in random order.
+map:
+  - idea: Hashing
+    points: ["Key -> number -> bucket", "Lookup checks one bucket, not the whole map"]
+  - idea: Growth
+    points: ["Full buckets trigger a bigger table", "Entries move to new addresses"]
+  - idea: Iteration order
+    points: ["`range` starts at a random point", "Sort keys yourself when order matters"]
+  - idea: No element address
+    points: ["`&m[k]` does not compile", "Growth would break the pointer"]
+sources:
+  - { title: "Go maps in action: Iteration order (Go blog)", url: "https://go.dev/blog/maps" }
+  - { title: "For statements with range clause (Go specification)", url: "https://go.dev/ref/spec#For_range" }
+---
+import HashMap from './HashMap.svelte';
+
+## Problem
+
+You put four keys into a map and print them with `range`:
+
+```go
+m := map[string]int{"a": 1, "b": 2, "c": 3, "d": 4}
+for k := range m {
+	fmt.Print(k, " ")
+}
+```
+
+Two runs on the same computer can print:
+
+```text
+a b c d 
+```
+
+```text
+b c d a 
+```
+
+Why does the order change?
+
+## Predict
+
+<Ask
+  ask="Why does Go not keep the order you inserted keys into a map?"
+  options={[
+    { text: 'It sorts keys by value in the background', why: 'If it sorted keys, every run would print a b c d. The second run printed b c d a.' },
+    { text: 'Keys are placed by a hash into buckets, and range starts at a random point', right: true, why: 'Hashing scatters keys into buckets for fast lookup, and Go randomises where range starts so code never relies on bucket order.' },
+    { text: 'A map stores keys in a linked list that shuffles on delete', why: 'There is no linked list here, and nothing was deleted in this program.' },
+  ]}
+/>
+
+## Watch it run
+
+Insert keys to see them hashed into buckets and watch the map grow. Press **Run range** a few times to see the order change.
+
+<HashMap client:visible />
+
+## The rule
+
+<Rule>
+A map **hashes** each key to pick a bucket, so lookup checks one bucket instead of scanning every key. `range` starts at a random bucket and offset on purpose, so you cannot rely on iteration order.
+</Rule>
+
+When too many keys land in the buckets, the map allocates twice as many buckets and moves every entry into the new table. Because entries move when the map grows, their addresses in memory are not stable.
+
+## Break it
+
+Try to take the address of a value inside a map:
+
+```go
+m := map[string]int{"ada": 10}
+p := &m["ada"]
+fmt.Println(*p)
+```
+
+```text
+./map02_brk.go:5:8: invalid operation: cannot take address of m["ada"] (map index expression of type int)
+```
+
+The compiler stops you because a future write could grow the map and move `"ada"`'s value to a new bucket, leaving `p` pointing at old memory.
+
+## Change it
+
+When you need a fixed order, collect the keys into a slice and sort them with `slices.Sort`:
+
+```go
+keys := make([]string, 0, len(m))
+for k := range m {
+	keys = append(keys, k)
+}
+slices.Sort(keys)
+for _, k := range keys {
+	fmt.Print(k, ":", m[k], " ")
+}
+```
+
+```text
+a:1 b:2 c:3 d:4 
+```
+
+Every run now prints the same order.
+
+## Check
+
+<Ask
+  final
+  ask="Why does Go forbid taking the address of a map element with &m[k]?"
+  options={[
+    { text: 'Because growing the map moves entries to new buckets in memory', right: true, why: 'Rehashing moves values to a bigger table, which would leave any saved pointer dangling.' },
+    { text: 'Because map values are read-only', why: 'You can overwrite m[k] = 20. Values are mutable; their location in memory is not fixed.' },
+    { text: 'Because maps only store string values', why: 'Maps can store any value type, including structs and slices.' },
+  ]}
+/>

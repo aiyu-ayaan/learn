@@ -1,0 +1,84 @@
+---
+title: slices and maps packages
+question: How do you sort, search, and compare slices and maps without writing loops?
+description: Sort, search, clone, and compare Go slices and maps using the standard library slices and maps packages.
+map:
+  - idea: "`slices` package"
+    points: ["`Sort` and `BinarySearch`", "`Equal`, `Contains`, `Clone`, `Delete`"]
+  - idea: "`maps` package"
+    points: ["`Clone` and `Copy`", "`Equal` and `DeleteFunc`"]
+  - idea: Order rule
+    points: ["`BinarySearch` needs a sorted slice", "It returns wrong results on unsorted data"]
+sources:
+  - { title: "Package slices (Go standard library)", url: "https://pkg.go.dev/slices" }
+  - { title: "Package maps (Go standard library)", url: "https://pkg.go.dev/maps" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In Go, `a == b` does not compile for slices or maps. Writing a loop every time you want to compare two slices, sort numbers, or clone a map adds noise. The standard library gives you **slices** and **maps** packages for these jobs:
+
+```go
+a := []int{1, 2, 3}
+b := []int{1, 2, 3}
+fmt.Println(slices.Equal(a, b))
+```
+
+## Predict
+
+<Ask
+  ask="What does the program above print?"
+  options={[
+    { text: 'It fails to compile because slices cannot be compared', why: 'a == b fails to compile, but slices.Equal is a function that compares the items one by one.' },
+    { text: 'true', right: true, why: 'slices.Equal checks that both slices have the same length and equal items at every index.' },
+    { text: 'false, because a and b have different backing arrays', why: 'slices.Equal compares the elements, not the array addresses.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose each case to see the code and its output.
+
+<Cases cases={cases} label="Standard library helpers" />
+
+## The rule
+
+<Rule>
+Use the `slices` and `maps` packages to sort, search, clone, and compare slices and maps instead of writing loops by hand.
+</Rule>
+
+`slices.Sort` and `slices.Delete` modify the slice in place (and `Delete` returns the shorter slice). `slices.Clone` and `maps.Clone` allocate a new backing array or map so edits do not leak back to the original.
+
+## Break it
+
+Calling `slices.BinarySearch` on an unsorted slice compiles and runs without an error, and returns the wrong answer:
+
+```go
+nums := []int{40, 10, 30, 20}
+i, ok := slices.BinarySearch(nums, 40)
+fmt.Println(i, ok)
+```
+
+```text
+4 false
+```
+
+`40` is at index `0`, yet `BinarySearch` reports `4 false`. Binary search jumps to the middle and assumes everything to the left is smaller and everything to the right is larger. On unsorted data, it checks the wrong half.
+
+## Change it
+
+Add `slices.Sort(nums)` right before `slices.BinarySearch(nums, 40)`. Now `nums` is `[10 20 30 40]`, and `BinarySearch` prints `3 true`.
+
+## Check
+
+<Ask
+  final
+  ask="Given m1 := map[string]int{\"a\": 1} and m2 := map[string]int{\"a\": 1}, which expression compiles and returns true?"
+  options={[
+    { text: 'm1 == m2', why: 'Maps cannot be compared with == in Go (only against nil).' },
+    { text: 'slices.Equal(m1, m2)', why: 'slices.Equal works on slices, not maps.' },
+    { text: 'maps.Equal(m1, m2)', right: true, why: 'maps.Equal compares two maps by checking that they have the same keys and equal values.' },
+  ]}
+/>

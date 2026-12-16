@@ -1,0 +1,145 @@
+---
+title: "Project: word counter"
+question: How do you count words in text and print them in a steady order?
+description: Build and test a Go word counter that splits text, counts with a map, and sorts results with slices.SortFunc.
+map:
+  - idea: Count with a map
+    points: ["Normalize case and punctuation", "`counts[w]++` uses the zero value"]
+  - idea: Sort the results
+    points: ["Copy entries into `[]Entry`", "`slices.SortFunc` orders by count, then word"]
+  - idea: Tests
+    points: ["Check descending counts", "Check alphabetical tie-breaking and empty input"]
+sources:
+  - { title: "Package strings (Go standard library)", url: "https://pkg.go.dev/strings" }
+  - { title: "Package slices: SortFunc (Go standard library)", url: "https://pkg.go.dev/slices#SortFunc" }
+  - { title: "Package cmp: Compare (Go standard library)", url: "https://pkg.go.dev/cmp#Compare" }
+---
+
+## Problem
+
+You have a block of text and want a list of every word with its count, ordered from most frequent to least frequent. Ties should appear in alphabetical order so the output is the same on every run.
+
+Make a folder, run `go mod init wordcount` in it, and write `count.go` and `count_test.go`.
+
+## Step 1: the Entry type and counting
+
+Define an `Entry` struct to hold a word and its count, then split the text with `strings.Fields`, strip outer punctuation, lowercase each word, and count with a map:
+
+```go
+package wordcount
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+)
+
+type Entry struct {
+	Word  string
+	Count int
+}
+
+func Count(text string) []Entry {
+	counts := make(map[string]int)
+	for _, raw := range strings.Fields(text) {
+		w := strings.ToLower(strings.Trim(raw, ".,!?:;\"'"))
+		if w != "" {
+			counts[w]++
+		}
+	}
+```
+
+Checking `w != ""` skips tokens that were only punctuation, such as `"..."`. Because `counts` is a `map[string]int`, `counts[w]++` starts any new word at `0` and adds `1`.
+
+## Step 2: collect and sort
+
+A map has random iteration order, so copy its entries into a slice and sort with `slices.SortFunc`:
+
+```go
+	out := make([]Entry, 0, len(counts))
+	for w, n := range counts {
+		out = append(out, Entry{Word: w, Count: n})
+	}
+
+	slices.SortFunc(out, func(a, b Entry) int {
+		if c := cmp.Compare(b.Count, a.Count); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Word, b.Word)
+	})
+	return out
+}
+```
+
+Passing `b.Count, a.Count` to `cmp.Compare` puts larger counts first. When two words have the same count (`c == 0`), `cmp.Compare(a.Word, b.Word)` breaks the tie alphabetically.
+
+## Step 3: test it
+
+Write `count_test.go` to check counting, descending order, alphabetical ties, and punctuation-only input:
+
+```go
+package wordcount
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestCountOrderAndTies(t *testing.T) {
+	got := Count("Go is fast. Go is small, and fast!")
+	want := []Entry{
+		{Word: "fast", Count: 2},
+		{Word: "go", Count: 2},
+		{Word: "is", Count: 2},
+		{Word: "and", Count: 1},
+		{Word: "small", Count: 1},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Count() = %v, want %v", got, want)
+	}
+}
+
+func TestCountEmpty(t *testing.T) {
+	if got := Count("   ...  "); len(got) != 0 {
+		t.Fatalf("Count(empty) = %v, want empty", got)
+	}
+}
+```
+
+Run `go test -v`:
+
+```text
+=== RUN   TestCountOrderAndTies
+--- PASS: TestCountOrderAndTies (0.00s)
+=== RUN   TestCountEmpty
+--- PASS: TestCountEmpty (0.00s)
+PASS
+ok  	wordcount	0.001s
+```
+
+Now break the sort order on purpose: change `cmp.Compare(b.Count, a.Count)` to `cmp.Compare(a.Count, b.Count)`. Run `go test -v`:
+
+```text
+=== RUN   TestCountOrderAndTies
+    count_test.go:18: Count() = [{and 1} {small 1} {fast 2} {go 2} {is 2}], want [{fast 2} {go 2} {is 2} {and 1} {small 1}]
+--- FAIL: TestCountOrderAndTies (0.00s)
+=== RUN   TestCountEmpty
+--- PASS: TestCountEmpty (0.00s)
+FAIL
+exit status 1
+FAIL	wordcount	0.001s
+```
+
+The test catches the reversed order right away. Change it back to `b.Count, a.Count` and re-run `go test -v` to see it pass.
+
+## Check
+
+<Ask
+  final
+  ask="Why does Count copy map entries into a []Entry slice before returning?"
+  options={[
+    { text: 'Because Go maps cannot store int values', why: 'map[string]int stores int values directly.' },
+    { text: 'Because map iteration order is random, so sorting requires a slice', right: true, why: 'A slice has a fixed index order that slices.SortFunc can sort by count and word.' },
+    { text: 'Because returning a map from a function copies every entry', why: 'Returning a map only copies its pointer; the reason is that maps cannot be sorted.' },
+  ]}
+/>
