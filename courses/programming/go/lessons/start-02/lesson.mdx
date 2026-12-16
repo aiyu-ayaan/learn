@@ -1,0 +1,113 @@
+---
+title: "Hello, world"
+question: What does a Go program need to run, and what is the difference between go run and go build?
+description: "Write your first Go program with package main and fmt, then run it with go run and compile it with go build."
+map:
+  - idea: Entry point
+    points: ["`package main`", "`func main()`"]
+  - idea: Standard library
+    points: ["`import \"fmt\"`", "Capitalized names like `Println` are exported"]
+  - idea: Running
+    points: ["`go run main.go`: compile and run in a temp folder", "`go build`: save an executable file"]
+sources:
+  - { title: "Tutorial: Get started with Go", url: "https://go.dev/doc/tutorial/getting-started" }
+  - { title: "Program execution (Go specification)", url: "https://go.dev/ref/spec#Program_execution" }
+---
+import Anatomy from './Anatomy.svelte';
+
+## Problem
+
+You have Go installed and save this file as `main.go`:
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("Hello, world!")
+}
+```
+
+You run `go run main.go` and see `Hello, world!`. What did Go do behind the scenes?
+
+## Predict
+
+<Ask
+  ask="After go run main.go prints Hello, world!, what extra file is left in your folder?"
+  options={[
+    { text: 'A compiled binary named main', why: 'go build leaves a binary in your folder; go run does not.' },
+    { text: 'No extra file: go run compiles into a temporary folder and runs from there', right: true, why: 'go run builds a temporary executable, runs it, and removes it when done.' },
+    { text: 'A main.o object file', why: 'Go does not leave .o files in your working directory.' },
+  ]}
+/>
+
+## Watch it run
+
+Select each part of the program to see what it does.
+
+<Anatomy client:visible />
+
+## The rule
+
+<Rule>
+An executable Go program starts in **`package main`** at **`func main()`**. `go run` compiles and runs it in a temporary folder; `go build` saves the executable file.
+</Rule>
+
+## Running vs building
+
+Use `go run` while editing and testing:
+
+```sh
+go run main.go
+```
+
+```text
+Hello, world!
+```
+
+Use `go build` when you want a standalone executable file you can copy and run anywhere on the same OS and CPU:
+
+```sh
+go build -o hello main.go
+./hello
+```
+
+```text
+Hello, world!
+```
+
+## Break it
+
+Change `package main` to `package greet` and run `go run badpkg.go`:
+
+```text
+package command-line-arguments is not a main package
+```
+
+Go refuses to run a non-`main` package as a program because only `package main` produces an executable.
+
+Keep `package main`, but rename `func main()` to `func greet()`:
+
+```text
+# command-line-arguments
+runtime.main_main·f: function main is undeclared in the main package
+```
+
+`package main` must define a `main` function so the runtime knows where to start.
+
+## Change it
+
+Edit `"Hello, world!"` to `"Hello, Go!"`, then run `go build -o hello main.go` and `./hello`. You get a standalone `hello` binary that prints `Hello, Go!` without invoking `go`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does go build refuse to make an executable when a file starts with package greet?"
+  options={[
+    { text: 'Because package greet is a library package, not an executable entry point', right: true, why: 'Only package main tells Go to build an executable program.' },
+    { text: 'Because fmt.Println only works inside package main', why: 'Any package can import and call fmt.Println.' },
+    { text: 'Because the package name must match the file name', why: 'Go packages do not have to match the file name.' },
+  ]}
+/>

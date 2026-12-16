@@ -1,0 +1,97 @@
+---
+title: Modules
+question: How does Go track your project's name and its dependencies?
+description: "Create a Go module with go mod init, see what go.mod and go.sum hold, and add dependencies with go get."
+map:
+  - idea: "`go.mod`"
+    points: ["Module path and Go version", "Created by `go mod init`"]
+  - idea: "`go.sum`"
+    points: ["Cryptographic checksums", "Verifies downloaded dependencies"]
+  - idea: Commands
+    points: ["`go get`: add or update a dependency", "`go mod tidy`: match `go.mod` to your imports"]
+sources:
+  - { title: "Tutorial: Get started with Go", url: "https://go.dev/doc/tutorial/getting-started" }
+  - { title: "Managing dependencies (go.dev)", url: "https://go.dev/doc/modules/managing-dependencies" }
+---
+import ModuleFiles from './ModuleFiles.svelte';
+
+## Problem
+
+You put `main.go` in a new folder and run `go run .` so Go compiles the whole folder. Instead of running your code, Go stops:
+
+```text
+go: go.mod file not found in current directory or any parent directory; see 'go help modules'
+```
+
+## Predict
+
+<Ask
+  ask="What does running go mod init example.com/greet create?"
+  options={[
+    { text: 'A folder containing a copy of the Go standard library', why: 'The standard library already lives in GOROOT. go mod init creates a single manifest file.' },
+    { text: 'A go.mod file naming the module and Go version', right: true, why: 'go mod init writes go.mod at the root of your project.' },
+    { text: 'A go.sum file with checksums of your own files', why: 'go.sum tracks checksums of external dependencies, not your own source files.' },
+  ]}
+/>
+
+## Watch it run
+
+Select each file in a Go **module** folder to see its role.
+
+<ModuleFiles client:visible />
+
+## The rule
+
+<Rule>
+A **module** is a folder of Go code with a `go.mod` file at its root. `go.mod` names the module and its dependencies; `go.sum` records their cryptographic checksums.
+</Rule>
+
+## Adding a dependency
+
+Run `go mod init example.com/greet` once when you start a project:
+
+```text
+go: creating new go.mod: module example.com/greet
+go: to add module requirements and sums:
+	go mod tidy
+```
+
+Your `go.mod` looks like this:
+
+```text
+module example.com/greet
+
+go 1.22.2
+```
+
+When you import an external package, run `go mod tidy` (or `go get <module-path>`). Go downloads the package into your module cache, records its version in `go.mod`, and saves its checksum in `go.sum`. Commit both `go.mod` and `go.sum` to version control.
+
+## Break it
+
+Try to add a module path that does not exist:
+
+```sh
+go get example.com/nonexistent
+```
+
+```text
+go: unrecognized import path "example.com/nonexistent": reading https://example.com/nonexistent?go-get=1: 404 Not Found
+```
+
+Read the error from left to right: Go tried to fetch module metadata over HTTPS at that path and the server returned `404 Not Found`. Check the spelling of the import path.
+
+## Change it
+
+In a folder with `main.go`, run `go mod init example.com/greet`, and then run `go run .`. Now Go finds `go.mod`, builds the package in the current directory, and prints `hi`.
+
+## Check
+
+<Ask
+  final
+  ask="What is the purpose of go.sum?"
+  options={[
+    { text: 'It stores the exported functions of your module', why: 'go.sum does not list functions or APIs.' },
+    { text: 'It replaces go.mod when you run go build', why: 'Both files stay in the repo; go.mod lists requirements and go.sum verifies them.' },
+    { text: 'It stores cryptographic checksums to verify downloaded dependencies', right: true, why: 'Go checks go.sum on future builds to confirm the downloaded code has not changed.' },
+  ]}
+/>

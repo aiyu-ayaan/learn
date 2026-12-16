@@ -1,0 +1,87 @@
+---
+title: Printing
+question: How do you format values and inspect their types with fmt?
+description: "Format Go output with fmt.Printf verbs (%v, %+v, %#v, %T) and read mismatched verb output."
+map:
+  - idea: General verbs
+    points: ["`%v`: default value", "`%+v`: adds struct field names", "`%#v`: Go syntax"]
+  - idea: Type and specific verbs
+    points: ["`%T`: type name", "`%d`: base-10 integer", "`%q`: quoted string or rune"]
+  - idea: Wrong verb
+    points: ["Prints `%!verb(type=value)` instead of crashing"]
+sources:
+  - { title: "Package fmt (Go standard library)", url: "https://pkg.go.dev/fmt" }
+---
+import FormatVerbs from './FormatVerbs.svelte';
+
+## Problem
+
+You want to inspect a value and its type while debugging. Here `point` is a small struct with two integer fields, `X` and `Y`:
+
+```go
+type point struct {
+	X int
+	Y int
+}
+
+p := point{X: 3, Y: 4}
+fmt.Printf("%v | %+v | %T\n", p, p, p)
+```
+
+`fmt.Println(p)` only prints `{3 4}`. How do `fmt.Printf` **verbs** show more?
+
+## Predict
+
+<Ask
+  ask="What does %T print for p := point{X: 3, Y: 4}?"
+  options={[
+    { text: '{3 4}', why: 'That is %v, the default value format.' },
+    { text: 'main.point', right: true, why: '%T prints the Go type of the value, including its package name.' },
+    { text: 'true', why: '%T prints the type, not a boolean.' },
+  ]}
+/>
+
+## Watch it run
+
+Pick a value and a verb to see what `fmt.Printf` prints.
+
+<FormatVerbs client:visible />
+
+## The rule
+
+<Rule>
+`fmt.Printf` formats values using **verbs**: `%v` prints the default value, `%+v` adds struct field names, and `%T` prints the Go type.
+</Rule>
+
+## Break it
+
+Pass a string to `%d` (which expects an integer):
+
+```go
+s := "go"
+fmt.Printf("wrong verb: %d\n", s)
+```
+
+It compiles and runs, and prints:
+
+```text
+wrong verb: %!d(string=go)
+```
+
+Read `%!d(string=go)` from left to right: `%!` marks a verb mismatch, `d` is the verb you used, and `(string=go)` is the type and value you passed. `go vet` catches this mistake before you run the program.
+
+## Change it
+
+In the first example, change `%v` to `%#v`. For `p`, it prints `main.point{X:3, Y:4}`. For `"go"`, `%#v` prints `"go"` with quotes so you can see where a string starts and ends.
+
+## Check
+
+<Ask
+  final
+  ask="Which verb prints {X:3 Y:4} instead of {3 4} for a struct?"
+  options={[
+    { text: '%v', code: true, why: '%v prints {3 4} without field names.' },
+    { text: '%T', code: true, why: '%T prints the type name main.point, not the fields.' },
+    { text: '%+v', code: true, right: true, why: 'Adding + to %v includes the field names of a struct.' },
+  ]}
+/>

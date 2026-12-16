@@ -1,0 +1,124 @@
+---
+title: "Project: guessing game"
+question: Can you put input, loops, and random numbers together in one Go program?
+description: "Build a command-line guessing game in Go using math/rand/v2, bufio.NewScanner, strconv.Atoi, and a for loop."
+map:
+  - idea: Random numbers
+    points: ["`rand.IntN(100) + 1` from `math/rand/v2`"]
+  - idea: Reading input
+    points: ["`bufio.NewScanner(os.Stdin)`", "`strings.TrimSpace` + `strconv.Atoi`"]
+  - idea: Game loop
+    points: ["`for tries := 1; ; tries++`", "`continue` on bad input, `break` on win"]
+sources:
+  - { title: "Package math/rand/v2 (Go standard library)", url: "https://pkg.go.dev/math/rand/v2" }
+  - { title: "Package bufio (Go standard library)", url: "https://pkg.go.dev/bufio" }
+  - { title: "Package strconv (Go standard library)", url: "https://pkg.go.dev/strconv" }
+---
+
+## Problem
+
+Build a command-line guessing game. The program picks a secret number from 1 to 100, reads your guesses, handles non-numbers without crashing, and counts your tries:
+
+```text
+Guess a number from 1 to 100.
+> abc
+Please enter a whole number.
+> 50
+Too high.
+> 25
+Too high.
+> 12
+Too low.
+> 18
+You got it in 7 tries!
+```
+
+Create a new folder, run `go mod init example.com/guess`, and put your code in `main.go`.
+
+## Step 1: pick a secret number
+
+Go 1.22 added `math/rand/v2`. `rand.IntN(100)` returns a number from `0` to `99`, so add `1` to get `1` to `100`:
+
+```go
+target := rand.IntN(100) + 1
+```
+
+## Step 2: read one line at a time
+
+Use `bufio.NewScanner(os.Stdin)` to read lines from standard input, `strings.TrimSpace` to remove extra spaces, and `strconv.Atoi` to parse an integer:
+
+```go
+scanner := bufio.NewScanner(os.Stdin)
+if !scanner.Scan() {
+	break
+}
+guess, err := strconv.Atoi(strings.TrimSpace(scanner.Text()))
+if err != nil {
+	fmt.Println("Please enter a whole number.")
+	continue
+}
+```
+
+If `scanner.Scan()` returns `false` (for example, at end of input), the loop exits cleanly. If `strconv.Atoi` returns an error, `continue` skips the rest of the loop body and asks again.
+
+## Step 3: loop and compare
+
+Put the whole program together in `main.go`:
+
+```go
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	target := rand.IntN(100) + 1
+	scanner := bufio.NewScanner(os.Stdin)
+	fmt.Println("Guess a number from 1 to 100.")
+
+	for tries := 1; ; tries++ {
+		fmt.Print("> ")
+		if !scanner.Scan() {
+			break
+		}
+		guess, err := strconv.Atoi(strings.TrimSpace(scanner.Text()))
+		if err != nil {
+			fmt.Println("Please enter a whole number.")
+			continue
+		}
+		if guess < target {
+			fmt.Println("Too low.")
+		} else if guess > target {
+			fmt.Println("Too high.")
+		} else {
+			fmt.Printf("You got it in %d tries!\n", tries)
+			break
+		}
+	}
+}
+```
+
+Run `go vet .`, then `go run .` to play.
+
+## Go further
+
+- Add a limit of 7 guesses and print the secret number if the player runs out.
+- Use `gofmt -w main.go` to check that your file matches standard Go formatting.
+
+## Check
+
+<Ask
+  final
+  ask="Why does the guessing loop use continue when err != nil?"
+  options={[
+    { text: 'To exit the program immediately', why: 'break or return exits; continue jumps to the next iteration of the loop.' },
+    { text: 'To skip comparing guess against target and ask for another line', right: true, why: 'When strconv.Atoi fails, guess is 0, so comparing it would wrongly print Too low.' },
+    { text: 'Because Go loops require continue at the end of every if block', why: 'Loops do not require continue; here it avoids running the comparison on invalid input.' },
+  ]}
+/>

@@ -1,0 +1,93 @@
+---
+title: Formatting and vetting
+question: How do you format Go code, catch suspicious mistakes, and read docs in the terminal?
+description: "Format code with gofmt, catch likely bugs with go vet, and read package docs with go doc."
+map:
+  - idea: "`gofmt`"
+    points: ["One standard Go style", "`gofmt -w` rewrites files in place"]
+  - idea: "`go vet`"
+    points: ["Catches bugs that still compile", "Checks `Printf` verbs, unreachable code"]
+  - idea: "`go doc`"
+    points: ["Reads package and function docs offline"]
+sources:
+  - { title: "Effective Go: Formatting", url: "https://go.dev/doc/effective_go#formatting" }
+  - { title: "cmd/vet (Go standard library)", url: "https://pkg.go.dev/cmd/vet" }
+---
+import Tools from './Tools.svelte';
+
+## Problem
+
+You write `messy.go` with uneven spacing and no blank lines:
+
+```go
+package main
+import "fmt"
+func main(){
+fmt.Println(  "hi" )
+}
+```
+
+It compiles and prints `hi`. How do Go projects keep every file formatted the same way, and catch mistakes that the compiler allows?
+
+## Predict
+
+<Ask
+  ask="What does gofmt -w messy.go do?"
+  options={[
+    { text: 'Prints style warnings and leaves messy.go unchanged', why: 'Without -w, gofmt prints formatted code. With -w, it writes the changes to the file.' },
+    { text: 'Rewrites messy.go in standard Go formatting', right: true, why: 'gofmt applies Go’s one official formatting style directly to the file.' },
+    { text: 'Deletes unused imports from messy.go', why: 'gofmt only changes whitespace and alignment, not imports or code logic.' },
+  ]}
+/>
+
+## Watch it run
+
+Select each tool command to see its real output.
+
+<Tools client:visible />
+
+## The rule
+
+<Rule>
+**`gofmt`** formats Go code into one standard style, **`go vet`** catches likely bugs that still compile, and **`go doc`** prints documentation in the terminal.
+</Rule>
+
+## Break it
+
+This program compiles and runs, even though `%d` expects an integer and `"hello"` is a string:
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Printf("%d\n", "hello")
+}
+```
+
+Run `go vet vetbad.go`:
+
+```text
+# command-line-arguments
+# [command-line-arguments]
+./vetbad.go:6:2: fmt.Printf format %d has arg "hello" of wrong type string
+```
+
+`go vet` reads the format string, checks `"hello"`, and points to line 6, column 2 before the bug reaches a user.
+
+## Change it
+
+Run `gofmt -w messy.go` and open `messy.go`. Notice the blank lines around `import "fmt"`, the tab inside `func main()`, and the single space removed around `"hi"`.
+
+## Check
+
+<Ask
+  final
+  ask={'Which command warns you that fmt.Printf("%d\\n", "hello") passes the wrong type for %d?'}
+  options={[
+    { text: 'gofmt', code: true, why: 'gofmt only formats whitespace and indentation.' },
+    { text: 'go doc', code: true, why: 'go doc prints documentation; it does not inspect your code.' },
+    { text: 'go vet', code: true, right: true, why: 'go vet checks format verbs against the types of their arguments.' },
+  ]}
+/>

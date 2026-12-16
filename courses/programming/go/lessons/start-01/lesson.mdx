@@ -1,0 +1,107 @@
+---
+title: Installing Go
+question: What do you need on your computer to write and run Go?
+description: "Install the Go toolchain, check your version with go version, and set up editor support with gopls."
+map:
+  - idea: One toolchain
+    points: ["Compiler, `gofmt`, `go vet`, `go test` in one install"]
+  - idea: Check your setup
+    points: ["`go version` prints version, OS, and CPU", "`go env GOROOT GOPATH` shows paths"]
+  - idea: Compatibility
+    points: ["Go 1 programs keep compiling on newer Go 1.x releases"]
+  - idea: Editor support
+    points: ["`gopls` gives autocomplete and inline errors"]
+sources:
+  - { title: "Download and install (go.dev)", url: "https://go.dev/doc/install" }
+  - { title: "Go 1 and the Future of Go Programs", url: "https://go.dev/doc/go1compat" }
+---
+import Toolchain from './Toolchain.svelte';
+
+## Problem
+
+You want to write Go on your computer. In some languages, you install a compiler, a package manager, a formatter, and a test runner separately. What does Go ask you to install?
+
+## Predict
+
+<Ask
+  ask="How many separate downloads do you need to compile, format, vet, and test Go code?"
+  options={[
+    { text: 'Four separate tools', why: 'Go bundles its compiler, formatter, vetter, and test runner into one download.' },
+    { text: 'One Go toolchain', right: true, why: 'Installing Go gives you the go command, which includes building, formatting, vetting, and testing.' },
+    { text: 'Only a compiler; Go has no built-in test runner', why: 'go test is built into the standard go command.' },
+  ]}
+/>
+
+## Watch it run
+
+Select each part of the Go **toolchain** to see what it does.
+
+<Toolchain client:visible />
+
+## The rule
+
+<Rule>
+One Go download installs the whole **toolchain**: compiler, formatter, vetter, test runner, and module manager under the `go` command.
+</Rule>
+
+## Versions and your editor
+
+After installing Go from [go.dev/doc/install](https://go.dev/doc/install), open a terminal and run:
+
+```sh
+go version
+```
+
+```text
+go version go1.22.2 linux/amd64
+```
+
+The output names the Go release (`go1.22.2`), your operating system (`linux`), and your CPU architecture (`amd64`). Go promises backward compatibility across Go 1 releases, so code written for an earlier Go 1 version keeps compiling on newer ones.
+
+For editor features such as jump-to-definition and inline errors, install your editor's Go extension (for example, the Go extension in VS Code). It uses **gopls**, the official Go language server.
+
+## Break it
+
+If you mistype a subcommand, `go` tells you right away:
+
+```sh
+go stats
+```
+
+```text
+go stats: unknown command
+Run 'go help' for usage.
+```
+
+If you ask `go run` to open a file that is not there, it reports the missing path:
+
+```sh
+go run missing.go
+```
+
+```text
+stat missing.go: no such file or directory
+```
+
+## Change it
+
+Run `go env GOROOT GOPATH` in your terminal:
+
+```text
+/usr/lib/go-1.22
+/home/aiyu/go
+```
+
+`GOROOT` is where the Go toolchain itself is installed. `GOPATH` is where Go caches downloaded modules and tools you install.
+
+## Check
+
+<Ask
+  final
+  ask="Which command confirms that Go is installed and prints its version?"
+  options={[
+    { text: 'go --version', code: true, why: 'The go command uses subcommands without double dashes. It prints an unknown flag error.' },
+    { text: 'gofmt -v', code: true, why: 'gofmt formats files; it does not print the Go toolchain version.' },
+    { text: 'go version', code: true, right: true, why: 'go version prints the Go release, OS, and architecture.' },
+  ]}
+/>

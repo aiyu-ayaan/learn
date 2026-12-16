@@ -1,0 +1,98 @@
+---
+title: Reading compiler errors
+question: How do you read a Go compiler error, and why does Go reject unused names?
+description: "Read Go compiler errors by file, line, and column, and fix unused names and mismatched types."
+map:
+  - idea: Error format
+    points: ["`file:line:column: message`"]
+  - idea: Unused names
+    points: ["Unused imports are errors", "Unused local variables are errors"]
+  - idea: Types
+    points: ["Go never mixes `string` and `int` implicitly"]
+sources:
+  - { title: "Effective Go: Blank identifier", url: "https://go.dev/doc/effective_go#blank" }
+  - { title: "Tutorial: Get started with Go", url: "https://go.dev/doc/tutorial/getting-started" }
+---
+import ErrorParts from './ErrorParts.svelte';
+
+## Problem
+
+You write a small program while trying things out. You import `"os"` for later and declare `count := 3`, then run it:
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	count := 3
+	fmt.Println("ready")
+}
+```
+
+## Predict
+
+<Ask
+  ask="What happens when you run this program?"
+  options={[
+    { text: 'It prints ready and ignores count and os', why: 'Go treats unused imports and unused local variables as errors, not things to ignore.' },
+    { text: 'It prints two warnings, then runs and prints ready', why: 'Go has no compiler warnings here; it refuses to compile.' },
+    { text: 'It fails to compile and reports both unused names', right: true, why: 'Go stops compilation on unused imports and unused local variables.' },
+  ]}
+/>
+
+## Watch it run
+
+Press each part of the compiler output to see what it tells you.
+
+<ErrorParts client:visible />
+
+## The rule
+
+<Rule>
+Go compiler errors follow `file:line:column: message`. Unused imports and unused local variables are errors, not warnings.
+</Rule>
+
+## Break it
+
+Go also refuses to mix types without an explicit conversion. Put a string into an `int` variable:
+
+```go
+var count int = "3"
+```
+
+```text
+./mismatch.go:6:18: cannot use "3" (untyped string constant) as int value in variable declaration
+```
+
+Or try to add a string and an `int`:
+
+```go
+count := 3
+fmt.Println("3" + count)
+```
+
+```text
+./add.go:7:14: invalid operation: "3" + count (mismatched types untyped string and int)
+```
+
+Read both messages the same way: file, line, column, then the reason. Here `"3"` is text and `count` is an `int`, so `+` is refused.
+
+## Change it
+
+In the first program, remove `"os"` from `import` and change `fmt.Println("ready")` to `fmt.Println("ready", count)`. Now every import and variable is used, and the program prints `ready 3`.
+
+## Check
+
+<Ask
+  final
+  ask="The compiler prints ./main.go:8:2: total declared and not used. What does it mean?"
+  options={[
+    { text: 'Line 8, column 2 declares total, and nothing in the function reads it', right: true, why: 'Go points to the declaration of total and tells you it is never read.' },
+    { text: 'Line 2, column 8 is missing a semicolon', why: 'The first number (8) is the line, and the second (2) is the column.' },
+    { text: 'total is a warning that will disappear if you run go build', why: 'Unused local variables stop both go run and go build.' },
+  ]}
+/>
