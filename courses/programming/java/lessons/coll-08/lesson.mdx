@@ -26,8 +26,14 @@ tasks.sort(Comparator.comparingInt(Task::priority).thenComparing(Task::name));
 
 ## Predict
 
+```java
+Comparator.comparingInt(Task::priority)
+    .reversed()
+    .thenComparing(Task::name)
+```
+
 <Ask
-  ask={"You write Comparator.comparingInt(Task::priority).reversed().thenComparing(Task::name). For two tasks with priority 1 named \"deploy\" and \"audit\", which comes first?"}
+  ask={"With the comparator above, for two tasks with priority 1 named \"deploy\" and \"audit\", which comes first?"}
   options={[
     { text: "deploy, because reversed() flips the whole chain", why: "reversed() wraps only the comparator before it (priority). thenComparing(Task::name) is added afterward in ascending order." },
     { text: "audit, because reversed() only flipped priority", right: true, why: "Priority is compared in descending order, and ties are broken by name in ascending alphabetical order." },
@@ -70,12 +76,28 @@ Wrap `fixed` first: `var copy = new ArrayList<>(fixed); copy.sort(Comparator.nat
 
 ## Check
 
+```java
+// A
+Comparator.comparingInt(Score::points)
+    .thenComparing(Score::name)
+    .reversed()
+
+// B
+Comparator.comparing(Score::name)
+    .thenComparingInt(Score::points)
+
+// C
+Comparator.comparingInt(Score::points)
+    .reversed()
+    .thenComparing(Score::name)
+```
+
 <Ask
   final
-  ask="You want to sort scores highest-first, and break ties alphabetically by player name. Which comparator is right?"
+  ask="You want to sort scores highest-first, and break ties alphabetically by player name. Which comparator above is right?"
   options={[
-    { text: "Comparator.comparingInt(Score::points).thenComparing(Score::name).reversed()", code: true, why: "Calling reversed() at the end reverses the name tie-breaker too (Z to A)." },
-    { text: "Comparator.comparing(Score::name).thenComparingInt(Score::points)", code: true, why: "This sorts by name first instead of points." },
-    { text: "Comparator.comparingInt(Score::points).reversed().thenComparing(Score::name)", code: true, right: true, why: "reversed() flips only points (highest first), then thenComparing sorts names A to Z." },
+    { text: "A", why: "Calling reversed() at the end reverses the name tie-breaker too (Z to A)." },
+    { text: "B", why: "This sorts by name first instead of points." },
+    { text: "C", right: true, why: "reversed() flips only points (highest first), then thenComparing sorts names A to Z." },
   ]}
 />
