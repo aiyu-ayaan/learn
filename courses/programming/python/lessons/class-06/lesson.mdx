@@ -1,0 +1,116 @@
+---
+title: Inheritance and super
+question: How does a subclass extend a parent method instead of replacing it?
+description: "Use Python inheritance, method overriding and super() to reuse parent behaviour and build cooperative classes."
+map:
+  - idea: Inheritance
+    points: ["`class Dog(Animal):` inherits attributes and methods", "`isinstance(d, Animal)` is `True`"]
+  - idea: Overriding
+    points: ["Redefining a method replaces the parent version", "Lookup starts at the instance's class"]
+  - idea: "`super()`"
+    points: ["Calls the next class in line", "Essential in `__init__` when extending state", "Enables cooperative mixins"]
+sources:
+  - { title: "Inheritance (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/classes.html#inheritance" }
+  - { title: "super (Python Standard Library)", url: "https://docs.python.org/3/library/functions.html#super" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have a `Logger` class with a `log(msg)` method. You want a `TimestampLogger` that prints `"[now] "` before the message, without copying `Logger.log`'s code.
+
+```python
+class Logger:
+    def log(self, msg):
+        print(msg)
+
+class TimestampLogger(Logger):
+    def log(self, msg):
+        super().log("[now] " + msg)
+
+TimestampLogger().log("started")
+```
+
+## Predict
+
+<Ask
+  ask="If you wrote self.log('[now] ' + msg) instead of super().log(...) inside TimestampLogger.log, what would happen?"
+  options={[
+    { text: 'It would call Logger.log and print [now] started', why: 'self is a TimestampLogger, so self.log looks up log on TimestampLogger first, not Logger.' },
+    { text: 'SyntaxError, because a method cannot call itself', why: 'A method is allowed to call itself (recursion). The problem here is that it never stops.' },
+    { text: 'RecursionError, because TimestampLogger.log would call itself forever', right: true, why: 'self.log resolves to TimestampLogger.log again, repeating until Python hits the recursion limit.' },
+  ]}
+/>
+
+## Watch it run
+
+`super()` does not mean "call my parent." It means "call the next class in the lookup chain":
+
+```text
+  Dog  ──►  Animal  ──►  object
+
+  Record  ──►  LogMixin  ──►  AuditMixin  ──►  Base  ──►  object
+                  │               │             ▲
+                  └─── super() ───┴── super() ──┘
+```
+
+<Cases client:visible cases={cases} label="Choose an inheritance pattern." result="Output" />
+
+## The rule
+
+<Rule>
+A subclass **overrides** a method by defining the same name. Use `super()` to delegate to the next class in the inheritance chain instead of hardcoding a parent's name.
+</Rule>
+
+## Cooperative calls
+
+In the third case, `LogMixin` inherits from `Base`, yet `super().save()` inside `LogMixin` calls `AuditMixin.save` first. Because both mixins use `super().save()` instead of `Base.save(self)`, every class in `Record`'s chain runs once. Lesson `class-07` explains how Python orders that chain.
+
+## Break it
+
+Override `__init__` in a subclass and forget to call `super().__init__`:
+
+```python
+class Animal:
+    def __init__(self, name):
+        self.name = name
+    def speak(self):
+        return self.name
+
+class Dog(Animal):
+    def __init__(self, name, breed):
+        self.breed = breed
+
+d = Dog("Rex", "collie")
+print(d.speak())
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 12, in <module>
+    print(d.speak())
+          ~~~~~~~~~^^
+  File "main.py", line 5, in speak
+    return self.name
+           ^^^^^^^^^
+AttributeError: 'Dog' object has no attribute 'name'
+```
+
+`Dog.__init__` replaced `Animal.__init__`, so `Animal.__init__` never ran and `self.name` was never set. When `d.speak()` (inherited from `Animal`) reads `self.name`, Python raises `AttributeError`.
+
+## Change it
+
+Add `super().__init__(name)` as the first line of `Dog.__init__`. Now `d.speak()` prints `Rex`.
+
+## Check
+
+<Ask
+  final
+  ask="You write class Sub(Base): pass without defining __init__. Base.__init__ takes one argument, x. What happens when you call Sub(10)?"
+  options={[
+    { text: 'TypeError, because Sub has no __init__', why: 'Sub inherits __init__ from Base when it does not define its own.' },
+    { text: 'Base.__init__(new_sub, 10) runs automatically', right: true, why: 'Because Sub does not override __init__, Python finds Base.__init__ and passes the new Sub instance as self.' },
+    { text: 'Sub(10) succeeds, but Base.__init__ is skipped', why: 'Inherited methods run normally unless overridden.' },
+  ]}
+/>
