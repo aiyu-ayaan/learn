@@ -1,0 +1,82 @@
+---
+title: WeakMap and WeakRef
+question: How do you attach data to an object without stopping the garbage collector from freeing it?
+description: "Store object-keyed metadata with WeakMap and optional references with WeakRef without causing memory leaks."
+map:
+  - idea: "`WeakMap`"
+    points: ["Keys must be objects or non-registered symbols", "No `.size`, no looping"]
+  - idea: "`WeakRef`"
+    points: ["Holds a weak reference", "`deref()` gives object or `undefined`"]
+  - idea: Reachability
+    points: ["Weak links do not keep objects alive", "Avoids memory leaks in caches"]
+sources:
+  - { title: "WeakMap (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/WeakMap" }
+  - { title: "WeakRef (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/WeakRef" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You keep a cache of extra data for DOM nodes or user objects in a `Map`. Later, the rest of your program drops those objects (`user = null`), yet memory keeps growing. Because the `Map` still holds a strong reference to every key, the garbage collector cannot free them.
+
+## Predict
+
+<Ask
+  ask="Why does WeakMap have no .size property and no for...of loop?"
+  options={[
+    { text: 'So code cannot depend on when the garbage collector runs', right: true, why: 'Collection timing is up to the engine. Letting you count or loop over weak keys would expose that hidden timing.' },
+    { text: 'Because WeakMap can only hold one entry at a time', why: 'WeakMap can hold as many entries as you set; it only hides enumeration.' },
+    { text: 'Because WeakMap stores keys as strings', why: 'WeakMap keys are object references (or non-registered symbols), never strings.' },
+  ]}
+/>
+
+## Watch it run
+
+Explore how `WeakMap` and `WeakRef` behave when attaching data or reading a target.
+
+<Cases client:visible cases={cases} label="Choose a weak collection case" result="Output" />
+
+## The rule
+
+<Rule>
+A **weak reference** does not count toward reachability. `WeakMap` lets you attach data to objects without keeping them alive, and `WeakRef` lets you hold an object that `deref()` returns only while it is still in memory.
+</Rule>
+
+When no strong reference leads to the key object, the garbage collector is free to reclaim both the key and its `WeakMap` value.
+
+## Break it
+
+Try using a string or number as a `WeakMap` key:
+
+```js
+const meta = new WeakMap();
+meta.set('ana', 1);
+```
+
+```text
+main.mjs:2
+meta.set('ana', 1);
+     ^
+
+TypeError: Invalid value used as weak map key
+    at WeakMap.set (<anonymous>)
+```
+
+Primitives like `'ana'` or `42` are values, not garbage-collected heap objects (only objects and non-registered symbols can be weak keys). `new WeakRef(42)` also throws a `TypeError`.
+
+## Change it
+
+Replace `'ana'` with an object `{ name: 'Ana' }` kept in a variable `const user = { name: 'Ana' }; meta.set(user, 1);`. Now `meta.get(user)` returns `1`.
+
+## Check
+
+<Ask
+  final
+  ask="You call const target = ref.deref(); on a WeakRef. What must your code check before using target?"
+  options={[
+    { text: 'Whether target is false', why: 'deref() returns the object or undefined, never false (unless the target could not be a primitive anyway).' },
+    { text: 'Whether target is undefined', right: true, why: 'If the object has already been garbage-collected, deref() returns undefined.' },
+    { text: 'Whether target.size > 0', why: 'deref() returns the original object itself, not a WeakMap.' },
+  ]}
+/>

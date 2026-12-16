@@ -1,0 +1,95 @@
+---
+title: map, filter, reduce
+question: How do you transform, select or combine every item in an array without writing a loop by hand?
+description: "Use map, filter and reduce in JavaScript to transform items, keep matches and combine an array into one value."
+map:
+  - idea: "`map`"
+    points: ["Transforms each item", "Same length out"]
+  - idea: "`filter`"
+    points: ["Keeps truthy matches", "Original array unchanged"]
+  - idea: "`reduce`"
+    points: ["Folds into one value", "Always pass an initial value"]
+sources:
+  - { title: "Array.prototype.map (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map" }
+  - { title: "Array.prototype.filter (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/filter" }
+  - { title: "Array.prototype.reduce (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/reduce" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have an array of prices `[10, 25, 40, 15]` and want to double them, pick the ones from `20` up, or add them into one total—without changing the original array.
+
+## Predict
+
+<Ask
+  ask="You call [1, 2, 3].map((n) => { n * 2; }) with braces and no return. What comes back?"
+  options={[
+    { text: '[ undefined, undefined, undefined ]', right: true, why: 'With { ... }, a function returns undefined unless you write return.' },
+    { text: '[ 2, 4, 6 ]', why: 'Only an arrow function without braces returns the expression automatically.' },
+    { text: 'An error, because map needs a value', why: 'map does not check what your function returns; it puts whatever comes back into the new array.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a method to see its code and output on `[10, 25, 40, 15]`.
+
+<Cases client:visible cases={cases} label="Choose a method" result="Return value" />
+
+## The rule
+
+<Rule>
+`map` transforms each item into a new array of the same length, `filter` keeps items that pass a test, and `reduce` folds all items into one value. None of the three changes the original array.
+</Rule>
+
+## One step at a time
+
+You can chain them when each step reads clearly:
+
+```js
+const prices = [10, 25, 40, 15];
+const total = prices
+  .filter((p) => p >= 20)
+  .map((p) => p * 2)
+  .reduce((sum, p) => sum + p, 0);
+```
+
+Each call builds a fresh array (or final value) from the result of the step before it.
+
+## Break it
+
+Leave out the initial value in `reduce` on an empty array:
+
+```js
+const prices = [];
+const total = prices.reduce((sum, p) => sum + p);
+```
+
+```text
+main.mjs:2
+const total = prices.reduce((sum, p) => sum + p);
+                     ^
+
+TypeError: Reduce of empty array with no initial value
+    at Array.reduce (<anonymous>)
+```
+
+Without an initial value, `reduce` tries to use index `0` as the starting accumulator. An empty array has no index `0`, so it throws a `TypeError`.
+
+## Change it
+
+Add `, 0` as the second argument to `reduce`: `prices.reduce((sum, p) => sum + p, 0)`. Now `total` is `0` with no error.
+
+## Check
+
+<Ask
+  final
+  ask="Which method always returns a new array with the exact same length as the input?"
+  options={[
+    { text: 'filter', code: true, why: 'filter drops items that fail the test, so the result can be shorter.' },
+    { text: 'reduce', code: true, why: 'reduce combines items into one value, not necessarily an array.' },
+    { text: 'map', code: true, right: true, why: 'map calls your function once per item and puts every return value into the new array.' },
+  ]}
+/>

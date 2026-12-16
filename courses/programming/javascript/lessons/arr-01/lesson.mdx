@@ -1,0 +1,102 @@
+---
+title: Arrays
+question: What is inside an array when you skip an index or copy a variable?
+description: "Learn how JavaScript arrays track length, create sparse holes, and share memory through references."
+map:
+  - idea: Length
+    points: ["Highest index plus one", "Setting `length` truncates"]
+  - idea: Holes
+    points: ["Empty slots read `undefined`", "`in` is `false` for a hole"]
+  - idea: References
+    points: ["`b = a` shares one array", "Use `[...a]` for a copy"]
+sources:
+  - { title: "Array (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array" }
+  - { title: "Array.prototype.length (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/length" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You start with two items in a list and write a third one at index `4`:
+
+```js
+const a = ['a', 'b'];
+a[4] = 'e';
+console.log(a.length, a[2]);
+```
+
+Why does `a` now report a length of 5 when you only put three values in it?
+
+## Predict
+
+<Ask
+  ask="After a[4] = 'e', what does console.log(a.length, a[2]) print?"
+  options={[
+    { text: '3 undefined', why: 'length does not count how many values you stored. It is one more than the highest index.' },
+    { text: '5 undefined', right: true, why: 'Writing index 4 sets length to 5. Index 2 has no value, so reading it returns undefined.' },
+    { text: 'An error, because indexes 2 and 3 are missing', why: 'JavaScript allows gaps between indexes without throwing an error.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare what happens when you skip an index and when you assign an array to another variable.
+
+<Trace traces={traces} name="Array holes and references" choose="Choose a trace" focus={1} />
+
+## The rule
+
+<Rule>
+An array is an object on the heap whose `length` is one more than its highest index. Missing indexes are **holes**, and assigning an array variable copies only its reference.
+</Rule>
+
+## Holes and length
+
+A hole is not the same as storing `undefined`. Reading `a[2]` returns `undefined`, yet `2 in a` is `false`. Methods such as `map` skip holes.
+
+Setting `length` smaller removes items from the end:
+
+```js
+const a = [1, 2, 3, 4];
+a.length = 2;
+console.log(a);
+```
+
+```text
+[ 1, 2 ]
+```
+
+## Break it
+
+Try setting `length` to a negative number:
+
+```js
+const a = [1, 2];
+a.length = -1;
+```
+
+```text
+main.mjs:2
+a.length = -1;
+         ^
+
+RangeError: Invalid array length
+```
+
+Read it like this: line 2 tries to assign `-1` to `length`, which must be a whole number from `0` up to `2 ** 32 - 1`.
+
+## Change it
+
+In the second trace, change `const b = a;` to `const b = [...a];`. Now `b` points to a new array, so `b[0] = 'z'` leaves `a` as `['a', 'b']`.
+
+## Check
+
+<Ask
+  final
+  ask="You run const a = ['x', 'y']; const b = a; b[3] = 'w'; What is a.length?"
+  options={[
+    { text: '2', why: 'a and b point to the same array, so changing b[3] grows a too.' },
+    { text: '3', why: 'Indexes start at 0, so index 3 makes length equal to 4, not 3.' },
+    { text: '4', right: true, why: 'b[3] writes into the shared array at index 3, making length 4 for both a and b.' },
+  ]}
+/>

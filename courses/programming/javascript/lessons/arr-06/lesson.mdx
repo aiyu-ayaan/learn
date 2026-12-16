@@ -1,0 +1,91 @@
+---
+title: Changing or copying methods
+question: Which array methods change the array you call them on, and which return a new one?
+description: "Tell mutating array methods like reverse and splice apart from copying methods like slice and toReversed."
+map:
+  - idea: Mutating
+    points: ["`push`, `pop`, `shift`, `unshift`", "`splice`, `sort`, `reverse`, `fill`"]
+  - idea: Copying
+    points: ["`slice`, `concat`, `map`, `filter`", "`toSorted`, `toReversed`, `toSpliced`, `with`"]
+  - idea: Frozen arrays
+    points: ["Mutating throws `TypeError`", "Copying methods still work"]
+sources:
+  - { title: "Array: copying methods and mutating methods (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array#copying_methods_and_mutating_methods" }
+  - { title: "Array.prototype.toReversed (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/toReversed" }
+  - { title: "Array.prototype.with (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/with" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want a reversed copy of an array to display on screen:
+
+```js
+const a = [1, 2, 3];
+const b = a.reverse();
+console.log(a, b, a === b);
+```
+
+Later you notice `a` is reversed too. Why did `a` change when you stored the result in `b`?
+
+## Predict
+
+<Ask
+  ask="After const b = a.reverse(), what does console.log(a === b) print?"
+  options={[
+    { text: 'false, because reverse returns a new array', why: 'reverse changes the array in place and returns a reference to that same array.' },
+    { text: 'false, because b is frozen', why: 'Neither a nor b is frozen; they are two names for the same array.' },
+    { text: 'true, because reverse changes a and returns a itself', right: true, why: 'a and b hold references to the same array, now [ 3, 2, 1 ].' },
+  ]}
+/>
+
+## Watch it run
+
+Compare mutating methods with their copying counterparts.
+
+<Cases client:visible cases={cases} label="Choose a pair" result="Output" />
+
+## The rule
+
+<Rule>
+**Mutating** methods (`push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`) change the array in place. **Copying** methods (`slice`, `map`, `filter`, `toSorted`, `toReversed`, `toSpliced`, `with`) leave it untouched and return a new array.
+</Rule>
+
+Like spread (`[...a]`), copying methods make a **shallow copy**: if the array holds objects, both arrays still point to those same objects.
+
+## Break it
+
+Freeze an array and call a mutating method on it:
+
+```js
+const a = Object.freeze([1, 2, 3]);
+a.reverse();
+```
+
+```text
+main.mjs:2
+a.reverse();
+  ^
+
+TypeError: Cannot assign to read only property '0' of object '[object Array]'
+    at Array.reverse (<anonymous>)
+```
+
+`Object.freeze` locks every index so `reverse` cannot swap elements in place, throwing a `TypeError`.
+
+## Change it
+
+Replace `a.reverse()` with `a.toReversed()`. Even on a frozen array, `a.toReversed()` succeeds and returns `[ 3, 2, 1 ]`.
+
+## Check
+
+<Ask
+  final
+  ask="You have const items = ['a', 'b', 'c']; and want a new array with 'x' at index 1, without changing items. Which call works?"
+  options={[
+    { text: "items.with(1, 'x')", code: true, right: true, why: "with returns a new array with index 1 replaced and leaves items as ['a', 'b', 'c']." },
+    { text: "items.splice(1, 1, 'x')", code: true, why: 'splice mutates items in place and returns only the removed items.' },
+    { text: "items[1] = 'x'", code: true, why: 'Direct assignment mutates items in place.' },
+  ]}
+/>

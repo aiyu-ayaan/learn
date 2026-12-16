@@ -1,0 +1,97 @@
+---
+title: Typed arrays
+question: How does JavaScript work with raw binary bytes, and why can two arrays share one buffer?
+description: "Work with ArrayBuffer and typed array views like Uint8Array and Uint16Array in JavaScript."
+map:
+  - idea: "`ArrayBuffer`"
+    points: ["Fixed-length raw bytes", "Cannot be read directly"]
+  - idea: Views
+    points: ["`Uint8Array`, `Uint16Array`, `DataView`", "Share the same buffer"]
+  - idea: Fixed width
+    points: ["Values wrap modulo 2^n", "Alignment rules apply"]
+sources:
+  - { title: "JavaScript typed arrays (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Typed_arrays" }
+  - { title: "ArrayBuffer (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer" }
+  - { title: "Uint8Array (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Uint8Array" }
+---
+import TypedBuffer from './TypedBuffer.svelte';
+
+## Problem
+
+You read a 4-byte binary header from a file or network packet. A normal JavaScript array stores dynamic values with object overhead, not packed bytes. You create a buffer and two views over it:
+
+```js
+const buf = new ArrayBuffer(4);
+const bytes = new Uint8Array(buf);
+bytes[0] = 1;
+bytes[1] = 2;
+const words = new Uint16Array(buf);
+console.log(bytes, words);
+```
+
+```text
+Uint8Array(4) [ 1, 2, 0, 0 ] Uint16Array(2) [ 513, 0 ]
+```
+
+Why did writing `1` and `2` into `bytes` make `words[0]` equal to `513`?
+
+## Predict
+
+<Ask
+  ask="What does Uint8Array.of(255, 256, -1) store in memory?"
+  options={[
+    { text: 'It throws a RangeError because 256 and -1 do not fit in a byte', why: 'Typed arrays wrap out-of-range integers instead of throwing.' },
+    { text: '[ 255, 255, 0 ]', why: 'Uint8Array wraps modulo 256; it does not clamp to 255 and 0 (Uint8ClampedArray clamps).' },
+    { text: '[ 255, 0, 255 ]', right: true, why: 'An unsigned 8-bit slot keeps the low 8 bits: 256 wraps to 0, and -1 wraps to 255.' },
+  ]}
+/>
+
+## Watch it run
+
+Click the buttons to change bytes in one `ArrayBuffer` and watch both views update.
+
+<TypedBuffer client:visible />
+
+## The rule
+
+<Rule>
+An `ArrayBuffer` is a fixed block of raw bytes. A **typed array** (`Uint8Array`, `Uint16Array`, `Int32Array`, `Float64Array`) is a **view** over a buffer that reads and writes fixed-width numbers at those bytes.
+</Rule>
+
+Multiple views can point to the same `ArrayBuffer`. On little-endian CPUs, `Uint16Array` reads byte `0` as the low byte and byte `1` as the high byte: `1 + 2 * 256 = 513`. Use `DataView` when you need to choose endianness explicitly.
+
+## Break it
+
+Create a 2-byte view starting at byte offset `1`:
+
+```js
+const buf = new ArrayBuffer(4);
+const words = new Uint16Array(buf, 1);
+```
+
+```text
+main.mjs:2
+const words = new Uint16Array(buf, 1);
+              ^
+
+RangeError: start offset of Uint16Array should be a multiple of 2
+    at new Uint16Array (<anonymous>)
+```
+
+Each `Uint16Array` item is 2 bytes wide, so its byte offset in the buffer must be a multiple of 2.
+
+## Change it
+
+Change the offset `1` to `2`: `new Uint16Array(buf, 2)`. Now `words` has length `1` and views bytes `2` and `3` of `buf`.
+
+## Check
+
+<Ask
+  final
+  ask="You create const buf = new ArrayBuffer(8); and const view = new Int32Array(buf);. How many items does view have?"
+  options={[
+    { text: '2', right: true, why: 'Each 32-bit integer takes 4 bytes, so an 8-byte buffer holds 2 items.' },
+    { text: '8', why: '8 is the byte length of buf, not the number of 4-byte integers.' },
+    { text: '4', why: '4 bytes is the size of one item; 8 / 4 gives 2 items.' },
+  ]}
+/>

@@ -1,0 +1,95 @@
+---
+title: Searching
+question: Which array method finds an item, its index, or a yes-or-no answer?
+description: "Search JavaScript arrays with includes, find, findIndex, some and every, including empty-array edge cases."
+map:
+  - idea: By value
+    points: ["`includes(v)` returns boolean", "Checks references for objects"]
+  - idea: By test
+    points: ["`find` returns item or `undefined`", "`findIndex` returns index or `-1`"]
+  - idea: Whole array
+    points: ["`some` needs one match", "`every` needs all (true if empty)"]
+sources:
+  - { title: "Array.prototype.find (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/find" }
+  - { title: "Array.prototype.includes (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/includes" }
+  - { title: "Array.prototype.some (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/some" }
+  - { title: "Array.prototype.every (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/every" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have an array of user objects and check whether a user is in the list:
+
+```js
+console.log([{ id: 1 }, { id: 2 }].includes({ id: 1 }));
+```
+
+Why does it say `false` when `{ id: 1 }` is right there at index `0`?
+
+## Predict
+
+<Ask
+  ask="What does [{ id: 1 }, { id: 2 }].includes({ id: 1 }) print?"
+  options={[
+    { text: 'false, because the two { id: 1 } objects are different objects in memory', right: true, why: 'includes compares objects by reference. A new { id: 1 } is not the same object as the one in the array.' },
+    { text: 'true, because the id property matches', why: 'includes does not look inside objects; it checks whether it is the exact same object.' },
+    { text: 'undefined, because includes only works on numbers and strings', why: 'includes always returns true or false, and works on any value.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a search method to see what it returns on `[4, 9, 16, 25]`.
+
+<Cases client:visible cases={cases} label="Choose a search method" result="Return value" />
+
+## The rule
+
+<Rule>
+Use `includes` to check for an exact primitive or object reference. Use `find`, `findIndex`, `some` or `every` with a test function when you need to inspect properties or conditions.
+</Rule>
+
+All four test-function methods **short-circuit**: `find`, `findIndex` and `some` stop at the first match, and `every` stops at the first failure.
+
+When nothing matches, `find` returns `undefined` and `findIndex` returns `-1`:
+
+```js
+const nums = [4, 9, 16, 25];
+console.log(nums.find((n) => n > 100), nums.findIndex((n) => n > 100));
+```
+
+```text
+undefined -1
+```
+
+## Break it
+
+Calling `every` on an empty array returns `true`, not `false`:
+
+```js
+console.log([].every((n) => n > 10), [].some((n) => n > 10));
+```
+
+```text
+true false
+```
+
+`every` asks "is there any item that fails the test?" On an empty array, no item fails, so the answer is `true`. Check `arr.length > 0` first if an empty array should not pass.
+
+## Change it
+
+Replace `.includes({ id: 1 })` in the first snippet with `.some((u) => u.id === 1)` to get `true`, or `.find((u) => u.id === 1)` to get `{ id: 1 }`.
+
+## Check
+
+<Ask
+  final
+  ask="You want to know if at least one item in cart has price === 0, and stop checking as soon as you find it. Which method fits?"
+  options={[
+    { text: 'cart.filter((item) => item.price === 0)', code: true, why: 'filter checks every item and builds a whole new array instead of stopping at the first match.' },
+    { text: 'cart.some((item) => item.price === 0)', code: true, right: true, why: 'some returns true as soon as it finds one matching item and stops.' },
+    { text: 'cart.every((item) => item.price === 0)', code: true, why: 'every checks that all items cost 0, not only one.' },
+  ]}
+/>

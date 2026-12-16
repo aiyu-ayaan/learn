@@ -1,0 +1,102 @@
+---
+title: Sorting
+question: Why does [10, 2, 1].sort() put 10 before 2?
+description: "Sort JavaScript arrays with numeric comparators, understand stability, and choose toSorted over sort."
+map:
+  - idea: Default order
+    points: ["Converts items to strings", "`10` comes before `2`"]
+  - idea: Comparator
+    points: ["Returns negative, zero or positive", "`(a, b) => a - b` for numbers"]
+  - idea: Stability & copy
+    points: ["Equal items keep order", "`toSorted` leaves original alone"]
+sources:
+  - { title: "Array.prototype.sort (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/sort" }
+  - { title: "Array.prototype.toSorted (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/toSorted" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You sort a small list of scores and get a strange order:
+
+```js
+console.log([10, 2, 1].sort());
+```
+
+Why is `10` sitting between `1` and `2`?
+
+## Predict
+
+<Ask
+  ask="What does [10, 2, 1].sort() print?"
+  options={[
+    { text: '[ 1, 2, 10 ]', why: 'sort does not compare numbers by value unless you pass a comparator function.' },
+    { text: '[ 10, 2, 1 ]', why: 'It does reorder the array, because "1" comes before "2" in text order.' },
+    { text: '[ 1, 10, 2 ]', right: true, why: 'Default sort converts each item to a string, and "10" comes before "2".' },
+  ]}
+/>
+
+## Watch it run
+
+Compare default sorting, numeric comparators, stability and `toSorted`.
+
+<Cases client:visible cases={cases} label="Choose a sort case" result="Output" />
+
+## The rule
+
+<Rule>
+`sort()` without a comparator converts items to strings. Pass `(a, b) => a - b` to sort numbers, and use `toSorted` when you want a sorted copy instead of changing the original array.
+</Rule>
+
+## How a comparator works
+
+Your **comparator** takes two items `a` and `b` and returns a number:
+
+- Less than `0`: `a` comes before `b`.
+- Greater than `0`: `b` comes before `a`.
+- `0`: keep their relative order (this guarantee is **stability**).
+
+For strings, use `a.localeCompare(b)` when alphabetical rules matter.
+
+## Break it
+
+A common mistake is returning a boolean instead of a number:
+
+```js
+console.log([10, 2, 1].sort((a, b) => a > b));
+```
+
+```text
+[ 10, 2, 1 ]
+```
+
+`a > b` returns `true` or `false`. Converted to a number, `true` is `1` and `false` is `0`, so the comparator never returns a negative number and the array stays in the wrong order.
+
+Also watch out for `sort` mutating the original array:
+
+```js
+const orig = [3, 1, 2];
+const next = orig.sort((a, b) => a - b);
+console.log(orig, next, orig === next);
+```
+
+```text
+[ 1, 2, 3 ] [ 1, 2, 3 ] true
+```
+
+## Change it
+
+Replace `a > b` with `a - b`, and replace `.sort(...)` with `.toSorted(...)`. Now `[10, 2, 1]` sorts to `[ 1, 2, 10 ]` and `orig` stays `[ 3, 1, 2 ]`.
+
+## Check
+
+<Ask
+  final
+  ask="You want a new array with numbers from smallest to largest, without changing scores. Which line is right?"
+  options={[
+    { text: 'scores.sort((a, b) => a - b)', code: true, why: 'sort changes scores in place instead of making a new array.' },
+    { text: 'scores.toSorted((a, b) => a - b)', code: true, right: true, why: 'toSorted returns a new array and uses a numeric comparator.' },
+    { text: 'scores.toSorted()', code: true, why: 'Without a comparator, toSorted still sorts by string order.' },
+  ]}
+/>

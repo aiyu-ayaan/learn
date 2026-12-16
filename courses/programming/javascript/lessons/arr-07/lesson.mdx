@@ -1,0 +1,89 @@
+---
+title: Map and Set
+question: How do you store key-value pairs for any key type, or keep a list with no duplicates?
+description: "Use JavaScript Map for keys of any type and Set for unique values, keeping insertion order and exact size."
+map:
+  - idea: "`Map`"
+    points: ["Keys of any type", "`set`, `get`, `has`, `size`"]
+  - idea: "`Set`"
+    points: ["Each value stored once", "`add`, `has`, `delete`, `size`"]
+  - idea: Order
+    points: ["Both keep insertion order", "Not coerced to strings"]
+sources:
+  - { title: "Map (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map" }
+  - { title: "Set (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Set" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to attach metadata to user objects using a plain object `{}`:
+
+```js
+const obj = {};
+const a = { id: 1 };
+const b = { id: 2 };
+obj[a] = 'A';
+obj[b] = 'B';
+console.log(obj[a]);
+```
+
+Why did `obj[a]` become `'B'`?
+
+## Predict
+
+<Ask
+  ask="What does console.log(obj[a]) print in the code above?"
+  options={[
+    { text: "'A', because a and b are different objects", why: 'Plain objects turn non-symbol keys into strings first.' },
+    { text: "'B', because both a and b turn into the string '[object Object]'", right: true, why: 'Both keys coerce to "[object Object]", so obj[b] overwrites obj[a].' },
+    { text: 'An error, because objects cannot be keys', why: 'JavaScript converts the key with String(a) instead of throwing.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a plain object with `Map` and `Set`.
+
+<Cases client:visible cases={cases} label="Choose a collection" result="Output" />
+
+## The rule
+
+<Rule>
+Use `Map` when keys are not strings (or when keys are dynamic and you need `.size` and insertion order). Use `Set` when you need a collection of unique values with fast `.has()` lookups.
+</Rule>
+
+Both `Map` and `Set` keep **insertion order** when you loop with `for...of`, and both treat `NaN` as equal to `NaN`.
+
+## Break it
+
+A common mistake is using square brackets on a `Map`:
+
+```js
+const map = new Map();
+map['a'] = 1;
+console.log(map.get('a'), map.size);
+```
+
+```text
+undefined 0
+```
+
+`map['a'] = 1` sets a regular property on the `Map` object itself, not an entry inside the map. `map.get('a')` returns `undefined` and `map.size` stays `0`.
+
+## Change it
+
+Replace `map['a'] = 1` with `map.set('a', 1)`. Now `map.get('a')` prints `1` and `map.size` is `1`.
+
+## Check
+
+<Ask
+  final
+  ask="You have an array of tags with repeats: ['css', 'html', 'css']. How do you get an array of the unique tags in order?"
+  options={[
+    { text: 'new Map(tags)', code: true, why: 'Map expects [key, value] pairs, not single values.' },
+    { text: 'tags.toSorted()', code: true, why: 'toSorted reorders the tags and keeps duplicates.' },
+    { text: '[...new Set(tags)]', code: true, right: true, why: 'Set removes duplicates while keeping insertion order, and spread turns it back into an array.' },
+  ]}
+/>

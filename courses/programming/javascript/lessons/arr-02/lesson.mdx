@@ -1,0 +1,113 @@
+---
+title: Adding and removing
+question: Why is adding at the front of an array slower than adding at the end?
+description: "Compare push, pop, shift, unshift and splice in JavaScript, and see why front edits move every item."
+map:
+  - idea: End edits
+    points: ["`push` and `pop`", "No other item moves"]
+  - idea: Front edits
+    points: ["`unshift` and `shift`", "Every remaining item shifts"]
+  - idea: Middle edits
+    points: ["`splice(start, count, ...items)`", "Returns removed items"]
+sources:
+  - { title: "Array.prototype.push (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/push" }
+  - { title: "Array.prototype.shift (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/shift" }
+  - { title: "Array.prototype.splice (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/splice" }
+---
+import ArrayEdit from './ArrayEdit.svelte';
+
+## Problem
+
+You have a list of tasks and need to add or remove items. Both pairs work:
+
+```js
+const q = ['a', 'b', 'c'];
+console.log(q.push('d'), q.pop(), q);
+```
+
+```text
+4 d [ 'a', 'b', 'c' ]
+```
+
+```js
+const q = ['a', 'b', 'c'];
+console.log(q.shift(), q.unshift('z'), q);
+```
+
+```text
+a 3 [ 'z', 'b', 'c' ]
+```
+
+Why do `shift` and `unshift` cost more as the array grows?
+
+## Predict
+
+<Ask
+  ask="You call q.shift() on an array of 1,000 items. How many items change their index?"
+  options={[
+    { text: 'None, because JavaScript moves the start pointer', why: 'Arrays are indexed from 0, so the engine must renumber or move the remaining items.' },
+    { text: '999 items shift down by one index', right: true, why: 'Removing index 0 means index 1 moves to 0, index 2 moves to 1, and so on to the end.' },
+    { text: 'Only the first two items swap places', why: 'Every item after index 0 must move down one slot to keep indexes contiguous.' },
+  ]}
+/>
+
+## Watch it run
+
+Click the buttons to see which items keep their index and which ones shift (highlighted).
+
+<ArrayEdit client:visible />
+
+## The rule
+
+<Rule>
+`push` and `pop` work at the end of the array without moving other items. `unshift`, `shift` and `splice` shift every item after the edit.
+</Rule>
+
+## Return values and splice
+
+Notice what each method returns:
+
+- `push` and `unshift` return the **new `length`**.
+- `pop` and `shift` return the **removed item** (or `undefined` if empty).
+- `splice(start, deleteCount, ...items)` changes the array in place and returns an **array of the removed items**:
+
+```js
+const q = ['a', 'b', 'c', 'd'];
+const removed = q.splice(1, 2, 'x');
+console.log(removed, q);
+```
+
+```text
+[ 'b', 'c' ] [ 'a', 'x', 'd' ]
+```
+
+## Break it
+
+Reading past the end does not throw an error; it gives `undefined`:
+
+```js
+const items = ['a', 'b', 'c'];
+console.log(items[5], items.at(-1), items.at(-5));
+```
+
+```text
+undefined c undefined
+```
+
+Using `items[5]` silently gives `undefined`, which can hide a wrong index until much later. `at(-1)` counts from the end safely, and still gives `undefined` when out of range.
+
+## Change it
+
+In the `splice` example, change `2` to `0`: `q.splice(1, 0, 'x')`. Now `removed` is `[]`, and `'x'` is inserted at index 1 while `'b'`, `'c'` and `'d'` shift right.
+
+## Check
+
+<Ask
+  final
+  ask="You want to take the newest item off the end of a list and store it in a variable. Which call does both?"
+  options={[
+    { text: 'list.pop()', code: true, right: true, why: 'pop removes the last item without moving earlier items and returns that removed item.' },
+    { text: 'list.shift()', code: true, why: 'shift removes from index 0 and shifts every remaining item.' },
+    { text: 'list.push()', code: true, why: 'push adds at the end and returns the new length, not an item.' },
+  ]}
+/>

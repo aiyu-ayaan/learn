@@ -1,0 +1,136 @@
+---
+title: "Project: shopping basket"
+question: Can you group items, compute totals, and sort a receipt without mutating the original basket?
+description: "Build a JavaScript shopping basket using Map, reduce, filter, with and toSorted without mutating input data."
+map:
+  - idea: Safe updates
+    points: ["`findIndex` and `with`", "Input array stays untouched"]
+  - idea: Grouping
+    points: ["`Map` by category", "Preserves insertion order"]
+  - idea: Totals & receipt
+    points: ["`reduce` with initial `0`", "`toSorted` for display order"]
+sources:
+  - { title: "Array.prototype.with (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/with" }
+  - { title: "Array.prototype.toSorted (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/toSorted" }
+  - { title: "Map (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map" }
+---
+
+## Problem
+
+Build a shopping basket module in Node. It starts with an array of item objects, lets you add items without changing the original array, groups items by category with a `Map`, calculates totals, and prints a receipt sorted by line total.
+
+Work in four steps. Run each step before you go on, and compare your output with the text under it.
+
+## Checkpoint 1: add without mutating
+
+Define `basket` and write `addItem(list, item)`. If an item with the same `name` is already in `list`, return a new array with its `qty` increased using `with` (so `list` itself is never mutated). Otherwise return a new array with `item` appended.
+
+```js
+const basket = [
+  { name: 'Tea', category: 'drink', price: 4, qty: 2 },
+  { name: 'Bread', category: 'food', price: 3, qty: 1 },
+  { name: 'Coffee', category: 'drink', price: 5, qty: 1 },
+  { name: 'Apple', category: 'food', price: 2, qty: 3 },
+];
+
+function addItem(list, item) {
+  const index = list.findIndex((entry) => entry.name === item.name);
+  if (index === -1) return [...list, item];
+  const current = list[index];
+  return list.with(index, { ...current, qty: current.qty + item.qty });
+}
+
+const updated = addItem(basket, { name: 'Bread', category: 'food', price: 3, qty: 2 });
+console.log('orig Bread:', basket[1].qty);
+console.log('next Bread:', updated[1].qty);
+```
+
+```text
+orig Bread: 1
+next Bread: 3
+```
+
+## Checkpoint 2: group by category
+
+Write `groupByCategory(list)` returning a `Map` where each key is a category string and each value is an array of items in that category.
+
+```js
+function groupByCategory(list) {
+  const groups = new Map();
+  for (const item of list) {
+    const existing = groups.get(item.category) ?? [];
+    groups.set(item.category, [...existing, item]);
+  }
+  return groups;
+}
+
+const byCategory = groupByCategory(updated);
+for (const [category, items] of byCategory) {
+  console.log(category, items.map((i) => i.name));
+}
+```
+
+```text
+drink [ 'Tea', 'Coffee' ]
+food [ 'Bread', 'Apple' ]
+```
+
+## Checkpoint 3: totals and flags
+
+Write `summarise(list)` using `reduce` (always passing `0`), `filter`, and `some` to return the grand total, the food subtotal, and whether any item has `qty >= 3`.
+
+```js
+function summarise(list) {
+  const total = list.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const foodOnly = list
+    .filter((item) => item.category === 'food')
+    .reduce((sum, item) => sum + item.price * item.qty, 0);
+  const hasBulk = list.some((item) => item.qty >= 3);
+  return { total, foodOnly, hasBulk };
+}
+
+console.log(summarise(updated));
+```
+
+```text
+{ total: 28, foodOnly: 15, hasBulk: true }
+```
+
+## Checkpoint 4: sorted receipt
+
+Sort `updated` from highest line total (`price * qty`) to lowest using `toSorted`, and print each line. Check that `updated[0]` is still `'Tea'`.
+
+```js
+const byLineTotal = updated.toSorted(
+  (a, b) => b.price * b.qty - a.price * a.qty
+);
+for (const item of byLineTotal) {
+  console.log(`${item.name} x${item.qty} = ${item.price * item.qty}`);
+}
+console.log('first in updated:', updated[0].name);
+```
+
+```text
+Bread x3 = 9
+Tea x2 = 8
+Apple x3 = 6
+Coffee x1 = 5
+first in updated: Tea
+```
+
+Try these changes on your own:
+
+- Call `summarise([])`. Because `reduce` starts at `0`, it returns `{ total: 0, foodOnly: 0, hasBulk: false }` without throwing.
+- Add a new item `{ name: 'Juice', category: 'drink', price: 3, qty: 1 }` with `addItem` and check that `byCategory` puts it under `'drink'`.
+
+## Check
+
+<Ask
+  final
+  ask="In Checkpoint 4, what would break if you used updated.sort(...) instead of updated.toSorted(...)?"
+  options={[
+    { text: 'sort would throw a TypeError on an array of objects', why: 'sort works on objects whenever you provide a comparator function.' },
+    { text: 'updated itself would be reordered, changing the original basket order', right: true, why: 'sort mutates the array in place, whereas toSorted returns a new sorted array and leaves updated intact.' },
+    { text: 'The comparator b.price * b.qty - a.price * a.qty would sort ascending', why: 'The comparator behaviour is identical between sort and toSorted.' },
+  ]}
+/>
