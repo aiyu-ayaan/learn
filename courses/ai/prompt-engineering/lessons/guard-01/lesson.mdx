@@ -1,0 +1,89 @@
+---
+title: Fewer made-up answers
+question: How do you stop a model from inventing facts when the source text has no answer?
+description: Stop models from guessing by allowing 'I do not know' and requiring direct quotes from sources.
+map:
+  - idea: Why models guess
+    points: ["Models try to give a complete answer", "Missing facts get filled from training data"]
+  - idea: How to ground answers
+    points: ["Allow 'I do not know'", "Extract exact quotes before answering", "Retract any claim without a quote"]
+sources:
+  - { title: "Reduce hallucinations (Claude Docs)", url: "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations" }
+  - { title: "Prompting best practices (Claude Docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+---
+
+## Problem
+
+You send a customer-support prompt with a 40-line return-policy excerpt and ask: "Does our policy cover water damage after 45 days?"
+
+```text
+Answer the customer's question using the policy below.
+
+<policy>
+Items may be returned within 30 days with a receipt.
+Opened electronics carry a 15% restocking fee.
+</policy>
+
+Question: Does our policy cover water damage after 45 days?
+```
+
+The excerpt never mentions water damage. Yet the model replies with a confident paragraph about accidental-damage exceptions.
+
+## Predict
+
+<Ask
+  ask="Why did the model invent a water-damage rule even though the prompt said 'using the policy below'?"
+  options={[
+    { text: "The model ignored the policy because the excerpt was shorter than 100 lines", why: "Length is not the issue; the model read the two policy lines, saw nothing about water damage, and filled the gap." },
+    { text: "Without permission to say 'I do not know', the model tries to give a complete answer and fills gaps from training data", right: true, why: "Language models are trained to be helpful, so when a source lacks an answer they often bridge the gap with plausible-sounding text." },
+    { text: "The model cannot match numbers like 45 against 30 in XML tags", why: "Models compare numbers across XML tags without trouble; the missing fact is water damage." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Give the model explicit permission to say <strong>"I do not know"</strong> when facts are missing, and require exact <strong>quotes</strong> from the source before any answer to reduce <strong>hallucination</strong>.
+</Rule>
+
+Three habits keep answers tied to the text you supplied:
+
+- **Escape hatch:** tell the model what exact phrase to output when the document lacks the answer.
+- **Quotes first:** ask the model to copy word-for-word snippets before it writes any summary or decision.
+- **Verify and retract:** require a supporting quote for every claim, and instruct the model to drop any claim that has none.
+
+## Break it
+
+A prompt that only asks for accuracy leaves the model guessing when a question falls outside the source:
+
+```text
+Be accurate and helpful. Answer the question from the policy.
+Question: Does our policy cover water damage after 45 days?
+```
+
+Read it: "Be accurate" states a wish, not a fallback. Because you never told the model what to say when the answer is absent, it treats silence in the document as a gap to fill.
+
+## Change it
+
+Add an explicit fallback phrase and a quote-first step:
+
+```text
+1. Find exact quotes in <policy> that answer the question.
+2. If no quote covers the question, reply only:
+   "I do not have enough information in the policy to answer this."
+3. Base your answer strictly on those quotes and cite each one.
+```
+
+Now, when water damage is missing from `<policy>`, step 1 finds no quote and step 2 triggers the fallback instead of an invented rule.
+
+## Check
+
+<Ask
+  final
+  ask="You ask a model to list every product launch date from three quarterly reports, and one report omits the date for Product C. Which prompt change prevents a guessed date?"
+  options={[
+    { text: "Add 'Double-check your math and be 100% certain' at the end", why: "Asking for certainty does not tell the model what to output when a date is missing." },
+    { text: "Put the reports in alphabetical order before sending the prompt", why: "Reordering the documents does not supply the missing launch date for Product C." },
+    { text: "Require exact quotes for each date and instruct it to write 'Not stated' when no quote exists", right: true, why: "Requiring a quote and giving an explicit 'Not stated' fallback removes the pressure to guess." },
+  ]}
+/>

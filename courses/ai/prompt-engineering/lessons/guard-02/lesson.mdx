@@ -1,0 +1,92 @@
+---
+title: Consistency
+question: How do you get the same shape of answer every time for the same kind of input?
+description: Get repeatable answers from the same input using explicit rules, XML structure, and examples.
+map:
+  - idea: Why outputs drift
+    points: ["Vague words allow many valid shapes", "Some models fix sampling parameters"]
+  - idea: How to lock the shape
+    points: ["State exact labels and constraints", "Separate inputs with XML tags", "Add two or three examples"]
+sources:
+  - { title: "Prompting best practices (Claude Docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Prompt engineering overview (Claude Docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview" }
+---
+
+## Problem
+
+You run a support-ticket classifier ten times on the same ticket. Six runs return `billing`, two return `Billing Issue`, and two return a full sentence explaining the choice. Your downstream script expects one lowercase word.
+
+```text
+Classify this support ticket briefly:
+"I was charged twice for my May invoice."
+```
+
+## Predict
+
+<Ask
+  ask="What fixes this format drift most reliably across model versions, including models where sampling settings like temperature are fixed?"
+  options={[
+    { text: "Replace 'briefly' with 'always be 100% consistent'", why: "Asking for consistency does not define the allowed labels or output format." },
+    { text: "State the exact allowed labels, wrap the ticket in XML tags, and add two or three examples", right: true, why: "Explicit constraints, clear delimiters, and few-shot examples anchor the output shape regardless of sampling settings." },
+    { text: "Run the prompt twice and pick the longer answer", why: "Longer answers are not more consistent and often add unwanted prose." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<strong>Consistency</strong> comes from <strong>explicit constraints</strong>, <strong>XML tags</strong> that separate instructions from input, and <strong>few-shot examples</strong> that lock in the exact output shape.
+</Rule>
+
+Lowering `temperature` toward `0` reduces randomness on models that expose sampling controls, though some newer models fix or ignore `temperature`. Structure in the prompt works on every model:
+
+- **Allowed values:** list the exact strings the model may output.
+- **XML delimiters:** wrap variable input in tags such as `<ticket>...</ticket>` so ticket text never blurs into instructions.
+- **Examples:** show two or three input-to-output pairs with zero extra prose.
+
+## Break it
+
+Open-ended words invite open-ended answers:
+
+```text
+Classify this support ticket briefly:
+"I was charged twice for my May invoice."
+```
+
+Read it: `"briefly"` can mean one word, one bullet, or two sentences. Without a fixed list of labels, `billing` and `Billing Issue` are both reasonable guesses, so different runs pick different phrasing.
+
+## Change it
+
+Pin down the labels, delimit the input, and show two examples:
+
+```text
+Classify the ticket inside <ticket> as exactly one of:
+billing, shipping, account
+Output only that single lowercase word.
+
+<example>
+<ticket>My package still shows in transit after 10 days.</ticket>
+shipping
+</example>
+
+<example>
+<ticket>I cannot reset my two-factor code.</ticket>
+account
+</example>
+
+<ticket>I was charged twice for my May invoice.</ticket>
+```
+
+Every run now has one valid target (`billing`) and a clear pattern to continue without extra words.
+
+## Check
+
+<Ask
+  final
+  ask="You move a prompt to a newer model that rejects custom temperature settings, and your parser starts failing on extra intro sentences before JSON. What should you change first?"
+  options={[
+    { text: "Add explicit 'output JSON only' rules, XML delimiters, and two JSON examples", right: true, why: "Prompt structure and examples enforce the JSON-only shape without needing sampling parameters." },
+    { text: "Repeat the word 'JSON' five times at the top of the prompt", why: "Repeating a word does not show the exact schema or suppress intro prose as reliably as examples." },
+    { text: "Switch the prompt from English to uppercase letters", why: "All-caps text does not constrain the output structure." },
+  ]}
+/>
