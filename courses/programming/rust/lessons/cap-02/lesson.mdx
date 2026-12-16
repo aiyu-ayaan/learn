@@ -1,0 +1,291 @@
+---
+title: "Project: web API"
+question: "How do a web framework, a database and logging fit together in one Rust service you can test?"
+description: "Rust project: a JSON web API with axum, SQLx and SQLite, an error type that becomes HTTP, tracing and tests."
+map:
+  - idea: "Router and handlers"
+    points: ["A route maps a method and path to an async function", "Extractors: `State`, `Path`, `Json`"]
+  - idea: "Database"
+    points: ["One `SqlitePool` shared as state", "`query_as` with `?` placeholders and `bind`"]
+  - idea: "Errors are responses"
+    points: ["`AppError` implements `IntoResponse`", "Each case has its status code"]
+  - idea: "Tests without a network"
+    points: ["`sqlite::memory:`", "`oneshot` sends one request to the router"]
+sources:
+  - { title: "Crate axum (docs.rs, 0.8.9)", url: "https://docs.rs/axum/0.8.9/axum/" }
+  - { title: "axum error handling (docs.rs, 0.8.9)", url: "https://docs.rs/axum/0.8.9/axum/error_handling/index.html" }
+  - { title: "axum extractors (docs.rs, 0.8.9)", url: "https://docs.rs/axum/0.8.9/axum/extract/index.html" }
+  - { title: "Crate sqlx (docs.rs, 0.9.1)", url: "https://docs.rs/sqlx/0.9.1/sqlx/" }
+  - { title: "tracing_subscriber::fmt (docs.rs, 0.3.24)", url: "https://docs.rs/tracing-subscriber/0.3.24/tracing_subscriber/fmt/index.html" }
+  - { title: "tower::ServiceExt (docs.rs, 0.5.3)", url: "https://docs.rs/tower/0.5.3/tower/trait.ServiceExt.html" }
+---
+
+## Problem
+
+Build `notes`, a small web service that stores notes in a database and speaks JSON:
+
+```text
+$ curl -i -X POST localhost:3000/notes -H 'content-type: application/json' -d '{"text":"buy milk"}'
+HTTP/1.1 201 Created
+{"id":1,"text":"buy milk"}
+
+$ curl localhost:3000/notes
+[{"id":1,"text":"buy milk"},{"id":2,"text":"write lesson"}]
+
+$ curl -i localhost:3000/notes/7
+HTTP/1.1 404 Not Found
+{"error":"no such note"}
+```
+
+It must log what it does, keep its data in a file, and have tests that run without a server. It builds on [Tasks and runtimes](/rust/asy-08) with tokio, [Serialisation](/rust/io-09) with serde, and [Debugging](/rust/tst-06).
+
+## Step 1: the package
+
+```text
+$ cargo new notes
+$ cargo add axum tokio --features tokio/full
+$ cargo add sqlx --features runtime-tokio,sqlite
+$ cargo add serde --features derive
+$ cargo add serde_json tracing tracing-subscriber
+$ cargo add --dev tower --features util
+$ cargo add --dev http-body-util
+```
+
+The versions this lesson ran with: axum 0.8.9, tokio 1.54.2, sqlx 0.9.1, serde 1.0.230, serde_json 1.0.157, tracing 0.1.45, tracing-subscriber 0.3.24, tower 0.5.3, http-body-util 0.1.5. **axum** routes HTTP requests to async functions. **SQLx** talks to the database; with the `sqlite` feature it needs no database server, only a file.
+
+## Step 2: the data and the database
+
+In `src/lib.rs`:
+
+```rust
+use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Note {
+    id: i64,
+    text: String,
+}
+
+#[derive(Deserialize)]
+pub struct NewNote {
+    text: String,
+}
+
+pub async fn connect(url: &str) -> Result<SqlitePool, sqlx::Error> {
+    let pool = SqlitePool::connect(url).await?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")
+        .execute(&pool)
+        .await?;
+    Ok(pool)
+}
+```
+
+A `SqlitePool` holds open connections to the database. It is cheap to clone, so every request can have one. `Note` derives `Serialize` to become JSON, and `sqlx::FromRow` to be made from a row of the table.
+
+## Step 3: errors that become responses
+
+A handler in axum returns something that can become an HTTP response. The axum documentation explains why: an error that reaches the server would close the connection with no response at all, so every error must be turned into one. Give the service its own error type, and say once how each case looks to the client:
+
+```rust
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+
+pub enum AppError {
+    NotFound,
+    Empty,
+    Db(sqlx::Error),
+}
+
+impl From<sqlx::Error> for AppError {
+    fn from(e: sqlx::Error) -> Self {
+        AppError::Db(e)
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            AppError::NotFound => (StatusCode::NOT_FOUND, "no such note".to_string()),
+            AppError::Empty => (StatusCode::UNPROCESSABLE_ENTITY, "text is empty".to_string()),
+            AppError::Db(e) => {
+                tracing::error!("database: {e}");
+                (StatusCode::INTERNAL_SERVER_ERROR, "database error".to_string())
+            }
+        };
+        (status, Json(serde_json::json!({ "error": message }))).into_response()
+    }
+}
+```
+
+A database error is logged in full on the server, but the client only sees `database error`. Details of your database stay private.
+
+With `notes.db` made read-only (`chmod 444 notes.db`), a `POST` gave:
+
+```text
+HTTP/1.1 500 Internal Server Error
+{"error":"database error"}
+```
+
+and the server log said:
+
+```text
+2026-12-16T07:22:28.671818Z ERROR notes: database: error returned from database: (code: 8) attempt to write a readonly database
+```
+
+## Step 4: routes and handlers
+
+```rust
+use axum::extract::{Path, State};
+use axum::routing::get;
+use axum::Router;
+
+pub fn app(pool: SqlitePool) -> Router {
+    Router::new()
+        .route("/notes", get(list).post(create))
+        .route("/notes/{id}", get(one))
+        .with_state(pool)
+}
+
+async fn list(State(pool): State<SqlitePool>) -> Result<Json<Vec<Note>>, AppError> {
+    let notes = sqlx::query_as::<_, Note>("SELECT id, text FROM notes ORDER BY id")
+        .fetch_all(&pool)
+        .await?;
+    Ok(Json(notes))
+}
+
+async fn one(State(pool): State<SqlitePool>, Path(id): Path<i64>) -> Result<Json<Note>, AppError> {
+    let note = sqlx::query_as::<_, Note>("SELECT id, text FROM notes WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&pool)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(Json(note))
+}
+
+async fn create(
+    State(pool): State<SqlitePool>,
+    Json(new): Json<NewNote>,
+) -> Result<(StatusCode, Json<Note>), AppError> {
+    let text = new.text.trim();
+    if text.is_empty() {
+        return Err(AppError::Empty);
+    }
+    let note = sqlx::query_as::<_, Note>("INSERT INTO notes (text) VALUES (?) RETURNING id, text")
+        .bind(text)
+        .fetch_one(&pool)
+        .await?;
+    tracing::info!(id = note.id, "note created");
+    Ok((StatusCode::CREATED, Json(note)))
+}
+```
+
+- The handler's parameters are **extractors**. `State` gives the pool, `Path` reads `{id}` from the URL as an `i64`, and `Json` reads the body into a `NewNote`.
+- The `?` in a query is a placeholder, and `bind` fills it. The value never becomes part of the SQL text, so a note text cannot change the query.
+- `fetch_optional` gives `None` for a missing row, and `ok_or` turns that into `AppError::NotFound`.
+
+## Step 5: start the server
+
+`src/main.rs`:
+
+```rust
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt::init();
+    let pool = notes::connect("sqlite:notes.db?mode=rwc").await?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
+    tracing::info!("listening on {}", listener.local_addr()?);
+    axum::serve(listener, notes::app(pool)).await?;
+    Ok(())
+}
+```
+
+`mode=rwc` lets SQLite create `notes.db` if it does not exist. While the curl commands from the Problem ran, the server printed:
+
+```text
+2026-12-16T07:21:30.131234Z  INFO notes: listening on 127.0.0.1:3000
+2026-12-16T07:21:31.634232Z  INFO notes: note created id=1
+2026-12-16T07:21:31.640966Z  INFO notes: note created id=2
+```
+
+A body without `text` never reaches `create`. The `Json` extractor refuses it:
+
+```text
+$ curl -i -X POST localhost:3000/notes -H 'content-type: application/json' -d '{"txt":"x"}'
+HTTP/1.1 422 Unprocessable Entity
+Failed to deserialize the JSON body into the target type: missing field `text` at line 1 column 11
+```
+
+## Step 6: test without a network
+
+`tests/api.rs` builds the same router on a database in memory, and sends it requests directly with `oneshot` from tower:
+
+```rust
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+
+async fn test_app() -> axum::Router {
+    let pool = notes::connect("sqlite::memory:").await.unwrap();
+    notes::app(pool)
+}
+
+#[tokio::test]
+async fn create_then_read() {
+    let app = test_app().await;
+    let res = app
+        .clone()
+        .oneshot(
+            Request::post("/notes")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"text":"buy milk"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CREATED);
+
+    let res = app.oneshot(Request::get("/notes/1").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&body[..], br#"{"id":1,"text":"buy milk"}"#);
+}
+
+#[tokio::test]
+async fn missing_note_is_404() {
+    let app = test_app().await;
+    let res = app.oneshot(Request::get("/notes/9").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+```
+
+With a third test for empty text:
+
+```text
+$ cargo test
+test empty_text_is_rejected ... ok
+test missing_note_is_404 ... ok
+test create_then_read ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+No port is opened. The tests call the router as a function, so they are fast and can run in parallel.
+
+## Go further
+
+- Add `DELETE /notes/{id}` that returns `204 No Content`, or `404` with the same error body.
+- Read the database URL from an environment variable ([Arguments and environment](/rust/io-01)).
+
+## Check
+
+<Ask
+  final
+  ask="A new handler for DELETE runs a query that fails because the database file is read-only. What does the client get?"
+  options={[
+    { text: 'No response: the connection closes', why: 'That is what happens to an error that reaches the server, and it is why axum requires handlers to return a response. The ? turns the error into AppError, which becomes a response.' },
+    { text: '500 with {"error":"database error"}', right: true, why: 'The ? converts sqlx::Error into AppError::Db through From. Its into_response logs the full error and sends status 500 with a short message.' },
+    { text: '500 with the full sqlx error text in the body', why: 'AppError::Db logs the details with tracing::error! on the server. The body says only database error, so database details stay private.' },
+  ]}
+/>

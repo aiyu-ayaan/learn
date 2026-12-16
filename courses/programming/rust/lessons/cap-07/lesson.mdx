@@ -1,0 +1,191 @@
+---
+title: "Project: release engineering"
+question: "Your program works on your computer. How do you build it for other machines, make it small, and check every change?"
+description: "Rust project: cross-compile with rustup targets and a linker, shrink the binary, and run CI checks."
+map:
+  - idea: "Cross-compiling"
+    points: ["`rustup target add` gives the standard library", "The linker must come from the target's own tools"]
+  - idea: "Binary size"
+    points: ["Release, then `strip`, `lto`, `codegen-units`, `panic`", "Measure each step"]
+  - idea: "CI"
+    points: ["A workflow runs on every push", "`fmt --check`, `clippy -D warnings`, `test`"]
+sources:
+  - { title: "Cross-compilation (The rustup book)", url: "https://rust-lang.github.io/rustup/cross-compilation.html" }
+  - { title: "Platform support (The rustc book)", url: "https://doc.rust-lang.org/rustc/platform-support.html" }
+  - { title: "target.<triple>.linker (Cargo book, configuration)", url: "https://doc.rust-lang.org/cargo/reference/config.html#targettuplelinker" }
+  - { title: "Profiles (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/profiles.html" }
+  - { title: "Continuous integration (The Cargo book)", url: "https://doc.rust-lang.org/cargo/guide/continuous-integration.html" }
+  - { title: "Unwinding the stack or aborting in response to a panic (The Rust book)", url: "https://doc.rust-lang.org/book/ch09-01-unrecoverable-errors-with-panic.html" }
+---
+
+## Problem
+
+The task manager from [Project: command-line task manager](/rust/cap-01) works on your Linux computer. Now:
+
+- A friend wants it on an Android phone, which has an ARM processor.
+- The release binary should be as small as it can be.
+- Every change pushed to GitHub should be checked before anyone downloads it.
+
+All runs in this lesson used rustc and cargo 1.100.1, rustup 1.29.3, rustfmt 1.11.0 and clippy 0.1.100.
+
+## Step 1: a target is two things
+
+A **target** is the machine a program is built for, named by a **target triple** such as `aarch64-linux-android`: processor, then system. `rustup target add aarch64-linux-android` downloads the standard library already compiled for that target. That is half of what a build needs.
+
+The other half is a **linker** for that target. Without one, cargo uses the linker of your own computer:
+
+```text
+$ cargo build --release --target aarch64-linux-android
+error: linking with `cc` failed: exit status: 1
+  = note: /usr/bin/ld: .../tasks.tasks.3690cd07eed09922-cgu.0.rcgu.o: Relocations in generic ELF (EM: 183)
+```
+
+Read the last note: `/usr/bin/ld`, the linker for x86-64 Linux, was given an object file for another processor (in `/usr/include/elf.h`, `EM_AARCH64` is 183: 64-bit ARM). It cannot join it. For Windows the message is shorter, because cargo already knows which linker it wants:
+
+```text
+$ cargo build --release --target x86_64-pc-windows-gnu
+error: linker `x86_64-w64-mingw32-gcc` not found
+  = note: No such file or directory (os error 2)
+```
+
+## Step 2: give cargo the linker
+
+The Android NDK has a linker for each Android version. Tell cargo with an environment variable for that one target:
+
+```text
+$ CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$HOME/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android34-clang \
+    cargo build --release --target aarch64-linux-android
+
+$ file target/aarch64-linux-android/release/tasks
+target/aarch64-linux-android/release/tasks: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /system/bin/...
+```
+
+The same setting can live in `.cargo/config.toml` as `linker` under `[target.aarch64-linux-android]`, so nobody has to remember the variable. The result runs on an ARM Android system, not on the computer that built it: `interpreter /system/bin/...` is Android's loader.
+
+## Step 3: make it small
+
+Each line adds one setting to `[profile.release]` in `Cargo.toml` and measures the binary again, on x86-64 Linux:
+
+| Build | Bytes |
+| --- | --- |
+| `cargo build` (debug) | 4943872 |
+| `cargo build --release` | 468072 |
+| + `strip = true` | 355136 |
+| + `opt-level = "z"` | 354512 |
+| + `lto = true`, `codegen-units = 1` | 298808 |
+| + `panic = "abort"` | 296080 |
+
+```toml
+[profile.release]
+strip = true
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+```
+
+- **`strip = true`** removes the symbol names the binary carries for debuggers and backtraces.
+- **`opt-level = "z"`** tells the optimiser to prefer small code. It saved only 624 bytes here, because most of the binary is the standard library, which was compiled before you got it.
+- **`lto = true`** (link-time optimisation) with one codegen unit lets the optimiser see the whole program at once and remove more unused code.
+- **`panic = "abort"`** drops the code that unwinds the stack on a panic. The Rust book says aborting "ends the program without cleaning up". A small program with a `Drop` guard ([Drop and RAII](/rust/ptr-03)) shows what that means:
+
+```rust
+struct Cleanup;
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        println!("cleanup ran");
+    }
+}
+
+fn main() {
+    let _guard = Cleanup;
+    panic!("something broke");
+}
+```
+
+```text
+$ rustc guard.rs && ./guard; echo "exit $?"
+thread 'main' (115291) panicked at guard.rs:11:5:
+something broke
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+cleanup ran
+exit 101
+
+$ rustc -C panic=abort guard.rs && ./guard; echo "exit $?"
+thread 'main' (115319) panicked at guard.rs:11:5:
+something broke
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+bash: line 1: 115319 Aborted                 (core dumped) ./guard
+exit 134
+```
+
+With abort, `cleanup ran` is never printed. The `Aborted` line comes from the shell, which reports how the program ended.
+
+Each setting has a price: slower builds, or worse backtraces. Measure, then keep only the ones that matter for your program.
+
+## Step 4: check every change
+
+**Continuous integration** (CI) runs your checks on a fresh machine for every push. On GitHub this is a workflow file, `.github/workflows/ci.yml`, built on the sample in the Cargo book:
+
+```yaml
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup update stable && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+```
+
+- `cargo fmt --check` fails if any file is not formatted the way `rustfmt` would format it.
+- `cargo clippy -- -D warnings` turns every lint warning into an error ([Attributes](/rust/mod-15)).
+- `cargo test` runs the tests from step 5 of the task manager.
+
+This workflow was not run on GitHub for this lesson. Its three commands were run on the task manager, and the first one failed:
+
+```text
+$ cargo fmt --check; echo "exit $?"
+Diff in src/lib.rs:38:
+     let mut tasks = Vec::new();
+     for (i, line) in text.lines().enumerate() {
+         let task = if let Some(rest) = line.strip_prefix("[ ] ") {
+-            Task { done: false, text: rest.to_string() }
++            Task {
++                done: false,
++                text: rest.to_string(),
++            }
+         } else if let Some(rest) = line.strip_prefix("[x] ") {
+...
+exit 1
+```
+
+The code compiles and the tests pass, but it is written in a shorter style than `rustfmt` uses. In CI, exit code 1 fails the job. `cargo fmt` rewrites the files, and then all three commands exit with 0.
+
+## Go further
+
+- Add a second job with `strategy: matrix:` that builds for `x86_64-unknown-linux-gnu` and `aarch64-linux-android`, as the Cargo book's sample does for three toolchains.
+- Compare the Android binary size with and without the profile from step 3.
+
+## Check
+
+<Ask
+  final
+  ask='Your release profile has panic = "abort". In the task manager, save writes tasks.tmp, and a guard removes it in Drop if save fails. What happens to tasks.tmp if the program panics during save?'
+  options={[
+    { text: 'The guard removes it, as Drop always runs', why: 'Drop runs when the stack unwinds. With panic = "abort" there is no unwinding: the guard program above never printed cleanup ran.' },
+    { text: 'It stays on the disk: Drop never runs', right: true, why: 'Aborting ends the program at once, and the operating system frees only its memory. Files are not memory, so tasks.tmp is left behind.' },
+    { text: 'The operating system deletes it when the program ends', why: 'The operating system frees the memory of a process, not the files it wrote. tasks.tmp stays until something removes it.' },
+  ]}
+/>

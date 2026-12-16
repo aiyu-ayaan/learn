@@ -1,0 +1,271 @@
+---
+title: "Project: key-value store"
+question: "How can a database keep data safe on disk and still answer a lookup with one read?"
+description: "Rust project: a key-value store with an append-only log, an in-memory index, compaction and shared threads."
+map:
+  - idea: "Append-only log"
+    points: ["Every change is a new line at the end", "Nothing is overwritten"]
+  - idea: "Index in memory"
+    points: ["`HashMap` from key to byte offset", "A lookup is one seek and one read"]
+  - idea: "Restart and compaction"
+    points: ["`open` replays the log", "`compact` writes live entries, then renames"]
+  - idea: "Threads"
+    points: ["`Arc<Mutex<Store>>`", "One writer at a time keeps lines whole"]
+sources:
+  - { title: "Struct std::fs::OpenOptions", url: "https://doc.rust-lang.org/std/fs/struct.OpenOptions.html" }
+  - { title: "Trait std::io::Seek", url: "https://doc.rust-lang.org/std/io/trait.Seek.html" }
+  - { title: "Struct std::collections::HashMap", url: "https://doc.rust-lang.org/std/collections/struct.HashMap.html" }
+  - { title: "Using mutexes to allow access to data from one thread at a time (The Rust book)", url: "https://doc.rust-lang.org/book/ch16-03-shared-state.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Build a small database that stores text values under text keys:
+
+```rust
+let mut store = Store::open(Path::new("data.log"))?;
+store.set("apple", "3")?;
+store.get("apple")?;      // Some("3")
+store.delete("apple")?;
+```
+
+It must keep its data in a file, so a restart loses nothing. A lookup must not read the whole file. And several threads must be able to use it at once.
+
+This design, a log on disk with an index in memory, is used by real storage engines. It needs only the standard library: files from [Reading and writing files](/rust/io-02), `HashMap` from [HashMap](/rust/col-05), and `Arc<Mutex>` from [Arc](/rust/con-05).
+
+## Step 1: a log you only add to
+
+Make the package with `cargo new kv`. The file is a **log**: one line per change, always added at the end. A line is `set`, the key and the value, separated by tabs, or `del` and the key:
+
+```text
+set	apple	3
+set	pear	5
+set	apple	4
+del	pear
+```
+
+The current value of a key is its last `set`, unless a `del` comes after it. Because nothing is overwritten, a crash in the middle of a write can only damage the last line.
+
+## Step 2: the store and its index
+
+The **index** is a `HashMap` from each live key to the byte where its newest line starts. Put this in `src/lib.rs`:
+
+```rust
+use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+/// A key-value store kept in one append-only log file.
+/// Each line is "set\t<key>\t<value>" or "del\t<key>".
+pub struct Store {
+    path: PathBuf,
+    log: File,
+    index: HashMap<String, u64>,
+    stale: usize,
+}
+
+fn check(text: &str) -> io::Result<()> {
+    if text.contains(['\t', '\n']) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "tabs and newlines are not allowed"));
+    }
+    Ok(())
+}
+
+impl Store {
+    pub fn set(&mut self, key: &str, value: &str) -> io::Result<()> {
+        check(key)?;
+        check(value)?;
+        let offset = self.log.seek(SeekFrom::End(0))?;
+        writeln!(self.log, "set\t{key}\t{value}")?;
+        if self.index.insert(key.to_string(), offset).is_some() {
+            self.stale += 1;
+        }
+        Ok(())
+    }
+
+    pub fn get(&mut self, key: &str) -> io::Result<Option<String>> {
+        let Some(&offset) = self.index.get(key) else { return Ok(None) };
+        self.log.seek(SeekFrom::Start(offset))?;
+        let mut line = String::new();
+        BufReader::new(&self.log).read_line(&mut line)?;
+        let value = line.trim_end_matches('\n').splitn(3, '\t').nth(2).unwrap_or("");
+        Ok(Some(value.to_string()))
+    }
+
+    pub fn delete(&mut self, key: &str) -> io::Result<bool> {
+        if self.index.remove(key).is_none() {
+            return Ok(false);
+        }
+        writeln!(self.log, "del\t{key}")?;
+        self.stale += 2;
+        Ok(true)
+    }
+
+    pub fn len(&self) -> usize {
+        self.index.len()
+    }
+
+    pub fn stale(&self) -> usize {
+        self.stale
+    }
+}
+```
+
+- `check` refuses tabs and newlines in keys and values, because they would break the line format. The demo's last line shows the refusal: `Err(Custom { kind: InvalidInput, error: "tabs and newlines are not allowed" })`.
+- `set` asks the file where its end is, writes there, and stores that **offset** in the index.
+- `get` jumps to the offset with `seek` and reads one line.
+- `stale` counts lines that no longer matter: an old `set` that a newer one replaced, and for a delete both the `set` and the `del` line.
+
+Step through a run of the demo program, `src/main.rs`, which prints the file and the index after each change:
+
+<Cases client:visible cases={cases} label="Choose a step, in order." result="Result" />
+
+## Step 3: open replays the log
+
+The index lives in memory, so it is gone after a restart. `open` rebuilds it by reading the log from the start:
+
+```rust
+impl Store {
+    pub fn open(path: &Path) -> io::Result<Store> {
+        let log = OpenOptions::new().create(true).read(true).append(true).open(path)?;
+        let mut index = HashMap::new();
+        let mut stale = 0;
+        let mut offset = 0u64;
+        let mut reader = BufReader::new(&log);
+        let mut line = String::new();
+        while reader.read_line(&mut line)? > 0 {
+            if !line.ends_with('\n') {
+                // A crash cut this last line short. Drop it: it was never confirmed.
+                log.set_len(offset)?;
+                break;
+            }
+            let mut parts = line.trim_end_matches('\n').split('\t');
+            match (parts.next(), parts.next()) {
+                (Some("set"), Some(key)) => {
+                    if index.insert(key.to_string(), offset).is_some() {
+                        stale += 1;
+                    }
+                }
+                (Some("del"), Some(key)) => {
+                    index.remove(key);
+                    stale += 2;
+                }
+                _ => return Err(io::Error::new(io::ErrorKind::InvalidData, format!("bad line at byte {offset}"))),
+            }
+            offset += line.len() as u64;
+            line.clear();
+        }
+        Ok(Store { path: path.to_path_buf(), log, index, stale })
+    }
+}
+```
+
+- `append(true)` makes every write go to the end of the file, even after `get` moved the position with `seek`.
+- `read_line` keeps the newline, so `offset` grows by the exact number of bytes, and a line without a newline stands out.
+- Every whole line ends with a newline. A last line without one was cut short by a crash during `set`. The first version of this `open` used `lines()`, which hides a missing newline, so the cut line `set\tpl` would have stored a key `pl`. Now `set_len` cuts the broken line off the file, and its write counts as never done.
+
+## Step 4: compaction
+
+The log only grows. After many updates to one key, most lines are stale. **Compaction** writes the live entries to a new file and swaps it in, as `save` did in [Project: command-line task manager](/rust/cap-01):
+
+```rust
+impl Store {
+    /// Writes only the live entries to a new file, then swaps it in.
+    pub fn compact(&mut self) -> io::Result<()> {
+        let tmp = self.path.with_extension("compact");
+        {
+            let mut out = File::create(&tmp)?;
+            let mut keys: Vec<String> = self.index.keys().cloned().collect();
+            keys.sort();
+            for key in keys {
+                let value = self.get(&key)?.unwrap_or_default();
+                writeln!(out, "set\t{key}\t{value}")?;
+            }
+            out.sync_all()?;
+        }
+        fs::rename(&tmp, &self.path)?;
+        *self = Store::open(&self.path)?;
+        Ok(())
+    }
+}
+```
+
+`sync_all` asks the operating system to put the new file on the disk before the rename. Then `open` builds a fresh index for the compacted file.
+
+## Step 5: many threads, one store
+
+`set` and `get` take `&mut self`, so two threads cannot call them at once. Wrap the store in `Arc<Mutex<Store>>` ([Mutex](/rust/con-04)). In `tests/store.rs`:
+
+```rust
+#[test]
+fn four_threads_share_one_store() {
+    let path = temp("threads");
+    let store = Arc::new(Mutex::new(Store::open(&path).unwrap()));
+    let handles: Vec<_> = (0..4)
+        .map(|t| {
+            let store = Arc::clone(&store);
+            thread::spawn(move || {
+                for i in 0..250 {
+                    store.lock().unwrap().set(&format!("t{t}-k{i}"), &i.to_string()).unwrap();
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+    assert_eq!(store.lock().unwrap().len(), 1000);
+    drop(store);
+    let mut again = Store::open(&path).unwrap();
+    assert_eq!(again.len(), 1000);
+    assert_eq!(again.get("t3-k249").unwrap().as_deref(), Some("249"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 1000);
+}
+```
+
+`temp` makes a file name in the system's temporary folder. Three more tests check a restart, compaction and a cut line. This is the last one:
+
+```rust
+#[test]
+fn a_torn_last_line_is_dropped() {
+    let path = temp("torn");
+    std::fs::write(&path, "set\tapple\t4\nset\tpl").unwrap();
+    let mut s = Store::open(&path).unwrap();
+    assert_eq!(s.get("apple").unwrap().as_deref(), Some("4"));
+    assert_eq!(s.get("pl").unwrap(), None);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "set\tapple\t4\n");
+    s.set("plum", "7").unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "set\tapple\t4\nset\tplum\t7\n");
+}
+```
+
+```text
+$ cargo test
+test a_torn_last_line_is_dropped ... ok
+test survives_a_restart ... ok
+test compact_keeps_only_live_entries ... ok
+test four_threads_share_one_store ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+```
+
+The last assert counts exactly 1000 lines. The mutex lets one thread at a time write, so no two lines are mixed together.
+
+## Go further
+
+- Compact by itself when `stale()` is larger than `len()`.
+- Use `RwLock` instead of `Mutex` ([Other locks](/rust/con-06)). Why does that not help here? Look at the receiver of `get`.
+
+## Check
+
+<Ask
+  final
+  ask='A crash happens in the middle of store.set("plum", "7"), so the file ends with set, a tab and pl. What does the next Store::open do?'
+  options={[
+    { text: 'It returns an error, and the store cannot be opened until you fix the file by hand', why: 'Only a damaged line in the middle gives InvalidData. A last line without a newline is a cut write, and open removes it.' },
+    { text: 'It stores a key pl with an empty value', why: 'That was the bug of the first version, which read with lines(). Now open sees that the last line has no newline and does not use it.' },
+    { text: 'It cuts the broken last line off the file and keeps every earlier key', right: true, why: 'Every whole line ends with a newline. The cut line has none, so set_len removes it. The test a_torn_last_line_is_dropped shows apple is still there and pl is not.' },
+  ]}
+/>

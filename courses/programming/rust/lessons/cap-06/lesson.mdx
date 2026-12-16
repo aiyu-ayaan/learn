@@ -1,0 +1,274 @@
+---
+title: "Project: small interpreter"
+question: "How does a program read 1 + 2 * 3 as text and work out 7?"
+description: "Rust project: a calculator language with a lexer, a precedence-climbing parser and an evaluator."
+map:
+  - idea: "Three stages"
+    points: ["Lexer: characters to tokens", "Parser: tokens to a tree", "Evaluator: tree to a value"]
+  - idea: "Enums for each stage"
+    points: ["`Token`, `Expr`, `Stmt`", "`Box` for a tree inside a tree"]
+  - idea: "Precedence climbing"
+    points: ["Each operator has a power", "Stop when the power is not higher than the minimum", "`<=` makes `-` group from the left"]
+  - idea: "Errors at each stage"
+    points: ["Unknown character, missing token, unknown name, division by zero"]
+sources:
+  - { title: "Enums and pattern matching (The Rust book)", url: "https://doc.rust-lang.org/book/ch06-00-enums.html" }
+  - { title: "Using Box<T> to point to data on the heap (The Rust book)", url: "https://doc.rust-lang.org/book/ch15-01-box.html" }
+  - { title: "Struct std::iter::Peekable", url: "https://doc.rust-lang.org/std/iter/struct.Peekable.html" }
+  - { title: "Expression precedence (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions.html#expression-precedence" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Build an interpreter for a tiny calculator language. It must follow the usual rules of arithmetic, keep variables, and say clearly what is wrong with a bad line:
+
+```text
+1 + 2 * 3      => 7
+(1 + 2) * 3    => 9
+10 - 4 - 3     => 3
+let r = 2      => r = 2
+3.14 * r * r   => 12.56
+8 / (r - 2)    => error: division by zero
+2 +            => error: unexpected end of input
+x + 1          => error: unknown name x
+```
+
+Every interpreter and compiler does this in stages, as rustc does ([Inside the compiler](/rust/adv-07)). Each stage here is one enum and one function. Everything goes in `src/main.rs` of `cargo new calc`.
+
+## Step 1: the lexer
+
+The **lexer** reads characters and groups them into **tokens**: a number, a name, an operator, the keyword `let`. Spaces disappear here.
+
+```rust
+#[derive(Debug, Clone, PartialEq)]
+enum Token {
+    Num(f64),
+    Name(String),
+    Op(char),
+    Let,
+}
+
+fn lex(src: &str) -> Result<Vec<Token>, String> {
+    let mut tokens = Vec::new();
+    let mut chars = src.chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next();
+        } else if c.is_ascii_digit() || c == '.' {
+            let mut text = String::new();
+            while let Some(&d) = chars.peek() {
+                if d.is_ascii_digit() || d == '.' { text.push(d); chars.next(); } else { break; }
+            }
+            let n = text.parse().map_err(|_| format!("bad number {text}"))?;
+            tokens.push(Token::Num(n));
+        } else if c.is_alphabetic() {
+            let mut text = String::new();
+            while let Some(&d) = chars.peek() {
+                if d.is_alphanumeric() { text.push(d); chars.next(); } else { break; }
+            }
+            tokens.push(if text == "let" { Token::Let } else { Token::Name(text) });
+        } else if "+-*/()=".contains(c) {
+            tokens.push(Token::Op(c));
+            chars.next();
+        } else {
+            return Err(format!("unexpected character '{c}'"));
+        }
+    }
+    Ok(tokens)
+}
+```
+
+`peekable` lets the lexer look at the next character without taking it. That is how it knows a number has ended: the next character is not a digit, so it stays for the next round.
+
+## Step 2: the tree
+
+The **parser** turns the flat list of tokens into a **tree** that shows what belongs together. `1 + 2 * 3` must become "1 plus (2 times 3)":
+
+```rust
+#[derive(Debug)]
+enum Expr {
+    Num(f64),
+    Var(String),
+    Neg(Box<Expr>),
+    Bin(Box<Expr>, char, Box<Expr>),
+}
+
+#[derive(Debug)]
+enum Stmt {
+    Let(String, Expr),
+    Expr(Expr),
+}
+```
+
+An `Expr` contains other `Expr`s. A type cannot contain itself directly, because its size would be endless, so each child is behind a `Box` ([Box](/rust/ptr-01)).
+
+## Step 3: precedence climbing
+
+Each operator gets a **power**: 1 for `+` and `-`, 2 for `*` and `/`. `expr(min)` reads one atom, then keeps taking operators whose power is higher than `min`. For the right side of an operator it calls itself with that operator's power, so the right side takes only operators that bind more strongly.
+
+```rust
+struct Parser {
+    tokens: Vec<Token>,
+    pos: usize,
+}
+
+impl Parser {
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.pos)
+    }
+    fn next(&mut self) -> Option<Token> {
+        let t = self.tokens.get(self.pos).cloned();
+        self.pos += 1;
+        t
+    }
+    fn statement(&mut self) -> Result<Stmt, String> {
+        if self.peek() == Some(&Token::Let) {
+            self.next();
+            let Some(Token::Name(name)) = self.next() else { return Err("expected a name after let".into()) };
+            if self.next() != Some(Token::Op('=')) {
+                return Err("expected = after the name".into());
+            }
+            Ok(Stmt::Let(name, self.expr(0)?))
+        } else {
+            Ok(Stmt::Expr(self.expr(0)?))
+        }
+    }
+    // Precedence climbing: + and - bind with 1, * and / with 2.
+    fn expr(&mut self, min: u8) -> Result<Expr, String> {
+        let mut left = self.atom()?;
+        while let Some(Token::Op(op)) = self.peek().cloned() {
+            let power = match op { '+' | '-' => 1, '*' | '/' => 2, _ => break };
+            if power <= min {
+                break;
+            }
+            self.next();
+            let right = self.expr(power)?;
+            left = Expr::Bin(Box::new(left), op, Box::new(right));
+        }
+        Ok(left)
+    }
+    fn atom(&mut self) -> Result<Expr, String> {
+        match self.next() {
+            Some(Token::Num(n)) => Ok(Expr::Num(n)),
+            Some(Token::Name(v)) => Ok(Expr::Var(v)),
+            Some(Token::Op('-')) => Ok(Expr::Neg(Box::new(self.atom()?))),
+            Some(Token::Op('(')) => {
+                let e = self.expr(0)?;
+                if self.next() != Some(Token::Op(')')) {
+                    return Err("expected )".into());
+                }
+                Ok(e)
+            }
+            Some(t) => Err(format!("unexpected {t:?}")),
+            None => Err("unexpected end of input".into()),
+        }
+    }
+}
+```
+
+To see the trees, give `Expr` a `Display` that puts brackets around every operation:
+
+```rust
+use std::fmt;
+
+impl fmt::Display for Expr {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Expr::Num(n) => write!(f, "{n}"),
+            Expr::Var(v) => write!(f, "{v}"),
+            Expr::Neg(e) => write!(f, "(-{e})"),
+            Expr::Bin(a, op, b) => write!(f, "({a} {op} {b})"),
+        }
+    }
+}
+```
+
+<Cases client:visible cases={cases} label="Choose a line, in order. Each line runs after the ones before it." result="Each stage" />
+
+## Step 4: one character decides left or right
+
+`10 - 4 - 3` must mean `(10 - 4) - 3`, which is 3. With `if power < min` instead of `if power <= min`, the second `-` has the same power as `min`, so the inner call does not stop. It takes `4 - 3` as the right side:
+
+```text
+> 10 - 4 - 3
+tokens: [Num(10.0), Op('-'), Num(4.0), Op('-'), Num(3.0)]
+tree:   (10 - (4 - 3))
+value:  9
+```
+
+The program compiles and `1 + 2 * 3` still gives 7. Only a test with two operators of the same power finds this bug. Rust's own operators group the same way: the Reference lists `-` and `*` as left to right.
+
+## Step 5: evaluate
+
+The **evaluator** walks the tree. A `match` on `Expr` has one arm for each kind of node:
+
+```rust
+use std::collections::HashMap;
+
+fn eval(e: &Expr, vars: &HashMap<String, f64>) -> Result<f64, String> {
+    Ok(match e {
+        Expr::Num(n) => *n,
+        Expr::Var(v) => *vars.get(v).ok_or(format!("unknown name {v}"))?,
+        Expr::Neg(e) => -eval(e, vars)?,
+        Expr::Bin(a, op, b) => {
+            let (x, y) = (eval(a, vars)?, eval(b, vars)?);
+            match op {
+                '+' => x + y,
+                '-' => x - y,
+                '*' => x * y,
+                '/' if y == 0.0 => return Err("division by zero".into()),
+                '/' => x / y,
+                _ => unreachable!(),
+            }
+        }
+    })
+}
+
+fn run(line: &str, vars: &mut HashMap<String, f64>) -> Result<String, String> {
+    let tokens = lex(line)?;
+    let mut p = Parser { tokens, pos: 0 };
+    let stmt = p.statement()?;
+    if p.pos < p.tokens.len() {
+        return Err(format!("unexpected {:?}", p.tokens[p.pos]));
+    }
+    match stmt {
+        Stmt::Let(name, e) => {
+            let v = eval(&e, vars)?;
+            vars.insert(name.clone(), v);
+            Ok(format!("{name} = {v}"))
+        }
+        Stmt::Expr(e) => Ok(format!("{}", eval(&e, vars)?)),
+    }
+}
+
+fn main() {
+    let mut vars = HashMap::new();
+    for line in ["1 + 2 * 3", "(1 + 2) * 3", "10 - 4 - 3", "let r = 2", "3.14 * r * r", "8 / (r - 2)", "2 +", "x + 1"] {
+        match run(line, &mut vars) {
+            Ok(v) => println!("{line:<14} => {v}"),
+            Err(e) => println!("{line:<14} => error: {e}"),
+        }
+    }
+}
+```
+
+`cargo run` prints the eight lines from the Problem. An `f64` divided by zero gives infinity, not a panic, so `eval` checks `y == 0.0` itself and returns a clear error.
+
+## Go further
+
+- Read lines from standard input in a loop, to make a real prompt ([Standard streams](/rust/io-04)).
+- Add `%`. Give it power 2, the same as `*`, and check that `7 % 4 * 2` gives `6`.
+
+## Check
+
+<Ask
+  final
+  ask="Which tree does the parser build for 2 * 3 + 4?"
+  options={[
+    { text: '(2 * (3 + 4))', why: 'That would need + to bind more strongly than *. The right side of * is parsed with min = 2, so it stops at + (power 1) and takes only 3.' },
+    { text: 'An error: * and + cannot stand in one line', why: 'The parser loops over any number of operators. Mixing them is what the powers are for.' },
+    { text: '((2 * 3) + 4)', right: true, why: 'expr(0) reads 2, takes * and parses its right side with min = 2, which stops before +. Then the loop takes + with 4. The run gives tree ((2 * 3) + 4) and value 10.' },
+  ]}
+/>

@@ -1,0 +1,243 @@
+---
+title: "Project: embedded"
+question: "How do you write and test code for a chip when the chip is not on your desk?"
+description: "Rust project: a no_std traffic-light controller on embedded-hal traits, tested on a simulated board."
+map:
+  - idea: "Logic without hardware"
+    points: ["`#![no_std]` library", "Generic over `OutputPin` and `InputPin`"]
+  - idea: "`embedded-hal`"
+    points: ["Traits for pins, shared by many chips", "Each chip's crate implements them"]
+  - idea: "Simulated board"
+    points: ["A pin is a `Cell<bool>` behind an `Rc`", "Tests and examples use std"]
+  - idea: "State machine"
+    points: ["`tick()` once per period", "Green, yellow, red, with a minimum time"]
+sources:
+  - { title: "Crate embedded_hal (docs.rs, 1.0.0)", url: "https://docs.rs/embedded-hal/1.0.0/embedded_hal/" }
+  - { title: "Trait embedded_hal::digital::OutputPin (docs.rs, 1.0.0)", url: "https://docs.rs/embedded-hal/1.0.0/embedded_hal/digital/trait.OutputPin.html" }
+  - { title: "A no_std Rust environment (The Embedded Rust book)", url: "https://docs.rust-embedded.org/book/intro/no-std.html" }
+  - { title: "Portability (The Embedded Rust book)", url: "https://docs.rust-embedded.org/book/portability/index.html" }
+---
+import Board from './Board.svelte';
+
+## Problem
+
+A pedestrian crossing has three lamps and a button. The lamp stays green until someone presses the button. Then it shows yellow for one tick and red for three, and goes back to green. Green must last at least three ticks, so cars are not stopped again at once.
+
+The program will run on a small chip with no operating system ([Life without std](/rust/adv-06)). But you want to write it and test it today, on your own computer, before any chip exists.
+
+## Step 1: talk to pins through traits
+
+Every chip has its own way to switch a pin on. The **`embedded-hal`** crate defines traits for these jobs, and each chip's support crate implements them. The Embedded Rust book calls this the key to portable drivers: write against the traits, and the code runs on any chip that implements them.
+
+```text
+$ cargo new --lib lights
+$ cargo add embedded-hal
+```
+
+This lesson used embedded-hal 1.0.0. Two of its traits are enough:
+
+- `OutputPin`: `set_high`, `set_low`, and `set_state`.
+- `InputPin`: `is_high` and `is_low`.
+
+Each method returns a `Result`, so a pin driver can report an error.
+
+## Step 2: the controller, without std
+
+`src/lib.rs` starts with `#![no_std]`, so it cannot use anything a chip does not have:
+
+```rust
+#![no_std]
+
+use embedded_hal::digital::{InputPin, OutputPin};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Light {
+    Green,
+    Yellow,
+    Red,
+}
+
+pub struct Crossing<G, Y, R, B> {
+    green: G,
+    yellow: Y,
+    red: R,
+    button: B,
+    light: Light,
+    ticks: u32,
+    waiting: bool,
+}
+
+impl<G, Y, R, B> Crossing<G, Y, R, B>
+where
+    G: OutputPin,
+    Y: OutputPin,
+    R: OutputPin,
+    B: InputPin,
+{
+    pub fn new(green: G, yellow: Y, red: R, button: B) -> Self {
+        Crossing { green, yellow, red, button, light: Light::Green, ticks: 0, waiting: false }
+    }
+
+    pub fn light(&self) -> Light {
+        self.light
+    }
+
+    /// Called once per tick by the main loop or a timer.
+    pub fn tick(&mut self) {
+        if self.button.is_high().unwrap_or(false) {
+            self.waiting = true;
+        }
+        self.ticks += 1;
+        let next = match self.light {
+            Light::Green if self.waiting && self.ticks >= 3 => Light::Yellow,
+            Light::Yellow if self.ticks >= 1 => Light::Red,
+            Light::Red if self.ticks >= 3 => Light::Green,
+            same => same,
+        };
+        if next != self.light {
+            self.light = next;
+            self.ticks = 0;
+            if next == Light::Red {
+                self.waiting = false;
+            }
+        }
+        let _ = self.green.set_state((self.light == Light::Green).into());
+        let _ = self.yellow.set_state((self.light == Light::Yellow).into());
+        let _ = self.red.set_state((self.light == Light::Red).into());
+    }
+}
+```
+
+- `Crossing` is generic over four pin types. It never names a chip, so the same code works with any pins that implement the traits.
+- `tick` does not wait or sleep. The chip's main loop or a timer calls it once per period. This keeps all timing in one place, and lets a test run a hundred ticks in no time.
+- `waiting` remembers a press until the light turns red, so a short press is not lost.
+
+## Step 3: a board made of memory
+
+The simulated board is in `tests/crossing.rs`. Tests are built for your computer, so they may use std. Each lamp is a `bool` that the controller and the test share through an `Rc<Cell<bool>>` ([Rc](/rust/ptr-04), [Cell and RefCell](/rust/ptr-05)):
+
+```rust
+use std::cell::Cell;
+use std::convert::Infallible;
+use std::rc::Rc;
+
+use embedded_hal::digital::{ErrorType, InputPin, OutputPin};
+use lights::Crossing;
+
+/// An LED on the simulated board: it remembers whether it is on.
+#[derive(Clone)]
+struct Led(Rc<Cell<bool>>);
+
+impl ErrorType for Led {
+    type Error = Infallible;
+}
+
+impl OutputPin for Led {
+    fn set_high(&mut self) -> Result<(), Infallible> {
+        self.0.set(true);
+        Ok(())
+    }
+    fn set_low(&mut self) -> Result<(), Infallible> {
+        self.0.set(false);
+        Ok(())
+    }
+}
+
+/// The button: the test decides when it is pressed.
+#[derive(Clone)]
+struct Button(Rc<Cell<bool>>);
+
+impl ErrorType for Button {
+    type Error = Infallible;
+}
+
+impl InputPin for Button {
+    fn is_high(&mut self) -> Result<bool, Infallible> {
+        Ok(self.0.get())
+    }
+    fn is_low(&mut self) -> Result<bool, Infallible> {
+        Ok(!self.0.get())
+    }
+}
+```
+
+The simulated pins can never fail, so their error type is `Infallible` ([The never type](/rust/adv-01)).
+
+## Step 4: run the board
+
+A helper runs ten ticks and writes one letter per tick for the lamp that is on:
+
+```rust
+/// Runs 10 ticks and returns one letter per tick: G, Y, R, or . when all are off.
+fn timeline(presses: &[u32]) -> String {
+    let (g, y, r, b) = (Led(Rc::default()), Led(Rc::default()), Led(Rc::default()), Button(Rc::default()));
+    let mut crossing = Crossing::new(g.clone(), y.clone(), r.clone(), b.clone());
+    let mut line = String::new();
+    for tick in 1..=10 {
+        b.0.set(presses.contains(&tick));
+        crossing.tick();
+        line.push(if g.0.get() { 'G' } else if y.0.get() { 'Y' } else if r.0.get() { 'R' } else { '.' });
+    }
+    line
+}
+```
+
+Press the button on the board below, and step through the ticks. Each timeline was printed by a run of the same code:
+
+<Board client:visible />
+
+Pressing during tick 1, 2 or 3 gives the same timeline: the light waits for its three ticks of green either way.
+
+## Step 5: test the rules
+
+```rust
+#[test]
+fn stays_green_without_a_press() {
+    assert_eq!(timeline(&[]), "GGGGGGGGGG");
+}
+
+#[test]
+fn press_gives_yellow_then_red_then_green() {
+    assert_eq!(timeline(&[1]), "GGYRRRGGGG");
+}
+
+#[test]
+fn green_lasts_at_least_three_ticks() {
+    assert_eq!(timeline(&[1, 7]), "GGYRRRGGGY");
+}
+
+#[test]
+fn exactly_one_lamp_is_on() {
+    for line in [timeline(&[]), timeline(&[1]), timeline(&[5])] {
+        assert!(!line.contains('.'));
+    }
+}
+```
+
+```text
+$ cargo test
+test exactly_one_lamp_is_on ... ok
+test stays_green_without_a_press ... ok
+test green_lasts_at_least_three_ticks ... ok
+test press_gives_yellow_then_red_then_green ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+In `green_lasts_at_least_three_ticks`, the second press comes at tick 7, the first tick of green. Yellow comes only at tick 10.
+
+## Go further
+
+- On a real board, the chip's support crate gives you pins that implement `OutputPin` and `InputPin`. Pass them to `Crossing::new`, and call `tick` from a timer. The controller code does not change.
+- Add a second button on the other side of the road. Which line of `tick` changes?
+
+## Check
+
+<Ask
+  final
+  ask="The controller must run on a new chip. Its support crate implements embedded-hal 1.0 for its pins. What do you change in lib.rs?"
+  options={[
+    { text: 'Nothing: Crossing is generic over any OutputPin and InputPin', right: true, why: 'lib.rs never names a chip. The pins of the new chip implement the same traits, so they fit the same type parameters.' },
+    { text: 'Replace OutputPin with the pin type of the chip everywhere', why: 'That would tie the controller to one chip again. The traits exist so that the controller does not need to know the pin type.' },
+    { text: 'Remove #![no_std], because real hardware needs std', why: 'It is the other way round: a chip without an operating system cannot run std. #![no_std] is what lets the library run there.' },
+  ]}
+/>

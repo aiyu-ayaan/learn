@@ -1,0 +1,152 @@
+---
+title: "Project: Rust in the browser"
+question: "How does a Rust function end up running in a web page, called from JavaScript?"
+description: "Rust project: compile to WebAssembly, export with wasm-bindgen, and call it from Node and a web page."
+map:
+  - idea: "WebAssembly"
+    points: ["A target: `wasm32-unknown-unknown`", "Knows only numbers and its own memory"]
+  - idea: "`wasm-bindgen`"
+    points: ["`#[wasm_bindgen]` marks what to export", "The CLI writes JavaScript glue and types"]
+  - idea: "Crossing the border"
+    points: ["Strings are copied into WebAssembly memory", "Passed as pointer and length", "`Option` becomes a value or `undefined`"]
+  - idea: "Running it"
+    points: ["`--target nodejs` for Node", "`--target web` for a page, served over HTTP"]
+sources:
+  - { title: "The wasm-bindgen guide", url: "https://wasm-bindgen.github.io/wasm-bindgen/" }
+  - { title: "Deploying Rust and WebAssembly (wasm-bindgen guide)", url: "https://wasm-bindgen.github.io/wasm-bindgen/reference/deployment.html" }
+  - { title: "wasm32-unknown-unknown (The rustc book)", url: "https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html" }
+  - { title: "Crate wasm_bindgen (docs.rs, 0.2.130)", url: "https://docs.rs/wasm-bindgen/0.2.130/wasm_bindgen/" }
+  - { title: "WebAssembly (MDN)", url: "https://developer.mozilla.org/en-US/docs/WebAssembly" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A web page needs to count the words in a text box and name the most common word, as the user types. You want to write that logic once, in Rust, test it with `cargo test`, and call it from JavaScript:
+
+```text
+5 words, most common: the
+```
+
+Browsers run JavaScript and **WebAssembly**, a compact format for machine-like code that runs in a sandbox. Rust can compile to it.
+
+## Step 1: the Rust library
+
+```text
+$ cargo new --lib wordcount
+$ cargo add wasm-bindgen
+$ rustup target add wasm32-unknown-unknown
+```
+
+This lesson used wasm-bindgen 0.2.130. In `Cargo.toml`, ask for a library that other languages can load:
+
+```toml
+[lib]
+crate-type = ["cdylib", "rlib"]
+```
+
+`cdylib` makes the `.wasm` file. `rlib` keeps a normal Rust library too, so `cargo test` still works. Then `src/lib.rs`:
+
+```rust
+use std::collections::HashMap;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub fn word_count(text: &str) -> usize {
+    text.split_whitespace().count()
+}
+
+#[wasm_bindgen]
+pub fn top_word(text: &str) -> Option<String> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for word in text.split_whitespace() {
+        *counts.entry(word.to_lowercase()).or_insert(0) += 1;
+    }
+    counts
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+        .map(|(word, _)| word)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts() {
+        assert_eq!(word_count("the cat and the hat"), 5);
+        assert_eq!(top_word("the cat and The hat").as_deref(), Some("the"));
+        assert_eq!(top_word("   "), None);
+    }
+}
+```
+
+`HashMap` has no fixed order ([HashMap](/rust/col-05)), so when two words are equally common, `then(b.0.cmp(&a.0))` picks the one first in alphabetical order. Without it, a tie could give a different word from run to run. The test passes on your own computer, before any browser is involved:
+
+```text
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+## Step 2: from Rust to the page
+
+<Cases client:visible cases={cases} label="Choose a step, in order." result="Result" />
+
+**`wasm-bindgen`** has two halves. The `#[wasm_bindgen]` attribute marks the functions to export. The `wasm-bindgen` command-line tool reads the `.wasm` file and writes **glue**: JavaScript functions with the same names that turn JavaScript values into numbers WebAssembly understands, and back.
+
+Install the tool at the same version as the crate:
+
+```text
+$ cargo install wasm-bindgen-cli --version 0.2.130
+```
+
+## Step 3: run it in Node
+
+`--target nodejs` writes glue that Node can `require`:
+
+```text
+$ wasm-bindgen --target nodejs --out-dir pkg-node \
+    target/wasm32-unknown-unknown/release/wordcount.wasm
+```
+
+```js
+const { word_count, top_word } = require('./pkg-node/wordcount.js');
+console.log(word_count('the cat and the hat'));
+console.log(top_word('the cat and The hat'));
+console.log(top_word('   '));
+```
+
+```text
+5
+the
+undefined
+```
+
+`None` came through as `undefined`, JavaScript's word for "no value".
+
+## Step 4: run it in a page
+
+`--target web` writes an ES module. The page in step 4 of the drawing imports it, calls `init()` to load the `.wasm` file, and then calls the Rust functions on every key press. The wasm-bindgen guide notes that this output needs no bundler.
+
+Serve the folder over HTTP, for example with `python3 -m http.server`. Opening `index.html` straight from the disk does not work. In Chrome the console said:
+
+```text
+Access to script at 'file:///.../wordcount/pkg/wordcount.js' from origin 'null' has been blocked by CORS policy: Cross origin requests are only supported for protocol schemes: chrome, ...
+```
+
+## Go further
+
+- Export a function that returns the counts of all words. Return a `Vec<String>` or a JSON string, and read the wasm-bindgen guide on which types can cross the border.
+- Compare the size of the `.wasm` file with `opt-level = "z"` in `[profile.release]` ([Build profiles](/rust/mod-10)).
+
+## Check
+
+<Ask
+  final
+  ask="JavaScript calls word_count with a string of 1000 characters. What does the glue do with it?"
+  options={[
+    { text: 'Passes a reference to the JavaScript string, so Rust reads it in place', why: 'WebAssembly can only read its own memory. The glue calls passStringToWasm0, which copies the text in.' },
+    { text: 'Copies the text into WebAssembly memory and passes a pointer and a length', right: true, why: 'That is what the generated word_count does: allocate with __wbindgen_malloc, copy, then call wasm.word_count(ptr0, len0). A &str is exactly a pointer and a length.' },
+    { text: 'Converts it to a Rust String on the heap of the browser tab', why: 'Rust gets a &str here, not a String: a borrowed view of the bytes the glue copied in. No String is made.' },
+  ]}
+/>

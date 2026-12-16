@@ -390,10 +390,10 @@ Larger projects, each with checkpoints.
 
 | ID | Lesson | Covers | Visual |
 | --- | --- | --- | --- |
-| `cap-01` | Command-line task manager | Files, errors, tests | none |
-| `cap-02` | Web API | axum, SQLx, tracing, tests | none |
-| `cap-03` | Rust in the browser | WebAssembly, `wasm-bindgen` | D |
-| `cap-04` | Embedded | `no_std`, simulated board | S |
-| `cap-05` | Key-value store | Log, index, threads | S |
-| `cap-06` | Small interpreter | Lexer, parser, evaluator | S |
-| `cap-07` | Release engineering | Cross-compiling, CI, binary size | none |
+| `cap-01` | Project: command-line task manager | Files, errors, tests | none |
+| `cap-02` | Project: web API | axum, SQLx, tracing, tests | none |
+| `cap-03` | Project: Rust in the browser | WebAssembly, `wasm-bindgen` | D |
+| `cap-04` | Project: embedded | `no_std`, simulated board | S |
+| `cap-05` | Project: key-value store | Log, index, threads | S |
+| `cap-06` | Project: small interpreter | Lexer, parser, evaluator | S |
+| `cap-07` | Project: release engineering | Cross-compiling, CI, binary size | none |

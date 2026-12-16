@@ -1,0 +1,287 @@
+---
+title: "Project: command-line task manager"
+question: "How do the files, errors and tests of earlier lessons fit together in one small tool?"
+description: "Rust project: a command-line task manager with a text file, its own error enum, safe saving, and unit tests."
+map:
+  - idea: "Library and binary"
+    points: ["`lib.rs`: parse, render, load, save", "`main.rs`: arguments, messages, exit code"]
+  - idea: "One error type"
+    points: ["An enum with a case for each failure", "`Display` for the message", "`From<io::Error>` for `?`"]
+  - idea: "Files"
+    points: ["A missing file is an empty list", "Write a temporary file, then rename"]
+  - idea: "Tests"
+    points: ["Round trip: parse, then render", "Damaged input and wrong numbers"]
+sources:
+  - { title: "An I/O project: building a command line program (The Rust book)", url: "https://doc.rust-lang.org/book/ch12-00-an-io-project.html" }
+  - { title: "Function std::fs::rename", url: "https://doc.rust-lang.org/std/fs/fn.rename.html" }
+  - { title: "rename (POSIX.1-2024)", url: "https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html" }
+  - { title: "Struct std::process::ExitCode", url: "https://doc.rust-lang.org/std/process/struct.ExitCode.html" }
+---
+
+## Problem
+
+Build `tasks`, a to-do list for the terminal. It keeps the list in `tasks.txt` and must never lose it. This is the session it should allow:
+
+```text
+$ tasks add Buy milk
+added task 1
+$ tasks add Write the lesson
+added task 2
+$ tasks done 2
+task 2 done
+$ tasks list
+1 [ ] Buy milk
+2 [x] Write the lesson
+```
+
+Here `tasks` stands for `./target/debug/tasks` after `cargo build`. Wrong use gets a message on `stderr` and exit code 1:
+
+```text
+$ tasks done 7
+tasks: there is no task 7
+$ tasks done two
+tasks: done needs a task number
+```
+
+You need only the standard library. The project uses ideas from [Your own error types](/rust/err-05), [Wrapping and converting errors](/rust/err-06), [Errors in applications](/rust/err-08), [Reading and writing files](/rust/io-02) and [Unit tests](/rust/tst-01).
+
+## Step 1: a file format you can read
+
+Make the package with `cargo new tasks`. Store one task per line. A line starts with `[ ] ` for a task still open or `[x] ` for a task that is done:
+
+```text
+[ ] Buy milk
+[x] Write the lesson
+```
+
+A person can read and fix this file in any editor. In `src/lib.rs`, two functions turn text into tasks and back:
+
+```rust
+#[derive(Debug, PartialEq)]
+pub struct Task {
+    pub done: bool,
+    pub text: String,
+}
+
+pub fn parse(text: &str) -> Result<Vec<Task>, TaskError> {
+    let mut tasks = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let task = if let Some(rest) = line.strip_prefix("[ ] ") {
+            Task { done: false, text: rest.to_string() }
+        } else if let Some(rest) = line.strip_prefix("[x] ") {
+            Task { done: true, text: rest.to_string() }
+        } else {
+            return Err(TaskError::BadLine(i + 1));
+        };
+        tasks.push(task);
+    }
+    Ok(tasks)
+}
+
+pub fn render(tasks: &[Task]) -> String {
+    let mut out = String::new();
+    for t in tasks {
+        out.push_str(if t.done { "[x] " } else { "[ ] " });
+        out.push_str(&t.text);
+        out.push('\n');
+    }
+    out
+}
+```
+
+`parse` refuses a line it does not understand, and says which one. A damaged file is reported, not silently cut short.
+
+## Step 2: one error type for the whole tool
+
+Every way the tool can fail is one case of an enum:
+
+```rust
+use std::fmt;
+use std::io;
+
+#[derive(Debug)]
+pub enum TaskError {
+    Io(io::Error),
+    BadLine(usize),
+    NoSuchTask(usize),
+    Usage(&'static str),
+}
+
+impl fmt::Display for TaskError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            TaskError::Io(e) => write!(f, "file error: {e}"),
+            TaskError::BadLine(n) => write!(f, "line {n} of the task file is damaged"),
+            TaskError::NoSuchTask(n) => write!(f, "there is no task {n}"),
+            TaskError::Usage(text) => write!(f, "{text}"),
+        }
+    }
+}
+
+impl From<io::Error> for TaskError {
+    fn from(e: io::Error) -> Self {
+        TaskError::Io(e)
+    }
+}
+```
+
+`Display` gives each case its message for the user. `From<io::Error>` lets `?` turn a file error into a `TaskError` by itself.
+
+## Step 3: load and save without losing the list
+
+```rust
+use std::fs;
+use std::path::Path;
+
+pub fn load(path: &Path) -> Result<Vec<Task>, TaskError> {
+    match fs::read_to_string(path) {
+        Ok(text) => parse(&text),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn save(path: &Path, tasks: &[Task]) -> Result<(), TaskError> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, render(tasks))?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+pub fn mark_done(tasks: &mut [Task], number: usize) -> Result<(), TaskError> {
+    let task = number
+        .checked_sub(1)
+        .and_then(|i| tasks.get_mut(i))
+        .ok_or(TaskError::NoSuchTask(number))?;
+    task.done = true;
+    Ok(())
+}
+```
+
+- On the first run there is no `tasks.txt`. That is not an error: `load` returns an empty list. Any other file error, such as a missing permission, is passed on.
+- `save` writes the whole list to `tasks.tmp` first, then renames it to `tasks.txt`. `fs::rename` replaces the old file. On Unix it calls POSIX `rename`, which promises that the name `tasks.txt` always refers to the old file or the new one, never to half of one.
+- Users count tasks from 1. `checked_sub(1)` turns `0` into `None` instead of an overflow, and `get_mut` turns a number past the end into `None`. Both become `NoSuchTask`.
+
+## Step 4: a thin `main`
+
+`src/main.rs` reads the arguments, calls the library, and turns an error into a message and an exit code:
+
+```rust
+use std::env;
+use std::path::Path;
+use std::process::ExitCode;
+
+use tasks::{load, mark_done, save, Task, TaskError};
+
+const FILE: &str = "tasks.txt";
+
+fn run(args: &[String]) -> Result<(), TaskError> {
+    let path = Path::new(FILE);
+    let mut tasks = load(path)?;
+    match args {
+        [cmd] if cmd == "list" => {
+            for (i, t) in tasks.iter().enumerate() {
+                println!("{} [{}] {}", i + 1, if t.done { "x" } else { " " }, t.text);
+            }
+        }
+        [cmd, text @ ..] if cmd == "add" && !text.is_empty() => {
+            tasks.push(Task { done: false, text: text.join(" ") });
+            save(path, &tasks)?;
+            println!("added task {}", tasks.len());
+        }
+        [cmd, number] if cmd == "done" => {
+            let n: usize = number
+                .parse()
+                .map_err(|_| TaskError::Usage("done needs a task number"))?;
+            mark_done(&mut tasks, n)?;
+            save(path, &tasks)?;
+            println!("task {n} done");
+        }
+        _ => return Err(TaskError::Usage("usage: tasks list | add <text> | done <number>")),
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("tasks: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+```
+
+The `match` on a slice ([Pattern syntax](/rust/typ-10)) reads like the usage line: `list` alone, `add` with one or more words, `done` with one number. Anything else falls to `_`.
+
+Edit `tasks.txt` by hand and break a line, and the tool refuses to guess:
+
+```text
+$ printf '[ ] ok\nnonsense\n' > tasks.txt
+$ tasks list; echo "exit $?"
+tasks: line 2 of the task file is damaged
+exit 1
+```
+
+## Step 5: test the library
+
+Put the tests at the end of `src/lib.rs`. They need no files, because `parse`, `render` and `mark_done` work on text and slices:
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let text = "[ ] buy milk\n[x] write lesson\n";
+        let tasks = parse(text).unwrap();
+        assert_eq!(tasks.len(), 2);
+        assert!(tasks[1].done);
+        assert_eq!(render(&tasks), text);
+    }
+
+    #[test]
+    fn damaged_line_is_an_error() {
+        let err = parse("[ ] ok\nnonsense\n").unwrap_err();
+        assert_eq!(err.to_string(), "line 2 of the task file is damaged");
+    }
+
+    #[test]
+    fn done_checks_the_number() {
+        let mut tasks = parse("[ ] one\n").unwrap();
+        assert!(mark_done(&mut tasks, 1).is_ok());
+        assert!(matches!(mark_done(&mut tasks, 0), Err(TaskError::NoSuchTask(0))));
+        assert!(matches!(mark_done(&mut tasks, 2), Err(TaskError::NoSuchTask(2))));
+    }
+}
+```
+
+```text
+$ cargo test
+test tests::damaged_line_is_an_error ... ok
+test tests::done_checks_the_number ... ok
+test tests::round_trip ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+The round trip test is the important one: whatever `render` writes, `parse` must read back unchanged.
+
+## Go further
+
+- Add `tasks remove <number>`. It needs one more arm in `run`, and a test for removing the last task.
+- Read the file name from an environment variable, with `tasks.txt` as the default ([Arguments and environment](/rust/io-01)).
+
+## Check
+
+<Ask
+  final
+  ask="Why does save write tasks.tmp and then rename it, instead of writing tasks.txt directly?"
+  options={[
+    { text: 'fs::write cannot replace a file that already exists', why: 'fs::write does replace an existing file. The problem is what happens if the program stops while it is writing.' },
+    { text: 'A crash while writing leaves tasks.txt whole', right: true, why: 'The half-written file is tasks.tmp. rename then swaps in the finished file, and on Unix the name always points to a whole old or whole new file.' },
+    { text: 'Writing to a .tmp file is faster', why: 'Both write the same bytes to the same disk. The extra step costs a little time; it buys safety, not speed.' },
+  ]}
+/>
