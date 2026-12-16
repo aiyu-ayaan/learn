@@ -1,0 +1,104 @@
+---
+title: Logits and softmax
+question: The model's raw scores can be negative. How do they become chances?
+description: How a model's raw scores, called logits, become probabilities that add up to 1, using the softmax function.
+map:
+  - idea: Logits
+    points: ["One raw score for each token", "Any number, even negative"]
+  - idea: Softmax
+    points: ["exp of each score", "Divide by the sum"]
+  - idea: Probabilities
+    points: ["Each between 0 and 1", "All add up to 1"]
+  - idea: Big numbers
+    points: ["exp of a big score overflows", "Subtract the biggest score first"]
+sources:
+  - { title: "Attention Is All You Need (section 3.4)", url: "https://arxiv.org/abs/1706.03762" }
+  - { title: "math module (Python documentation)", url: "https://docs.python.org/3/library/math.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+At the end of the model, each token in the vocabulary has a score. These scores are not chances: one can be 2.0 and another -3.5. To pick a token, the program needs numbers between 0 and 1 that add up to 1. The function that does this is **softmax**:
+
+```python
+import math
+
+tokens = ['cat', 'dog', 'car']
+logits = [2.0, 1.0, 0.1]
+exps = [math.exp(x) for x in logits]
+total = sum(exps)
+probs = [e / total for e in exps]
+print([round(e, 2) for e in exps])
+print([round(p, 3) for p in probs])
+print(round(sum(probs), 3))
+```
+
+## Predict
+
+<Ask
+  ask="The scores are 2.0, 1.0 and 0.1. What does the second line print?"
+  options={[
+    { text: '[0.5, 0.25, 0.25]', why: 'That would be a share by position. Softmax uses the sizes of the scores, and 2.0 is much bigger than 0.1.' },
+    { text: '[0.659, 0.242, 0.099]', right: true, why: 'exp gives 7.39, 2.72 and 1.11. They add up to about 11.21, and each divided by 11.21 is a share of it.' },
+    { text: '[0.645, 0.323, 0.032]', why: 'That would divide each score by their sum, 3.1. That does not work when a score is negative, and it is not softmax.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Scores to probabilities" />
+
+## The rule
+
+<Rule>
+A **logit** is the raw score a model gives a token. **Softmax** turns logits into probabilities: take exp of each, and divide by the sum. A bigger logit always gets a bigger probability, and the probabilities add up to 1.
+</Rule>
+
+The Attention paper ends its model the same way: a learned linear transformation and a softmax turn the decoder output into predicted next-token probabilities.
+
+## Break it
+
+Scores in a real model can be large. Try logits near 1000:
+
+```python
+logits = [1002.0, 1001.0, 1000.1]
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    exps = [math.exp(x) for x in logits]
+            ~~~~~~~~^^^
+OverflowError: math range error
+```
+
+`exp(1002)` is too big for a float. The fix is the one from the attention lesson: use `math.exp(x - max(logits))`. It changes no probability, because the same number is taken off every score.
+
+## Change it
+
+Add 10 to every score: `[12.0, 11.0, 10.1]`. The last two lines are:
+
+```text
+[0.659, 0.242, 0.099]
+1.0
+```
+
+The probabilities are the same as before. Softmax looks only at the differences between scores. Now make the scores equal, `[5.0, 5.0, 5.0]`:
+
+```text
+[0.333, 0.333, 0.333]
+1.0
+```
+
+## Check
+
+<Ask
+  final
+  ask="The logits are changed from [2.0, 1.0, 0.1] to [4.0, 2.0, 0.2], every score doubled. What happens to the probability of cat, 0.659?"
+  options={[
+    { text: 'It stays 0.659, because the order is the same', why: 'The order is the same, but the gaps between scores are twice as big. Softmax uses the gaps.' },
+    { text: 'It doubles to 1.318', why: 'A probability can never be more than 1. They must add up to 1.' },
+    { text: 'It grows, to 0.864', right: true, why: 'Bigger gaps give the biggest score a bigger share. With [4.0, 2.0, 0.2] the three probabilities are 0.864, 0.117 and 0.019.' },
+  ]}
+/>

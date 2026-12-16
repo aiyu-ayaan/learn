@@ -1,0 +1,127 @@
+---
+title: Top-k and top-p
+question: How do you stop a model from ever picking a one-in-a-million token?
+description: Cut off the unlikely tokens before drawing, by keeping the top k or the smallest set that reaches p.
+map:
+  - idea: The tail
+    points: ["Many tokens have a tiny chance", "Together they can still be drawn"]
+  - idea: Top-k
+    points: ["Keep the k most likely tokens", "A fixed number"]
+  - idea: Top-p
+    points: ["Keep tokens until their probabilities reach p", "The number changes with each step"]
+  - idea: Renormalise
+    points: ["Divide the kept ones by their sum", "So they add up to 1 again"]
+sources:
+  - { title: "Temperature (Glossary, Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+  - { title: "Migrating to API version 2026-10-21 (Claude Platform)", url: "https://platform.claude.com/docs/en/api/migration-2026-10-21" }
+---
+import TopSim from './TopSim.svelte';
+
+## Problem
+
+A real vocabulary has tens of thousands of tokens. Most have a very small probability at any step. Each is unlikely, but together they can add up, and one of them can be drawn and spoil the sentence. The fix is to remove the tail before drawing. Two common ways: **top-k** keeps a fixed number of the best tokens, and **top-p** keeps the fewest tokens whose probabilities add up to at least `p`.
+
+```python
+tokens = ['the', 'a', 'cat', 'dog', 'car', 'zebra']
+probs = [0.40, 0.25, 0.15, 0.10, 0.07, 0.03]
+
+def top_k(tokens, probs, k):
+    pairs = sorted(zip(tokens, probs), key=lambda p: p[1], reverse=True)[:k]
+    total = sum(q for _, q in pairs)
+    return [(t, round(q / total, 3)) for t, q in pairs]
+
+def top_p(tokens, probs, p):
+    pairs = sorted(zip(tokens, probs), key=lambda x: x[1], reverse=True)
+    kept, running = [], 0.0
+    for t, q in pairs:
+        kept.append((t, q))
+        running += q
+        if running >= p:
+            break
+    total = sum(q for _, q in kept)
+    return [(t, round(q / total, 3)) for t, q in kept]
+
+print('top-k 3   ', top_k(tokens, probs, 3))
+print('top-p 0.85', top_p(tokens, probs, 0.85))
+```
+
+## Predict
+
+<Ask
+  ask="How many tokens does top-p with p = 0.85 keep?"
+  options={[
+    { text: '3, the same as k = 3', why: 'The first three add up to 0.40 + 0.25 + 0.15 = 0.80, which is below 0.85. Top-p keeps going.' },
+    { text: '4', right: true, why: 'After three tokens the total is 0.80. Adding dog gives 0.90, which is at least 0.85, so it stops there.' },
+    { text: '6, because 0.85 is close to 1', why: 'p is the share of probability to keep, not the share of tokens. 0.90 is already enough.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between top-k and top-p, and change the number. Look at what happens to the shares of the tokens that stay.
+
+<TopSim client:visible />
+
+The program printed:
+
+```text
+top-k 3    [('the', 0.5), ('a', 0.312), ('cat', 0.187)]
+top-p 0.85 [('the', 0.444), ('a', 0.278), ('cat', 0.167), ('dog', 0.111)]
+```
+
+## The rule
+
+<Rule>
+**Top-k** keeps the k most likely tokens. **Top-p** keeps the fewest tokens whose probabilities add up to p. Both then divide what is left by its sum, so the shares add up to 1 again.
+</Rule>
+
+Top-k always keeps the same number. Top-p keeps few tokens when the model is sure (one token has 0.9) and many when it is not.
+
+The Claude API once had `top_p` and `top_k` settings next to `temperature`. The migration guide for API version `2026-10-21` says that a request that sends any of the three now returns a 400 error. The methods are still how sampling is described in the literature, so they are worth knowing.
+
+## Break it
+
+If you keep no tokens at all, `top_k(tokens, probs, 0)` returns an empty list. No error appears there. The error comes when you draw from the empty list:
+
+```python
+import random
+
+kept = top_k(tokens, probs, 0)
+print(random.choices([t for t, _ in kept], [q for _, q in kept])[0])
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 26, in <module>
+    print(random.choices([t for t, _ in kept], [q for _, q in kept])[0])
+          ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "random.py", line 487, in choices
+    total = cum_weights[-1] + 0.0   # convert to float
+            ~~~~~~~~~~~^^^^
+IndexError: list index out of range
+```
+
+Read it from the last frame: `choices` looked at the last weight, and there is none. The cut-off must keep at least one token.
+
+## Change it
+
+Use `top_p(tokens, probs, 0.5)` and `top_k(tokens, probs, 2)`:
+
+```text
+top-p 0.5  [('the', 0.615), ('a', 0.385)]
+top-k 2    [('the', 0.615), ('a', 0.385)]
+```
+
+Here they agree. Now try `top_p(tokens, probs, 0.99)`: all six tokens stay, with their old probabilities, because the sum is 1.0 and nothing is cut.
+
+## Check
+
+<Ask
+  final
+  ask="The model is very sure: the probabilities are 0.7, 0.2 and 0.1. What does top-p with p = 0.6 keep?"
+  options={[
+    { text: 'The first token alone, with probability 1.0', right: true, why: 'The first token already has 0.7, which is at least 0.6. The run gives [("x", 1.0)], and the draw is then certain.' },
+    { text: 'All three tokens', why: 'Top-p stops as soon as the total reaches p. 0.7 is already more than 0.6.' },
+    { text: 'The first two tokens, with 0.778 and 0.222', why: 'Those are the shares for k = 2. Top-p with 0.6 stops after one token.' },
+  ]}
+/>

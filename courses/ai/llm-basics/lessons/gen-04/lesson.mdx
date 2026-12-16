@@ -1,0 +1,124 @@
+---
+title: Stopping
+question: A model writes one token at a time. Who decides when to stop?
+description: Generation ends at a stop token or at a length limit. A reply cut by the limit can be unfinished.
+map:
+  - idea: Two ways to stop
+    points: ["The model gives an end token", "Or the length limit is reached"]
+  - idea: The end token
+    points: ["A token like any other", "The model learned where text ends"]
+  - idea: The length limit
+    points: ["A cap on new tokens", "A cut reply stops in the middle"]
+  - idea: Reading the reason
+    points: ["end_turn: finished", "max_tokens: cut off"]
+sources:
+  - { title: "Handling stop reasons (Claude Platform)", url: "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons" }
+  - { title: "Glossary: tokens (Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+---
+
+## Problem
+
+The loop in the first lesson of this section never ends by itself: it runs for as many steps as you give it. A real model needs two ways out. One is a special **end token** that means "the text is over". The other is a **length limit**, a cap on how many new tokens it may make. This program has both. It learns from a text where each sentence ends with `<end>`:
+
+```python
+import random
+from collections import Counter, defaultdict
+
+text = 'the cat sat on the mat <end> the cat ate the fish <end> the dog sat on the rug <end>'
+words = text.split()
+counts = defaultdict(Counter)
+for a, b in zip(words, words[1:]):
+    counts[a][b] += 1
+
+def greedy(options):
+    return max(options, key=options.get)
+
+def sample(options):
+    return random.choices(list(options), list(options.values()))[0]
+
+def generate(start, max_new, pick):
+    out = [start]
+    for _ in range(max_new):
+        word = pick(counts[out[-1]])
+        if word == '<end>':
+            return ' '.join(out), 'end token'
+        out.append(word)
+    return ' '.join(out), 'length limit'
+
+print(generate('the', 12, greedy))
+random.seed(3)
+print(generate('the', 12, sample))
+print(generate('the', 3, sample))
+```
+
+`generate` returns the text and the reason it stopped.
+
+## Predict
+
+<Ask
+  ask="The first call always takes the most likely next word, with a limit of 12. Why does it stop?"
+  options={[
+    { text: 'The length limit: it never reaches <end>', right: true, why: 'After the the top word is cat, after cat it is sat, after sat it is on, and after on it is the. The loop goes round and never reaches <end>.' },
+    { text: 'The end token, after about 5 words', why: '<end> follows mat, fish and rug. The top path never goes to any of those.' },
+    { text: 'It does not stop and runs forever', why: 'The for loop has a limit of 12 steps. That is what the limit is for.' },
+  ]}
+/>
+
+## The result
+
+```text
+('the cat sat on the cat sat on the cat sat on the', 'length limit')
+('the cat ate the fish', 'end token')
+('the cat sat on', 'length limit')
+```
+
+The first one is the loop from before: only the limit ends it. The second one drew `fish`, then `<end>`, so it ended by itself. The third one has a limit of 3 new words and stopped in the middle of a sentence.
+
+## The rule
+
+<Rule>
+Generation stops when the model gives an **end token**, or when a **length limit** is reached. A text cut by the limit may be unfinished.
+</Rule>
+
+The Claude API reports which one happened in `stop_reason`. The documentation lists `end_turn` (Claude finished its response naturally), `max_tokens` (the response reached your `max_tokens` limit) and `stop_sequence` (Claude produced one of your stop sequences). For `max_tokens` the advice is to raise the limit or continue the response.
+
+## Break it
+
+A limit that is too small does not raise an error. It cuts the text and tells you in the second value:
+
+```python
+print(generate('the', 3, sample))
+```
+
+```text
+('the cat sat on', 'length limit')
+```
+
+That is a sentence with no ending. The only sign is `'length limit'`. Always read the reason before you use the text.
+
+## Change it
+
+Change the seed to 5, which only changes the draws:
+
+```python
+random.seed(5)
+print(generate('the', 12, sample))
+```
+
+```text
+('the fish', 'end token')
+```
+
+A different seed gives a different text, and it ended sooner, again by the end token. A limit of 12 is a ceiling, not a target.
+
+## Check
+
+<Ask
+  final
+  ask="A reply from the API comes back with stop_reason set to max_tokens. What do you know about the text?"
+  options={[
+    { text: 'The model finished its answer, and it happened to be that long', why: 'A finished answer has the reason end_turn. max_tokens means the limit stopped it.' },
+    { text: 'It may be cut off, because it reached your limit', right: true, why: 'The response reached the max_tokens limit. The model may have had more to say, and the documentation suggests raising the limit or continuing.' },
+    { text: 'The model produced one of your stop sequences', why: 'That reason is stop_sequence. It is a different value from max_tokens.' },
+  ]}
+/>

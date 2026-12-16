@@ -1,0 +1,115 @@
+---
+title: Temperature
+question: What does the temperature setting change in a model's answer?
+description: Divide the scores by a temperature before softmax. Low gives sure choices, high gives flat ones.
+map:
+  - idea: Temperature
+    points: ["Divide every score by T, then softmax", "T = 1 changes nothing"]
+  - idea: Low temperature
+    points: ["The top token takes nearly all the probability", "Answers repeat"]
+  - idea: High temperature
+    points: ["Shares move towards equal", "Rare tokens appear"]
+  - idea: Temperature 0
+    points: ["Cannot divide by 0", "Treated as always picking the top token"]
+sources:
+  - { title: "Temperature (Glossary, Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+  - { title: "Migrating to API version 2026-10-21 (Claude Platform)", url: "https://platform.claude.com/docs/en/api/migration-2026-10-21" }
+---
+import TempSim from './TempSim.svelte';
+
+## Problem
+
+The same question to a model can give different answers. That is because after softmax the program does not always take the top token: it draws one at random, by the probabilities. A setting called **temperature** decides how sharp those probabilities are. It divides every score before softmax:
+
+```python
+import math
+
+tokens = ['cat', 'dog', 'car']
+logits = [2.0, 1.0, 0.1]
+
+def softmax(xs):
+    exps = [math.exp(x - max(xs)) for x in xs]
+    return [e / sum(exps) for e in exps]
+
+for temperature in [0.2, 0.5, 1.0, 2.0, 5.0]:
+    probs = softmax([x / temperature for x in logits])
+    print(f'T={temperature:<4}', [round(p, 3) for p in probs])
+```
+
+## Predict
+
+<Ask
+  ask="Compared with T=1.0, what does T=0.2 do to the probability of cat?"
+  options={[
+    { text: 'Makes it bigger, close to 1', right: true, why: 'The scores become 10, 5 and 0.5. The gaps are five times bigger, so cat gets nearly all the probability.' },
+    { text: 'Makes it smaller, because 0.2 is a small number', why: 'Dividing by 0.2 multiplies the scores by 5. The gaps between scores grow, and the top token gains.' },
+    { text: 'Leaves it the same, because the order of the scores is unchanged', why: 'The order is unchanged, but the gaps are not. Softmax uses the gaps.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a temperature and watch the three bars.
+
+<TempSim client:visible />
+
+The program printed:
+
+```text
+T=0.2  [0.993, 0.007, 0.0]
+T=0.5  [0.864, 0.117, 0.019]
+T=1.0  [0.659, 0.242, 0.099]
+T=2.0  [0.502, 0.304, 0.194]
+T=5.0  [0.4, 0.327, 0.273]
+```
+
+## The rule
+
+<Rule>
+**Temperature** divides the logits before softmax. A temperature below 1 makes the probabilities sharper, and above 1 flatter. At 1 nothing changes.
+</Rule>
+
+The Claude glossary says higher temperatures give more creative and varied output, and lower temperatures give more conservative and predictable output that sticks to the most probable choice.
+
+In newer Claude API versions you cannot set it. The migration guide for API version `2026-10-21` says a request that sends `temperature`, `top_p` or `top_k` returns a 400 error, even at the default value, and that without them a request samples with a `temperature` of 1.0. The idea in this lesson still describes how sampling works.
+
+## Break it
+
+Temperature 0 would be the sharpest of all. The program cannot do it:
+
+```python
+print(softmax([x / 0 for x in logits]))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 9, in <module>
+    print(softmax([x / 0 for x in logits]))
+                   ~~^~~
+ZeroDivisionError: division by zero
+```
+
+Read the last line: you cannot divide by 0. A program that offers temperature 0 has to treat it as a special case, for example by always taking the token with the highest score. That is the greedy choice from `arch-01`.
+
+## Change it
+
+Try two extremes, `[0.01, 100.0]`:
+
+```text
+T=0.01 [1.0, 0.0, 0.0]
+T=100.0 [0.337, 0.333, 0.33]
+```
+
+At 0.01 the top token has everything, and at 100 the three are almost equal. A very high temperature is almost a random choice.
+
+## Check
+
+<Ask
+  final
+  ask="You want an answer you can repeat, with the same wording each time. Which temperature setting moves towards that, and why?"
+  options={[
+    { text: 'A high one, because it explores more words', why: 'More exploring means more different answers each time, the opposite of repeatable.' },
+    { text: 'The temperature has no effect on how often the same answer comes back', why: 'It has: the probabilities are what the random draw uses, and temperature reshapes them.' },
+    { text: 'A low one, because the top token gets nearly all the probability', right: true, why: 'With a low temperature the same top token is drawn almost every time, so the wording repeats.' },
+  ]}
+/>
