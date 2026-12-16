@@ -23,8 +23,13 @@ You have a list of words `["ant", "bear", "bat", "cat"]` and want to group them 
 
 ## Predict
 
+```java
+List.of("ant", "bear", "bat", "cat").stream()
+    .collect(Collectors.partitioningBy(w -> w.length() > 3))
+```
+
 <Ask
-  ask={'You run List.of("ant", "bear", "bat", "cat").stream().collect(Collectors.partitioningBy(w -> w.length() > 3)). What keys are in the returned Map?'}
+  ask="What keys are in the Map returned by this collector?"
   options={[
     { text: '3 and 4', why: 'Integers are keys for groupingBy(String::length), not partitioningBy.' },
     { text: 'true only, because no empty list is created for false', why: 'partitioningBy always includes both boolean keys, even if one list is empty.' },

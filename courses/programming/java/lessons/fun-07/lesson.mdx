@@ -29,8 +29,13 @@ Still, `Optional` has its own traps if you treat it like a plain value or call `
 
 ## Predict
 
+```java
+Optional<String> present = Optional.of("ready");
+System.out.println(present.orElse(expensive()));
+```
+
 <Ask
-  ask={'Optional<String> present = Optional.of("ready"); System.out.println(present.orElse(expensive())); Does expensive() run?'}
+  ask="Does expensive() run?"
   options={[
     { text: 'No, because present already holds "ready"', why: 'orElse takes a plain value, not a lambda, so Java must evaluate the argument before calling orElse.' },
     { text: 'Yes, Java calls expensive() before passing its result to orElse', right: true, why: 'Method arguments are always evaluated before the method is called. Use orElseGet(() -> expensive()) to run it only when empty.' },
