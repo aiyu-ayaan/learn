@@ -1,0 +1,100 @@
+---
+title: Models
+question: Which model should you pick, and how does your own API key work?
+description: Choose Gemini 4 Neon, Carbon, Hydrogen or Orchestrator, set effort levels, or use your own Gemini API key.
+map:
+  - idea: Gemini 4 models
+    points: ["Neon: flagship reasoning (`xhigh`)", "Carbon: frontier on paid plans", "Hydrogen: fast, on all plans"]
+  - idea: Orchestrator
+    points: ["Pairs a planner with an executor", "Hands off within a single turn"]
+  - idea: Own Gemini API key
+    points: ["App: Settings > Models + Relaunch", "CLI: `modelProvider: gemini` + env var", "No fallback to plan quota"]
+sources:
+  - { title: "Choose a model (Antigravity)", url: "https://antigravity.google/docs/models/" }
+  - { title: "Authenticate (Antigravity)", url: "https://antigravity.google/docs/install/" }
+---
+
+## Problem
+
+A quick script edit does not need the same reasoning budget as a multi-file refactor. You can list every model available to your account in the terminal:
+
+```sh
+agy models
+```
+
+```text
+gemini-4-neon-high             Gemini 4 Neon (High)
+gemini-4-neon-xhigh            Gemini 4 Neon (XHigh)
+gemini-4-neon-medium           Gemini 4 Neon (Medium)
+gemini-4-neon-low              Gemini 4 Neon (Low)
+gemini-4-carbon-medium         Gemini 4 Carbon (Medium)
+gemini-4-carbon-high           Gemini 4 Carbon (High)
+gemini-4-carbon-low            Gemini 4 Carbon (Low)
+gemini-4-hydrogen-high         Gemini 4 Hydrogen (High)
+gemini-4-hydrogen-xhigh        Gemini 4 Hydrogen (XHigh)
+gemini-4-hydrogen-medium       Gemini 4 Hydrogen (Medium)
+gemini-4-hydrogen-low          Gemini 4 Hydrogen (Low)
+gemini-pro-orchestrator-neon   Orchestrator (Neon)
+gemini-pro-orchestrator        Orchestrator (Carbon)
+gemini-pro-orchestrator-argon  Orchestrator (Argon)
+```
+
+## Predict
+
+<Ask
+  ask="How does **Orchestrator** decide which model handles your prompt?"
+  options={[
+    { text: "It classifies your prompt once and sends the whole task to one model", why: "Orchestrator is not a one-shot router. Both models collaborate inside the same task." },
+    { text: "It runs both models in parallel on the same prompt and merges their answers", why: "The models take turns rather than duplicating the same step." },
+    { text: "A planner model plans and reviews while a faster executor edits files and runs tests", right: true, why: "The planner explores and writes the plan, the executor runs edits and tests, and control returns to the planner if something unexpected happens." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Pick **Gemini 4 Hydrogen** for fast everyday tasks, **Gemini 4 Neon** or **Carbon** when every step needs deep reasoning, and **Orchestrator** to pair a planner with a faster executor in one conversation.
+</Rule>
+
+Most Gemini models support `Low`, `Medium` (default), and `High` thinking levels. **Gemini 4 Neon** and **Gemini 4 Hydrogen** add a fourth **`Extra`** level (`xhigh` in the CLI).
+
+To bill local usage to your own **Gemini API key** instead of your plan quota:
+
+- **Antigravity App (`v2.38.0+`, personal accounts):** Add your key under **Settings** > **Models** > **API Keys** and click **Relaunch**. Cloud conversations still use your plan quota, and local runs do not fall back to your plan quota if your API key hits a limit.
+- **Antigravity CLI:** Set `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json` and export `GEMINI_API_KEY`. Setting `GEMINI_API_KEY` alone has no effect.
+
+## Break it
+
+Passing an unrecognized reasoning level to `agy` stops before any model call runs:
+
+```sh
+agy --effort invalid -p "hi"
+```
+
+```text
+error: invalid model selection (--model "" --effort "invalid"): invalid --effort "invalid" (valid: none, low, medium, high, xhigh, max)
+```
+
+The message lists the exact flag (`--effort`), the rejected value (`"invalid"`), and the six accepted values inside `valid: (...)`.
+
+## Change it
+
+Replace `"invalid"` with one of the listed levels, or pass a model identifier directly from `agy models`:
+
+```sh
+agy --model gemini-4-neon-xhigh -p "Explain the main entry point"
+```
+
+Because **Orchestrator** configures its planner and executor effort levels inside `/model`, passing `--effort` or running `/effort` while Orchestrator is active reports that effort is not adjustable for it.
+
+## Check
+
+<Ask
+  final
+  ask="You export `GEMINI_API_KEY` in your shell and run `agy`, but the CLI still signs in with your Google account and uses plan quota. What is missing?"
+  options={[
+    { text: "`modelProvider` is not set to `\"gemini\"` in `~/.gemini/antigravity-cli/settings.json`", right: true, why: "The CLI only switches to your API key when both `modelProvider: \"gemini\"` and `GEMINI_API_KEY` are set." },
+    { text: "You need to run `agy --effort xhigh` to activate the API key", why: "`--effort` controls reasoning depth, not authentication." },
+    { text: "You must also pass `--no-browser`", why: "`--no-browser` is for manual OAuth over SSH, not API key authentication." },
+  ]}
+/>

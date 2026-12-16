@@ -1,0 +1,85 @@
+---
+title: Install
+question: How do you install Antigravity and sign in across your machine?
+description: Install the Antigravity App, IDE extensions or agy CLI, verify with agy --version, and sign in once.
+map:
+  - idea: Three ways to install
+    points: ["App: installer from antigravity.google/download", "CLI: install script for `agy`", "IDE: extension or standalone Antigravity IDE"]
+  - idea: Unified sign-in
+    points: ["Sign in once via browser OAuth", "Credentials share via OS keyring", "`agy login --status` checks auth"]
+sources:
+  - { title: "Get started (Antigravity)", url: "https://antigravity.google/docs/getting-started/" }
+  - { title: "Authenticate (Antigravity)", url: "https://antigravity.google/docs/install/" }
+---
+
+## Problem
+
+You want to run Antigravity on your machine, verify that the `agy` command works, and sign in so your App, editor and terminal can all use your account.
+
+```sh
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+agy --version
+```
+
+```text
+1.5.32
+```
+
+## Predict
+
+<Ask
+  ask="You already signed in to the Antigravity App on your laptop. Next you install `agy` and run it in a local terminal. Will you need a separate account or sign-in?"
+  options={[
+    { text: "No, local surfaces share your OS keyring session", right: true, why: "Antigravity uses a unified authentication layer across the App, CLI and IDE extensions, storing tokens in your OS keyring." },
+    { text: "Yes, each surface stores its own separate login", why: "The Python SDK authenticates per app, but the local App, CLI and IDE extensions share one sign-in." },
+    { text: "Yes, `agy` always requires a `GEMINI_API_KEY`", why: "An API key is optional for headless or CI runs. Locally, `agy` uses your Google account keyring session." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Install the **Antigravity App**, an **IDE extension** or the **`agy` CLI** for your platform. Signing in on one local surface shares credentials across the others through your OS keyring.
+</Rule>
+
+Here is how each surface installs:
+
+- **Antigravity App:** Download the macOS `.dmg`, Windows `.exe`, or Linux `.tar.gz` from `antigravity.google/download` (on Linux, extract with `tar -xzf Antigravity.tar.gz` and run `./Antigravity`).
+- **Antigravity CLI (`agy`):** Run `curl -fsSL https://antigravity.google/cli/install.sh | bash` on macOS or Linux (`~/.local/bin/agy`), or `irm https://antigravity.google/cli/install.ps1 | iex` in Windows PowerShell.
+- **IDE extensions:** Install **Google Antigravity** from your editor's marketplace (VS Code, JetBrains, Visual Studio, Zed, Xcode, Eclipse, or Android Studio), or download the standalone **Antigravity IDE**.
+
+## Break it
+
+You can check or start CLI sign-in from the shell with `agy login --status` or `agy login --no-browser` (for SSH). Combining both flags fails immediately:
+
+```sh
+agy login --no-browser --status
+```
+
+```text
+Error: --no-browser cannot be used with --status
+```
+
+Read the first line literally: `--status` only checks whether a saved session exists (exiting `0` if signed in, `1` otherwise), while `--no-browser` starts a new manual login flow. They cannot run together.
+
+## Change it
+
+Run the two commands separately. To verify whether your terminal is already signed in, run:
+
+```sh
+agy login --status
+```
+
+To sign in on a remote SSH machine where no local browser can open, run `agy login --no-browser`, open the printed URL in your local browser, and paste back the authorization code.
+
+## Check
+
+<Ask
+  final
+  ask="You are setting up `agy` on a remote Linux server over SSH. There is no browser on the server. Which command starts a manual sign-in?"
+  options={[
+    { text: "`agy login --status`", why: "`--status` only checks if you are already signed in and exits with `0` or `1`." },
+    { text: "`agy login --no-browser`", right: true, why: "`--no-browser` prints an authorization URL you can open locally and lets you paste the code back into SSH." },
+    { text: "`agy --version`", why: "`--version` only prints the installed CLI version (`1.5.32`) and exits." },
+  ]}
+/>

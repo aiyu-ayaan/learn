@@ -1,0 +1,72 @@
+---
+title: How the agent works
+question: Why can an agent fix bugs that a plain chat reply misses?
+description: Follow the five-step agent loop and see how built-in tools, MCP, hooks and rules keep it grounded.
+map:
+  - idea: The agent loop
+    points: ["1. Inspect context", "2. Plan next step", "3. Call tool, 4. Read result", "5. Iterate or finish"]
+  - idea: Core components
+    points: ["Built-in tools: files, terminal, browser", "MCP: external tools and context", "Hooks and Rules: deterministic guardrails"]
+sources:
+  - { title: "How AI agents work (Antigravity)", url: "https://antigravity.google/docs/learn/how-agents-work/" }
+---
+import AgentLoop from './AgentLoop.svelte';
+
+## Problem
+
+A plain chat model can only suggest code in a reply. If you paste a broken function and ask for a fix, it has to guess whether its reply compiles or passes your edge-case tests.
+
+```text
+Chat model:  Prompt ──► Guess a reply ──► Done (unverified)
+AI agent:    Prompt ──► Loop (inspect, plan, tool, observe) ──► Verified diff
+```
+
+## Predict
+
+<Ask
+  ask="The agent updates a billing-date function and runs the test suite. One leap-year test fails. What happens next?"
+  options={[
+    { text: "It stops immediately and asks you to debug the failure", why: "An agent observes tool output and keeps iterating when a verification check fails." },
+    { text: "It reads the failure output, adjusts the date logic, and re-runs the tests", right: true, why: "Because the agent reads real test output in step 4, it can iterate until the suite passes before handing back the diff." },
+    { text: "It edits the test file so the failing assertion passes", why: "The agent fixes the implementation against your verification checks rather than weakening tests." },
+  ]}
+/>
+
+## Watch it run
+
+Step through the five-stage loop and the core components that support it.
+
+<AgentLoop client:visible />
+
+## The rule
+
+<Rule>
+An **AI agent** pairs a reasoning model with tools in a repeating loop: **inspect**, **plan**, **call a tool**, **read the result**, and **iterate** until verification passes.
+</Rule>
+
+Around that loop, four components keep the agent grounded and safe:
+
+- **Built-in tools:** read and edit local files, search code, run terminal commands, and inspect pages in the browser.
+- **MCP (Model Context Protocol):** connects external tools such as issue trackers or databases via `.agents/mcp_config.json` or `~/.gemini/config/mcp_config.json`.
+- **Hooks:** deterministic shell scripts in `.agents/hooks.json` or `~/.gemini/config/hooks.json` that run on events like `PreToolUse` and `PostToolUse` to format code or block risky commands.
+- **Rules and permissions:** boundaries you define up front, while you still review plans and diffs before changes land.
+
+## Break it
+
+An agent loop is only as reliable as the feedback it can observe. If your prompt gives no verification target—for example, "make renewal dates better" with no test command or expected behavior—the agent has no failing assertion to catch a February 29 edge case and may stop after the first plausible edit.
+
+## Change it
+
+Anchor the prompt to an observable check: name the test file or command (`tests/renewal.test.ts`), or ask the agent to run the test suite and fix any failures before summarizing the diff.
+
+## Check
+
+<Ask
+  final
+  ask="You want every file edit the agent makes to be auto-formatted by a deterministic shell script right after the tool runs. Which component handles this?"
+  options={[
+    { text: "A plain chat prompt asking the model to format carefully", why: "A prompt is guidance for the model, not a deterministic shell script." },
+    { text: "An MCP server for your issue tracker", why: "MCP connects external tools and context; it does not intercept built-in tool lifecycle events." },
+    { text: "A `PostToolUse` hook in `.agents/hooks.json`", right: true, why: "Hooks run deterministic shell scripts on `PreToolUse` and `PostToolUse` events." },
+  ]}
+/>
