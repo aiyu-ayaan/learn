@@ -1,0 +1,132 @@
+---
+title: Fine-tuning
+question: How does a model that predicts text become one that answers questions?
+description: Fine-tuning trains a pretrained model a little more on a small, chosen text, and its habits move towards it.
+map:
+  - idea: Start from pretrained
+    points: ["Keep the numbers already learned", "Train more, on new text"]
+  - idea: The new text
+    points: ["Small and chosen", "It shows the behaviour you want"]
+  - idea: What changes
+    points: ["Probabilities move towards the new text", "Old habits can fade"]
+  - idea: What cannot change
+    points: ["The vocabulary stays fixed", "A new word has no row"]
+sources:
+  - { title: "Fine-tuning (Glossary, Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+  - { title: "Pretraining (Glossary, Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+---
+
+## Problem
+
+A pretrained model is good at continuing text. It is not yet good at being helpful. The Claude glossary says pretrained models are not inherently good at answering questions or following instructions, and that fine-tuning and RLHF are used to refine them. **Fine-tuning** is more training of a pretrained model on additional data, which makes the model start to mimic the patterns of that data. The loop is the same as in pretraining. Only the text changes. Here is the model of the last lesson, trained on one text and then on a second one:
+
+```python
+import math
+
+pre = 'the cat sat on the mat . the dog sat on the rug .'
+fine = 'the cat ate the fish . the cat ate the fish .'
+vocab = sorted(set((pre + ' ' + fine).split()))
+ix = {w: i for i, w in enumerate(vocab)}
+V = len(vocab)
+W = [[0.0] * V for _ in range(V)]
+
+def probs(row):
+    m = max(row)
+    e = [math.exp(x - m) for x in row]
+    return [x / sum(e) for x in e]
+
+def train(text, steps, lr=0.1):
+    words = text.split()
+    pairs = [(ix[a], ix[b]) for a, b in zip(words, words[1:])]
+    for _ in range(steps):
+        for a, b in pairs:
+            p = probs(W[a])
+            for j in range(V):
+                W[a][j] -= lr * (p[j] - (1 if j == b else 0))
+
+def after(word):
+    return {w: round(p, 3) for w, p in zip(vocab, probs(W[ix[word]])) if p > 0.05}
+
+train(pre, 200)
+print('pretrained  the ->', after('the'))
+print('pretrained  cat ->', after('cat'))
+train(fine, 200)
+print('fine-tuned  the ->', after('the'))
+print('fine-tuned  cat ->', after('cat'))
+```
+
+## Predict
+
+<Ask
+  ask="After fine-tuning on 'the cat ate the fish', what does the model think comes after 'cat'?"
+  options={[
+    { text: "'sat', as before, because pretraining is permanent", why: 'Nothing is permanent: the numbers are changed by every training step. The new text has cat followed by ate.' },
+    { text: "'ate', and 'sat' fades", right: true, why: 'The second text always has cat then ate. Training raises ate and, because probabilities add up to 1, lowers sat.' },
+    { text: "Half 'sat' and half 'ate'", why: 'The model would stay half-and-half only if both texts had the same weight. Here the second text was trained last, for 200 steps.' },
+  ]}
+/>
+
+## The result
+
+```text
+pretrained  the -> {'cat': 0.233, 'dog': 0.245, 'mat': 0.239, 'rug': 0.251}
+pretrained  cat -> {'sat': 0.946}
+fine-tuned  the -> {'cat': 0.478, 'fish': 0.503}
+fine-tuned  cat -> {'ate': 0.977}
+```
+
+Before fine-tuning, after `the` the four words `cat`, `dog`, `mat` and `rug` have about 0.25 each, and after `cat` comes `sat`. After it, `the` goes to `cat` or `fish`, and `cat` goes to `ate`. The words `dog`, `mat` and `rug` are below 0.05 and no longer printed. In this toy model each word has its own row of scores, so the fine-tuning text changed the rows of `the` and `cat`.
+
+## The rule
+
+<Rule>
+**Fine-tuning** continues training a pretrained model on additional data. Its probabilities move towards the patterns of that data, and what it learned before can fade.
+</Rule>
+
+The glossary also says that Claude is not a bare language model: it has already been fine-tuned to be a helpful assistant. And it says the Claude API does not currently offer fine-tuning.
+
+## Break it
+
+The model has a fixed vocabulary. If the vocabulary is built from the first text only, the second text has words with no row:
+
+```python
+vocab = sorted(set(pre.split()))
+```
+
+```text
+pretrained  the -> {'cat': 0.234, 'dog': 0.246, 'mat': 0.24, 'rug': 0.253}
+pretrained  cat -> {'sat': 0.948}
+Traceback (most recent call last):
+  File "main.py", line 30, in <module>
+    train(fine, 200)
+    ~~~~~^^^^^^^^^^^
+  File "main.py", line 17, in train
+    pairs = [(ix[a], ix[b]) for a, b in zip(words, words[1:])]
+                     ~~^^^
+KeyError: 'ate'
+```
+
+Read the last line: `ate` was never in the vocabulary. This is why new data for a real model is split into tokens that the model already has, as you saw in section 0.
+
+## Change it
+
+Fine-tune for 20 steps, not 200: `train(fine, 20)`. The last two lines are:
+
+```text
+fine-tuned  the -> {'cat': 0.477, 'dog': 0.091, 'fish': 0.217, 'mat': 0.091, 'rug': 0.092}
+fine-tuned  cat -> {'ate': 0.561, 'sat': 0.268}
+```
+
+The model is now a mix. `the` still leads to `dog`, `mat` and `rug` a little, and `cat` goes to `ate` (0.561) more than to `sat` (0.268). The number of steps sets how far it moves.
+
+## Check
+
+<Ask
+  final
+  ask="The second text is changed to 'the fish . the fish . the fish .' and the model is fine-tuned for 200 steps. What does it say comes after 'cat'?"
+  options={[
+    { text: "'fish', because it is the new text", why: "The new text never has the word cat. In this model each word has its own row of scores, and the row of cat is not touched." },
+    { text: "A mix of 'sat' and 'fish'", why: 'A mix would need the row of cat to change. It is not used in the new text, so it stays as it was.' },
+    { text: "'sat' with 0.947, the same as before", right: true, why: "The new text has no cat, so training does not change the row of cat. A run prints cat -> {'sat': 0.947} again.  That is a property of this toy, which keeps one row for each word." },
+  ]}
+/>

@@ -1,0 +1,110 @@
+---
+title: Learning from feedback
+question: How does a model learn what people want, not only what text looks like?
+description: People rank answers, a model learns the ranking, and training pushes the model towards higher-ranked answers.
+map:
+  - idea: Why more than pretraining
+    points: ["Pretraining copies text", "It does not know which answer is better"]
+  - idea: Rankings
+    points: ["People put answers in order", "Better answers get higher scores"]
+  - idea: RLHF
+    points: ["Reinforcement learning from human feedback", "The model prefers answers like the higher-ranked ones"]
+  - idea: A constitution
+    points: ["Rules instead of human labels", "A model gives the feedback"]
+sources:
+  - { title: "RLHF and HHH (Glossary, Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+  - { title: "Constitutional AI: Harmlessness from AI Feedback (Anthropic)", url: "https://www.anthropic.com/research/constitutional-ai-harmlessness-from-ai-feedback" }
+---
+import FeedbackLoop from './FeedbackLoop.svelte';
+
+## Problem
+
+After pretraining and fine-tuning, a model can write fluent text. But two fluent answers can be very different in how good they are. Predicting the next token gives no way to say that one is better. The Claude glossary describes **RLHF**, reinforcement learning from human feedback: human feedback is a ranking of two or more example texts, and the reinforcement learning process encourages the model to prefer outputs similar to the higher-ranked ones. Here is the first part of that idea in a few lines: learn a score for each answer from rankings.
+
+```python
+import math
+
+answers = ['short and wrong', 'clear and right', 'long and rambling']
+rankings = [(1, 0), (1, 2), (2, 0)]
+r = [0.0, 0.0, 0.0]
+
+for step in range(100):
+    for win, lose in rankings:
+        p = 1 / (1 + math.exp(-(r[win] - r[lose])))
+        r[win] += 0.1 * (1 - p)
+        r[lose] -= 0.1 * (1 - p)
+
+print('scores ', [round(x, 2) for x in r])
+exps = [math.exp(x) for x in r]
+print('chances', [round(e / sum(exps), 3) for e in exps])
+```
+
+`rankings` holds pairs `(preferred, other)`, as numbers into `answers`: answer 1 beats answer 0, answer 1 beats answer 2, answer 2 beats answer 0. Each step raises the score of the winner and lowers the score of the loser, by more when the model got the pair wrong.
+
+## Predict
+
+<Ask
+  ask="Answer 1 beat both of the others. What do the scores look like at the end?"
+  options={[
+    { text: "Answer 1 has the highest score, answer 2 is in the middle, answer 0 is lowest", right: true, why: "That is the order of the rankings: 1 beats 2 and 0, and 2 beats 0. The run gives 2.43, 0.0 and -2.44." },
+    { text: 'All three scores stay near 0, because the numbers started at 0', why: 'They start at 0, but each ranking moves them. After 100 passes they are far from 0.' },
+    { text: 'Answer 2 has the highest score, because it was the last one used', why: 'The order of the pairs in the list does not matter. Answer 2 loses to answer 1.' },
+  ]}
+/>
+
+## Watch it run
+
+Look at the two ways of getting feedback into training.
+
+<FeedbackLoop client:visible />
+
+The program printed:
+
+```text
+scores  [-2.44, 2.43, 0.0]
+chances [0.007, 0.912, 0.081]
+```
+
+The chances are the scores put through softmax, as in section 3. The model would now pick the clear and right answer 91 times out of 100.
+
+## The rule
+
+<Rule>
+**Feedback training** teaches a model what people prefer. People rank answers, a model learns scores from the rankings, and the answer-writing model is trained towards higher-scored answers.
+</Rule>
+
+The Constitutional AI paper shows a way to use fewer human labels. A person writes a list of rules or principles, which is the only human oversight. In a supervised phase the model critiques and revises its own answers and is trained on the revised answers. In a reinforcement learning phase a model chooses which of two answers is better, a preference model is trained from those choices, and it gives the reward. The paper calls this RL from AI Feedback (RLAIF).
+
+## Break it
+
+Rankings that go in a circle have no best answer. Use `rankings = [(1, 0), (0, 2), (2, 1)]`: 1 beats 0, 0 beats 2, 2 beats 1.
+
+```text
+scores  [0.02, -0.03, 0.02]
+chances [0.339, 0.322, 0.339]
+```
+
+No error is raised. The scores stay near 0 and the three chances are almost equal. The loop cannot find an order, because there is none. When people disagree, a learned score has little to learn from.
+
+## Change it
+
+Add two more rankings that say answer 2 beats answer 1, so the list is `[(1, 0), (1, 2), (2, 0), (2, 1), (2, 1)]`:
+
+```text
+scores  [-2.27, 0.76, 1.51]
+chances [0.015, 0.317, 0.668]
+```
+
+Now the long and rambling answer gets the highest score. The model learns what the rankings say, which is not always what is true or best. This is why the quality of the feedback matters as much as the amount.
+
+## Check
+
+<Ask
+  final
+  ask="Only these two rankings exist: answer 1 beats answer 0, and answer 1 beats answer 2. What are the scores of answers 0 and 2?"
+  options={[
+    { text: 'Answer 0 is higher, because it came first in the list', why: 'The order in the list is not used. The score depends only on wins and losses.' },
+    { text: 'Equal to each other, and lower than answer 1', right: true, why: "Both lose once, to answer 1, and are never compared with each other. The run gives scores -1.11, 2.22, -1.11 with answer 1 on top." },
+    { text: 'Answer 2 is higher, because it has the longer text', why: 'The program sees only the rankings, not the text. Nothing in them says answer 2 is better than answer 0.' },
+  ]}
+/>

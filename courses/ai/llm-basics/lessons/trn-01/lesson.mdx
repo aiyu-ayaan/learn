@@ -1,0 +1,135 @@
+---
+title: Pretraining
+question: Nobody wrote the numbers inside a model. Where did they come from?
+description: A model learns its numbers by guessing the next word of a huge text, measuring the miss, and adjusting.
+map:
+  - idea: The task
+    points: ["Predict the next token of a text", "The text itself is the answer key"]
+  - idea: The loss
+    points: ["Minus the log of the probability given to the right token", "Low is good"]
+  - idea: The loop
+    points: ["Guess, compare, adjust, repeat", "Each adjustment is small"]
+  - idea: The result
+    points: ["Loss falls, fast then slow", "The numbers now hold what the text says"]
+sources:
+  - { title: "Pretraining (Glossary, Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+---
+import LossLoop from './LossLoop.svelte';
+
+## Problem
+
+The tables in this course were all written by hand or counted. A real model has billions of numbers, and nobody sets them by hand. They are found by **training**. The first and biggest stage is **pretraining**: the model reads a large text, and for each position it tries to guess the next token. The Claude glossary describes it as training on a large unlabeled corpus of text to predict the next word, given the previous context. Here is the same loop, with a model small enough to read. It has one row of scores for each word, and it learns from a text of 13 words:
+
+```python
+import math
+
+words = 'the cat sat on the mat . the cat ate the fish .'.split()
+vocab = sorted(set(words))
+ix = {w: i for i, w in enumerate(vocab)}
+V = len(vocab)
+W = [[0.0] * V for _ in range(V)]
+pairs = [(ix[a], ix[b]) for a, b in zip(words, words[1:])]
+
+def probs(row):
+    m = max(row)
+    e = [math.exp(x - m) for x in row]
+    return [x / sum(e) for x in e]
+
+def loss():
+    return sum(-math.log(probs(W[a])[b]) for a, b in pairs) / len(pairs)
+
+for step in range(201):
+    if step in (0, 10, 50, 200):
+        print(f'step {step:3}  loss {loss():.3f}')
+    for a, b in pairs:
+        p = probs(W[a])
+        for j in range(V):
+            W[a][j] -= 0.1 * (p[j] - (1 if j == b else 0))
+
+print({w: round(q, 3) for w, q in zip(vocab, probs(W[ix['the']]))})
+```
+
+`W` is the model: a table of scores, all 0 at the start. `loss` measures how badly it guesses the real next word, as an average over all pairs. The last two lines inside the loop nudge each score. The size of the nudge, `0.1`, is the **learning rate**.
+
+## Predict
+
+<Ask
+  ask="At step 0 all scores are 0, so every word has the same probability. There are 8 different words. What is the loss?"
+  options={[
+    { text: '0.0, because nothing has been learned yet', why: 'A loss of 0 would mean the model always gives the right word probability 1. At the start it knows nothing, which is the worst case, not the best.' },
+    { text: '1.0', why: 'The loss is the minus log of a probability. With 8 equal choices, each has 0.125, and the minus log of that is not 1.' },
+    { text: 'About 2.079, the minus log of 1/8', right: true, why: 'Each right word is given 1/8. The minus log of 0.125 is 2.079. The run prints exactly that at step 0.' },
+  ]}
+/>
+
+## Watch it run
+
+Click through the four stages of one step. Then look at how the loss falls over 200 steps.
+
+<LossLoop client:visible />
+
+The program printed:
+
+```text
+step   0  loss 2.079
+step  10  loss 1.408
+step  50  loss 0.680
+step 200  loss 0.504
+{'.': 0.005, 'ate': 0.005, 'cat': 0.482, 'fish': 0.253, 'mat': 0.24, 'on': 0.005, 'sat': 0.005, 'the': 0.005}
+```
+
+After training, the chances after `the` match the text: `the` is followed by `cat` twice, by `mat` once and by `fish` once, so 0.5, 0.25 and 0.25. The model gives 0.482, 0.24 and 0.253 and is still moving towards them.
+
+## The rule
+
+<Rule>
+**Pretraining** adjusts a model's numbers, step by step, so that it gives a higher probability to the token that really came next in a large text. The **loss** measures how well it does, and training makes it fall.
+</Rule>
+
+The loss does not reach 0. After `the` the text has three different next words, so no model can be sure. A loss near 0.5 is as good as this text allows.
+
+## Break it
+
+A learning rate that is far too big throws the numbers out of range. Change `0.1` to `1000`:
+
+```text
+step   0  loss 2.079
+Traceback (most recent call last):
+  File "main.py", line 20, in <module>
+    print(f'step {step:3}  loss {loss():.3f}')
+                                 ~~~~^^
+  File "main.py", line 16, in loss
+    return sum(-math.log(probs(W[a])[b]) for a, b in pairs) / len(pairs)
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "main.py", line 16, in <genexpr>
+    return sum(-math.log(probs(W[a])[b]) for a, b in pairs) / len(pairs)
+                ~~~~~~~~^^^^^^^^^^^^^^^^
+ValueError: expected a positive input, got 0.0
+```
+
+The first step overshot so far that the right word got a probability of 0.0, and the log of 0 does not exist. Read the last line first. Training that "blows up" like this is why the learning rate is chosen with care.
+
+## Change it
+
+Try a learning rate of `0.01` instead. The loss falls slowly:
+
+```text
+step   0  loss 2.079
+step  10  loss 1.992
+step  50  loss 1.692
+step 200  loss 1.055
+```
+
+It goes in the same direction, with smaller steps. After 200 steps it is still far from 0.504.
+
+## Check
+
+<Ask
+  final
+  ask="A model's loss on its training text falls from 2.079 to 0.504 in this run. What does a falling loss mean?"
+  options={[
+    { text: 'The model gives a higher probability to the tokens that really came next', right: true, why: 'Loss is the minus log of that probability. When the probability goes up, the loss goes down.' },
+    { text: 'The model has memorised the text and will never be wrong', why: 'The loss stays at 0.504, not 0, because the text itself has choices, such as three words after the.' },
+    { text: 'The model has become more random', why: 'A random model would give equal probabilities, and that is the start of the run, with the highest loss.' },
+  ]}
+/>
