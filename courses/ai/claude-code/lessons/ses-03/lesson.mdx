@@ -1,0 +1,75 @@
+---
+title: Checkpoints and rewind
+question: Claude's last edit broke the code. How do you go back without git?
+description: Undo Claude's edits with /rewind or Esc Esc, pick code or chat, and learn what a checkpoint misses.
+map:
+  - idea: Checkpoint
+    points: ["Made by every prompt that starts a turn", "Tracks edits from Claude's file editing tools", "The 100 most recent are kept"]
+  - idea: Rewind menu
+    points: ["`/rewind` or `Esc Esc` on an empty prompt", "Restore code and conversation", "Restore conversation or code only", "Summarize from or up to here"]
+  - idea: Not tracked
+    points: ["Files that only Bash commands changed", "Most subagent edits", "Symlinked and hard-linked files"]
+  - idea: Not git
+    points: ["A quick session-level undo", "Commit for real history"]
+sources:
+  - { title: "Checkpointing", url: "https://code.claude.com/docs/en/checkpointing" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You send three prompts. After the third, Claude has rewritten the file and the tests fail. You want the file as it was after prompt 2. You also want to decide: should Claude remember the failed attempt, or forget it?
+
+## Predict
+
+<Ask
+  ask="You choose prompt 3 in the rewind menu and pick Restore code. What do you have afterwards?"
+  options={[
+    { text: 'The file from before prompt 3, and a conversation that still contains prompt 3 and what Claude did', right: true, why: 'Restore code reverts file changes and keeps the conversation. Claude still knows what it tried.' },
+    { text: 'The file from before prompt 3, and a conversation that ends at prompt 2', why: 'That is Restore code and conversation. Restore code leaves the conversation alone.' },
+    { text: 'The file as it is now, and a conversation that ends at prompt 2', why: 'That is Restore conversation: the code is kept and only the conversation rewinds.' },
+  ]}
+/>
+
+## Watch it run
+
+Pick a variant. The model has two numbers: the file version `code` and the prompts in the conversation `chat`. The step after the restore is the one that differs.
+
+<Trace traces={traces} name="Restore code and conversation" choose="Choose the restore action" focus={8} />
+
+## The rule
+
+<Rule>
+Every prompt makes a **checkpoint**. `/rewind` lets you restore the code, the conversation, or both, to the point before a prompt.
+</Rule>
+
+Open the menu with `/rewind` (alias `/undo`) or press `Esc` twice when the prompt is empty. The actions are: restore code and conversation, restore conversation, restore code, summarize from here, summarize up to here, and never mind. The two code options appear only when that checkpoint has tracked file changes. After a conversation restore, the original prompt returns to the input box.
+
+Summarizing does not change files. It compresses the conversation, like a targeted `/compact`, and the original messages stay in the transcript.
+
+## Break it
+
+A checkpoint tracks edits made by Claude's file editing tools. These changes are not undone:
+
+* A file that only a Bash command changed, for example `sed -i` or a formatter. Once Claude has edited that file with its edit tools, later Bash changes to it are undone too. A file only Bash touched is not.
+* Most subagent edits. Rewinding restores only files Claude had already edited in your conversation.
+* Symlinked and hard-linked files. Restore skips them and shows `Restored the code, but skipped N files`.
+* Edits you made yourself to a file Claude had edited, after the checkpoint. A restore can overwrite them.
+
+The documentation calls checkpoints a quick session-level recovery and says they do not replace version control.
+
+## Change it
+
+In a scratch repository, ask Claude to create `a.txt`, then ask it to run `echo more >> b.txt` with Bash. Open `/rewind` and restore code to before the second prompt. Expect `a.txt` to stay and `b.txt` to stay as well, because only Bash made it. This needs an interactive session, so it was not run for this lesson. The trace above is a model, not a recording.
+
+## Check
+
+<Ask
+  final
+  ask="Claude ran a formatter with Bash that rewrote `utils.py`. Claude never edited `utils.py` with its edit tools. You rewind code to before that prompt. What happens to `utils.py`?"
+  options={[
+    { text: 'It is restored, because every change in the session is tracked', why: 'Only changes by the file editing tools are tracked. This file was changed by Bash alone.' },
+    { text: 'The rewind fails with an error', why: 'The rewind works for other files. It does not fail because of an untracked one.' },
+    { text: 'It stays formatted. Use git to revert it.', right: true, why: 'A file that only Bash changed is not tracked. Version control is the way back.' },
+  ]}
+/>

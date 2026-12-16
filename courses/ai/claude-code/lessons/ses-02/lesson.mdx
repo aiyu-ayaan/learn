@@ -1,0 +1,77 @@
+---
+title: Branching a session
+question: Two designs look possible. How do you try the second without losing the first?
+description: Copy a Claude Code conversation with /branch or --fork-session, try a second approach, and keep the original.
+map:
+  - idea: Branch
+    points: ["`/branch [name]` copies the conversation so far", "You switch into the copy", "The original stays unchanged"]
+  - idea: From the shell
+    points: ["`claude --continue --fork-session`", "Also works with `--resume`"]
+  - idea: What carries over
+    points: ["History is copied", "`/branch` keeps this session's permission grants", "`--fork-session` starts a new process without them"]
+  - idea: Same session twice
+    points: ["Two terminals writing one transcript can lose messages", "Use `--fork-session` in each"]
+sources:
+  - { title: "Manage sessions: branch a session", url: "https://code.claude.com/docs/en/sessions#branch-a-session" }
+---
+import BranchDiagram from './BranchDiagram.svelte';
+
+## Problem
+
+You and Claude built a REST API in three prompts. Now you wonder about streaming instead. If you just ask for streaming in this conversation, the REST path is buried under new edits and new messages in the same history.
+
+## Predict
+
+<Ask
+  ask="You run /branch try-streaming after 3 prompts. Then you send a fourth prompt in the branch. How many prompts does the original session hold?"
+  options={[
+    { text: '4, because the branch and the original are the same conversation', why: 'Branching makes a copy with its own session ID. A new prompt goes to the session you are in.' },
+    { text: '3, unchanged', right: true, why: 'The original stays intact on disk and in the picker. The branch got a copy of the 3 prompts and then its own fourth.' },
+    { text: '0, because the original moves into the branch', why: 'Nothing moves. The documentation says the original is unchanged and stays in the session picker.' },
+  ]}
+/>
+
+## Watch it run
+
+Press the buttons in order. Then try the two prompt buttons in any order.
+
+<BranchDiagram client:visible />
+
+## The rule
+
+<Rule>
+`/branch` copies the conversation so far and switches you into the copy. The original stays as it was, so you can go back with `/resume`.
+</Rule>
+
+From inside a session, `/branch try-streaming-approach` names the copy. Without a name, Claude Code names it after the first prompt. From the shell, use `claude --continue --fork-session`.
+
+The `/branch` message prints two IDs: the branch you are in and the original. Both appear as separate rows in the picker.
+
+What the branch inherits, from the documentation:
+
+| State | After `/branch` |
+| --- | --- |
+| Conversation history | Copied up to the moment you ran `/branch` |
+| "Allow for this session" grants | Carried over, because the process is the same. With `--fork-session` the new process starts without them |
+| Background subagents and Bash commands | Keep running. Their output appears in the branch |
+| Remote Control | Stays connected and follows you into the branch |
+
+## Break it
+
+Open the same session in two terminals and send prompts in both. Both write into one transcript file. The documentation warns that messages from one of them can be missing when you resume that session later. The fix is to add `--fork-session` to each `claude` command, so each terminal gets its own copy. This was not run: the loss depends on timing.
+
+## Change it
+
+In a real session, send two prompts, then run `/branch two-ideas`. Read the two IDs it prints. Run `/resume`, pick the original, and check that your second prompt is the last message. This needs a terminal, so it was not run for this lesson.
+
+## Check
+
+<Ask
+  final
+  ask="Terminal A and terminal B both run `claude --resume api-work` and you plan to keep both conversations. What do you change?"
+  options={[
+    { text: 'Nothing. Each terminal keeps its own copy of the session.', why: 'Without a fork they both write to one transcript, and messages from one can go missing later.' },
+    { text: 'Run /branch in terminal B after it starts', why: 'By then both terminals already write to one transcript. The documentation says to add --fork-session to each command.' },
+    { text: 'Add --fork-session to each command', right: true, why: 'Each command then gets its own copy with its own session ID, and both conversations stay.' },
+  ]}
+/>

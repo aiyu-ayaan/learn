@@ -1,0 +1,109 @@
+---
+title: Resume and name sessions
+question: You closed the terminal in the middle of a task. How do you get the conversation back?
+description: Return to a Claude Code conversation with --continue, --resume or a name, and see what comes back.
+map:
+  - idea: Session
+    points: ["A saved conversation tied to a project directory", "Saved continuously while you work"]
+  - idea: Ways back
+    points: ["`claude --continue`: the most recent session here", "`claude --resume`: the picker", "`claude --resume <name>`: one session by name"]
+  - idea: Names
+    points: ["`claude -n <name>` at startup", "`/rename <name>` inside a session", "`Ctrl+R` in the picker"]
+  - idea: What comes back
+    points: ["Messages, tool calls and results", "Model and permission mode", "Not `--add-dir`, `--mcp-config` or `--settings`: pass them again"]
+sources:
+  - { title: "Manage sessions", url: "https://code.claude.com/docs/en/sessions" }
+---
+## Problem
+
+A file `calc.py` has a bug: `add` returns `a - b`. You ask Claude to fix it, and then your laptop shuts. When you open a terminal again, a new `claude` knows nothing about the fix. Does the old conversation still exist?
+
+## Predict
+
+<Ask
+  ask="The first run fixed calc.py. A second run is a new command, `claude -p --continue &quot;What file did you just edit?&quot;`. What does it answer?"
+  options={[
+    { text: 'It does not know. Every claude command starts with an empty conversation.', why: 'A new command does start empty. That is why --continue exists: it reopens the most recent session of the current directory.' },
+    { text: 'It names calc.py, because --continue reopened the saved session', right: true, why: 'Claude Code saves the conversation as you work. --continue loads the most recent session in this directory, so Claude still has its own edit in context.' },
+    { text: 'It asks you which session you mean', why: '--continue never asks. The picker belongs to --resume with no argument.' },
+  ]}
+/>
+
+## Watch it run
+
+These runs used Claude Code 2.1.348, the `haiku` model, and `claude -p` in a scratch git repository. First run, with a name given by `--name`:
+
+```text
+$ claude -p --model haiku --permission-mode acceptEdits --name calc-fix "Fix the bug in calc.py. Reply in one sentence."
+Fixed `add` in `calc.py` by changing `return a - b` to `return a + b`; ...
+```
+
+Second run, a new process that continues the most recent session:
+
+```text
+$ claude -p --model haiku --continue "What file did you just edit?"
+I edited `.../ses/calc.py`, changing line 2 of `add` from `return a - b` to `return a + b`.
+```
+
+Third run, by name:
+
+```text
+$ claude -p --model haiku --resume calc-fix "Which function did you fix? One line."
+`add(a, b)` in `calc.py`, which now returns `a + b` instead of `a - b`.
+```
+
+Both new processes had no memory of their own. The saved session gave it back.
+
+## The rule
+
+<Rule>
+A **session** is a saved conversation tied to a project directory. `--continue` reopens the latest one here, `--resume` opens the picker, and `--resume <name>` goes straight to a named one.
+</Rule>
+
+The ways back, from the documentation:
+
+| Command | What it does |
+| --- | --- |
+| `claude --continue` | Reopens the most recent session in the current directory |
+| `claude --resume` | Opens the session picker |
+| `claude --resume <name>` | Resumes the named session directly |
+| `claude --resume <session-id>` | Resumes the session with that ID |
+| `/resume` | Switches to another session from inside a session |
+
+To name a session, use `claude -n auth-refactor` at startup, `/rename auth-refactor` in a session, or `Ctrl+R` on a highlighted row of the picker. In the picker, `Ctrl+W` shows every worktree of the repository and `Ctrl+A` every project on this machine.
+
+A resumed session restores the messages, the model and, from a terminal, the permission mode. It does not restore `--mcp-config`, `--plugin-dir`, `--add-dir`, `--settings`, `--fallback-model` or the tool flags. Pass them again.
+
+## Break it
+
+Resume a session that does not exist. A made-up ID:
+
+```text
+$ claude -p --resume 00000000-0000-4000-8000-000000000000 "hi"
+No conversation found with session ID: 00000000-0000-4000-8000-000000000000
+```
+
+A made-up name, with `-p`:
+
+```text
+$ claude -p --resume nosuchname "hi"
+Error: --resume requires a valid session ID or session title when used with --print. Usage: claude -p --resume <session-id|title>. Provided value "nosuchname" is not a UUID and does not match any session title.
+```
+
+Read the second message from the end: the value is not a UUID and no title matches. Without `-p`, an unmatched name opens the picker with the name as a search term, instead of an error (the documentation says this for ambiguous names; the unmatched case was not run).
+
+## Change it
+
+Run `claude -n my-test`, say one sentence, and quit with `/exit`. Then run `claude --resume`. Your session is a row named `my-test`. Press `Space` to preview it and `Enter` to open it. This one needs a terminal, so it was not run for this lesson.
+
+## Check
+
+<Ask
+  final
+  ask="You are in the `api` project. Yesterday you started `claude -n billing`, closed it, and then started two more sessions. You want the billing one, without scrolling a list. What do you type?"
+  options={[
+    { text: 'claude --continue', why: '--continue opens the most recent session here. After two more sessions, that is not billing.' },
+    { text: 'claude --resume', why: 'This opens the picker. It works, but you asked for no list.' },
+    { text: 'claude --resume billing', right: true, why: 'A name that matches one session resumes it directly, with its messages and model restored.' },
+  ]}
+/>

@@ -1,0 +1,94 @@
+---
+title: Where session data lives
+question: Your conversations are saved. Where, for how long, and how do you export or delete them?
+description: Find Claude Code's session transcripts on disk, export a conversation, set retention and delete session data.
+map:
+  - idea: Transcripts
+    points: ["JSONL files, one per session", "`~/.claude/projects/<project>/<session-id>.jsonl`", "`<project>`: the directory path, symbols turned into `-`"]
+  - idea: Export
+    points: ["`/export` copies or saves a readable transcript", "The file format is internal and can change"]
+  - idea: Retention
+    points: ["30 days by default", "`cleanupPeriodDays` changes it"]
+  - idea: Less or no saving
+    points: ["`--no-session-persistence` with `claude -p`", "`claude purge` deletes a project's data"]
+sources:
+  - { title: "Manage sessions: export and locate session data", url: "https://code.claude.com/docs/en/sessions#export-and-locate-session-data" }
+---
+
+## Problem
+
+You want to keep a record of what Claude did, or to be sure that a secret you pasted does not stay on disk forever. First you must know where a conversation is stored.
+
+## Predict
+
+<Ask
+  ask="You run Claude Code in /home/ana/shop. Where do you expect to find its transcripts?"
+  options={[
+    { text: 'In /home/ana/shop/.claude/sessions/, inside the project', why: 'The project .claude folder holds settings, skills and rules. Transcripts are stored under your user directory.' },
+    { text: 'In ~/.claude/projects/-home-ana-shop/, one .jsonl file per session', right: true, why: 'The project folder name is the working directory path with non-alphanumeric characters replaced by -. Each session is a JSONL file named by its ID.' },
+    { text: 'In one file, ~/.claude/history.txt, for every project', why: 'Transcripts are stored per project and per session, not in one shared file.' },
+  ]}
+/>
+
+## Watch it run
+
+After the runs in the first lesson of this section (Claude Code 2.1.348), the working directory was `/tmp/claude-1000/s/230030719601/scratchpad/ses`:
+
+```text
+$ ls ~/.claude/projects | grep scratchpad-ses
+-tmp-claude-1000-s-230030719601-scratchpad-ses
+$ ls ~/.claude/projects/-tmp-claude-1000-s-230030719601-scratchpad-ses
+820d937c-a6b6-4b9d-81d3-7c793d91014c.jsonl
+memory
+```
+
+Every `/` and `-` of the path became `-`. All three runs, the named one, the `--continue` one and the `--resume` one, wrote into one file. The first lines of that file:
+
+```text
+{"type":"custom-title","customTitle":"calc-fix","sessionId":"820d937c-a6b6-4b9d-81d3-7c793d91014c"}
+{"type":"agent-name","agentName":"calc-fix","sessionId":"820d937c-a6b6-4b9d-81d3-7c793d91014c"}
+{"type":"session-owner", ...}
+```
+
+The `memory` folder next to it is the auto memory of that project.
+
+## The rule
+
+<Rule>
+A session is one JSONL transcript under `~/.claude/projects/<project>/`. The format is internal, so use `/export` or the script interfaces, not your own parser.
+</Rule>
+
+* `/export` opens a menu to copy the conversation or save it as a plain-text file. With a file name it writes directly, and from v2.1.327 the file must not exist.
+* For scripts, use `claude -p --output-format json`, the `transcript_path` field that hooks and the status line receive, or the Agent SDK.
+* Retention is 30 days by default. `cleanupPeriodDays` in `settings.json` changes it.
+* `CLAUDE_CONFIG_DIR` moves the whole storage off `~/.claude`.
+* `claude purge` deletes a project's transcripts and related state sooner. This was not run.
+
+## Break it
+
+Ask for no saving, in a non-interactive run:
+
+```text
+$ claude -p --model haiku --no-session-persistence "say hi"
+Hi! What would you like to work on? ...
+$ ls ~/.claude/projects/-tmp-claude-1000-s-230030719601-scratchpad-ses | wc -l
+2
+```
+
+The folder still held the same two entries, one transcript and `memory`. The run wrote no new file. A session made this way can never be resumed. This is the cost of no saving.
+
+## Change it
+
+Set `cleanupPeriodDays` to a smaller number in `~/.claude/settings.json`, for example `7`, and expect older transcripts to age out sooner. Retention runs on a sweep, so the effect cannot be seen at once. This was not run.
+
+## Check
+
+<Ask
+  final
+  ask="A script reads the .jsonl files of ~/.claude/projects to build a dashboard. After a Claude Code update, it breaks. What does the documentation say about this?"
+  options={[
+    { text: 'The entry format is internal and changes between versions. Use /export or the script interfaces.', right: true, why: 'The documentation says scripts that parse the files can break on any release.' },
+    { text: 'The update moved the files, so set CLAUDE_CONFIG_DIR back', why: 'CLAUDE_CONFIG_DIR changes where files go. It does not keep their format stable.' },
+    { text: 'JSONL is a standard, so the script has a bug of its own', why: 'The lines are JSON, but what each line contains is not a stable interface.' },
+  ]}
+/>
