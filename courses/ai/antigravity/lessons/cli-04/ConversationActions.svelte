@@ -100,14 +100,15 @@
   svg { width: 100%; height: auto; display: block; margin-top: 0.6rem; }
   .lane { fill: var(--panel); stroke: var(--line); }
   .label { fill: var(--soft); font-size: 12px; font-weight: 600; }
-  .turn { fill: var(--paper); }
+  .turn { fill: var(--raised); stroke: var(--ink); stroke-width: 1.5; }
   .turn.dim { opacity: 0.45; }
-  .turn.new { fill: var(--good); }
-  .tnum { fill: var(--paper-ink); font-size: 12px; font-family: var(--code); font-weight: 700; }
+  .turn.new { fill: var(--good); stroke: var(--good); }
+  .turn.new ~ .tnum { fill: var(--page); }
+  .tnum { fill: var(--ink); font-size: 12px; font-family: var(--code); font-weight: 700; }
   .edge { stroke: var(--soft); stroke-width: 2; }
   .branch { stroke: var(--good); stroke-width: 2; }
   .cut { stroke: #f28b82; stroke-width: 2; stroke-dasharray: 4 3; }
-  .summary { fill: var(--paper); opacity: 0.92; }
+  .summary { fill: var(--raised); stroke: var(--good); stroke-width: 1.5; }
   .note { fill: var(--ink); font-size: 12px; }
   .box { fill: var(--raised); stroke: var(--line); }
   .box.warn { stroke: #f28b82; }

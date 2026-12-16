@@ -90,7 +90,7 @@
 
   <ul class="actions">
     {#each current.actions as action}
-      <li class:paper={action.auto}>
+      <li class:auto={action.auto}>
         <span class="act">{action.label}</span>
         <span class="badge">{action.auto ? 'Auto' : 'Prompts'}</span>
         <span class="out">{action.outcome}</span>
@@ -112,12 +112,13 @@
     border: 1px solid var(--line);
     border-radius: 4px;
   }
-  .actions li.paper {
-    background: var(--paper);
-    color: var(--paper-ink);
-    border-color: var(--paper);
+  .actions li.auto {
+    background: var(--raised);
+    color: var(--ink);
+    border-color: var(--good);
   }
   .act { font-weight: 600; }
   .badge { font-family: var(--code); font-size: 0.85rem; }
+  .actions li.auto .badge { color: var(--good); }
   .out { grid-column: 1 / -1; font-size: 0.92rem; opacity: 0.9; }
 </style>
