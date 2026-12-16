@@ -1,0 +1,68 @@
+---
+title: Tab completion
+question: How do Supercomplete and Tab-to-Jump edit across a file and move your cursor?
+description: Use Supercomplete for multi-region inline edits and missing imports, and Tab-to-Jump to step to the next edit.
+map:
+  - idea: Supercomplete
+    points: ["Suggests edits across multiple parts of a file", "Gray text for insertions; red strikethrough for deletions", "Can add a missing import at the top of the file"]
+  - idea: Tab-to-Jump
+    points: ["Shows a `Tab to Jump` label at the predicted next line", "Press `Tab` to move your cursor there immediately"]
+  - idea: Tab Settings
+    points: ["Click **Tab Settings** in the status bar", "Toggle suggestions, Tab to Jump, or Tab Speed (`Fast` / `Slow`)"]
+sources:
+  - { title: "Tab completion (Antigravity IDE)", url: "https://antigravity.google/docs/ide/tab/" }
+---
+
+## Problem
+
+You rename a function parameter in the Antigravity IDE. Three references lower down in the file need the new name, and you also need an import at the top of the file.
+
+You pause with your cursor on the updated signature, and **Supercomplete** renders an inline preview.
+
+## Predict
+
+<Ask
+  ask="When Supercomplete suggests replacing an old variable name with a new one, how does the inline preview show what will be removed and added?"
+  options={[
+    { text: 'It overwrites the file immediately and waits for you to undo', why: 'Supercomplete never edits your buffer until you press `Tab` to accept.' },
+    { text: 'Deletions appear in red with a strikethrough, and insertions appear as gray text', right: true, why: 'Supercomplete previews insertions as gray text and deletions as red struck-through text across the region.' },
+    { text: 'It opens a separate diff tab beside your editor', why: 'Side-by-side diff tabs are for agent turn reviews; Supercomplete previews inline right in your editor.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<strong>Supercomplete</strong> previews file-wide edits—including missing imports at the top of the file—inline as gray insertions and red struck-through deletions. <strong>Tab-to-Jump</strong> predicts your next edit location and marks it with a <code>Tab to Jump</code> label.
+</Rule>
+
+Both features use the `Tab` key:
+
+- **Accept or dismiss Supercomplete:** Press `Tab` to apply the previewed edits across the file, or press `Esc` to dismiss them.
+- **Jump to the next edit:** After an edit, if Antigravity predicts where you need to type next, it shows a **Tab to Jump** label at the end of that line. Press `Tab` to move your cursor straight there.
+
+## Break it
+
+You accept a Supercomplete change, then press `Tab` at the start of an empty line intending to indent your code. Because a new Supercomplete suggestion or `Tab to Jump` target is active at that moment, `Tab` accepts the prediction instead of inserting indentation.
+
+Press `Esc` first to dismiss an active Supercomplete preview when you want `Tab` to behave as normal editor indentation.
+
+## Change it
+
+Click **Tab Settings** in the editor's status bar to tune how predictions appear:
+
+- **Suggestions in Editor:** Turn Tab suggestions on or off.
+- **Tab Speed:** Switch from **Fast** (default, rapid-fire suggestions) to **Slow** if you want the model to wait for more typing context before suggesting edits.
+- **Tab to Jump:** Enable or disable jump predictions independently of Supercomplete.
+
+## Check
+
+<Ask
+  final
+  ask="You accept a Supercomplete edit on line 14, and a `Tab to Jump` label appears at the end of line 52. What happens when you press `Tab`?"
+  options={[
+    { text: 'Your cursor moves immediately to line 52', right: true, why: '`Tab-to-Jump` moves your cursor directly to the predicted next edit location when you press `Tab`.' },
+    { text: 'It inserts a tab character on line 14 and cancels the jump', why: 'While a `Tab to Jump` label is active, `Tab` triggers the jump; press `Esc` if you want to cancel it.' },
+    { text: 'It runs the file to check for syntax errors', why: 'Tab-to-Jump only navigates your cursor between predicted edit sites in the document.' },
+  ]}
+/>

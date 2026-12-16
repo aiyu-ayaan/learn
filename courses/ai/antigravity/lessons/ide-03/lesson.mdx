@@ -1,0 +1,72 @@
+---
+title: Extensions for other editors
+question: How do you run Antigravity inside VS Code, JetBrains IDEs, Xcode, or Zed?
+description: Install official Antigravity extensions in VS Code, JetBrains, Xcode, Zed, and ACP-compatible editors.
+map:
+  - idea: Official editor extensions
+    points: ["VS Code (1.90+), Visual Studio, Eclipse, Android Studio", "JetBrains (2026.2.1+), Zed (0.140.0+), Xcode (27 beta 6+)"]
+  - idea: Two ways extensions connect
+    points: ["VS Code installs the local `agy` backend service", "JetBrains and Zed run on the `agy acp` server"]
+  - idea: Unified authentication
+    points: ["Personal Google Account or Gemini Enterprise SSO", "Enterprise accounts enforce IAM, VPC-SC, and no model training"]
+sources:
+  - { title: "IDE extensions (Antigravity)", url: "https://antigravity.google/docs/ide/extensions/" }
+  - { title: "Visual Studio Code (Antigravity)", url: "https://antigravity.google/docs/ide/extensions/vscode/" }
+  - { title: "JetBrains IDEs (Antigravity)", url: "https://antigravity.google/docs/ide/extensions/jetbrains/" }
+  - { title: "Xcode (Antigravity)", url: "https://antigravity.google/docs/ide/extensions/xcode/" }
+  - { title: "Zed (Antigravity)", url: "https://antigravity.google/docs/ide/extensions/zed/" }
+---
+
+## Problem
+
+Your team splits across editors: one person uses VS Code, another uses IntelliJ IDEA or PyCharm, an iOS developer lives in Xcode, and someone else prefers Zed. Nobody wants to abandon their keybindings or debugger to use an agent.
+
+## Predict
+
+<Ask
+  ask="How do JetBrains IDEs (2026.2.1+) and Zed (0.140.0+) run Antigravity inside their agent panels?"
+  options={[
+    { text: 'Each editor reimplements its own separate Antigravity model loop', why: 'Antigravity does not duplicate the agent loop per editor; ACP-based editors share the CLI backend.' },
+    { text: 'Both connect to the Antigravity CLI ACP server (`agy acp`) and use the CLI permission model', right: true, why: 'JetBrains IDEs and Zed run Antigravity over `agy acp`, so they share CLI permission rules and hooks.' },
+    { text: 'Both require you to keep the standalone Antigravity App open in the background', why: 'The extensions connect through `agy` or `agy acp` directly without requiring the desktop App window.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Install the official <strong>Google Antigravity</strong> extension in your editor—or connect any ACP-compatible editor to <code>agy acp</code>—and sign in once with your Google Account or Gemini Enterprise credentials.
+</Rule>
+
+Each supported editor installs Antigravity from its own extension or settings surface:
+
+| Editor | Minimum version | Where to install |
+| --- | --- | --- |
+| **VS Code** | `1.90`+ (macOS, Linux, Windows) | Search **Google Antigravity** in the Extensions sidebar (`Cmd/Ctrl + Shift + X`) |
+| **JetBrains IDEs** | `2026.2.1`+ (IntelliJ, PyCharm, WebStorm, GoLand, CLion, Rider) | **JetBrains AI > Settings > Agents** -> search **Antigravity** |
+| **Zed** | `0.140.0`+ (macOS, Linux) | Command Palette `agent: open settings` -> **External Agents > Add > Install from Registry** |
+| **Xcode** | `Xcode 27 beta 6`+ (macOS) | **Xcode > Settings > Intelligence** -> click **Get** next to Antigravity |
+
+Antigravity also supports **Visual Studio** (VSIX for Visual Studio 2026), **Android Studio** (ACP Registry), **Eclipse**, and other editors via `agy acp`.
+
+## Break it
+
+You open Zed, open the regular Extensions view, and search for Antigravity—or you try to install the agent in an IntelliJ IDE older than `2026.2.1`. In Zed, the regular extensions list is the wrong place; external agents are registered separately.
+
+In Zed, open the Command Palette (`Cmd + Shift + P` on macOS, `Ctrl + Shift + P` on Linux and Windows), run `agent: open settings`, and go to **External Agents > Add > Install from Registry** to install **Antigravity**. In JetBrains IDEs, update to `2026.2.1` or later so **JetBrains AI > Settings > Agents** is available.
+
+## Change it
+
+Sign in with your personal Google Account or enterprise **Workforce Identity Federation (SSO)** URL. In VS Code, sign-in and sign-out state syncs automatically across open windows, and over Remote-SSH, WSL, or Dev Containers the extension forwards the localhost callback port (or falls back to authorization-code sign-in). For Gemini Enterprise and Google Cloud projects, your code, prompts, and transcripts are never used to train foundation models.
+
+## Check
+
+<Ask
+  final
+  ask="An iOS engineer on macOS is running Xcode 27 beta 6 and wants Antigravity inside Xcode. How do they install it?"
+  options={[
+    { text: 'Open **Xcode > Settings > Intelligence**, click **Get** next to Antigravity, then click `...` to authenticate', right: true, why: 'Xcode integrates Antigravity directly through the Intelligence settings panel starting in Xcode 27 beta 6.' },
+    { text: 'Install the VS Code `.vsix` package inside Xcode', why: 'Xcode does not load VS Code `.vsix` extensions; it uses its built-in Intelligence settings panel.' },
+    { text: 'Run `agy acp` in Terminal and paste the output into an Xcode build phase', why: 'You do not wire `agy acp` into a build phase; Xcode provides a native Antigravity integration in Settings.' },
+  ]}
+/>

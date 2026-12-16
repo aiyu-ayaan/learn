@@ -1,0 +1,70 @@
+---
+title: Agent side panel and overview
+question: How do you share code, terminal errors, and diffs with the agent without leaving your editor?
+description: Use the Agent side panel and Overview panel in the Antigravity IDE to attach context and review diffs.
+map:
+  - idea: Agent side panel
+    points: ["`@` mentions files; `/` runs actions; `+` attaches context", "Expand `Worked for` to inspect tool-use steps"]
+  - idea: Fast context shortcuts
+    points: ["`Cmd/Ctrl + L` attaches selection or active file", "`@terminal` or `Cmd/Ctrl + L` in terminal attaches output", "Hold `Shift` when dragging files from the editor"]
+  - idea: Overview panel
+    points: ["Lists files, artifacts, subagents, PRs, and quick launchers", "Toggle with `Cmd + Option + O` or `Ctrl + Alt + O`"]
+  - idea: Reviewing edits
+    points: ["`1 File With Changes` bar shows **Accept all** and **Reject all**", "Inline editor highlights let you inspect changes line by line"]
+sources:
+  - { title: "Agent side panel (Antigravity)", url: "https://antigravity.google/docs/ide/agent-side-panel/" }
+  - { title: "Antigravity IDE overview", url: "https://antigravity.google/docs/overview/?tab=ide" }
+---
+
+## Problem
+
+You are debugging a failing route handler in your editor. You want the agent to inspect a 12-line selection, see a stack trace from your terminal, and show you its proposed edits inline—without copying text back and forth.
+
+You highlight the 12 lines in the editor and press `Cmd + L` on macOS (or `Ctrl + L` on Windows and Linux).
+
+## Predict
+
+<Ask
+  ask="What happens when you press `Cmd + L` / `Ctrl + L` with code selected in the editor?"
+  options={[
+    { text: 'It opens the Agent side panel and attaches your selection as context', right: true, why: '`Cmd/Ctrl + L` opens the chat input with your selected lines attached—or the active file if nothing is selected.' },
+    { text: 'It immediately asks the agent to rewrite the selected lines in place', why: 'Attaching context only adds the selection to your prompt; the agent waits until you type an instruction and send it.' },
+    { text: 'It searches your past conversations for that symbol name', why: 'To search inside the focused conversation panel, use `Cmd/Ctrl + F` instead.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+The <strong>Agent side panel</strong> puts chat, context mentions, step-by-step progress, and inline diff review beside your code. The <strong>Overview panel</strong> summarizes what a conversation has produced and gives one-click access to Review, Files, Terminal, and Plugins.
+</Rule>
+
+In the Agent side panel:
+
+- **Input and attachments:** Type `@` to mention files or workspace context, `/` to run actions, or click `+` to attach files and folders. Hold `Shift` while dragging local or remote files, folders, or screenshots from the editor or Explorer onto the panel.
+- **Terminal context:** Type `@terminal` or select terminal output and press `Cmd/Ctrl + L` to attach clickable terminal context pills.
+- **Progress and diffs:** Expand **Worked for** on any turn to inspect individual tool-use steps. When edits are waiting, a status bar above the prompt (such as `1 File With Changes`) lists each edited file with **Review**, **Reject all**, and **Accept all** buttons while highlighting changes inline in the editor.
+
+Toggle the **Overview panel** at the top right of a conversation with `Cmd + Option + O` (macOS) or `Ctrl + Alt + O` (Windows and Linux). On narrow windows, it hides automatically and opens as an overlay when toggled.
+
+## Break it
+
+You type a multi-line prompt in the side panel and press `Enter` after the first sentence to start a new paragraph. Instead of adding a newline, the panel sends the incomplete prompt immediately.
+
+By default, `Enter` sends the message and `Shift + Enter` inserts a newline. To swap that behavior so `Enter` inserts a newline and `Cmd + Enter` (macOS) or `Ctrl + Enter` (Windows and Linux) sends, open **Settings > General > Input Box** and change **Send message**.
+
+## Change it
+
+Click inside the Agent side panel and press `Cmd + F` (macOS) or `Ctrl + F` (Windows and Linux) to search within the current conversation. Then press `Cmd + Option + O` (or `Ctrl + Alt + O`) to toggle the Overview panel and jump straight to **Review**, **Files**, or **Terminal**.
+
+## Check
+
+<Ask
+  final
+  ask="The agent finished editing three files and you want to inspect the changes line by line before deciding whether to keep them. Where do you check?"
+  options={[
+    { text: 'Run `Antigravity: Download Logs for Support` from the Command Palette', why: 'Support logs save a redacted `.zip` diagnostics archive for troubleshooting, not an interactive diff review.' },
+    { text: 'Use the file-changes bar above the prompt input (or **Review** in the summary) to inspect inline diffs before clicking **Accept all** or **Reject all**', right: true, why: 'The changes bar lists every edited file, highlights edits inline in the editor, and lets you accept or reject them after reviewing.' },
+    { text: 'Open a new conversation from the panel header', why: 'Starting a new conversation leaves the current thread behind instead of opening the inline diff review for its edits.' },
+  ]}
+/>

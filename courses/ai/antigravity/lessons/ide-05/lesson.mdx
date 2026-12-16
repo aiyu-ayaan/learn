@@ -1,0 +1,63 @@
+---
+title: Jupyter notebooks
+question: How do you inspect, comment on, and run .ipynb notebooks with the agent?
+description: View rendered .ipynb cells, toggle Preview and Raw JSON, add inline comments, and run notebooks.
+map:
+  - idea: Native notebook viewer
+    points: ["Renders `nbformat` v4 and v3 cells, images, stdout, and errors", "Toggle **Preview / Raw** in the side panel header"]
+  - idea: Clean diffs and comments
+    points: ["Turn diffs strip cell outputs so code and Markdown stay readable", "Add inline comments (`+`) anchored to lines in the `.ipynb` file"]
+  - idea: App, CLI, and IDE
+    points: ["App and CLI execute via `jupyter nbconvert` or `papermill`", "Antigravity IDE adds interactive cell editing and kernel selection"]
+sources:
+  - { title: "Jupyter notebooks (Antigravity)", url: "https://antigravity.google/docs/jupyter-notebooks/" }
+---
+
+## Problem
+
+You ask the agent to clean up a pandas transform in `analysis.ipynb`. The notebook contains embedded PNG charts, so a raw `.ipynb` file diff would normally bury a two-line Python change inside thousands of lines of base64 JSON.
+
+## Predict
+
+<Ask
+  ask="When you inspect changes to `analysis.ipynb` in the Review pane or with `/diff`, what happens to saved cell outputs?"
+  options={[
+    { text: 'Antigravity strips cell outputs before computing turn diffs so only code and Markdown edits show', right: true, why: 'Stripping cell outputs keeps conversation turn diffs focused on your code and Markdown changes instead of large output payloads.' },
+    { text: 'Antigravity shows the full base64 PNG strings line by line', why: 'Showing raw base64 payloads would drown out actual code edits; Antigravity strips cell outputs for turn diffs.' },
+    { text: 'Antigravity refuses to diff `.ipynb` files and asks you to export `.py` first', why: 'You can inspect `.ipynb` diffs directly in the Review pane, Show Diff toggle, or `/diff`.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Antigravity renders <code>.ipynb</code> notebooks natively (<code>nbformat</code> v4 and v3), strips cell outputs from turn diffs, and lets you anchor inline comments to specific cells. In the <strong>Antigravity IDE</strong>, you can also edit cells and run them against local or remote Jupyter kernels while chatting with the agent.
+</Rule>
+
+Across surfaces:
+
+- **Open and inspect:** Click a `.ipynb` link or `@analysis.ipynb` chip, use **+ > Open File**, or select it in the **Overview** panel. The viewer renders Markdown cells, code cells with execution-count gutters (`[1]`, `[ ]`), inline `image/png` / `image/jpeg` / `image/gif` plots, `stdout`/`stderr`, and error tracebacks.
+- **Comment on cells:** Hover over a cell or select lines in Preview and click **Add inline comment (`+`)** to attach feedback anchored to the underlying `.ipynb` lines on your next message.
+- **Run notebooks:** In the App and CLI, ask the agent to execute a notebook with `jupyter nbconvert --to notebook --execute --inplace <notebook.ipynb>` or `papermill`. In the **Antigravity IDE**, run individual cells or the full notebook interactively with a local or remote kernel.
+
+## Break it
+
+You open a `.ipynb` file that was corrupted during a manual merge conflict, leaving invalid JSON inside the file.
+
+Antigravity automatically falls back to the **Raw** view and disables the **Preview** button, showing a tooltip that describes the JSON parse error. Fix the broken JSON in Raw view (or ask the agent to repair `@analysis.ipynb`) to re-enable **Preview**.
+
+## Change it
+
+Switch between **Preview** and **Raw** in the side panel header to compare the rendered cells against the underlying `.ipynb` JSON. Then hover over a code cell in **Preview**, click **Add inline comment (`+`)**, and ask the agent to refactor that cell.
+
+## Check
+
+<Ask
+  final
+  ask="You are working on `metrics.ipynb` in the Antigravity IDE and want to execute cells against a remote Jupyter kernel while asking the agent to rewrite cell 4. How does that work?"
+  options={[
+    { text: 'You must close the IDE and run `papermill` in the CLI because the IDE is read-only', why: 'The Antigravity IDE includes an interactive notebook editor with local and remote kernel support.' },
+    { text: 'Select the remote kernel in the IDE notebook editor to run cells interactively while referencing `@metrics.ipynb` in the Agent side panel', right: true, why: 'The Antigravity IDE combines interactive cell editing and kernel execution in the editor with agent collaboration in the side panel.' },
+    { text: 'Convert the notebook to Raw JSON first, because kernels cannot run while Preview is enabled', why: 'Interactive kernel execution works directly in the IDE notebook interface without switching to Raw JSON.' },
+  ]}
+/>

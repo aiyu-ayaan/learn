@@ -1,0 +1,69 @@
+---
+title: IDE workflows
+question: How do IDE workflows capture repeatable steps, and what replaces them going forward?
+description: Create or generate Markdown workflows in the Antigravity IDE, run /workflow-name, and migrate to skills.
+map:
+  - idea: What an IDE workflow is
+    points: ["Markdown file with title, description, and ordered steps", "Invoked in chat with `/workflow-name`", "Limited to 12,000 characters per file"]
+  - idea: Agent-generated workflows
+    points: ["Ask the agent to turn a finished chat into a workflow", "Can chain workflows (`Call /workflow-2`)"]
+  - idea: Deprecation and path forward
+    points: ["Legacy IDE workflows are deprecated", "Use **Agent skills** (`SKILL.md`) or `/run-workflow`", "`/migrate-workflows` automates migration (App 2.12.0+)"]
+sources:
+  - { title: "IDE workflows (Antigravity)", url: "https://antigravity.google/docs/ide/workflows/" }
+  - { title: "Workflows to skills (Antigravity)", url: "https://antigravity.google/docs/migration/workflows-to-skills/" }
+---
+
+## Problem
+
+You guided the agent through a five-step release checklist in the Antigravity IDE—checking changelog entries, running tests, bumping the version, and drafting release notes. You want to replay that sequence next week with one slash command, and you also want to know whether to save it as a legacy workflow or an Agent skill.
+
+## Predict
+
+<Ask
+  ask="How does an IDE workflow differ from a rule in Antigravity?"
+  options={[
+    { text: 'A rule is limited to 12,000 characters, while a workflow has no size limit', why: 'Workflow files themselves are limited to 12,000 characters each.' },
+    { text: 'A rule gives persistent prompt-level context; a workflow defines a trajectory-level sequence of steps invoked with `/workflow-name`', right: true, why: 'Rules stay active as background context, whereas workflows run an explicit step-by-step procedure when you call `/workflow-name`.' },
+    { text: 'A workflow runs automatically before every tool call like a hook', why: 'Hooks run on lifecycle events; an IDE workflow only runs when you invoke `/workflow-name` (or call it from another workflow).' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+An <strong>IDE workflow</strong> is a Markdown file (up to 12,000 characters) that guides the agent through a sequence of steps when invoked with <code>/workflow-name</code>. Legacy workflows are now deprecated in favor of <strong>Agent skills</strong> (<code>SKILL.md</code>) and dynamic <strong><code>/run-workflow</code></strong> scripts.
+</Rule>
+
+In the Antigravity IDE:
+
+1. Open the **Customizations** panel from the `...` menu at the top of the Agent panel and go to **Workflows**.
+2. Click **+ Global** (available in all workspaces) or **+ Workspace** (scoped to the current repository).
+3. Run it with `/workflow-name`, or chain workflows by writing `Call /workflow-2` inside `/workflow-1`.
+
+For **agent-generated workflows**, finish a task manually with the agent first, then ask it to generate a workflow from your conversation history so you do not have to write the steps by hand.
+
+## Break it
+
+You paste an entire team runbook into one IDE workflow file—15,000 characters of checklist items, sample configs, and troubleshooting notes—and the workflow fails to load cleanly.
+
+Each legacy workflow file is limited to **12,000 characters**. Either split it into smaller workflows that call each other (`Call /workflow-2`), or move the procedure into an **Agent skill** (`SKILL.md`), which supports bundled helper scripts and reference files loaded progressively.
+
+## Change it
+
+Instead of creating new legacy workflows, migrate existing ones to **Agent skills**:
+
+- In **Antigravity App 2.12.0+**, run `/migrate-workflows` to convert legacy workflows automatically.
+- For manual migration or new repeatable procedures, create a `SKILL.md` file (or use `/run-workflow` when you need a Python script to orchestrate multiple subagents).
+
+## Check
+
+<Ask
+  final
+  ask="You have a legacy `/deploy-check` workflow in your workspace and want to keep the team's setup future-proof. What should you do?"
+  options={[
+    { text: 'Convert it to an Agent skill (`SKILL.md`), manually or with `/migrate-workflows` in Antigravity App 2.12.0+', right: true, why: 'Legacy IDE workflows are deprecated; Agent skills (`SKILL.md`) are the supported replacement for reusable step-by-step instructions.' },
+    { text: 'Rewrite it as a `AGENTS.md` rule so it runs on every message', why: 'Rules inject background context on every prompt; a step-by-step command belongs in a skill, not a global rule.' },
+    { text: 'Delete it because legacy workflows stopped working immediately', why: 'Current workflows still keep working for now while you migrate them to skills.' },
+  ]}
+/>
