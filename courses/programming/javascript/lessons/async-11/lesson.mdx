@@ -1,0 +1,83 @@
+---
+title: Workers
+question: How do you run heavy CPU work without freezing the main event loop?
+description: "Run JavaScript in parallel with Web Workers and Node worker_threads using messages or Atomics."
+map:
+  - idea: Workers
+    points: ["Separate thread and event loop", "Keeps main thread responsive"]
+  - idea: Messages
+    points: ["`postMessage` copies values", "Uses structured clone"]
+  - idea: Shared memory
+    points: ["`SharedArrayBuffer` shares bytes", "Use `Atomics` to avoid lost updates"]
+sources:
+  - { title: "Web Workers API (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API" }
+  - { title: "Atomics (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Atomics" }
+  - { title: "Worker threads (Node.js)", url: "https://nodejs.org/api/worker_threads.html" }
+---
+import WorkerSim from './WorkerSim.svelte';
+
+## Problem
+
+`async` and `await` let you wait for I/O without blocking, but heavy CPU work—like image compression or parsing huge files—still blocks the single main thread. To run two pieces of JavaScript at the exact same time, you spawn a **worker** (`Web Worker` in browsers, `worker_threads` in Node):
+
+```js
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+
+if (isMainThread) {
+  const sab = new SharedArrayBuffer(4);
+  const view = new Int32Array(sab);
+  const w = new Worker(new URL(import.meta.url), { workerData: { sab, n: 10 } });
+  w.on('message', (msg) => {
+    console.log('from worker:', msg, 'shared:', Atomics.load(view, 0));
+  });
+} else {
+  const view = new Int32Array(workerData.sab);
+  Atomics.add(view, 0, workerData.n);
+  parentPort.postMessage('done');
+}
+```
+
+```text
+from worker: done shared: 10
+```
+
+## Predict
+
+<Ask
+  ask="When the main thread calls worker.postMessage(obj), can the worker mutate obj and change the main thread's copy?"
+  options={[
+    { text: 'Yes, because objects are passed by reference', why: 'Threads do not share a JS heap. postMessage copies the object with structured cloning.' },
+    { text: 'No, because postMessage clones the object for the worker', right: true, why: 'Each thread has its own memory; postMessage sends a structured clone unless you explicitly use SharedArrayBuffer or transferables.' },
+    { text: 'Only if obj is declared with let', why: 'const vs let only controls variable reassignment in one scope, not thread memory.' },
+  ]}
+/>
+
+## Watch it run
+
+<WorkerSim client:visible />
+
+## The rule
+
+<Rule>
+A **worker** runs on its own OS thread with its own event loop and memory. Communicate by copying values with `postMessage`, or share raw bytes safely using `SharedArrayBuffer` and **`Atomics`**.
+</Rule>
+
+## Break it
+
+Workers cannot touch the browser DOM (`document`, `window`) directly, and passing a function in `postMessage(fn)` throws a `DataCloneError` because functions cannot be structured-cloned. Also, updating a `SharedArrayBuffer` with plain `view[0]++` from two workers at once can lose increments—always use `Atomics.add(view, 0, 1)`.
+
+## Change it
+
+In the Node example above, change `n: 10` to `n: 25` in `workerData`. Now the worker adds `25` atomically and the main thread prints `from worker: done shared: 25`.
+
+## Check
+
+<Ask
+  final
+  ask="You need to run a 2-second primes calculation in a browser without freezing button clicks or animations. What should you use?"
+  options={[
+    { text: 'Wrap the calculation in an async function and await it', why: 'An async function still runs its synchronous loop on the main thread.' },
+    { text: 'Put the calculation inside Promise.resolve().then(...)', why: 'Microtasks still run on the main thread and block rendering.' },
+    { text: 'Run the calculation inside a Web Worker and send the result with postMessage', right: true, why: 'A Web Worker runs on a separate thread so the main event loop stays free for clicks and frames.' },
+  ]}
+/>

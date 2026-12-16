@@ -1,0 +1,95 @@
+---
+title: async and await
+question: What does await actually pause, and what does an async function return?
+description: "See how async functions return a Promise, run until await, and pause without blocking."
+map:
+  - idea: "`async` function"
+    points: ["Always returns a `Promise`", "Runs synchronously until the first `await`"]
+  - idea: "`await`"
+    points: ["Pauses only the `async` function", "Returns control to the caller"]
+  - idea: Resuming
+    points: ["Rest of the function runs as a microtask", "Main thread stays free"]
+sources:
+  - { title: "async function (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/async_function" }
+  - { title: "await (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/await" }
+---
+import AsyncAwaitSim from './AsyncAwaitSim.svelte';
+
+## Problem
+
+`.then()` chains avoid nesting, but branching and loops inside `.then()` still feel awkward. `async` and `await` let you write promise code that reads top to bottom:
+
+```js
+async function load() {
+  console.log('2: inside before await');
+  const v = await Promise.resolve('tea');
+  console.log('4: inside after await:', v);
+  return v.toUpperCase();
+}
+
+console.log('1: before call');
+const p = load();
+console.log('3: after call, got:', p instanceof Promise);
+p.then((res) => console.log('5: returned:', res));
+```
+
+## Predict
+
+<Ask
+  ask="Does 3: after call print before or after 4: inside after await?"
+  options={[
+    { text: 'After, because await blocks until load() finishes', why: 'await never blocks the caller. It pauses only load() and hands a Promise back to the caller.' },
+    { text: 'Before, because await pauses load() and returns a Promise at once', right: true, why: 'load() runs synchronously up to await, then yields a pending Promise so the caller continues.' },
+    { text: '2: inside before await prints last', why: 'Code before the first await runs synchronously when load() is called.' },
+  ]}
+/>
+
+## Watch it run
+
+<AsyncAwaitSim client:visible />
+
+## The rule
+
+<Rule>
+An **`async` function** always returns a `Promise`. Calling it runs synchronously until the first **`await`**, where the function pauses and returns control to its caller; the rest resumes in a microtask.
+</Rule>
+
+Because `await` only suspends that one function, timers, clicks, and other promises keep running on the main thread while it waits.
+
+## Break it
+
+Using `await` inside a regular function without `async` is a syntax error:
+
+```js
+function load() {
+  const data = await Promise.resolve(1);
+  return data;
+}
+load();
+```
+
+```text
+a06-break.mjs:2
+  const data = await Promise.resolve(1);
+               ^^^^^
+
+SyntaxError: Unexpected reserved word
+```
+
+(`await` is also allowed at the top level of an ES module, though not inside a plain non-`async` function.)
+
+## Change it
+
+Add `async` before `function load()`. Now `load()` compiles and returns a `Promise` that fulfills with `1`.
+
+## Check
+
+<Ask
+  final
+  ask="What does async function f() { return 42; } return when you call f()?"
+  options={[
+    { text: 'The number 42', why: 'An async function wraps any returned value in a fulfilled Promise.' },
+    { text: 'undefined, because there is no await', why: 'Even without await, the async keyword makes the function return a Promise.' },
+    { text: 'A Promise fulfilled with 42', right: true, why: 'Every async function returns a Promise; returning 42 fulfills that Promise with 42.' },
+  ]}
+/>

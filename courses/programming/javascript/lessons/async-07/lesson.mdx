@@ -1,0 +1,94 @@
+---
+title: Errors in async code
+question: Why does try/catch sometimes miss an error returned from an async function?
+description: "Catch promise rejections with try/catch and await, spot forgotten await bugs, and handle unhandled rejections."
+map:
+  - idea: "`await` + `try/catch`"
+    points: ["Turns a rejection into a throw", "Catches both sync and async errors"]
+  - idea: Forgotten `await`
+    points: ["`return p` exits `try` early", "Use `return await p` inside `try`"]
+  - idea: Unhandled rejection
+    points: ["A rejected promise with no handler", "Crashes Node by default"]
+sources:
+  - { title: "try...catch (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/try...catch" }
+  - { title: "Using promises: Error handling (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Using_promises#error_handling" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You wrap a call in `try/catch`, yet the program still crashes with an unhandled error:
+
+```js
+async function failLater() {
+  await Promise.resolve();
+  throw new Error('network down');
+}
+
+async function broken() {
+  try {
+    return failLater();
+  } catch (err) {
+    console.log('caught:', err.message);
+  }
+}
+
+broken();
+```
+
+Why did `catch (err)` never run?
+
+## Predict
+
+<Ask
+  ask="Why does broken() miss the error from failLater()?"
+  options={[
+    { text: 'try/catch never works inside an async function', why: 'try/catch works in async functions whenever you await the promise inside the try block.' },
+    { text: 'return failLater() leaves the try block before the promise rejects', right: true, why: 'failLater() returns a pending Promise, and return exits try immediately before the rejection happens.' },
+    { text: 'Because failLater() used throw instead of Promise.reject()', why: 'Throwing inside an async function automatically rejects its returned Promise.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Compare error handling" result="Output" />
+
+## The rule
+
+<Rule>
+`try/catch` only catches a rejection when the promise is **`await`ed inside the `try` block**. Inside `try`, write `return await p`, not `return p`.
+</Rule>
+
+Outside a `try/catch`, `return p` is fine because the caller receives the promise anyway. Inside `try/catch`, `return await p` pauses until `p` settles so `catch` can intercept a rejection.
+
+## Break it
+
+Running `broken()` without a `.catch()` or outer `await` produces an **unhandled rejection**, which stops Node:
+
+```text
+a07.mjs:4
+  throw new Error('network down');
+        ^
+
+Error: network down
+    at failLater (a07.mjs:4:9)
+
+Node.js v26.9.0
+```
+
+## Change it
+
+Change `return failLater();` to `return await failLater();` inside `broken()`. Now `catch (err)` runs and prints `caught: network down`.
+
+## Check
+
+<Ask
+  final
+  ask="You call an async function load() and forget to write await or .catch(). load() rejects. What happens in Node?"
+  options={[
+    { text: 'The rejection is silently ignored', why: 'Node treats an unhandled promise rejection as an error that terminates the process.' },
+    { text: 'An enclosing try/catch around the call catches it', why: 'Without await, try/catch finishes before the promise rejects.' },
+    { text: 'It becomes an unhandled rejection and crashes Node', right: true, why: 'Because nothing awaited or attached .catch() to the returned Promise, Node exits with the error.' },
+  ]}
+/>

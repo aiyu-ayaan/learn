@@ -1,0 +1,103 @@
+---
+title: Promises
+question: What is a promise, and how does .then() chain values without nesting?
+description: "Learn the three Promise states, how .then(), .catch(), and .finally() chain, and why return matters."
+map:
+  - idea: Three states
+    points: ["`pending`, `fulfilled`, or `rejected`", "Settles once, never changes again"]
+  - idea: Chaining
+    points: ["`.then()` returns a new promise", "Pass values forward with `return`"]
+  - idea: Recovery
+    points: ["`.catch()` handles rejections", "`.finally()` runs either way"]
+sources:
+  - { title: "Promise (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise" }
+  - { title: "Using promises (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Using_promises" }
+---
+import PromiseSim from './PromiseSim.svelte';
+
+## Problem
+
+Nested callbacks grow rightward and force you to repeat error checks at every step. You want an object that stands in for a future value so you can attach steps in a flat chain:
+
+```js
+Promise.resolve(2)
+  .then((n) => n * 3)
+  .then((n) => n + 1)
+  .then((n) => console.log('chained:', n));
+```
+
+```text
+chained: 7
+```
+
+## Predict
+
+<Ask
+  ask="You create a promise with new Promise((resolve, reject) => { resolve('a'); resolve('b'); }). What value does .then receive?"
+  options={[
+    { text: "'b', because the second resolve overwrites the first", why: 'A promise settles only once. Later resolve or reject calls are ignored.' },
+    { text: "'a', because a promise cannot change after it settles", right: true, why: "The first resolve('a') settles the promise as fulfilled with 'a', and later calls have no effect." },
+    { text: 'An error, because resolving twice is illegal', why: 'JavaScript ignores extra resolve calls silently without throwing.' },
+  ]}
+/>
+
+## Watch it run
+
+<PromiseSim client:visible />
+
+## The rule
+
+<Rule>
+A **Promise** starts **pending** and settles once as either **fulfilled** with a value or **rejected** with an error. Every `.then()`, `.catch()`, and `.finally()` returns a new promise.
+</Rule>
+
+When a promise is rejected, `.then()` handlers are skipped until a `.catch()` handles the error. `.finally()` runs in both cases without changing the settled value (unless it throws).
+
+```js
+const p = new Promise((resolve, reject) => {
+  const ok = false;
+  if (ok) resolve('ready');
+  else reject(new Error('empty'));
+});
+
+p.then((val) => console.log('value:', val))
+ .catch((err) => console.log('caught:', err.message))
+ .finally(() => console.log('done'));
+```
+
+```text
+caught: empty
+done
+```
+
+## Break it
+
+Adding curly braces around a `.then()` body without `return` breaks the chain:
+
+```js
+Promise.resolve(2)
+  .then((n) => { n * 3; })
+  .then((n) => console.log('missing return:', n));
+```
+
+```text
+missing return: undefined
+```
+
+Without `return`, the callback returns `undefined`, so the next `.then()` receives `undefined` instead of `6`.
+
+## Change it
+
+Add `return` inside the braces: `.then((n) => { return n * 3; })` (or drop the braces). Now `missing return: 6` is printed.
+
+## Check
+
+<Ask
+  final
+  ask="In p.then(f1).then(f2).catch(onErr), f1 throws an error. What runs next?"
+  options={[
+    { text: 'onErr runs, skipping f2', right: true, why: 'Rejections skip .then handlers and jump straight to the next .catch.' },
+    { text: 'f2 runs with undefined, then onErr runs', why: 'A throw inside .then rejects the promise it returned, so f2 is skipped.' },
+    { text: 'The program crashes because f1 threw synchronously', why: '.then wraps callbacks so thrown errors become promise rejections.' },
+  ]}
+/>

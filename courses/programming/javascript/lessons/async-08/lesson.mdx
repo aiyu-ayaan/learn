@@ -1,0 +1,86 @@
+---
+title: Running together
+question: How do you run several promises at once without waiting for them one by one?
+description: "Run promises concurrently with Promise.all, Promise.allSettled, Promise.race, and Promise.any."
+map:
+  - idea: "`Promise.all`"
+    points: ["Waits for all", "Rejects on first failure"]
+  - idea: "`Promise.allSettled`"
+    points: ["Waits for all", "Gives status of each"]
+  - idea: "`Promise.race`"
+    points: ["First to settle wins", "Fulfilled or rejected"]
+  - idea: "`Promise.any`"
+    points: ["First to fulfill wins", "`AggregateError` if all fail"]
+sources:
+  - { title: "Promise.all (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/all" }
+  - { title: "Promise.allSettled (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/allSettled" }
+  - { title: "Promise.race (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/race" }
+  - { title: "Promise.any (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/any" }
+---
+import CombinatorsSim from './CombinatorsSim.svelte';
+
+## Problem
+
+Writing `const a = await fetchA(); const b = await fetchB();` waits for `a` to finish before even starting `b`. When two tasks do not depend on each other, you want to start both at once and combine their promises:
+
+```js
+const ok = (v, ms) => new Promise((r) => setTimeout(() => r(v), ms));
+const [a, b] = await Promise.all([ok('A', 20), ok('B', 10)]);
+console.log(a, b);
+```
+
+## Predict
+
+<Ask
+  ask="ok('A', 20) starts before ok('B', 10), and B finishes first. What does Promise.all([ok('A', 20), ok('B', 10)]) resolve to?"
+  options={[
+    { text: "['B', 'A'], in completion order", why: 'Promise.all always keeps the order of the input array, not the order they finish.' },
+    { text: "['A', 'B'], in input order", right: true, why: 'Promise.all places each result at the same index as its input promise.' },
+    { text: "'B', because it finished first", why: 'Returning only the first result is Promise.race or Promise.any, not Promise.all.' },
+  ]}
+/>
+
+## Watch it run
+
+<CombinatorsSim client:visible />
+
+## The rule
+
+<Rule>
+Start independent promises together, then pick the combinator that matches how you handle failure: **`Promise.all`** fails fast, **`Promise.allSettled`** collects every outcome, **`Promise.race`** takes the first settlement, and **`Promise.any`** takes the first success.
+</Rule>
+
+## Break it
+
+When every promise passed to `Promise.any` rejects, it rejects with an **`AggregateError`** holding all individual errors in `.errors`:
+
+```js
+const fail = (msg, ms) => new Promise((_, r) => setTimeout(() => r(new Error(msg)), ms));
+try {
+  await Promise.any([fail('e1', 5), fail('e2', 10)]);
+} catch (err) {
+  console.log(err.name, err.errors.map((e) => e.message));
+}
+```
+
+```text
+AggregateError [ 'e1', 'e2' ]
+```
+
+Meanwhile, `Promise.all([ok('A', 50), fail('boom', 10)])` rejects immediately at 10 ms with `boom` without waiting for `A`—though `A` still runs in the background unless you cancel it.
+
+## Change it
+
+Swap `Promise.any` for `Promise.allSettled` on `[fail('e1', 5), fail('e2', 10)]`. No error is thrown; instead you get an array of `{ status: 'rejected', reason }` objects.
+
+## Check
+
+<Ask
+  final
+  ask="You query three mirror servers and want whichever responds successfully first, ignoring any server that errors out. Which combinator fits?"
+  options={[
+    { text: 'Promise.race', why: 'If one mirror fails quickly, Promise.race rejects immediately instead of waiting for a working mirror.' },
+    { text: 'Promise.all', why: 'Promise.all waits for all three and fails if any single mirror rejects.' },
+    { text: 'Promise.any', right: true, why: 'Promise.any resolves with the first fulfilled promise and only rejects if all three fail.' },
+  ]}
+/>

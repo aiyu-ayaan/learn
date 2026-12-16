@@ -1,0 +1,97 @@
+---
+title: Races in one thread
+question: If JavaScript has only one thread, how can an async race condition still happen?
+description: "Spot out-of-order await race conditions in single-threaded JavaScript and fix them with request ids."
+map:
+  - idea: Single-thread race
+    points: ["Two tasks interleave across `await`", "Network responses arrive out of order"]
+  - idea: Stale write
+    points: ["Slow older request finishes last", "Overwrites newer state"]
+  - idea: Fix
+    points: ["Tag each request with `++latestId`", "Or cancel older work with `AbortController`"]
+sources:
+  - { title: "await (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/await" }
+  - { title: "AbortController (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/AbortController" }
+---
+import RaceSim from './RaceSim.svelte';
+
+## Problem
+
+JavaScript runs one line at a time, so two lines never edit a variable simultaneously. Yet every `await` yields control while waiting for the network or a timer. If a user types `'a'` (takes 40 ms) and then `'ab'` (takes 10 ms), which result ends up on screen?
+
+## Predict
+
+<Ask
+  ask="searchBuggy('a', 40) starts, then searchBuggy('ab', 10) starts. Both set shown = res after await. What is shown at 50 ms?"
+  options={[
+    { text: 'results for "ab", because it started second', why: 'Starting second does not mean finishing second. "ab" finishes at 10 ms and "a" overwrites it at 40 ms.' },
+    { text: 'results for "a", because the slower request finished last', right: true, why: 'The older "a" request resolves at 40 ms and overwrites the "ab" result that arrived at 10 ms.' },
+    { text: 'An error, because two async calls wrote to the same variable', why: 'JavaScript allows both writes; the second write wins.' },
+  ]}
+/>
+
+## Watch it run
+
+<RaceSim client:visible />
+
+## The rule
+
+<Rule>
+Even on one thread, interleaving across `await` creates a **race condition** when out-of-order responses write to shared state. Check a **latest-request id** (or abort older requests) before applying a result.
+</Rule>
+
+## Break it
+
+Run both versions in Node:
+
+```js
+const delay = (ms, val) => new Promise((r) => setTimeout(() => r(val), ms));
+
+let shown = '';
+async function searchBuggy(query, ms) {
+  const res = await delay(ms, `results for "${query}"`);
+  shown = res;
+}
+
+await Promise.all([searchBuggy('a', 40), searchBuggy('ab', 10)]);
+console.log('buggy shown:', shown);
+```
+
+```text
+buggy shown: results for "a"
+```
+
+The user asked for `'ab'`, but the screen displays results for `'a'`.
+
+## Change it
+
+Give each call its own id from a counter and check `if (id === latestId)` after `await`:
+
+```js
+let latestId = 0;
+let safeShown = '';
+async function searchSafe(query, ms) {
+  const id = ++latestId;
+  const res = await delay(ms, `results for "${query}"`);
+  if (id === latestId) safeShown = res;
+}
+
+await Promise.all([searchSafe('a', 40), searchSafe('ab', 10)]);
+console.log('safe shown:', safeShown);
+```
+
+```text
+safe shown: results for "ab"
+```
+
+## Check
+
+<Ask
+  final
+  ask="An async function reads let total = balance; then awaits fetchBonus(); then writes balance = total + bonus;. Another call runs during the await. What is the bug?"
+  options={[
+    { text: 'total becomes stale across await, so one update overwrites the other', right: true, why: 'Because total was read before await, the second call sees the old balance and erases the first call’s update.' },
+    { text: 'JavaScript throws a thread lock error', why: 'JavaScript has no automatic locks around await boundaries.' },
+    { text: 'fetchBonus() runs twice with the same result', why: 'The bug is reading shared state before await and writing it back after await.' },
+  ]}
+/>

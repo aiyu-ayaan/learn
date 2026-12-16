@@ -1,0 +1,90 @@
+---
+title: Cancellation
+question: How do you stop a fetch or timer that is no longer needed?
+description: "Cancel async work in JavaScript with AbortController, AbortSignal, and AbortSignal.timeout."
+map:
+  - idea: "`AbortController`"
+    points: ["Owner calls `ac.abort()`", "Task reads `ac.signal`"]
+  - idea: "`AbortSignal`"
+    points: ["`signal.aborted` boolean", "`signal.reason` holds the error", "`throwIfAborted()` checks and throws"]
+  - idea: Timeouts
+    points: ["`AbortSignal.timeout(ms)`", "Rejects with `TimeoutError`"]
+sources:
+  - { title: "AbortController (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/AbortController" }
+  - { title: "AbortSignal.timeout (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static" }
+---
+import CancelSim from './CancelSim.svelte';
+
+## Problem
+
+A promise has no built-in `.cancel()` method. Once `fetch(url)` or a timer starts, `Promise.race` can ignore its result, but the network request or timer keeps running in the background unless you tell it to stop:
+
+```js
+const ac = new AbortController();
+ac.signal.addEventListener('abort', () => {
+  console.log('aborted:', ac.signal.aborted, ac.signal.reason);
+});
+ac.abort('user cancelled');
+```
+
+```text
+aborted: true user cancelled
+```
+
+## Predict
+
+<Ask
+  ask="You pass ac.signal to an async task, then call ac.abort() with no arguments. What is ac.signal.reason?"
+  options={[
+    { text: 'undefined', why: 'Calling abort() without arguments still creates a default DOMException named AbortError.' },
+    { text: 'A DOMException with name AbortError', right: true, why: 'When no reason is passed, abort() sets signal.reason to AbortError: This operation was aborted.' },
+    { text: 'null', why: 'signal.reason is undefined before abort, and an Error or custom value after abort.' },
+  ]}
+/>
+
+## Watch it run
+
+<CancelSim client:visible />
+
+## The rule
+
+<Rule>
+Create an **`AbortController`**, pass its **`signal`** to any work you may need to cancel, and call `controller.abort()` when you want it to stop. Use `AbortSignal.timeout(ms)` for automatic deadlines.
+</Rule>
+
+Separating the controller from the signal keeps ownership clear: the caller holds `ac` and can abort, while the callee only reads `signal` and listens for `'abort'`.
+
+## Break it
+
+Passing an already-aborted signal—or ignoring `signal.aborted`—causes work to run after cancellation, or throws when checked with `throwIfAborted()`:
+
+```js
+const timed = AbortSignal.timeout(10);
+setTimeout(() => {
+  try {
+    timed.throwIfAborted();
+  } catch (err) {
+    console.log(err.name, err.message);
+  }
+}, 30);
+```
+
+```text
+TimeoutError The operation was aborted due to timeout
+```
+
+## Change it
+
+Increase `AbortSignal.timeout(10)` to `AbortSignal.timeout(100)`. Now at 30 ms `timed.aborted` is still `false`, and `timed.throwIfAborted()` does nothing.
+
+## Check
+
+<Ask
+  final
+  ask="Why does fetch(url, { signal }) take signal instead of the AbortController itself?"
+  options={[
+    { text: 'So fetch can call abort() on other requests', why: 'fetch should only react to cancellation, not trigger it for the caller.' },
+    { text: 'Because AbortController cannot be passed to functions', why: 'It is a normal object; the split is a deliberate design choice.' },
+    { text: 'So only the caller that owns the controller can trigger abort()', right: true, why: 'The signal is read-only for the callee, preventing it from aborting the controller itself.' },
+  ]}
+/>

@@ -1,0 +1,106 @@
+---
+title: Callbacks
+question: How do you pass work to run later, and why can try/catch miss its errors?
+description: "Use error-first callbacks in JavaScript, see why try/catch misses async throws, and flatten nested callbacks."
+map:
+  - idea: Callback
+    points: ["A function passed to run later", "Runs when the task finishes"]
+  - idea: Error-first
+    points: ["`(err, data)` convention", "Check `if (err)` first"]
+  - idea: Nesting
+    points: ["Chained steps indent rightward", "Named functions or promises flatten it"]
+sources:
+  - { title: "Callback function (MDN)", url: "https://developer.mozilla.org/en-US/docs/Glossary/Callback_function" }
+  - { title: "Using promises (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Using_promises" }
+---
+import CallbackDiagram from './CallbackDiagram.svelte';
+
+## Problem
+
+You want to parse data or read a file and run a step only after it finishes. Passing a **callback**—a function given as an argument to run later—is the oldest pattern in JavaScript:
+
+```js
+function parseUser(json, done) {
+  try {
+    const data = JSON.parse(json);
+    done(null, data);
+  } catch (err) {
+    done(err);
+  }
+}
+
+parseUser('{"name":"Ada"}', (err, user) => {
+  if (err) {
+    console.log('failed:', err.message);
+    return;
+  }
+  console.log('user:', user.name);
+});
+```
+
+```text
+user: Ada
+```
+
+## Predict
+
+<Ask
+  ask="Why does done(null, data) pass null as its first argument?"
+  options={[
+    { text: 'Because JSON.parse always returns null first', why: 'JSON.parse returns the parsed object directly.' },
+    { text: 'To signal there was no error, so the callback checks err first', right: true, why: 'In error-first callbacks, the first argument is the error (or null when ok) and the second is the result.' },
+    { text: 'Because JavaScript requires two arguments on every function', why: 'JavaScript does not enforce argument counts; this is an API convention.' },
+  ]}
+/>
+
+## Watch it run
+
+<CallbackDiagram client:visible />
+
+## The rule
+
+<Rule>
+In an **error-first callback** `(err, data)`, check `if (err)` and return before using `data`. Handle errors inside the callback, because a `try` around the outer call finishes before the callback runs.
+</Rule>
+
+## Break it
+
+Wrapping an asynchronous call in `try/catch` does not catch errors thrown inside the callback:
+
+```js
+try {
+  setTimeout(() => {
+    throw new Error('late failure');
+  }, 0);
+} catch (err) {
+  console.log('caught:', err.message);
+}
+console.log('after try');
+```
+
+```text
+after try
+a03-break.mjs:4
+    throw new Error('late failure');
+    ^
+
+Error: late failure
+```
+
+`try` only watches the call stack while `setTimeout` is registering the timer. When the callback runs later on a fresh stack, `try` is already gone.
+
+## Change it
+
+Move `try/catch` inside the `setTimeout` callback. Now the `Error: late failure` is caught and printed instead of crashing the program.
+
+## Check
+
+<Ask
+  final
+  ask="You pass invalid JSON '{bad' to parseUser above. What happens?"
+  options={[
+    { text: 'done runs with err set, prints "failed: ...", and returns early', right: true, why: 'The catch block calls done(err), and the if (err) guard prints the message and skips user.name.' },
+    { text: 'parseUser throws and the program crashes', why: 'parseUser catches the JSON error and passes it to done(err).' },
+    { text: 'user.name prints undefined', why: 'if (err) returns before console.log(user.name) runs.' },
+  ]}
+/>

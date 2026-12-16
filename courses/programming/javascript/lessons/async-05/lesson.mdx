@@ -1,0 +1,91 @@
+---
+title: Microtasks
+question: Why does a resolved promise run before a 0 ms setTimeout?
+description: "See why JavaScript drains the microtask queue before timers, and how microtask loops starve tasks."
+map:
+  - idea: Two queues
+    points: ["**Microtask queue** for promises and `queueMicrotask`", "**Task queue** for timers and events"]
+  - idea: Order
+    points: ["Sync code finishes first", "All microtasks drain before the next task"]
+  - idea: Starvation
+    points: ["New microtasks added during drain run in the same turn", "Infinite microtasks block timers and painting"]
+sources:
+  - { title: "Using microtasks (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/HTML_DOM_API/Microtask_guide" }
+  - { title: "queueMicrotask (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/queueMicrotask" }
+---
+import MicrotaskSim from './MicrotaskSim.svelte';
+
+## Problem
+
+Both `setTimeout(..., 0)` and `Promise.resolve().then(...)` run after synchronous code. You put both in one script:
+
+```js
+console.log('1: sync start');
+setTimeout(() => console.log('2: timer'), 0);
+Promise.resolve().then(() => console.log('3: promise'));
+queueMicrotask(() => console.log('4: microtask'));
+console.log('5: sync end');
+```
+
+Which one wins the race after `5: sync end`?
+
+## Predict
+
+<Ask
+  ask="Which order does Node print?"
+  options={[
+    { text: '1: sync start, 5: sync end, 2: timer, 3: promise, 4: microtask', why: 'setTimeout goes to the task queue, which waits until every microtask finishes.' },
+    { text: '1: sync start, 2: timer, 3: promise, 4: microtask, 5: sync end', why: 'Neither timers nor microtasks interrupt synchronous code.' },
+    { text: '1: sync start, 5: sync end, 3: promise, 4: microtask, 2: timer', right: true, why: 'Microtasks (promises and queueMicrotask) drain completely right after the stack empties, before any timer.' },
+  ]}
+/>
+
+## Watch it run
+
+<MicrotaskSim client:visible />
+
+## The rule
+
+<Rule>
+After the call stack empties, the event loop runs every job in the **microtask queue** (including new microtasks queued while draining) before taking the next task from the **task queue**.
+</Rule>
+
+## Break it
+
+Because microtasks drain completely—even ones scheduled by other microtasks—a chain of microtasks delays every timer behind it:
+
+```js
+setTimeout(() => console.log('timer'), 0);
+
+function spin(n) {
+  if (n === 0) return;
+  console.log('microtask', n);
+  queueMicrotask(() => spin(n - 1));
+}
+spin(3);
+```
+
+```text
+microtask 3
+microtask 2
+microtask 1
+timer
+```
+
+If `spin` never stops scheduling itself, the timer never runs and a browser tab cannot paint.
+
+## Change it
+
+Replace `queueMicrotask(() => spin(n - 1))` with `setTimeout(() => spin(n - 1), 0)`. Now the `timer` callback and each `spin` step take turns in the task queue.
+
+## Check
+
+<Ask
+  final
+  ask="Inside a .then() callback, you call Promise.resolve().then(inner). When does inner run relative to a pending setTimeout(cb, 0)?"
+  options={[
+    { text: 'After cb, because cb was scheduled earlier', why: 'The microtask queue drains completely, including newly added microtasks, before the next task.' },
+    { text: 'Before cb, in the same microtask drain', right: true, why: 'inner joins the microtask queue while it is draining, so it runs before the event loop moves to the task queue.' },
+    { text: 'At the same time as cb', why: 'JavaScript executes one callback at a time on a single thread.' },
+  ]}
+/>

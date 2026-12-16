@@ -1,0 +1,87 @@
+---
+title: The event loop
+question: How does JavaScript handle timers and clicks on a single thread?
+description: "See how JavaScript's event loop coordinates the call stack, task queue, and rendering on one thread."
+map:
+  - idea: One thread
+    points: ["One **call stack** runs one function at a time", "No two JS lines run together"]
+  - idea: Task queue
+    points: ["Holds callbacks waiting to run", "Emptied only when the stack is clear"]
+  - idea: Event loop
+    points: ["Moves one task to an empty stack", "Lets the browser paint between tasks"]
+sources:
+  - { title: "The event loop (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Execution_model" }
+  - { title: "setTimeout (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout" }
+---
+import EventLoopSim from './EventLoopSim.svelte';
+
+## Problem
+
+You schedule a timer with `0` milliseconds and log right after it:
+
+```js
+console.log('1: start');
+setTimeout(() => console.log('2: timer'), 0);
+console.log('3: end');
+```
+
+If `0` means "now", why would `2: timer` wait?
+
+## Predict
+
+<Ask
+  ask="What order does this program print?"
+  options={[
+    { text: '1: start, 2: timer, 3: end', why: 'Even with 0 ms, setTimeout puts its callback in a queue. It cannot interrupt the code that is already running.' },
+    { text: '1: start, 3: end, 2: timer', right: true, why: 'The current script finishes first, then the event loop picks up the queued timer callback.' },
+    { text: '2: timer, 1: start, 3: end', why: 'Line 1 runs synchronously before setTimeout is even called.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the normal script, then switch to the slow loop to see how blocking the stack freezes both timers and rendering.
+
+<EventLoopSim client:visible />
+
+## The rule
+
+<Rule>
+JavaScript runs one **call stack** at a time. Callbacks from timers or events wait in the **task queue**, and the **event loop** moves one task onto the stack only after the stack is empty.
+</Rule>
+
+Between tasks, a browser can paint the next frame on screen. If your function stays on the stack for a second, no timer fires and no button click is handled during that second.
+
+## Break it
+
+A synchronous loop that never ends locks the single thread completely:
+
+```js
+setTimeout(() => console.log('timer fired'), 10);
+const stop = Date.now() + 50;
+while (Date.now() < stop) {}
+console.log('loop done');
+```
+
+```text
+loop done
+timer fired
+```
+
+The 10 ms timer cannot run at 10 ms because the `while` loop holds the call stack for 50 ms. In a browser, the tab stops responding to clicks and scrolling until the loop returns.
+
+## Change it
+
+Replace the `while` loop with a second `setTimeout` at `50` ms. Now both callbacks wait in the task queue, and the call stack stays free between them.
+
+## Check
+
+<Ask
+  final
+  ask="A button click arrives while a synchronous 300 ms calculation is running. When does the click handler run?"
+  options={[
+    { text: 'Immediately, pausing the calculation', why: 'JavaScript does not preempt a running function on the call stack.' },
+    { text: 'In a second thread while the calculation continues', why: 'Regular page JavaScript runs on one main thread.' },
+    { text: 'After the calculation finishes and the call stack is empty', right: true, why: 'The click callback waits in the task queue until the event loop sees an empty stack.' },
+  ]}
+/>

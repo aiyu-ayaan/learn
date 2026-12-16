@@ -1,0 +1,116 @@
+---
+title: "Project: search as you type"
+question: Can you combine debouncing, AbortController, and latest-id checks into a safe live search?
+description: "Build a search-as-you-type controller using debounce, AbortController, and latest-request guards."
+map:
+  - idea: Debounce
+    points: ["Wait for typing to pause", "Skip intermediate keystrokes"]
+  - idea: Cancel
+    points: ["Abort previous `AbortController`", "Stop stale work early"]
+  - idea: Latest wins
+    points: ["Check `id === latestId`", "Never show stale results"]
+sources:
+  - { title: "AbortController (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/AbortController" }
+  - { title: "setTimeout (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout" }
+---
+import SearchProjectSim from './SearchProjectSim.svelte';
+
+## Problem
+
+A search box fires a request on every keystroke. Without protection, fast typing floods the server, wasted requests keep running, and a slow earlier query can overwrite the newest results.
+
+Build a search controller in Node that combines three tools from this section: **debounce** with `setTimeout`, cancel old requests with `AbortController`, and guard the output with a `latestId` counter.
+
+<SearchProjectSim client:visible />
+
+## Checkpoint 1: cancellable search API
+
+Write `searchApi(query, { signal })` that simulates a slower response for 1-letter queries (`60` ms) than longer queries (`20` ms), and rejects cleanly when `signal` aborts:
+
+```js
+const catalog = ['promise', 'prototype', 'proxy', 'async', 'await', 'abort'];
+
+function searchApi(query, { signal } = {}) {
+  const delay = query.length === 1 ? 60 : 20;
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const timer = setTimeout(() => {
+      const hits = catalog.filter((w) => w.startsWith(query));
+      resolve(hits);
+    }, delay);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }, { once: true });
+  });
+}
+```
+
+## Checkpoint 2: debounce
+
+Write `debounce(fn, ms)` so rapid calls reset the timer and only the last call runs after `ms` milliseconds of quiet:
+
+```js
+function debounce(fn, ms) {
+  let timer;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}
+```
+
+## Checkpoint 3: wire it together and test
+
+Combine `debounce`, `AbortController`, and `latestId`, then simulate typing `'p'`, `'pr'`, and `'pro'`:
+
+```js
+function createSearch(onResult) {
+  let controller = null;
+  let latestId = 0;
+
+  const run = async (query) => {
+    controller?.abort('new search');
+    controller = new AbortController();
+    const id = ++latestId;
+    try {
+      const hits = await searchApi(query, { signal: controller.signal });
+      if (id === latestId) onResult(query, hits);
+    } catch (err) {
+      if (err !== 'new search') throw err;
+    }
+  };
+
+  return debounce(run, 30);
+}
+
+const search = createSearch((query, hits) => {
+  console.log('show:', query, hits);
+});
+
+search('p');
+setTimeout(() => search('pr'), 10);
+setTimeout(() => search('pro'), 50);
+```
+
+```text
+show: pr [ 'promise', 'prototype', 'proxy' ]
+show: pro [ 'promise', 'prototype', 'proxy' ]
+```
+
+Notice `'p'` never even ran a request because `'pr'` arrived 10 ms later, inside the 30 ms debounce window.
+
+## Check
+
+<Ask
+  final
+  ask="In createSearch, why do we keep both controller.abort() AND id === latestId?"
+  options={[
+    { text: 'Because AbortController only works for 1-letter queries', why: 'AbortController works for any request; the id guard handles the race if a response already arrived in the microtask queue.' },
+    { text: 'abort() stops wasted in-flight work, and id === latestId guarantees stale responses never update the UI', right: true, why: 'Cancelling saves work, and checking id === latestId protects the UI even if an older promise resolved right as abort() was called.' },
+    { text: 'Because debounce does not clear setTimeout', why: 'debounce already clears the previous setTimeout.' },
+  ]}
+/>

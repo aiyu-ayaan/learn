@@ -1,0 +1,84 @@
+---
+title: Timers
+question: Why does setTimeout(fn, 100) often run after 100 ms, not at 100 ms?
+description: "Why setTimeout sets a minimum delay, how to cancel timers, and why passing fn() fails."
+map:
+  - idea: Minimum delay
+    points: ["`setTimeout(fn, ms)` waits at least `ms`", "Busy stack pushes it later"]
+  - idea: Cancelling
+    points: ["Save the id", "Pass it to `clearTimeout`"]
+  - idea: Repeating
+    points: ["`setInterval` repeats on a fixed schedule", "Recursive `setTimeout` waits for work to finish"]
+sources:
+  - { title: "setTimeout (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout" }
+  - { title: "setInterval (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/setInterval" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You schedule an animation step or a retry with `setTimeout(fn, 10)`. Sometimes it runs after 11 ms, and sometimes after 40 ms. Is the clock broken?
+
+## Predict
+
+<Ask
+  ask="You call setTimeout(fn, 50), and then run a synchronous loop that takes 80 ms. When does fn run?"
+  options={[
+    { text: 'After 80 ms or more, once the loop finishes', right: true, why: '50 ms is the minimum wait before queuing. fn still waits for the call stack to clear.' },
+    { text: 'At 50 ms, interrupting the loop', why: 'Timers never interrupt synchronous code on the call stack.' },
+    { text: 'It is skipped because 50 ms already passed', why: 'Expired timers stay queued and run as soon as the stack is free.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a timer case" result="Output" />
+
+## The rule
+
+<Rule>
+The delay in `setTimeout(fn, ms)` is a **minimum** wait before `fn` is queued, not a guarantee of when it runs. Pass the function itself, without `()`.
+</Rule>
+
+## Repeating work
+
+`setInterval(fn, ms)` queues `fn` every `ms` milliseconds. If one run takes longer than `ms`, the next run can fire with no gap in between. When each step depends on the previous one finishing, schedule the next `setTimeout` at the end of the callback instead.
+
+## Break it
+
+A common mistake is writing parentheses after the function name:
+
+```js
+function sayHi() {
+  console.log('hi');
+}
+setTimeout(sayHi(), 100);
+```
+
+```text
+hi
+node:timers:124
+  validateFunction(callback, 'callback');
+  ^
+
+TypeError [ERR_INVALID_ARG_TYPE]: The "callback" argument must be of type function. Received undefined
+```
+
+`sayHi()` runs right away, prints `hi`, and returns `undefined`. `setTimeout` then receives `undefined` instead of a function and throws `ERR_INVALID_ARG_TYPE`.
+
+## Change it
+
+Remove the parentheses so the line reads `setTimeout(sayHi, 100);`. Now Node waits at least 100 ms and prints `hi` after the delay.
+
+## Check
+
+<Ask
+  final
+  ask="You want to cancel a pending timer before it runs. What do you pass to clearTimeout?"
+  options={[
+    { text: 'The callback function', why: 'clearTimeout does not look up functions; you could have two timers with the same callback.' },
+    { text: 'The id returned by setTimeout', right: true, why: 'setTimeout returns a timer id, and clearTimeout(id) cancels that specific timer.' },
+    { text: 'The delay in milliseconds', why: 'The delay is not unique to a timer.' },
+  ]}
+/>
