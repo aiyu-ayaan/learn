@@ -1,0 +1,69 @@
+---
+title: Verification and guardrails
+question: How do you catch bugs, weakened tests, and host risks that unit tests miss?
+description: Combine type checks, unit tests, live browser checks, and independent review into a layered loop.
+map:
+  - idea: Verification loop
+    points: ["Type checks & linters (`tsc --noEmit`, `eslint`, `go vet`)", "Unit tests (`npm test`, `pytest`)", "Browser (`/browser`) and review (`@verifier`, `/diff`)"]
+  - idea: Host guardrails
+    points: ["Permissions (`Deny > Ask > Allow`) and Terminal sandbox", "Deterministic lifecycle hooks (`PreToolUse`, `PostToolUse`)"]
+  - idea: Review gates
+    points: ["Plan approval (`/plan`) and diff review (`/diff` or Review pane)"]
+sources:
+  - { title: "Verification and guardrails (Antigravity)", url: "https://antigravity.google/docs/learn/verification-and-guardrails/" }
+---
+
+## Problem
+
+An agent finishes a feature and reports that all unit tests pass. When you open the app, the canvas is blank from a 404 asset, and reading the diff shows the agent loosened a test assertion so the suite would stay green.
+
+## Predict
+
+<Ask
+  ask="Why can a passing unit test suite still ship a broken UI or a weakened test?"
+  options={[
+    { text: 'Unit tests run without a live DOM or renderer and still pass when assertions are loosened', right: true, why: 'Unit tests miss blank renders, 404 assets, and console errors, and a suite still reports green if an agent weakens or deletes assertions.' },
+    { text: 'Unit tests only run when the user clicks Run in the IDE', why: 'Agents can run unit tests directly from the terminal; the gap is what unit tests cannot observe.' },
+    { text: 'Unit tests bypass the terminal sandbox and hide runtime errors', why: 'The terminal sandbox isolates host files and network; it does not hide test failures.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Reliable agent workflows pair a <strong>layered verification loop</strong> (type checks, unit tests, live browser checks, and independent review) with deterministic host <strong>guardrails</strong> so no single check can be fooled.
+</Rule>
+
+Layer four checks so each one catches what the previous layer misses:
+
+| Verification layer | What it catches | Example in Antigravity |
+| --- | --- | --- |
+| Type checks and linters | Syntax errors, bad imports, mismatched types | Ask the agent to run `tsc --noEmit`, `eslint`, or `go vet` after edits |
+| Unit tests | Logic regressions and broken data transforms | Keep pure logic separate so `npm test` or `pytest` runs fast |
+| Live browser checks | Blank renders, broken layouts, 404 assets, console errors | Use Browser use or `/browser` to click flows and inspect screenshots |
+| Independent review | Missed edge cases, weakened assertions, unrequested edits | Pair workers with `@verifier` in `/swarm` and inspect diffs in Review or `/diff` |
+
+Combine verification with **host guardrails** that enforce boundaries even when a prompt is ambiguous:
+- **Permissions (`Deny > Ask > Allow`)** and the **Terminal sandbox** block sensitive paths (`~/.ssh`, `.env`) and unapproved outbound network calls.
+- **Lifecycle hooks** in `.agents/hooks.json` or `~/.gemini/config/hooks.json` (`PreToolUse`, `PostToolUse`) run deterministic shell scripts every time—unlike prompt instructions, hooks cannot be forgotten or talked around.
+- **Plan approval** (`/plan`) pauses before edits begin, and **Diff review** (`Review` pane or `/diff`) lets you inspect test diffs first before committing.
+
+## Break it
+
+Putting "Never run `rm -rf` or weaken tests" only in `AGENTS.md` or a prompt is not a hard boundary: prompt instructions guide the model, whereas a `PreToolUse` hook or a `Deny` rule enforces the check deterministically before the tool executes. Likewise, relying on mocked unit tests alone hides real upstream API signatures and live DOM failures.
+
+## Change it
+
+Add a verification checklist to your task prompt or `AGENTS.md`: require `tsc --noEmit` and `pnpm test`, run `/browser` to check console logs and screenshots, and inspect test file diffs first in `/diff` (or `Cmd+Option+O` / `Ctrl+Alt+O` in the App Review pane).
+
+## Check
+
+<Ask
+  final
+  ask="You want to guarantee that no shell command can ever read .env or run an unvetted curl download, even if the agent misunderstands your prompt. Which combination enforces this deterministically?"
+  options={[
+    { text: 'Write a reminder at the top of AGENTS.md and run unit tests', why: 'Prompt rules in AGENTS.md guide the agent but are not OS-level or hook-level enforcement, and unit tests do not enforce host boundaries.' },
+    { text: 'Combine the Terminal sandbox, explicit Deny rules, and a PreToolUse hook', right: true, why: 'The Terminal sandbox, Deny rules, and PreToolUse hooks enforce filesystem, network, and command boundaries deterministically before execution.' },
+    { text: 'Switch to Turbo mode and use /plan before editing', why: '/plan reviews the plan, but Turbo turns off the terminal sandbox and skips most approval prompts.' },
+  ]}
+/>

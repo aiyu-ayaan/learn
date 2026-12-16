@@ -1,0 +1,77 @@
+---
+title: Unattended runs
+question: What happens to unapproved actions when you run Antigravity without watching?
+description: Choose between /schedule, /automation, and agy -p for safe unattended agent runs.
+map:
+  - idea: Run modes
+    points: ["Regular chat, `/goal`, `/schedule` pause and ask while open", "`/automation` and `agy -p` block unapproved actions automatically"]
+  - idea: Unattended behavior
+    points: ["`agy -p` logs blocked actions to error output and exits `0`", "Scripts must inspect output, not only the exit code"]
+  - idea: Pre-approval
+    points: ["Pair with sandbox, explicit allow rules, or `--settings`"]
+sources:
+  - { title: "Permissions and unattended runs (Antigravity)", url: "https://antigravity.google/docs/learn/permissions-and-unattended-runs/" }
+---
+
+## Problem
+
+You want a nightly job to check a repository or run a one-shot check in CI using `agy -p`, when nobody is sitting at the keyboard to click **Allow** or **Deny**.
+
+```sh
+agy -p "Run the linter and report any errors"
+```
+
+## Predict
+
+<Ask
+  ask="You run agy -p in a CI script and the agent tries an action that is not allowed by your preset or rules. What happens?"
+  options={[
+    { text: 'agy hangs forever waiting for someone to type y in stdin', why: 'Print mode (agy -p) is non-interactive and never stalls waiting for a click or keypress.' },
+    { text: 'The unapproved action is blocked automatically, logged to error output, and agy -p exits 0', right: true, why: 'Neither /automation nor agy -p stalls on prompts: unapproved actions are blocked automatically, and agy -p logs them to stderr while still exiting cleanly with 0.' },
+    { text: 'agy automatically promotes the session to Turbo so CI can finish', why: 'Unattended runs never escalate permissions on their own; they block unapproved actions instead.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Unattended modes (<code>/automation</code> and <code>agy -p</code>) never stall on an approval prompt: any unapproved action is blocked automatically so you must pre-approve needed rules or check the output.
+</Rule>
+
+Match the run mode to whether you will be watching and how long the job must last:
+
+| Run mode | How long it lasts | Surfaces | Unapproved actions | Best for |
+| --- | --- | --- | --- | --- |
+| Regular chat | While you chat | App, CLI, IDE extensions | Pauses and asks | Everyday writing and coding |
+| `/goal` | Until goal is verified | App, CLI, IDE extensions | Pauses and asks | Bigger tasks with clear finish lines |
+| `/schedule` | Timer or repeating while chat stays open | App, CLI, IDE extensions | Current chat rules | Same-day reminders and check-ins |
+| `/automation` | Survives App restarts; fresh chat each run | App | Blocked automatically | Daily digests and weekly reports |
+| `agy -p` | One-shot run; runs once and exits | CLI | Blocked automatically | Scripts and CI checks |
+
+Three controls stack to govern what unattended runs can do: your **starting preset or mode**, the **terminal sandbox**, and explicit **rules and hooks** (`Deny > Ask > Allow`).
+
+## Break it
+
+In a CI pipeline, checking only the exit status of `agy -p` can hide a skipped step:
+
+```sh
+agy -p "Fetch https://internal.example.com and summarize" && echo "OK"
+```
+
+Because `read_url` defaults to **Ask** and `agy -p` never prompts, the fetch is blocked automatically, logged to error output, and the command still exits with `0`—so `&& echo "OK"` runs even though the fetch was blocked.
+
+## Change it
+
+When running `agy -p` in a script, pass `--output-format json` (and `--sandbox` or session-only `--settings` with explicit allow rules for the exact commands or domains the job needs), and inspect the structured output and stderr instead of trusting exit code `0` alone.
+
+## Check
+
+<Ask
+  final
+  ask="You need a daily morning digest in the Antigravity App that keeps running even after you close and reopen the App, starting a fresh chat each time. Which mode fits?"
+  options={[
+    { text: '/automation in the Antigravity App', right: true, why: '/automation survives App restarts, starts a fresh chat on each run, and blocks unapproved actions automatically.' },
+    { text: '/schedule inside an open chat', why: '/schedule only runs while that chat stays open.' },
+    { text: '/goal in the Antigravity CLI', why: '/goal runs until one goal is verified and pauses for approval when you are not in an unattended mode.' },
+  ]}
+/>

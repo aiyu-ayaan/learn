@@ -1,0 +1,76 @@
+---
+title: The terminal sandbox
+question: What does the terminal sandbox let a command touch, and what does it block?
+description: Isolate agent shell commands with OS-level sandboxing across Linux, macOS, and Windows.
+map:
+  - idea: OS primitives
+    points: ["Linux: kernel namespaces", "macOS: `sandbox-exec` (Seatbelt)", "Windows: AppContainer (Win 11 24H2+)"]
+  - idea: Default boundaries
+    points: ["Writes: project folders, temp dirs, common build caches", "Blocked: `~/.ssh`, `.env`, `~/.git-credentials`, unapproved network"]
+  - idea: Rule integration
+    points: ["`read_file` mounts read-only; `write_file` mounts read-write", "`read_url` domains join the outbound network allowlist"]
+sources:
+  - { title: "Terminal sandbox (Antigravity)", url: "https://antigravity.google/docs/sandbox/" }
+---
+
+## Problem
+
+An agent runs a build or test script in your repository. You want that script to write build artifacts inside your project and temp directories without being able to read your SSH keys, `.env` secrets, or send data to unknown hosts.
+
+```sh
+agy --sandbox
+```
+
+## Predict
+
+<Ask
+  ask="Under Request Review with the terminal sandbox enabled, a sandboxed command tries to read ~/.ssh/id_ed25519 and open an outbound socket to an unapproved host. What happens?"
+  options={[
+    { text: 'Both succeed because commands inside the sandbox run without prompting', why: 'Commands run without prompting inside the sandbox only within its boundaries; sensitive paths and unapproved network access are blocked.' },
+    { text: '~/.ssh is blocked and unapproved outbound network is cut off by the OS sandbox', right: true, why: 'The terminal sandbox blocks sensitive paths like ~/.ssh and .env by default and runs with no outbound network access unless domains are allowlisted.' },
+    { text: 'Only ~/.ssh is blocked; outbound network is allowed so package managers work', why: 'Sandboxed commands run without network access by default; only domains granted under read_url are added to the outbound allowlist.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+The <strong>terminal sandbox</strong> isolates shell commands with native OS primitives—allowing writes to your project, temp folders, and build caches while blocking sensitive files and unapproved network access by default.
+</Rule>
+
+Because it uses native OS primitives rather than a virtual machine or Docker container, the sandbox starts with no VM overhead:
+
+| Operating system | Technology | How it isolates |
+| --- | --- | --- |
+| Linux | Namespaces | Isolates the filesystem, hides host processes, and cuts off networking |
+| macOS | `sandbox-exec` | Seatbelt profiles (SBPL) restrict filesystem access and socket connections |
+| Windows | Process security environments | AppContainer restricts filesystem and network access (Windows 11 24H2+ with Aug 2026+ update) |
+
+Sandboxed commands can read general system directories (such as `/usr` and `/etc` on macOS and Linux) so tools like Git, Go, npm, and Python keep working. Sensitive paths—including `~/.ssh`, `.env`, `~/.git-credentials`, and user config folders outside built-in toolchains—are blocked by default. On macOS and Linux, anything not mounted is invisible inside the sandbox.
+
+Your permission rules extend the sandbox boundaries directly:
+- `read_file` allow rules mount those paths **read-only** inside the sandbox (use absolute paths or `*`).
+- `write_file` allow rules mount those paths **read-write** inside the sandbox.
+- `read_url` allow rules add those domains to the sandbox's **outbound network allowlist**.
+
+## Break it
+
+When a command needs network access or host resources that are blocked inside the sandbox—for example, `curl https://example.com` when `example.com` is not in `read_url`—it cannot complete inside the sandbox.
+
+Under **Request Review**, the agent pauses and asks for your approval to run that command **outside the sandbox** on your host (unless a `command(...)` allow or deny rule already covers it). Under **Auto**, Antigravity checks whether the unsandboxed command is safe and reversible before running or asking. Under **Turbo**, the sandbox is turned off completely.
+
+## Change it
+
+If a build tool inside the sandbox needs to reach a specific registry, add a `read_url` allow rule (such as `read_url(registry.npmjs.org)`) instead of switching to **Turbo**. In the CLI, pass `agy --sandbox` when launching in `default` mode so commands stay confined to the sandbox.
+
+## Check
+
+<Ask
+  final
+  ask="You want an agent to write build output to /tmp/build-output while keeping the terminal sandbox turned on. Which change grants that access without disabling the sandbox?"
+  options={[
+    { text: 'Switch the permission preset to Turbo', why: 'Turbo turns the terminal sandbox off completely and gives unrestricted filesystem access.' },
+    { text: 'Add read_url(/tmp/build-output) to your Allow list', why: 'read_url controls outbound network domains, not local filesystem mounts.' },
+    { text: 'Add write_file(/tmp/build-output) to your Allow list', right: true, why: 'Paths allowed under write_file are mounted read-write inside the sandbox, keeping OS isolation active.' },
+  ]}
+/>

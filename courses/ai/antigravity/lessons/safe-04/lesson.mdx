@@ -1,0 +1,72 @@
+---
+title: Browser allowlist and denylist
+question: Which sites can the browser subagent open or download from without asking?
+description: Control which domains the browser subagent may open or download from with execute_url and download_url.
+map:
+  - idea: Browser Actuation Rules
+    points: ["`execute_url`: opening and interacting with sites", "`download_url`: downloading files from sites"]
+  - idea: Matching rules
+    points: ["Covers domain and regular subdomains, ignores URL paths", "Localhost is isolated per port (`localhost:3000` != `localhost:8080`)"]
+  - idea: Special protections
+    points: ["Sensitive Google subdomains require explicit rules", "File uploads always ask once; `Deny` beats `Allow` even in Turbo"]
+sources:
+  - { title: "Allowlist and denylist (Antigravity)", url: "https://antigravity.google/docs/ide/allowlist-denylist/" }
+---
+
+## Problem
+
+You want the browser subagent to test your local app on `http://localhost:3000` without prompting on every click, while keeping an admin tool on `localhost:8080` and your personal `mail.google.com` tab off-limits.
+
+## Predict
+
+<Ask
+  ask="You add localhost:3000 to your execute_url Allow list. Later, the browser subagent tries to open http://localhost:8080. Does it open without asking?"
+  options={[
+    { text: 'Yes — localhost rules apply across all ports on 127.0.0.1', why: 'Antigravity isolates loopback addresses by port so unrelated local services do not share one grant.' },
+    { text: 'No — localhost cannot be added to execute_url Allow rules', why: 'You can add localhost:3000 (or bare localhost to match all ports) to Browser Actuation Rules.' },
+    { text: 'No — localhost is matched per port, so localhost:8080 still asks', right: true, why: 'Loopback addresses (localhost, 127.0.0.1, [::1]) are matched per port; localhost:3000 does not cover localhost:8080.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<strong>Browser Actuation Rules</strong> (<code>execute_url</code> and <code>download_url</code>) control which domains the browser subagent may open or download from, isolating localhost by port and requiring explicit rules for sensitive Google subdomains.
+</Rule>
+
+When the browser subagent tries to open an unlisted site, Antigravity prompts `Allow executing actions on this URL?` with four choices:
+- **Yes, allow this time** (rest of the current subagent task)
+- **Yes, allow domain in this conversation** (until the conversation ends)
+- **Yes, always allow domain** (adds an allow rule to Browser Actuation Rules)
+- **No** (denies the request)
+
+You configure two separate lists under **Settings > Browser > Browser Actuation Rules** (or **Antigravity: Open Settings > Browser** in the IDE):
+- **Execute URLs** (`execute_url`): sites the browser subagent may open or redirect to (every cross-origin redirect hop is checked).
+- **Download files** (`download_url`): sites the browser subagent may download files from (`data:` and `blob:` downloads always ask once, and executable or active-markup file types are blocked automatically).
+
+Rules match a domain and its regular subdomains while ignoring URL paths—so `example.com` covers `docs.example.com/guide`. Unlike regular sites, **sensitive Google subdomains** (`accounts.google.com`, `myaccount.google.com`, `mail.google.com`, `docs.google.com`, `drive.google.com`, `calendar.google.com`, `chat.google.com`, `colab.research.google.com`, and `console.cloud.google.com`) require their own explicit rule. Sign-in and payment hosts stay blocked from actuation even if added, and every file upload requires a one-time approval prompt even in **Turbo**.
+
+## Break it
+
+Adding `google.com` to `execute_url` Allow—or adding `example.com` to `read_url` Allow—does not let the browser subagent open `mail.google.com` or `example.com` without asking:
+
+- `read_url` governs direct web-page reads by the main agent and sandboxed network access, **not** browser subagent navigation.
+- A rule for `google.com` or `cloud.google.com` never covers sensitive Google subdomains like `mail.google.com` or `console.cloud.google.com`.
+
+If an organization administrator restricts browser domains, those sites appear under **Organization Allowed Domains (Read-Only)** and all other sites are blocked.
+
+## Change it
+
+Open **Settings > Browser > Browser Actuation Rules**, add `localhost:3000` under **Execute URLs** as **Allow**, and add a production domain you never want tested automatically as **Deny**. A `Deny` rule wins over `Allow` even if you switch to **Turbo**.
+
+## Check
+
+<Ask
+  final
+  ask="You already have example.com in read_url Allow so the agent can fetch docs. When the browser subagent tries to open https://example.com in a browser tab, what happens?"
+  options={[
+    { text: 'It opens immediately because read_url(example.com) covers browser tabs', why: 'read_url only covers direct page fetches and sandbox outbound network; it does not grant browser subagent actuation.' },
+    { text: 'Antigravity prompts Allow executing actions on this URL? unless execute_url(example.com) is allowed', right: true, why: 'The browser subagent checks execute_url (not read_url), so it prompts until example.com is allowed in Browser Actuation Rules.' },
+    { text: 'It opens only if you also add example.com/ to the path list', why: 'Browser Actuation Rules ignore URL paths and match by domain and regular subdomains.' },
+  ]}
+/>

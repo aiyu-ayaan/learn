@@ -1,0 +1,90 @@
+---
+title: CLI permission rules
+question: How do allow, ask, and deny rules match commands, files, URLs, and MCP tools?
+description: Write action(target) permission rules in Antigravity and resolve conflicts with Deny > Ask > Allow.
+map:
+  - idea: Rule syntax
+    points: ["`action(target)` in Allow, Ask, or Deny lists", "Global wildcard `*` matches any target for that action"]
+  - idea: Precedence
+    points: ["Conflicting rules resolve strictly as `Deny > Ask > Allow`", "Write implies read; deny read implies deny write"]
+  - idea: Shell matching
+    points: ["Prefix matching by token, or `regex:pattern`", "Subshells or `PATH`/`GIT_SSH_COMMAND` overrides require exact match"]
+  - idea: Interactive TUI
+    points: ["`/permissions` opens Scope Picker and Rule Viewer (`A`, `E`, `D`)"]
+sources:
+  - { title: "Permissions (Antigravity)", url: "https://antigravity.google/docs/permissions/" }
+  - { title: "/permissions command (Antigravity CLI)", url: "https://antigravity.google/docs/cli/commands/permissions/" }
+---
+
+## Problem
+
+You want `agy` to run read-only `git` commands without prompting, still ask before `git push`, and permanently block `rm -rf`. Writing a single broad rule is not enough when specific commands need stricter limits.
+
+```text
+Allow: command(git)
+Ask:   command(git push)
+Deny:  command(rm -rf)
+```
+
+## Predict
+
+<Ask
+  ask="You put command(git) in Allow and command(*) in Ask. What happens when the agent runs git status?"
+  options={[
+    { text: 'It pauses and asks because Ask takes precedence over Allow', right: true, why: 'Conflicting rules resolve strictly in priority order: Deny > Ask > Allow, so command(*) in Ask beats command(git) in Allow.' },
+    { text: 'It runs without prompting because command(git) is more specific', why: 'Antigravity does not pick the longer or more specific rule when two lists conflict; list priority decides.' },
+    { text: 'It is blocked because conflicting rules cancel each other out', why: 'Conflicting rules never block unless a matching rule is in Deny.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Every permission rule has the form <code>action(target)</code>, and conflicting rules always resolve in strict priority order: <strong>Deny &gt; Ask &gt; Allow</strong>.
+</Rule>
+
+Antigravity evaluates seven **permission actions** across your **Allow**, **Ask**, and **Deny** lists:
+
+| Action | Target format | Default fallback |
+| --- | --- | --- |
+| `read_file` | `read_file(/path)`, `read_file(dir)`, or `read_file(*)` | Ask (Allowed in workspace) |
+| `write_file` | `write_file(/path)` or `write_file(*)` | Ask (Allowed in workspace) |
+| `read_url` | `read_url(domain)` or `read_url(*)` | Ask |
+| `execute_url` | `execute_url(domain)` or `execute_url(*)` | Ask |
+| `download_url` | `download_url(domain)` or `download_url(*)` | Ask |
+| `command` | `command(prefix)`, `command(regex:pattern)`, or `command(*)` | Ask (Allowed in sandbox under Request Review and Auto) |
+| `mcp` | `mcp(server/tool)`, `mcp(server/*)`, or `mcp(*)` | Ask |
+
+Two **implicit permission rules** also apply: allowing `write_file` on a path grants `read_file` on that path, and denying `read_file` on a path immediately blocks `write_file` on that path.
+
+For `command` rules on POSIX shells, Antigravity matches by literal token prefix (or anchored per-token regex with `regex:`). Standard chains like `git status && git log` still match `command(git)`. However, shell constructs that can hide arbitrary execution—such as `$(...)`, backticks, `<(...)`, brace expansion, or execution-hijacking environment variables like `PATH`, `LD_*`, `NODE_OPTIONS`, or `GIT_SSH_COMMAND`—disable prefix matching and fall back to Ask unless a rule matches the entire command line character-for-character (or via `regex:`). On Windows shells (`PowerShell`, `pwsh`, `cmd`), all commands require an exact match.
+
+## Break it
+
+Passing session-only overrides via `--settings` with invalid JSON fails immediately at startup:
+
+```sh
+agy --settings '{invalid json}' -p "hi"
+```
+
+```text
+Error: --settings must be a JSON object of settings.json keys: invalid character 'i' looking for beginning of object key string
+```
+
+Instead of hand-editing JSON, run `/permissions` inside `agy` to manage **Project**, **Shared**, and **Global** rules with validation built in. In the Rule Viewer, press `A` to add a rule, `E` (or `Ctrl+G`) to edit, and `D` (or `Backspace`) to delete.
+
+## Change it
+
+Run `/permissions` in `agy`, choose **Global** (or **Project**), press `A`, and add `command(git)` to the allowlist. Then highlight it, press `E`, and narrow it to `command(git diff)` so only `git diff` runs without prompting.
+
+## Check
+
+<Ask
+  final
+  ask="You have command(git) in your Allow list on Linux. The agent tries to run git log $(whoami). What does Antigravity do?"
+  options={[
+    { text: 'Runs it without prompting because the command starts with git', why: 'Command substitution $(whoami) can hide arbitrary execution, so Antigravity disables prefix matching for the whole line.' },
+    { text: 'Pauses and asks for approval because $(...) disables prefix matching', right: true, why: 'When Antigravity sees command substitution $(...), it requires an exact full-line or regex match and otherwise falls back to Ask.' },
+    { text: 'Blocks it permanently as a Deny rule', why: 'Without a matching Deny rule, disabling prefix matching falls back to Ask rather than Deny.' },
+  ]}
+/>

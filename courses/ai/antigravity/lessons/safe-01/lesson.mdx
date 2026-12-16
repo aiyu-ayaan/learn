@@ -1,0 +1,86 @@
+---
+title: Agent permissions
+question: How much can Antigravity do without asking in the App and the CLI?
+description: Compare Request Review, Auto, and Turbo presets in the Antigravity App with CLI execution modes.
+map:
+  - idea: App presets
+    points: ["`Request Review`: sandboxed commands run, outside asks", "`Auto`: safe host commands and edits run too", "`Turbo`: sandbox off, unrestricted"]
+  - idea: CLI equivalents
+    points: ["`default`, `auto`, and `--dangerously-skip-permissions`"]
+  - idea: Precedence
+    points: ["`Deny > Ask > Allow` rules always override presets"]
+sources:
+  - { title: "Permissions (Antigravity)", url: "https://antigravity.google/docs/permissions/" }
+  - { title: "Permissions and unattended runs (Antigravity)", url: "https://antigravity.google/docs/learn/permissions-and-unattended-runs/" }
+---
+import PermissionSimulator from './PermissionSimulator.svelte';
+
+## Problem
+
+You want the agent to refactor code in your workspace and run tests without asking on every safe step, while still pausing before it touches files outside your project or sends data to an external server.
+
+In the Antigravity App, you pick a **permission preset**; in `agy`, you pick an execution mode or flag.
+
+## Predict
+
+<Ask
+  ask="Under the App's Request Review preset (with the terminal sandbox available), the agent runs pytest offline inside your project and then runs git push to a remote. Which step pauses for your approval?"
+  options={[
+    { text: 'Both pytest and git push pause for approval', why: 'With the terminal sandbox available, Request Review runs sandboxed commands inside the workspace without prompting.' },
+    { text: 'Only git push pauses for approval', right: true, why: 'Offline pytest runs inside the isolated sandbox, whereas git push needs network access outside the sandbox and pauses for approval.' },
+    { text: 'Neither pauses because Request Review allows all git commands', why: 'Request Review does not auto-approve commands that need network connectivity outside the sandbox unless you add an allow rule.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between **Antigravity App** and **Antigravity CLI**, then select each permission level to see what runs automatically and what asks.
+
+<PermissionSimulator client:visible />
+
+## The rule
+
+<Rule>
+Permission presets in the App and execution modes in the CLI control how much the agent does without asking, while explicit Deny, Ask, and Allow rules always take precedence in that order.
+</Rule>
+
+| Situation | Antigravity App | Antigravity CLI | Sandbox |
+| --- | --- | --- | --- |
+| Sensitive files | `Request Review` | `default` | Off unless `--sandbox` (CLI) or available (App) |
+| Everyday work | `Request Review` (default) | `default --sandbox` or `accept-edits` | On when available |
+| Faster supervised work | `Auto` | `auto` (default since `v1.5.7` where available) | On (required) |
+| Trusted isolated spaces | `Turbo` | `--dangerously-skip-permissions` | Off |
+
+In the App, **Request Review** is the default (consolidating the older `Default` and `Request Review` presets in `v2.39.0`). **Auto** requires a supported terminal sandbox and personal or eligible accounts; work and enterprise accounts without Auto fall back to `Request Review` or `default`.
+
+Even in **Turbo** or `--dangerously-skip-permissions`, explicit `Deny` rules and mandatory browser file-upload prompts still block or pause the action.
+
+## Break it
+
+In `agy`, `--mode` accepts `accept-edits`, `auto`, and `plan`—not `turbo`. Passing `--mode=turbo` prints a warning at startup:
+
+```sh
+agy --mode=turbo --print "echo hi"
+```
+
+```text
+warning: unrecognized --mode value "turbo" (valid: accept-edits, auto, plan)
+```
+
+To skip permission prompts in the CLI, use `--dangerously-skip-permissions` instead of `--mode`.
+
+## Change it
+
+Open the permissions picker in the App's message box to switch your active conversation to `Auto` without changing your global default under **Settings > General > Global Permissions > Permission Preset**. In the CLI, press `Shift+Tab` to cycle modes mid-session or pass `agy --sandbox` to confine commands to the sandbox.
+
+## Check
+
+<Ask
+  final
+  ask="You set command(rm -rf) in your Deny list and then launch agy --dangerously-skip-permissions. What happens when the agent tries to run rm -rf build/?"
+  options={[
+    { text: 'It runs immediately because --dangerously-skip-permissions disables all checks', why: '--dangerously-skip-permissions skips approval prompts, not explicit Deny rules.' },
+    { text: 'It pauses and asks for confirmation', why: 'Deny rules block matching actions outright rather than prompting.' },
+    { text: 'It is blocked immediately by the Deny rule', right: true, why: 'Explicit Deny rules always take precedence over presets, CLI modes, and --dangerously-skip-permissions.' },
+  ]}
+/>
