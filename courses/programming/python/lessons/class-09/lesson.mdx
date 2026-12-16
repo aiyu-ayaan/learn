@@ -1,0 +1,131 @@
+---
+title: Dataclasses and enums
+question: How do you store structured data and fixed choices without writing boilerplate?
+description: "Use Python @dataclass, field(default_factory=...), frozen=True, and Enum to avoid boilerplate."
+map:
+  - idea: "`@dataclass`"
+    points: ["Generates `__init__`, `__repr__`, `__eq__`", "Use `field(default_factory=list)` for mutables"]
+  - idea: "`frozen=True`"
+    points: ["Blocks attribute assignment", "Generates `__hash__` for sets and dicts"]
+  - idea: "`Enum`"
+    points: ["Fixed set of named constants", "`Status.OPEN != 'open'`"]
+sources:
+  - { title: "dataclasses (Python Standard Library)", url: "https://docs.python.org/3/library/dataclasses.html" }
+  - { title: "enum (Python Standard Library)", url: "https://docs.python.org/3/library/enum.html" }
+---
+
+## Problem
+
+A class that holds data needs `__init__`, `__repr__`, and `__eq__`. Writing them by hand for every record is repetitive, and raw strings like `'open'` or `'paid'` let typos slip through:
+
+```python
+from dataclasses import dataclass, field
+from enum import Enum
+
+class Status(Enum):
+    OPEN = 'open'
+    PAID = 'paid'
+
+@dataclass
+class Order:
+    id: int
+    items: list[str] = field(default_factory=list)
+    status: Status = Status.OPEN
+
+o1 = Order(1, ['tea'])
+o2 = Order(1, ['tea'])
+print(o1)
+print(o1 == o2)
+print(Status.OPEN.name, Status.OPEN.value, Status.OPEN == 'open')
+```
+
+```text
+Order(id=1, items=['tea'], status=<Status.OPEN: 'open'>)
+True
+OPEN open False
+```
+
+## Predict
+
+<Ask
+  ask="What does print(Status.OPEN == 'open') print?"
+  options={[
+    { text: 'False, because Status.OPEN is an Enum member, not a str', right: true, why: 'Enum members compare by identity and type, so Status.OPEN == "open" is False. Compare with Status.OPEN or read .value.' },
+    { text: 'True, because Status.OPEN has value "open"', why: 'An Enum member wraps its value; it is not equal to the raw string unless you use StrEnum.' },
+    { text: 'A TypeError, because you cannot compare an Enum with a str', why: '== in Python returns False for unrelated types rather than raising TypeError.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`@dataclass` reads class annotations to generate `__init__`, `__repr__`, and `__eq__`. `Enum` defines a closed set of distinct members so invalid states cannot be misspelled.
+</Rule>
+
+## Mutable defaults and `field`
+
+Each instance needs its own list, not one shared list on the class (lesson `class-02`). `field(default_factory=list)` calls `list()` fresh for every `Order` you create without passing `items`.
+
+## `Enum` members
+
+An `Enum` member has `.name` (`'OPEN'`) and `.value` (`'open'`). Because `Status.OPEN` is a singleton, `s is Status.OPEN` and `s == Status.OPEN` both work, and `Status('open')` looks up the member by value.
+
+## Break it
+
+Writing a mutable default directly in a dataclass is rejected when the class is built:
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class BadOrder:
+    items: list[str] = []
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    class BadOrder:
+ValueError: mutable default <class 'list'> for field items is not allowed: use default_factory
+```
+
+Read the last line: `@dataclass` refuses `[]` so two instances can never accidentally share one default list. Replace `= []` with `= field(default_factory=list)`.
+
+## Change it
+
+Make a dataclass immutable and hashable with `frozen=True`:
+
+```python
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Point:
+    x: int
+    y: int
+
+p = Point(2, 3)
+print({p: 'home'})
+p.x = 5
+```
+
+```text
+{Point(x=2, y=3): 'home'}
+Traceback (most recent call last):
+  File "main.py", line 10, in <module>
+    p.x = 5
+dataclasses.FrozenInstanceError: cannot assign to field 'x'
+```
+
+`frozen=True` generates `__hash__` so `Point` works as a dict key, and rejects attribute writes with `FrozenInstanceError`.
+
+## Check
+
+<Ask
+  final
+  ask="You want a dataclass Tag with a name: str and a list of labels: list[str] that defaults to empty, and you want to use Tag as a dict key. Which works?"
+  options={[
+    { text: '@dataclass(frozen=True) with labels: list[str] = field(default_factory=list)', why: 'A list is unhashable, so frozen=True alone fails to hash Tag when labels is a list. Use tuple[str, ...] = () instead.' },
+    { text: '@dataclass(frozen=True) with labels: tuple[str, ...] = ()', right: true, why: 'frozen=True generates __hash__, and a tuple of strings is both immutable and hashable.' },
+    { text: '@dataclass with labels: list[str] = []', why: 'A mutable default raises ValueError, and a non-frozen dataclass with __eq__ sets __hash__ = None.' },
+  ]}
+/>

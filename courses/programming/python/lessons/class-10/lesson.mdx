@@ -1,0 +1,133 @@
+---
+title: Protocols and abstract classes
+question: How do you require a method on any object passed to your function?
+description: "Compare duck typing, abc.ABC abstract base classes, and typing.Protocol structural subtyping in Python."
+map:
+  - idea: Duck typing
+    points: ["Call the method directly", "Checked only when it runs"]
+  - idea: "`abc.ABC`"
+    points: ["Requires inheritance", "`@abstractmethod` blocks incomplete subclasses"]
+  - idea: "`typing.Protocol`"
+    points: ["No inheritance needed", "Matches by method shape", "`@runtime_checkable` enables `isinstance`"]
+sources:
+  - { title: "abc — Abstract Base Classes (Python Standard Library)", url: "https://docs.python.org/3/library/abc.html" }
+  - { title: "typing.Protocol (Python Standard Library)", url: "https://docs.python.org/3/library/typing.html#typing.Protocol" }
+---
+import TypingModels from './TypingModels.svelte';
+
+## Problem
+
+You write a `render(item)` function that calls `item.draw()`. Two different ways exist in Python to state that contract: require callers to inherit from an **abstract base class** (`abc.ABC`), or describe the method shape with a **protocol** (`typing.Protocol`):
+
+```python
+from abc import ABC, abstractmethod
+
+class Shape(ABC):
+    @abstractmethod
+    def area(self) -> float:
+        ...
+
+class Square(Shape):
+    def __init__(self, side):
+        self.side = side
+
+    def area(self):
+        return self.side * self.side
+
+print(Square(3).area())
+```
+
+```text
+9
+```
+
+## Predict
+
+<Ask
+  ask="You write class BadShape(Shape): pass without defining area(), then run BadShape(). What happens?"
+  options={[
+    { text: 'It succeeds and returns None when you call area()', why: 'Unlike a normal class, Shape inherits from ABC and marks area with @abstractmethod, so Python checks subclasses before creating an instance.' },
+    { text: 'It raises a TypeError when BadShape() is called', right: true, why: 'ABC refuses to instantiate any subclass that has not implemented every @abstractmethod.' },
+    { text: 'It raises a SyntaxError on the class BadShape line', why: 'Defining the class succeeds (it might itself be an abstract base). Creating an instance fails.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare duck typing, `abc.ABC`, and `typing.Protocol`.
+
+<TypingModels client:visible />
+
+## The rule
+
+<Rule>
+`abc.ABC` enforces a contract through inheritance at instantiation time. `typing.Protocol` defines a **structural** contract: any class with matching methods qualifies without inheriting from the protocol.
+</Rule>
+
+## Structural typing with `Protocol`
+
+When a class comes from another library, you cannot make it inherit from your `ABC`. A `Protocol` lets any class qualify by its methods alone:
+
+```python
+from typing import Protocol, runtime_checkable
+
+@runtime_checkable
+class Drawable(Protocol):
+    def draw(self) -> str: ...
+
+class Button:
+    def draw(self) -> str:
+        return '[OK]'
+
+def render(item: Drawable) -> None:
+    print(item.draw())
+
+b = Button()
+render(b)
+print(isinstance(b, Drawable))
+print(issubclass(Button, Drawable))
+```
+
+```text
+[OK]
+True
+True
+```
+
+Type checkers verify `Drawable` statically. Adding `@runtime_checkable` also allows `isinstance` and `issubclass` to check whether the required method names exist at runtime.
+
+## Break it
+
+Instantiating an incomplete subclass of `Shape` fails with `TypeError`:
+
+```python
+class BadShape(Shape):
+    pass
+
+BadShape()
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    BadShape()
+TypeError: Can't instantiate abstract class BadShape without an implementation for abstract method 'area'
+```
+
+Read the last line: Python names both the class (`BadShape`) and the missing abstract method (`area`).
+
+## Change it
+
+Without `@runtime_checkable`, calling `isinstance(b, Drawable)` raises `TypeError: Instance and class checks can only be used with @runtime_checkable protocols`. Remove `@runtime_checkable` to see that check, or add a second method to `Drawable` and watch `isinstance(b, Drawable)` return `False`.
+
+## Check
+
+<Ask
+  final
+  ask="You want your function to accept third-party file-like objects that already have .read() and .close(), without editing those classes. Which should you write?"
+  options={[
+    { text: 'An abc.ABC with @abstractmethod def read(self)', why: 'Third-party classes do not inherit from your ABC, so static checkers and isinstance checks against the ABC would reject them.' },
+    { text: 'A @dataclass with read and close fields', why: 'A dataclass stores data fields on instances; it does not define a method interface for unrelated classes.' },
+    { text: 'A typing.Protocol defining read and close', right: true, why: 'Protocol uses structural typing, so any existing class with matching read and close methods satisfies it without inheritance.' },
+  ]}
+/>

@@ -1,0 +1,158 @@
+---
+title: Properties and descriptors
+question: How do you add validation or compute an attribute without changing how callers read it?
+description: "Use Python @property and descriptors (__get__, __set__, __set_name__) for computed and validated attributes."
+map:
+  - idea: "`@property`"
+    points: ["Turns a method into a managed attribute", "`@name.setter` validates writes", "No setter means read-only"]
+  - idea: Descriptors
+    points: ["Define `__get__`, `__set__`, `__set_name__`", "Reuse one rule across fields"]
+  - idea: Lookup order
+    points: ["Data descriptors beat `__dict__`", "`__dict__` beats non-data descriptors"]
+sources:
+  - { title: "property (built-in functions)", url: "https://docs.python.org/3/library/functions.html#property" }
+  - { title: "Descriptor Guide (Python HOWTO)", url: "https://docs.python.org/3/howto/descriptor.html" }
+  - { title: "Invoking Descriptors (Python Language Reference)", url: "https://docs.python.org/3/reference/datamodel.html#invoking-descriptors" }
+---
+import DescriptorLookup from './DescriptorLookup.svelte';
+
+## Problem
+
+You store a temperature in `t.celsius`. Later you want to reject values below absolute zero (`-273.15`) and expose `t.fahrenheit` without storing two numbers that can drift apart. If callers already write `t.celsius`, switching to `t.get_celsius()` would break every caller:
+
+```python
+class Temperature:
+    def __init__(self, celsius):
+        self.celsius = celsius
+
+    @property
+    def celsius(self):
+        return self._celsius
+
+    @celsius.setter
+    def celsius(self, value):
+        if value < -273.15:
+            raise ValueError('below absolute zero')
+        self._celsius = value
+
+    @property
+    def fahrenheit(self):
+        return self._celsius * 9 / 5 + 32
+
+t = Temperature(20)
+print(t.celsius, t.fahrenheit)
+t.celsius = 100
+print(t.fahrenheit)
+```
+
+```text
+20 68.0
+212.0
+```
+
+Notice that `__init__` assigns `self.celsius = celsius`, so validation runs on creation too.
+
+## Predict
+
+<Ask
+  ask="What happens if you run t.fahrenheit = 72 on that Temperature instance?"
+  options={[
+    { text: 'It raises AttributeError because fahrenheit has no setter', right: true, why: 'A @property without a setter is read-only. property is a data descriptor whose __set__ rejects writes.' },
+    { text: 'It stores 72 in t.__dict__["fahrenheit"] and hides the property', why: 'That happens only for non-data descriptors. property defines __set__, so it runs before t.__dict__.' },
+    { text: 'It silently converts 72 to Celsius and updates _celsius', why: 'Python never guesses a reverse formula. You would have to write @fahrenheit.setter yourself.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose each access case to see whether Python uses the class descriptor or the instance `__dict__`.
+
+<DescriptorLookup client:visible />
+
+## The rule
+
+<Rule>
+`@property` wraps a getter and optional setter in a **data descriptor** on the class. When an object on the class defines both `__get__` and `__set__`, Python calls it before checking the instance `__dict__`.
+</Rule>
+
+## Reusable descriptors
+
+When several fields share the same validation rule, `@property` repeats the same getter and setter for each field. A **descriptor** class puts the rule in one place:
+
+```python
+class Positive:
+    def __set_name__(self, owner, name):
+        self.private_name = '_' + name
+
+    def __get__(self, obj, objtype=None):
+        return getattr(obj, self.private_name)
+
+    def __set__(self, obj, value):
+        if value <= 0:
+            raise ValueError('must be positive')
+        setattr(obj, self.private_name, value)
+
+class Order:
+    qty = Positive()
+    price = Positive()
+
+    def __init__(self, qty, price):
+        self.qty = qty
+        self.price = price
+
+o = Order(3, 4.50)
+print(o.qty * o.price)
+```
+
+```text
+13.5
+```
+
+Python calls `__set_name__` once when `class Order` is created, passing `'qty'` and `'price'`. Descriptors live on the class, never on `self`.
+
+## Break it
+
+Assigning to a read-only property fails at once:
+
+```python
+t = Temperature(20)
+t.fahrenheit = 72
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    t.fahrenheit = 72
+AttributeError: property 'fahrenheit' of 'Temperature' object has no setter
+```
+
+Read the last line: `fahrenheit` is a `property` on `Temperature`, and no `@fahrenheit.setter` was defined.
+
+## Change it
+
+Try creating `Temperature(-300)`:
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 1, in <module>
+    Temperature(-300)
+  File "main.py", line 3, in __init__
+    self.celsius = celsius
+  File "main.py", line 12, in celsius
+    raise ValueError('below absolute zero')
+ValueError: below absolute zero
+```
+
+Because `__init__` sets `self.celsius` instead of `self._celsius`, the invalid value is caught immediately.
+
+## Check
+
+<Ask
+  final
+  ask="Class Box defines x = Desc() where Desc implements only __get__ (no __set__). You set b.__dict__['x'] = 'from __dict__'. What does b.x return?"
+  options={[
+    { text: "'from descriptor' because descriptors always win", why: "Only data descriptors (those with __set__ or __delete__) beat the instance __dict__." },
+    { text: "'from __dict__' because Desc is a non-data descriptor", right: true, why: "Without __set__ or __delete__, Desc is a non-data descriptor. Python checks b.__dict__ before non-data descriptors." },
+    { text: 'An AttributeError because x is read-only', why: "Desc has no __set__, so Python does not block writing to b.__dict__." },
+  ]}
+/>
