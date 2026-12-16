@@ -1,0 +1,82 @@
+---
+title: Examples
+question: When prose rules still produce inconsistent formatting, how do you show the model what you want?
+description: Use varied, relevant few-shot examples to show the exact pattern and edge cases you expect.
+map:
+  - idea: Few-shot prompting
+    points: ["Show input-output pairs instead of long rules", "Examples teach format, tone, and edge cases at once"]
+  - idea: Good example sets
+    points: ["Use 2 to 5 varied, relevant examples", "Cover edge cases, not just the straightforward case"]
+sources:
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Prompt engineering overview", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview" }
+---
+
+## Problem
+
+You want a model to turn messy customer feedback into short category tags. You write a paragraph explaining the tag format, capitalization, and when to pick `"billing"` vs `"bug"`, yet the outputs still drift in style and wording.
+
+## Predict
+
+<Ask
+  ask="You replace half of that prose with three input-output pairs showing real feedback and the exact tag you want. Why does this work better?"
+  options={[
+    { text: "Examples show the exact pattern, tone, and boundary decisions in one glance", right: true, why: "Few-shot examples demonstrate format and judgment together, leaving far less room for interpretation." },
+    { text: "Models memorize your examples and copy them verbatim for every new input", why: "Models generalize the pattern from your examples to new inputs rather than repeating the sample text." },
+    { text: "Examples disable the system prompt so only the tags remain", why: "Examples work alongside your instructions, reinforcing the rules you set." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Include 2 to 5 **few-shot examples**—concrete input-output pairs—whenever format, tone, or classification boundaries are hard to describe in prose. Make your examples **varied** and **relevant** to the real inputs.
+</Rule>
+
+Anthropic's prompting best practices call examples one of the fastest ways to steer consistency. Models pick up subtle patterns from examples—including punctuation, label names, and how to handle missing data—without needing extra paragraphs of rules.
+
+## Break it
+
+Giving only identical, straightforward examples teaches the wrong lesson:
+
+```text
+Input: "I was charged twice this month."
+Output: billing
+
+Input: "My invoice shows the wrong tax rate."
+Output: billing
+```
+
+Every example has the same label (`billing`) and clean phrasing. When a real ticket arrives with both a crash and a refund request, or in a different tone, the examples give the model no guidance on how to choose or format the harder case.
+
+## Change it
+
+Vary the examples to cover distinct categories and at least one tricky edge case:
+
+```text
+Input: "I was charged twice this month."
+Output: billing
+
+Input: "The export button freezes on Safari 17."
+Output: bug
+
+Input: "Can you add dark mode to the mobile app?"
+Output: feature-request
+
+Input: "The app crashed when I clicked Pay, and now I see two charges."
+Output: billing, bug
+```
+
+Now the model sees single labels, hyphenated names, and how to combine two labels when a message spans both topics.
+
+## Check
+
+<Ask
+  final
+  ask="You are writing a prompt to extract `{ name, date }` pairs from meeting notes, and some notes have no date. Which example set is best?"
+  options={[
+    { text: "Five examples that all contain both a name and a full date", why: "Five identical happy-path examples do not show what to output when a date is missing." },
+    { text: "Three varied examples: one with a full date, one with a relative date like 'next Friday', and one where date is null", right: true, why: "Varied, relevant examples teach both the normal pattern and the missing-date edge case." },
+    { text: "Ten paragraphs explaining every possible date format without any examples", why: "Long prose rules are harder to follow consistently than a few concrete input-output pairs." },
+  ]}
+/>

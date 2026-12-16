@@ -1,0 +1,93 @@
+---
+title: Long documents
+question: When you paste a 30-page contract into a prompt, where should your question go and how do you keep answers grounded?
+description: Place long documents at the top of the prompt and ask for exact quotes before the final answer.
+map:
+  - idea: Document order
+    points: ["Put long documents at the top", "Put instructions and questions at the bottom"]
+  - idea: Grounding with quotes
+    points: ["Ask for exact quotes before the answer", "Makes answers easy to audit against the source"]
+sources:
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Prompt engineering overview", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview" }
+---
+
+## Problem
+
+You paste a long policy document into a prompt and ask a specific question at the very top:
+
+```text
+What is the cancellation fee if a customer cancels 10 days before renewal?
+
+[... 25,000 tokens of policy text ...]
+```
+
+When the question sits above tens of thousands of tokens of reference text, the model reads all that text after seeing the question, which can weaken recall on fine details buried in the middle.
+
+## Predict
+
+<Ask
+  ask="You have a 20,000-token contract and one specific question about it. Where should you place the contract and the question?"
+  options={[
+    { text: "Question first, contract second, so the model knows what to look for early", why: "Putting the question at the very top buries your instructions far from where the model starts generating." },
+    { text: "Contract first inside XML tags, then instructions and the question at the bottom", right: true, why: "Placing long documents at the top and your query at the end keeps the task clear right before the model answers." },
+    { text: "Split the question in half—one sentence before and one after the contract", why: "Splitting instructions across a huge document makes the prompt harder to follow." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+For long inputs, place the **documents first** (wrapped in XML tags) and your **instructions and question at the end**. Ask the model to extract **exact quotes** from the document before writing its final answer.
+</Rule>
+
+Anthropic's long-context prompting tips recommend this two-step pattern—documents at the top, query at the bottom—especially for inputs around 20,000 tokens or more. Asking for verbatim quotes inside `<quotes>` tags before `<answer>` grounds the response in visible evidence and lets you verify which passage the model used.
+
+## Break it
+
+Asking for a direct answer on a long document without quotes hides where the claim came from:
+
+```xml
+<document>
+[... 25,000 tokens of terms and conditions ...]
+</document>
+
+Answer in one sentence: Can a customer transfer a license to a subsidiary?
+```
+
+If the model misreads a clause or blends two sections together, a one-sentence answer gives you no way to spot which paragraph it relied on without re-reading the whole document yourself.
+
+## Change it
+
+Put the document first, keep the question at the bottom, and require quotes before the answer:
+
+```xml
+<documents>
+  <document index="1">
+  [... 25,000 tokens of terms and conditions ...]
+  </document>
+</documents>
+
+<instructions>
+1. Find the exact sentences in <documents> that govern license transfers and copy them verbatim inside <quotes> tags.
+2. Based only on those quotes, answer the question inside <answer> tags. If the document does not say, state that clearly.
+</instructions>
+
+<question>
+Can a customer transfer a license to a subsidiary?
+</question>
+```
+
+Now every answer starts by pulling the exact source lines into view before drawing a conclusion.
+
+## Check
+
+<Ask
+  final
+  ask="You are reviewing a 40-page technical spec to check whether it mentions an API rate limit. Which prompt design is most reliable?"
+  options={[
+    { text: "Paste the spec at the top in <document> tags, then ask at the bottom for exact quotes first and the answer second.", right: true, why: "Documents first, question last, and quotes before the answer improve recall and make the result auditable." },
+    { text: "Put the question at the top, paste the 40-page spec below it, and ask for a yes/no answer.", why: "Burying the spec below the question and skipping quotes makes missed details hard to catch." },
+    { text: "Ask the model to guess the rate limit from typical industry standards.", why: "Guessing from general knowledge defeats the purpose of checking the actual spec." },
+  ]}
+/>

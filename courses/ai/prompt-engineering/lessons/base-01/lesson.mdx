@@ -1,0 +1,96 @@
+---
+title: What a prompt is
+question: A model sees rules, your question, and past replies. How are they kept apart?
+description: How a prompt separates the system prompt, user turns and assistant turns in a request.
+map:
+  - idea: Three parts of a request
+    points: ["System prompt sets standing rules", "User turn carries your request", "Assistant turn holds the model's reply"]
+  - idea: Turn order
+    points: ["System prompt sits at the top level", "User and assistant turns alternate in messages"]
+sources:
+  - { title: "Prompt engineering overview", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview" }
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+---
+import PromptTurns from './PromptTurns.svelte';
+
+## Problem
+
+You open a chat window and type a question. Behind the scenes, the app does not send a single flat string to the model. It sends a structured request with separate slots for standing rules, your message, and earlier replies:
+
+```json
+{
+  "system": "Answer in two short sentences. Use plain English.",
+  "messages": [
+    { "role": "user", "content": "Why does the sky look blue during the day?" }
+  ]
+}
+```
+
+## Predict
+
+<Ask
+  ask="You send a follow-up question in the same conversation. Where do the standing rules ('Answer in two short sentences') belong?"
+  options={[
+    { text: "Inside the first user turn only, so you do not repeat them", why: "Rules mixed into one user turn sit alongside user data and can be forgotten or overridden as turns grow." },
+    { text: "In the top-level system prompt, outside the messages list", right: true, why: "The system prompt sits at the top level of the request and applies across every turn in messages." },
+    { text: "Inside an assistant turn before your question", why: "Assistant turns represent what the model replied, not standing instructions from the app." },
+  ]}
+/>
+
+## Watch it run
+
+Select each part of the request to see its role and where it sits in the Messages API.
+
+<PromptTurns client:visible />
+
+## The rule
+
+<Rule>
+A prompt is structured into a **system prompt** for standing instructions and a list of alternating **user turn** and **assistant turn** messages. Separating them tells the model which text sets the rules and which text is the conversation.
+</Rule>
+
+In the Messages API, `system` is a top-level field, while `messages` is an array of `{ role, content }` objects that must start with `"user"` and alternate `"user"` and `"assistant"`. Keeping rules in the system prompt leaves user turns clean for each new question or piece of data.
+
+## Break it
+
+Putting a `"system"` role inside the `messages` array breaks the request structure:
+
+```json
+{
+  "messages": [
+    { "role": "system", "content": "Answer in two short sentences." },
+    { "role": "user", "content": "Why does the sky look blue?" }
+  ]
+}
+```
+
+The Messages API expects `system` as a top-level parameter, not as a role inside `messages`. It also requires the `messages` array to begin with `"user"`, so starting `messages` with `"system"` or `"assistant"` is rejected before the model runs.
+
+## Change it
+
+Move the standing rule back to the top-level `system` field and add a second turn to `messages`:
+
+```json
+{
+  "system": "Answer in two short sentences. Use plain English.",
+  "messages": [
+    { "role": "user", "content": "Why does the sky look blue during the day?" },
+    { "role": "assistant", "content": "Sunlight scatters off air molecules in every direction. Blue light scatters more than red light, so we see blue overhead." },
+    { "role": "user", "content": "What happens at sunset?" }
+  ]
+}
+```
+
+Now the model sees the standing rule at the top, the previous user and assistant turns in order, and your new question at the end.
+
+## Check
+
+<Ask
+  final
+  ask="You are building a multi-turn support bot. Which structure follows the Messages API turn rules?"
+  options={[
+    { text: "system at top level; messages: user, user, assistant", why: "Two user turns in a row break alternating turn order; turns must alternate between user and assistant." },
+    { text: "system at top level; messages: assistant, user", why: "The messages list must start with a user turn, not an assistant turn." },
+    { text: "system at top level; messages: user, assistant, user", right: true, why: "Standing rules sit in system, and messages starts with user and alternates user and assistant." },
+  ]}
+/>

@@ -1,0 +1,74 @@
+---
+title: Give the reason
+question: Why does explaining *why* you want a rule produce better answers than listing the rule alone?
+description: Explain why a rule or constraint matters so the model can generalize when edge cases appear.
+map:
+  - idea: Why over bare rules
+    points: ["Bare rules break on edge cases", "A reason lets the model generalize your intent"]
+  - idea: Useful context
+    points: ["Where the output will be used", "What problem a constraint prevents"]
+sources:
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Prompt engineering overview", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview" }
+---
+
+## Problem
+
+You write a bare rule in your prompt:
+
+```text
+Do not use ellipses (...) in your reply.
+```
+
+That rule works on normal sentences, until the model writes a quote, a code snippet, or a spoken pause where you actually wanted something else—or invents an awkward workaround instead.
+
+## Predict
+
+<Ask
+  ask="You add one sentence explaining *why* you banned ellipses: 'The reply will be read aloud by a text-to-speech engine.' How does that change what the model produces?"
+  options={[
+    { text: "It ignores the extra sentence because models only follow imperative commands", why: "Modern models use surrounding context and motivation to decide how to apply a rule." },
+    { text: "It applies the intent behind the rule—avoiding symbols that sound strange when read aloud", right: true, why: "Knowing the reply goes to text-to-speech helps the model avoid other awkward punctuation too, like slashes or parentheticals." },
+    { text: "It makes the answer longer without changing word choice", why: "Context about where output is used directly shapes phrasing, punctuation, and structure." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Give the **reason** behind a rule or constraint. When a model knows *why* a rule exists and where the output will be used, it can generalize to edge cases instead of following the rule blindly.
+</Rule>
+
+Anthropic's prompting guide notes that explaining motivation—such as who uses the output, what system parses it, or what failure you are avoiding—helps the model make the right call when a situation falls outside your exact examples.
+
+## Break it
+
+Look at a rule with no reason attached:
+
+```text
+Keep every field name under 20 characters and use only lowercase letters and underscores.
+```
+
+When an input has a long concept like `"Annual Recurring Revenue After Discounts"`, a model without context may truncate mid-word or drop key meaning. It does not know whether the limit comes from a database column, a mobile UI card, or a CSV header.
+
+## Change it
+
+Add the reason right next to the rule:
+
+```text
+Keep every field name under 20 characters and use only lowercase letters and underscores, because these names become PostgreSQL column identifiers.
+```
+
+Now the model knows the goal is valid, readable SQL column names—so it picks clean abbreviations like `net_arr` rather than unreadable cuts like `annual_recurring_r`.
+
+## Check
+
+<Ask
+  final
+  ask="You are asking a model to write error messages for a command-line tool. Which addition gives the most useful reason?"
+  options={[
+    { text: "'Follow this rule strictly with no exceptions.'", why: "Emphasizing strictness repeats the command without explaining what problem the rule solves." },
+    { text: "'This prompt is for version 2 of our product.'", why: "A version label alone does not tell the model how to shape the error text." },
+    { text: "'Users see these messages inside a narrow 80-column terminal and need to know what command to run next.'", right: true, why: "Stating the 80-column terminal and the user's next action lets the model write concise, actionable messages even for errors you did not list." },
+  ]}
+/>

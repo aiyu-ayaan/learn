@@ -1,0 +1,78 @@
+---
+title: Be clear and direct
+question: Why does a polite, open-ended request often produce the wrong kind of answer?
+description: Write clear, direct prompts by stating the goal, the reader and what a finished answer looks like.
+map:
+  - idea: Three things to state
+    points: ["The goal of the task", "Who will read the answer", "What a finished answer looks like"]
+  - idea: How to test clarity
+    points: ["Read the prompt as a new teammate would", "Replace vague words with concrete checks"]
+sources:
+  - { title: "Prompt engineering overview", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview" }
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+---
+
+## Problem
+
+You need release notes for a bug fix, so you type:
+
+```text
+Write something about our login fix.
+```
+
+The model does not know who will read it, how long it should be, or what facts matter. It has to guess all three.
+
+## Predict
+
+<Ask
+  ask="You show that prompt to a teammate who knows nothing about your project. What is the main problem they will hit?"
+  options={[
+    { text: "They do not know the goal, the reader, or what counts as done", right: true, why: "A model needs the same clarity a new teammate needs: what to produce, who it is for, and what finished looks like." },
+    { text: "The prompt is too short to be processed by a language model", why: "Short prompts can work well when every needed constraint is clear; length is not the issue." },
+    { text: "The prompt lacks polite phrasing like 'please'", why: "Polite filler does not tell the model the audience, format, or criteria for success." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Treat the model like a capable new teammate with zero context: state the **goal**, the **reader**, and what **done** looks like. Clear, explicit instructions beat clever wording or hidden tricks.
+</Rule>
+
+According to Anthropic's prompting best practices, a useful check is to show your prompt to a colleague who has no background on the task. If they would ask follow-up questions about audience, format, or scope, the model would have to guess those same details.
+
+## Break it
+
+Vague adjectives leave the model guessing what you want:
+
+```text
+Summarize this outage report nicely and keep it brief.
+```
+
+"Nicely" and "brief" mean different things to different readers. One reader expects two sentences for an executive email; another expects a five-bullet timeline for engineers. Without a target reader and a concrete format, any length or tone can miss the mark.
+
+## Change it
+
+Replace the vague request with the goal, the reader, and a clear definition of done:
+
+```text
+Summarize this outage report for our customer support team.
+Write three bullet points:
+1. What broke for users
+2. When service returned
+3. What support agents should tell customers today
+```
+
+Every constraint is now testable. You can check at a glance whether the output has three bullets, covers all three points, and fits a support agent.
+
+## Check
+
+<Ask
+  final
+  ask="You want a model to turn a dense API changelog into an update for mobile app developers. Which prompt gives the clearest instructions?"
+  options={[
+    { text: "Make this changelog clear to read and developer-friendly.", why: "'Clear to read' and 'developer-friendly' leave the audience, length, and required details unspecified." },
+    { text: "List the breaking changes in this changelog for iOS and Android developers in three bullets, naming the affected endpoint and required fix for each.", right: true, why: "It states the goal (list breaking changes), the reader (iOS and Android developers), and what done looks like (three bullets with endpoint and fix)." },
+    { text: "Please carefully review this changelog and write a great summary.", why: "Adding 'please carefully' and 'great' does not tell the model what to include or who will read it." },
+  ]}
+/>

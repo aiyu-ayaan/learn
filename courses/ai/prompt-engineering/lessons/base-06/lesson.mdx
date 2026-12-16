@@ -1,0 +1,85 @@
+---
+title: Roles
+question: What actually changes when you tell a model "You are a security reviewer" in the system prompt?
+description: Assign a specific role in the system prompt to shape the model's perspective, tone and depth.
+map:
+  - idea: What a role sets
+    points: ["Perspective and priorities", "Tone, vocabulary, and level of detail"]
+  - idea: Where to put it
+    points: ["Put the role in the system prompt", "Pair the role with concrete task rules"]
+sources:
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Prompt engineering overview", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview" }
+---
+
+## Problem
+
+You ask a model to review a short SQL query:
+
+```text
+Review this query:
+SELECT * FROM users WHERE email = '$input';
+```
+
+With no **role**, the model gives a general response. It might talk about `SELECT *` performance, formatting, and security all at the same weight, or write in a casual blog style when you needed a strict code review.
+
+## Predict
+
+<Ask
+  ask="You add 'You are a senior application security engineer' to the system prompt. What does that role change most?"
+  options={[
+    { text: "It unlocks hidden security tools the model did not have before", why: "A role does not grant new tools or permissions; tools come from the harness, not the persona." },
+    { text: "It shifts which risks the model prioritizes, the terms it uses, and the tone of its review", right: true, why: "Role prompting frames the model's perspective, vocabulary, and priorities toward that domain." },
+    { text: "It guarantees the model never makes a factual mistake about security", why: "A role steers focus and style, not infallibility; you still verify important claims." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Assigning a **role** in the system prompt shapes the model's perspective, tone, and level of detail. A specific role helps the model weigh the right trade-offs for your domain without listing every preference by hand.
+</Rule>
+
+Anthropic's prompting guide recommends placing the role in the `system` prompt and keeping it specific to the job: `"You are a CFO reviewing a SaaS budget"` steers attention differently from `"You are a junior accountant"`, even on the exact same spreadsheet.
+
+## Break it
+
+A vague or mismatched role works against your goal:
+
+```json
+{
+  "system": "You are a genius AI who knows everything.",
+  "messages": [
+    { "role": "user", "content": "Review this SQL query for injection risks." }
+  ]
+}
+```
+
+`"A genius AI who knows everything"` gives the model no domain lens, no audience, and no tone. Flattery does not tell the model whether to answer like a database administrator, a security auditor, or a teacher explaining SQL to a beginner.
+
+## Change it
+
+Replace the generic persona with a focused role and pair it with a clear task:
+
+```json
+{
+  "system": "You are a senior application security engineer. Focus on injection, auth, and data exposure risks. Keep findings concise and actionable.",
+  "messages": [
+    { "role": "user", "content": "Review this query: SELECT * FROM users WHERE email = '$input';" }
+  ]
+}
+```
+
+Now the role sets the domain lens (application security) while the rest of the system prompt pins down the exact priorities and format.
+
+## Check
+
+<Ask
+  final
+  ask="You are building a tool that explains medical lab results to patients in plain language. Which system prompt role fits best?"
+  options={[
+    { text: "You are a brilliant scientist.", why: "A 'brilliant scientist' persona leans toward technical jargon rather than patient-friendly language." },
+    { text: "You are a helpful assistant.", why: "'Helpful assistant' is too broad to steer medical accuracy, empathy, or reading level." },
+    { text: "You are a primary care doctor explaining lab results to a patient with no medical background. Use calm, plain language.", right: true, why: "It pairs a relevant domain role with the target reader and tone." },
+  ]}
+/>
