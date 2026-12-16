@@ -1,0 +1,92 @@
+---
+title: Modules
+question: How do you hide a public class from other parts of a large program?
+description: "Group packages into Java modules with module-info.java, control exports, and wire services with ServiceLoader."
+map:
+  - idea: "`module-info.java`"
+    points: ["Lives at the root of a module", "Lists `requires` and `exports`"]
+  - idea: Strong encapsulation
+    points: ["`public` is only visible if its package is exported", "Unexported packages stay internal"]
+  - idea: Services
+    points: ["`uses` an interface, `provides ... with ...`", "Discovered at run time by `ServiceLoader`"]
+sources:
+  - { title: "Packages and Modules (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-7.html#jls-7.7" }
+  - { title: "ServiceLoader (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ServiceLoader.html" }
+---
+import ModuleGraph from './ModuleGraph.svelte';
+
+## Problem
+
+On a plain classpath, any `public` class in any JAR can be imported anywhere, even internal helpers you meant to keep private to your library. A **module** wraps a group of packages with a `module-info.java` file that declares what the module needs and what it shares.
+
+```java
+// a/module-info.java
+module a {
+    exports p;
+}
+
+// b/module-info.java
+module b {
+    requires a;
+}
+```
+
+## Predict
+
+<Ask
+  ask="Class Greeter in module a is declared public in package p, but module a does not export p. Module b writes requires a; and imports p.Greeter. What happens?"
+  options={[
+    { text: 'It compiles, because Greeter is public', why: 'With modules, public alone is not enough across module boundaries; the package must also be exported.' },
+    { text: 'It fails to compile because package p is not visible', right: true, why: 'A module hides every package that is not listed in exports.' },
+    { text: 'It compiles and throws IllegalAccessException at run time', why: 'The compiler enforces module exports before the program runs.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between `exports & requires` and `provides & uses` to see how modules talk to each other.
+
+<ModuleGraph client:visible />
+
+## The rule
+
+<Rule>
+In a modular program, `public` means accessible across packages **inside** the module; a type is accessible to **other** modules only if its package is listed in `exports` in `module-info.java`.
+</Rule>
+
+Compile and run the two modules with `--module-path`:
+
+```text
+$ java --module-path out --module b/q.Main
+hi from module a
+```
+
+## Break it
+
+Remove `exports p;` from `a/module-info.java` and recompile:
+
+```text
+Main.java:2: error: package p is not visible
+import p.Greeter;
+       ^
+  (package p is declared in module a, which does not export it)
+1 error
+```
+
+Even though `Greeter` is `public`, `module b` cannot see it until `module a` exports `p`.
+
+## Change it
+
+To decouple an interface from its implementation, put the interface `Svc` in an exported package, declare `uses p.Svc;` in `b`, and `provides p.Svc with impl.MySvc;` in `a`. Then `b` calls `ServiceLoader.load(Svc.class)` without importing `impl.MySvc` or requiring `impl` to be exported.
+
+## Check
+
+<Ask
+  final
+  ask="You want module app to read classes from module net, and module net has an internal package net.impl you want to hide. How should net/module-info.java be written?"
+  options={[
+    { text: 'Export net.api, and leave net.impl out of exports', right: true, why: 'Only exported packages are visible outside the module; net.impl stays private to net.' },
+    { text: 'Make all classes in net.impl package-private', why: 'If classes in net.impl are package-private, other packages inside net itself cannot use them.' },
+    { text: 'Add requires app to net/module-info.java', why: 'requires declares a dependency, not visibility, and would create a cycle.' },
+  ]}
+/>

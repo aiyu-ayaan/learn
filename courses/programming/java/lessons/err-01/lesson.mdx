@@ -1,0 +1,84 @@
+---
+title: Exceptions
+question: What happens to the call stack when a method throws an exception?
+description: "Throw an exception, watch the call stack unwind frame by frame, and catch it before main ends."
+map:
+  - idea: Throwing
+    points: ["`throw` builds an exception object on the heap", "Stops the current method at once"]
+  - idea: Unwinding
+    points: ["Pops stack frames until a matching `catch`", "Skipped lines after the call never run"]
+  - idea: Catching
+    points: ["`catch (Type e)` binds `e` to the object", "Uncaught in `main`: JVM prints stack trace and exits"]
+sources:
+  - { title: "Exceptions (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/exceptions/" }
+  - { title: "Throwing and catching exceptions (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-11.html" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A helper parses a port number from text. Returning `-1` for a bad port forces every caller to remember to check for `-1`, and a forgotten check passes `-1` deeper into the program.
+
+```java
+static int parsePort(String s) {
+    int n = Integer.parseInt(s);
+    if (n < 1 || n > 65535) throw new IllegalArgumentException("bad port: " + n);
+    return n;
+}
+```
+
+When `parsePort("70000")` runs `throw`, where does control go?
+
+## Predict
+
+<Ask
+  ask="main calls readConfig, which calls parsePort. parsePort throws IllegalArgumentException. readConfig has no catch, and main has a catch. Does readConfig print using 70000?"
+  options={[
+    { text: 'Yes, it prints using 70000 and then jumps to main', why: 'When a method throws, the rest of the caller never runs. Control leaves readConfig immediately.' },
+    { text: 'No, readConfig is popped and control jumps straight to the catch in main', right: true, why: 'The JVM unwinds the stack frame by frame until it finds a matching catch handler.' },
+    { text: 'The program crashes before main can catch it', why: 'Uncaught exceptions crash main, but main has a matching catch block here.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the thrown exception first. Then switch to the normal return and compare the stack frames.
+
+<Trace traces={traces} name="Stack unwinding" choose="Choose the run" focus={0} />
+
+## The rule
+
+<Rule>
+`throw` stops the current method and unwinds the call stack frame by frame until a matching `catch` is found. Lines after the throwing call in each popped frame do not run.
+</Rule>
+
+An **exception** is an object on the heap that records its type, message, and the stack trace at the point where it was created. **Stack unwinding** is the JVM popping frames that have no matching `catch` block.
+
+## Break it
+
+Remove the `try / catch` from `main` and call `readConfig("70000")` directly:
+
+```text
+Exception in thread "main" java.lang.IllegalArgumentException: bad port: 70000
+	at Main.parsePort(Main.java:4)
+	at Main.readConfig(Main.java:9)
+	at Main.main(Main.java:13)
+```
+
+Read the stack trace from top to bottom: line 4 of `parsePort` threw the exception, called from line 9 of `readConfig`, called from line 13 of `main`. No frame caught it, so the JVM printed the trace and stopped the thread.
+
+## Change it
+
+In `main`, change `"70000"` to `"abc"`. `Integer.parseInt` throws `NumberFormatException`, which is a subclass of `IllegalArgumentException`, so the same `catch` block catches it and prints `caught: For input string: "abc"`.
+
+## Check
+
+<Ask
+  final
+  ask="You write catch (Exception e) before catch (IllegalArgumentException e) in the same try block. What happens?"
+  options={[
+    { text: 'Java picks the more specific catch automatically', why: 'Java checks catch clauses in order from top to bottom, not by specificity.' },
+    { text: 'It compiles, and IllegalArgumentException runs', why: 'Because Exception already matches every IllegalArgumentException, the second catch is unreachable.' },
+    { text: 'The compiler rejects it because the second catch can never be reached', right: true, why: 'Put more specific exception types first and broader types after them.' },
+  ]}
+/>

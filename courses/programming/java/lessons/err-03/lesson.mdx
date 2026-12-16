@@ -1,0 +1,88 @@
+---
+title: try with resources
+question: In what order do resources close, and what if closing itself throws?
+description: "Close resources automatically in reverse order with try-with-resources and read suppressed exceptions."
+map:
+  - idea: "`AutoCloseable`"
+    points: ["Interface with one method: `close()`", "Required by `try (...)`"]
+  - idea: Closing order
+    points: ["Reverse of declaration order", "Runs even when the body throws"]
+  - idea: Suppressed exceptions
+    points: ["Body throws first, `close()` throws second", "Second is attached via `getSuppressed()`"]
+sources:
+  - { title: "The try-with-resources Statement (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/exceptions/tryResourceClose.html" }
+  - { title: "try-with-resources (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-14.20.3" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Files, sockets, and database connections hold operating-system handles. If you close them at the bottom of a method, an early `return` or an exception skips the close. If you open two resources and close them in a `finally` block, an exception inside `close()` can hide the real failure from the `try` body.
+
+```java
+try (Box a = new Box("A", false); Box b = new Box("B", true)) {
+    System.out.println("work");
+    throw new IllegalArgumentException("work failed");
+}
+```
+
+## Predict
+
+<Ask
+  ask="a is opened first, then b. Both implement AutoCloseable. The body throws, and b.close() also throws. Which exception reaches the catch block?"
+  options={[
+    { text: 'The exception from b.close(), because it happened last', why: 'With try-with-resources, Java keeps the primary exception from the try body so the original cause is not lost.' },
+    { text: 'The exception from the try body, with b.close() attached as suppressed', right: true, why: 'Java closes b then a, attaches close failures to the primary exception, and delivers the primary exception to catch.' },
+    { text: 'a.close() is skipped because b.close() threw', why: 'Java closes every opened resource even if an earlier close() threw an exception.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the suppressed-exception run first, then check the normal-close run.
+
+<Trace traces={traces} name="try-with-resources" choose="Choose the run" focus={0} />
+
+## The rule
+
+<Rule>
+A `try (...)` header opens each `AutoCloseable` in order and closes them in **reverse order** when the block exits. If the body throws and `close()` also throws, the body exception wins and the close exception is attached as a **suppressed exception**.
+</Rule>
+
+You can inspect suppressed exceptions with `e.getSuppressed()`, and `printStackTrace()` prints them indented under `Suppressed:`.
+
+## Break it
+
+Try to put a plain object that does not implement `AutoCloseable` inside `try (...)`:
+
+```java
+try (String s = "hello") {
+    System.out.println(s);
+}
+```
+
+```text
+Main.java:2: error: incompatible types: try-with-resources not applicable to variable type
+        try (String s = "hello") {
+                    ^
+    (String cannot be converted to AutoCloseable)
+1 error
+```
+
+Only types that implement `java.lang.AutoCloseable` (or `Closeable`) can be declared in a `try (...)` header.
+
+## Change it
+
+Make `Box("A", true)` fail on close too while the body succeeds without throwing. Now `b.close()` throws the primary exception (`close B failed`), and `a.close()` is still called and attached as `suppressed: close A failed`.
+
+## Check
+
+<Ask
+  final
+  ask="You write try (var in = openIn(); var out = openOut()) { use(in, out); }. Assuming both open cleanly, in what order does close() run?"
+  options={[
+    { text: 'out.close(), then in.close()', right: true, why: 'out was opened second so it may depend on in; closing out first tears down the outer wrapper safely.' },
+    { text: 'in.close(), then out.close()', why: 'Resources close in reverse order of declaration, like a stack.' },
+    { text: 'Both close in parallel on separate threads', why: 'try-with-resources closes sequentially on the same thread in reverse order.' },
+  ]}
+/>

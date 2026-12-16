@@ -1,0 +1,86 @@
+---
+title: Test doubles
+question: How do you test code that sends emails or talks to a database without hitting the network?
+description: "Inject an interface, swap in a fast in-memory fake or a Mockito mock, and keep unit tests deterministic."
+map:
+  - idea: Dependency injection
+    points: ["Accept an interface in the constructor", "Swap the implementation in tests"]
+  - idea: Fake
+    points: ["Working in-memory implementation", "Checks real state without I/O"]
+  - idea: Mock (Mockito)
+    points: ["`mock(Type.class)` + `when(...)`", "`verify(mock).method(...)` checks calls"]
+sources:
+  - { title: "Mockito documentation", url: "https://javadoc.io/doc/org.mockito/mockito-core/latest/org/mockito/Mockito.html" }
+  - { title: "Interfaces (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/java/IandI/createinterface.html" }
+---
+import TestDoubles from './TestDoubles.svelte';
+
+## Problem
+
+`Signup.register(email)` sends a welcome email. If `Signup` creates `new SmtpMailer()` inside its own constructor, every unit test needs an SMTP server, runs slowly, and fails whenever the network blips.
+
+```java
+interface Mailer {
+    void send(String to, String body);
+}
+
+class FakeMailer implements Mailer {
+    final List<String> sent = new ArrayList<>();
+    public void send(String to, String body) {
+        sent.add(to + ": " + body);
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask={'Signup takes Mailer in its constructor. In a test, you pass new FakeMailer() and call signup.register("ada@example.com"). What does System.out.println(fake.sent) print?'}
+  options={[
+    { text: '[] because FakeMailer is a stub that ignores calls', why: 'FakeMailer.send appends to sent, so the list records every email sent during the test.' },
+    { text: '[ada@example.com: Welcome]', right: true, why: 'Signup calls fake.send(...), which stores the message in memory instead of opening a socket.' },
+    { text: 'An exception because no SMTP server is running', why: 'FakeMailer never touches the network.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the real dependency, an in-memory fake, and a Mockito mock.
+
+<TestDoubles client:visible />
+
+## The rule
+
+<Rule>
+Depend on an interface passed through the constructor so tests can supply a **fake** (an in-memory implementation) or a **mock** (a recorded stub verified with Mockito) instead of real I/O.
+</Rule>
+
+With Mockito, you do not even need to write `FakeMailer` when you only want to return a canned value or check a call:
+
+```java
+Mailer mailer = mock(Mailer.class);
+new Signup(mailer).register("ada@example.com");
+verify(mailer).send("ada@example.com", "Welcome");
+```
+
+Prefer a **fake** when behaviour matters (like an in-memory map acting as a repository) and a **mock** when you want to verify a specific interaction or simulate an error with `doThrow(...)`.
+
+## Break it
+
+Over-specifying a mock makes tests brittle. If you write `verify(mailer).send("ada@example.com", "Welcome")` and then change the wording to `"Welcome!"`, the test fails even though the email was sent to the right address. Checking `fake.sent.size() == 1` or matching the recipient avoids coupling tests to exact copy.
+
+## Change it
+
+Pass `new FakeMailer()` into `Signup` and call `register` twice with different addresses. `fake.sent` holds both entries in order, and the whole test runs in microseconds with zero network calls.
+
+## Check
+
+<Ask
+  final
+  ask="When is a Fake usually better than a Mockito mock?"
+  options={[
+    { text: 'When you want to test against working in-memory state, like a Map instead of a database', right: true, why: 'A fake behaves like the real component without I/O, so tests stay closer to reality and survive refactors.' },
+    { text: 'When the dependency is a final class from the JDK with no interface', why: 'Fakes require implementing a shared interface or superclass.' },
+    { text: 'When you want the test to talk to the real production database', why: 'A fake replaces the external system in memory; it never talks to production.' },
+  ]}
+/>

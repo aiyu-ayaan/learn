@@ -1,0 +1,96 @@
+---
+title: Tests with JUnit
+question: How do you run many small checks that stay independent of each other?
+description: "Write JUnit 5 tests with @Test, @BeforeEach, @ParameterizedTest, and assertThrows for clean failure reports."
+map:
+  - idea: Test lifecycle
+    points: ["Fresh test instance per `@Test`", "`@BeforeEach` runs before each test"]
+  - idea: Assertions
+    points: ["`assertEquals(expected, actual)`", "`assertThrows` checks expected exceptions"]
+  - idea: Parameterized tests
+    points: ["`@ParameterizedTest` + `@ValueSource`", "One test method, many inputs"]
+sources:
+  - { title: "Writing Tests (JUnit 5 User Guide)", url: "https://junit.org/junit5/docs/current/user-guide/#writing-tests" }
+  - { title: "Parameterized Tests (JUnit 5 User Guide)", url: "https://junit.org/junit5/docs/current/user-guide/#writing-tests-parameterized-tests" }
+---
+
+## Problem
+
+Hand-written `assert` checks in `main` stop at the first failure, share mutable state unless you reset it by hand, and require copying code to test ten inputs. JUnit runs each `@Test` method in isolation, resets state with `@BeforeEach`, and reports every failure together.
+
+```java
+class CartTest {
+    private Cart cart;
+
+    @BeforeEach
+    void setUp() {
+        cart = new Cart();
+    }
+
+    @Test
+    void startsEmpty() {
+        assertEquals(0, cart.total());
+    }
+
+    @Test
+    void addsItem() {
+        cart.add("tea", 250);
+        assertEquals(250, cart.total());
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="CartTest has two @Test methods and a @BeforeEach method. How many times does JUnit run setUp()?"
+  options={[
+    { text: 'Once before the whole class', why: 'Once per class is @BeforeAll. @BeforeEach runs before every single test method.' },
+    { text: 'Twice, once before startsEmpty and once before addsItem on a fresh CartTest', right: true, why: 'JUnit creates a new CartTest instance and calls @BeforeEach before each @Test so tests never leak state.' },
+    { text: 'Only when a test fails', why: 'Setup runs before the test starts, so it cannot depend on whether the test passes.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+JUnit runs each `@Test` on a fresh instance of the test class and runs `@BeforeEach` before every test. Use `@ParameterizedTest` to run the same assertion over a table of inputs.
+</Rule>
+
+Put the expected value **first** in `assertEquals(expected, actual)`. When a test fails, JUnit formats `expected: <250> but was: <0>`. Use `assertThrows(IllegalArgumentException.class, () -> cart.add("tea", -1))` to verify that invalid input throws the right exception.
+
+To test many inputs without copy-pasting methods, use `@ParameterizedTest`:
+
+```java
+@ParameterizedTest
+@ValueSource(strings = {"", " ", "   "})
+void rejectsBlankNames(String name) {
+    assertThrows(IllegalArgumentException.class, () -> cart.add(name, 100));
+}
+```
+
+## Break it
+
+Swap the arguments of `assertEquals(expected, actual)` by mistake:
+
+```java
+assertEquals(cart.total(), 250);
+```
+
+When `cart.total()` returns `0`, JUnit prints `expected: <0> but was: <250>`. The assertion still catches the bug, but the failure message points you in the wrong direction when reading a log.
+
+## Change it
+
+Replace `@ValueSource` with `@CsvSource({"tea,250", "jam,399"})` and add two parameters `(String item, int price)` to your `@ParameterizedTest` method to test pairs of inputs and expected results in one place.
+
+## Check
+
+<Ask
+  final
+  ask="Test A adds an item to a field cart, and Test B checks that cart is empty. Why does Test B still pass?"
+  options={[
+    { text: 'JUnit creates a new test instance and runs @BeforeEach before Test B', right: true, why: 'Because each @Test gets its own instance and @BeforeEach setup, Test A cannot pollute Test B.' },
+    { text: 'JUnit resets all fields of the test class to null after each test', why: 'JUnit does not mutate fields on the old instance; it creates a brand-new test instance.' },
+    { text: 'Only if Test B runs alphabetically before Test A', why: 'Test independence does not rely on run order; JUnit isolates each @Test.' },
+  ]}
+/>

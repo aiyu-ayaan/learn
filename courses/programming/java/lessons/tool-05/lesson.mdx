@@ -1,0 +1,84 @@
+---
+title: Debugging
+question: How do you inspect a running Java program when print statements are not enough?
+description: "Pause code with breakpoints over JDWP and read jstack thread dumps to diagnose stuck Java processes."
+map:
+  - idea: Breakpoints
+    points: ["Pause a thread on a line or condition", "Inspect stack frames and heap fields"]
+  - idea: Remote debug (JDWP)
+    points: ["`-agentlib:jdwp=transport=dt_socket,...`", "Attach IDE or `jdb` to a running JVM"]
+  - idea: Thread dumps
+    points: ["`jstack <pid>` or `jcmd <pid> Thread.print`", "Shows thread state, stack, and held locks"]
+sources:
+  - { title: "jstack (JDK 21 Tool Specifications)", url: "https://docs.oracle.com/en/java/javase/21/docs/specs/man/jstack.html" }
+  - { title: "Java Platform Debugger Architecture (JDK 21)", url: "https://docs.oracle.com/en/java/javase/21/docs/specs/jpda/conninv.html" }
+---
+
+## Problem
+
+A server hangs in production or a loop computes the wrong total only on the 500th item. Adding `System.out.println` and restarting takes minutes and may make a timing bug disappear. The JVM gives you two built-in tools: **breakpoints** (via JDWP) to pause and inspect state, and **thread dumps** (`jstack`) to see what every thread is doing right now.
+
+```java
+public class Main {
+    static final Object lock = new Object();
+    public static void main(String[] args) throws Exception {
+        synchronized (lock) {
+            Thread.sleep(5000);
+        }
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="You run jstack on the PID of Main while it is inside Thread.sleep(5000). What thread state does main show?"
+  options={[
+    { text: 'RUNNABLE, because the program has not exited', why: 'RUNNABLE means actively running or ready for CPU. Sleeping with a timeout has its own state.' },
+    { text: 'TIMED_WAITING (sleeping), plus the lock it is holding', right: true, why: 'jstack prints both the Thread.State and any monitor locks the thread currently holds.' },
+    { text: 'BLOCKED, because it is inside synchronized (lock)', why: 'BLOCKED means waiting to enter a synchronized block. Here main already owns lock.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Use **breakpoints** (with a condition when needed) to pause a thread and inspect frames and variables, and use **`jstack <pid>`** (or `jcmd <pid> Thread.print`) to capture every thread's state, stack trace, and held locks without stopping the JVM.
+</Rule>
+
+Here is a real `jstack` excerpt from running `Main` on Java 21:
+
+```text
+"main" #1 [195924] prio=5 os_prio=0 cpu=17.35ms elapsed=0.68s tid=0x0000736754019c10 nid=195924 waiting on condition  [0x00007367599fe000]
+   java.lang.Thread.State: TIMED_WAITING (sleeping)
+	at java.lang.Thread.sleep0(java.base@21.0.13.1/Native Method)
+	at java.lang.Thread.sleep(java.base@21.0.13.1/Thread.java:509)
+	at Main.main(Main.java:5)
+	- locked <0x000000062c012f30> (a java.lang.Object)
+```
+
+To attach a debugger (`jdb` or an IDE) to a process started from the terminal, pass JDWP on launch:
+
+```text
+java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005 Main
+```
+
+## Break it
+
+When debugging a tight loop, putting an unconditional breakpoint inside it stops on every iteration. Right-click the breakpoint in your IDE and add a **condition** (such as `i == 499` or `user == null`) so the JVM pauses only when the bug condition holds.
+
+## Change it
+
+Run `jstack <pid>` twice, two seconds apart, on a hung process. If a thread sits on the exact same line in `RUNNABLE` or `BLOCKED` in both dumps, you have found where it is stuck or spinning.
+
+## Check
+
+<Ask
+  final
+  ask="In a jstack thread dump, Thread A shows java.lang.Thread.State: BLOCKED (on object monitor) and - waiting to lock <0x1234>. What should you search the dump for next?"
+  options={[
+    { text: '- locked <0x1234> to see which other thread is holding that monitor', right: true, why: 'Searching for the same object address finds the thread that owns the lock and why it has not released it.' },
+    { text: 'The Reference Handler thread', why: 'Reference Handler is a JVM daemon thread for garbage collection references, not your application lock.' },
+    { text: 'The total heap size at the top of the file', why: 'jstack prints thread stacks and locks, not a heap memory breakdown.' },
+  ]}
+/>

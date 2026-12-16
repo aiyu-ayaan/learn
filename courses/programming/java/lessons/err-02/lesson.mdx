@@ -1,0 +1,80 @@
+---
+title: Checked and unchecked
+question: Why does the compiler force you to handle IOException, but not NullPointerException?
+description: "See the Throwable tree in Java and learn which exceptions the compiler forces callers to handle."
+map:
+  - idea: Checked exceptions
+    points: ["Extend `Exception`, not `RuntimeException`", "Must be caught or declared with `throws`"]
+  - idea: Unchecked exceptions
+    points: ["Extend `RuntimeException` or `Error`", "No compiler requirement to catch"]
+  - idea: Choosing
+    points: ["Checked for recoverable external failures", "Unchecked for caller mistakes and broken invariants"]
+sources:
+  - { title: "The Catch or Specify Requirement (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/exceptions/catchOrDeclare.html" }
+  - { title: "Unchecked Exceptions — The Controversy (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/exceptions/runtime.html" }
+---
+import ExceptionTree from './ExceptionTree.svelte';
+
+## Problem
+
+You call `Integer.parseInt(text)` and it compiles without `try` or `throws`. You call `Files.readString(path)` and the compiler refuses unless you handle `IOException`. Both methods can fail at run time, so why does Java treat them differently?
+
+## Predict
+
+<Ask
+  ask="A method calls Files.readString(path) and neither catches IOException nor writes throws IOException. What happens?"
+  options={[
+    { text: 'It compiles, and crashes only if the file is missing', why: 'IOException is a checked exception. The compiler checks for handling before the program can run.' },
+    { text: 'It fails to compile with an unreported exception error', right: true, why: 'Checked exceptions must be either caught with try/catch or declared on the method with throws.' },
+    { text: 'Java wraps IOException in RuntimeException automatically', why: 'Java never wraps checked exceptions automatically; you have to do that yourself if you want it.' },
+  ]}
+/>
+
+## Watch it run
+
+Select each branch of `Throwable` to see how the compiler treats it.
+
+<ExceptionTree client:visible />
+
+## The rule
+
+<Rule>
+Subclasses of `Exception` other than `RuntimeException` are **checked exceptions**: every method that can throw one must catch it or declare `throws`. Subclasses of `RuntimeException` and `Error` are **unchecked**.
+</Rule>
+
+Use checked exceptions when a caller can reasonably recover from an external problem, such as a missing file or a timed-out socket. Use unchecked exceptions for programming errors such as `null` arguments, bad indexes, or broken invariants.
+
+## Break it
+
+Leave out `throws IOException` on a method that reads a file:
+
+```java
+static String firstLine(Path p) {
+    return Files.readString(p);
+}
+```
+
+```text
+Main.java:7: error: unreported exception IOException; must be caught or declared to be thrown
+        return Files.readString(p);
+                               ^
+1 error
+```
+
+The compiler points at the exact call that can throw `IOException` and names the two ways to satisfy it: wrap the call in `try / catch`, or add `throws IOException` to `firstLine`.
+
+## Change it
+
+Add `throws IOException` after `firstLine(Path p)` and also on `main(String[] args)`. Now it compiles. Call `firstLine(Path.of("missing.txt"))`: the program starts and fails at run time with `java.nio.file.NoSuchFileException: missing.txt`.
+
+## Check
+
+<Ask
+  final
+  ask="You write class BadInput extends RuntimeException. Must a caller of a method that throws BadInput write try/catch or throws BadInput?"
+  options={[
+    { text: 'No, because RuntimeException and its subclasses are unchecked', right: true, why: 'The compiler only enforces catch-or-declare on checked exceptions.' },
+    { text: 'Yes, every custom exception class is checked', why: 'Whether an exception is checked depends on its superclass, not on whether you wrote it.' },
+    { text: 'Only if the method is public', why: 'Access modifiers do not change whether an exception is checked or unchecked.' },
+  ]}
+/>

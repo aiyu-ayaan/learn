@@ -1,0 +1,85 @@
+---
+title: Returning from finally
+question: What happens when a finally block runs a return while an exception is in flight?
+description: "Watch a return statement inside finally silently discard an exception, and keep finally for cleanup only."
+map:
+  - idea: "`finally` always runs"
+    points: ["Runs after `try` or `catch`", "Even when an exception is in flight"]
+  - idea: "`return` in `finally`"
+    points: ["Overrides the pending `throw` or `return`", "Silently discards the exception"]
+  - idea: Safe cleanup
+    points: ["Never `return` or `throw` from `finally`", "Prefer `try`-with-resources for closing"]
+sources:
+  - { title: "The finally Block (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/exceptions/finally.html" }
+  - { title: "Execution of try-finally (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-14.20.2" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A `finally` block runs whether `try` finishes normally or throws an exception. That makes it tempting to put a fallback `return` inside `finally`.
+
+```java
+static int f() {
+    try {
+        throw new IllegalStateException("boom");
+    } finally {
+        return 42;
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="main calls System.out.println(f()). What happens?"
+  options={[
+    { text: 'It throws IllegalStateException: boom', why: 'return 42 inside finally completes the method normally and drops the in-flight exception.' },
+    { text: 'It prints 42 and no exception is thrown', right: true, why: 'A return in finally overrides any pending throw or return from try.' },
+    { text: 'The compiler forbids return inside finally', why: 'The compiler allows it (sometimes with a lint warning), which is why the bug is so sneaky.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare `return 42` in `finally` with a `finally` block that only cleans up.
+
+<Trace traces={traces} name="finally and return" choose="Choose the version" focus={0} />
+
+## The rule
+
+<Rule>
+Never put `return` or `throw` inside a `finally` block. When `finally` completes abruptly with `return`, Java discards any exception that was already thrown in `try` or `catch`.
+</Rule>
+
+## Break it
+
+The same bug happens with two `return` statements:
+
+```java
+static int g() {
+    try {
+        return 1;
+    } finally {
+        return 2;
+    }
+}
+```
+
+`g()` returns `2`, never `1`. The `finally` block always gets the last word, and compilers with `-Xlint:finally` warn: `finally clause cannot complete normally`.
+
+## Change it
+
+Remove `return 42;` from `f()` and put `System.out.println("cleanup");` in `finally` instead. Now `cleanup` prints and `IllegalStateException: boom` propagates to `main` as expected.
+
+## Check
+
+<Ask
+  final
+  ask="A try block opens a resource and throws IOException. The finally block runs return null;. What does the caller observe?"
+  options={[
+    { text: 'The caller receives null and never sees the IOException', right: true, why: 'The abrupt return in finally cancels the pending IOException.' },
+    { text: 'The caller catches IOException and receives null', why: 'A method cannot both return a value and throw an exception.' },
+    { text: 'The IOException is attached as a suppressed exception on null', why: 'null is not an object and has no suppressed exceptions; the IOException is lost.' },
+  ]}
+/>

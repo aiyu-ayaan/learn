@@ -1,0 +1,78 @@
+---
+title: Packaging
+question: How do you hand a Java program to someone who does not want to run javac?
+description: "Bundle classes into an executable JAR, trim a custom JVM with jlink, or build native installers with jpackage."
+map:
+  - idea: JAR
+    points: ["Zip of `.class` files + `MANIFEST.MF`", "`--main-class` lets `java -jar` run it"]
+  - idea: "`jlink`"
+    points: ["Builds a minimal custom runtime image", "Target machine needs no installed JDK"]
+  - idea: "`jpackage`"
+    points: ["Creates `.dmg`, `.msi`, or `.deb` installers", "Bundles the runtime and native launcher"]
+sources:
+  - { title: "jar (JDK 21 Tool Specifications)", url: "https://docs.oracle.com/en/java/javase/21/docs/specs/man/jar.html" }
+  - { title: "jlink and jpackage (JDK 21 Tool Specifications)", url: "https://docs.oracle.com/en/java/javase/21/docs/specs/man/jpackage.html" }
+---
+import PackageModes from './PackageModes.svelte';
+
+## Problem
+
+You wrote a working program, and now you want to ship it. Sending a folder of `.class` files is fragile, and an end user may not even have Java installed. The JDK ships three tools for packaging: `jar`, `jlink`, and `jpackage`.
+
+```text
+$ javac -d out Main.java
+$ jar --create --file app.jar --main-class Main -C out .
+$ java -jar app.jar
+hello from jar
+```
+
+## Predict
+
+<Ask
+  ask="You create plain.jar without --main-class Main and run java -jar plain.jar. What happens?"
+  options={[
+    { text: 'Java searches the JAR for any class with a main method and runs it', why: 'Java never guesses which class to start; it reads Main-Class from META-INF/MANIFEST.MF.' },
+    { text: 'It fails immediately saying no main manifest attribute', right: true, why: 'java -jar requires a Main-Class entry inside the JAR manifest.' },
+    { text: 'It opens an interactive prompt asking you to pick a class', why: 'java -jar is non-interactive and exits with an error.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a JAR, a `jlink` runtime image, and a `jpackage` native installer.
+
+<PackageModes client:visible />
+
+## The rule
+
+<Rule>
+Package `.class` files into a **JAR** with `--main-class` for `java -jar` when Java is installed on the target machine; use **`jlink`** to bundle a trimmed JVM runtime, and **`jpackage`** to produce a native installer (`.dmg`, `.msi`, `.deb`).
+</Rule>
+
+## Break it
+
+Run `jar --create` without `--main-class`:
+
+```text
+$ jar --create --file plain.jar -C out .
+$ java -jar plain.jar
+no main manifest attribute, in plain.jar
+```
+
+You can still run a class inside `plain.jar` explicitly with `java -cp plain.jar Main`, or recreate the JAR with `--main-class Main`.
+
+## Change it
+
+Inspect the generated manifest inside `app.jar` with `jar --describe-module` or `unzip -p app.jar META-INF/MANIFEST.MF`. You will see the `Main-Class: Main` line that `java -jar` looks for.
+
+## Check
+
+<Ask
+  final
+  ask="You are shipping a desktop Java app to users who do not have Java installed. Which tool creates a native installer with a bundled runtime?"
+  options={[
+    { text: 'jar --create --main-class', why: 'A plain JAR still requires a Java runtime to be installed on the user machine.' },
+    { text: 'javac --release 21', why: 'javac only compiles source files into .class files.' },
+    { text: 'jpackage', right: true, why: 'jpackage bundles a jlink runtime image and your app into a platform-native installer.' },
+  ]}
+/>

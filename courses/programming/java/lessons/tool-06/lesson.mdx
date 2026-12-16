@@ -1,0 +1,88 @@
+---
+title: Logging
+question: Why use a Logger instead of System.out.println in real applications?
+description: "Control output with log levels, pass parameterized messages lazily, and write structured logs you can filter."
+map:
+  - idea: Log levels
+    points: ["`SEVERE`, `WARNING`, `INFO`, `FINE`", "Filter noise without editing code"]
+  - idea: Parameterized messages
+    points: ["`log.log(Level.WARNING, \"... {0}\", x)`", "Avoids string building when disabled"]
+  - idea: Structured context
+    points: ["Include request IDs and key=value fields", "Searchable in log aggregators"]
+sources:
+  - { title: "Java Logging Overview (JDK 21)", url: "https://docs.oracle.com/en/java/javase/21/core/java-logging-overview.html" }
+  - { title: "Logger (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.logging/java/util/logging/Logger.html" }
+---
+
+## Problem
+
+`System.out.println` always prints everything, has no timestamp or severity, and cannot be turned down in production without deleting code. A **logger** tags each message with a level (`INFO`, `WARNING`, `SEVERE`, `FINE`) and lets configuration decide what gets written.
+
+```java
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+public class Main {
+    private static final Logger log = Logger.getLogger(Main.class.getName());
+
+    public static void main(String[] args) {
+        log.info("server started on port 8080");
+        log.fine("checking cache");
+        log.log(Level.WARNING, "retrying request {0}", 2);
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="With Java's default logging configuration (level INFO), which lines from main above appear in the output?"
+  options={[
+    { text: 'All three: info, fine, and warning', why: 'FINE is below INFO, so the default handler drops it.' },
+    { text: 'Only warning, because info is debug-only', why: 'INFO is enabled by default in java.util.logging.' },
+    { text: 'info and warning, while fine is skipped', right: true, why: 'The default root level is INFO, so INFO, WARNING, and SEVERE print while FINE is filtered out.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Use a `Logger` with levels (`SEVERE`, `WARNING`, `INFO`, `FINE`) instead of `System.out.println`, and pass arguments as parameters (`{0}` in JUL, `{}` in SLF4J) so strings are formatted only when that level is enabled.
+</Rule>
+
+Running `Main` prints:
+
+```text
+Dec 16, 2026 1:41:34 PM Main main
+INFO: server started on port 8080
+Dec 16, 2026 1:41:34 PM Main main
+WARNING: retrying request 2
+```
+
+In larger projects, libraries such as **SLF4J** with Logback provide the same idea with `{}` placeholders and **structured** key-value fields (or JSON output) so logs can be filtered by `userId` or `requestId`.
+
+## Break it
+
+Building a log string with `+` defeats level filtering:
+
+```java
+log.fine("payload=" + expensiveToString(payload));
+```
+
+Even when `FINE` is turned off, Java still evaluates `expensiveToString(payload)` and concatenates the string before `log.fine(...)` throws it away. Pass a parameter or a `Supplier<String>` (`log.fine(() -> "payload=" + expensiveToString(payload))`) so disabled logs cost almost nothing.
+
+## Change it
+
+Replace `log.fine("checking cache")` with `log.fine(() -> "cache size=" + 10)` and run with a logging config that sets `.level = FINE`. Now the lambda runs and the `FINE` message appears.
+
+## Check
+
+<Ask
+  final
+  ask={'Why do teams prefer log.info("order {} total {}", id, total) over log.info("order " + id + " total " + total)?'}
+  options={[
+    { text: 'Because + is not allowed inside method arguments', why: '+ works anywhere a String is expected; the difference is performance and structure.' },
+    { text: 'Parameters avoid formatting the string if INFO is disabled and keep values separate for structured logging', right: true, why: 'The logger skips formatting when the level is off and can emit fields separately.' },
+    { text: 'Because + always throws NullPointerException on null values', why: 'String concatenation turns null into "null" rather than throwing.' },
+  ]}
+/>

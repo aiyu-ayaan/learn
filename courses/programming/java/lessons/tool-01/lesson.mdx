@@ -1,0 +1,84 @@
+---
+title: Build tools
+question: How do real Java projects manage dozens of files and external libraries?
+description: "Use Maven or Gradle to lay out source and test folders, declare dependencies, and build a classpath."
+map:
+  - idea: Standard layout
+    points: ["`src/main/java` for app code", "`src/test/java` for test code"]
+  - idea: Coordinates
+    points: ["`groupId`, `artifactId`, `version`", "Fetched from Maven Central into a local cache"]
+  - idea: Build tools
+    points: ["Maven uses `pom.xml`", "Gradle uses `build.gradle.kts` and `./gradlew`"]
+sources:
+  - { title: "Introduction to the Standard Directory Layout (Apache Maven)", url: "https://maven.apache.org/guides/introduction/introduction-to-the-standard-directory-layout.html" }
+  - { title: "Gradle User Manual", url: "https://docs.gradle.org/current/userguide/userguide.html" }
+---
+import BuildLayout from './BuildLayout.svelte';
+
+## Problem
+
+Running `javac Main.java` works for one file. Once your project uses JUnit for tests, Jackson for JSON, and a database driver—each with its own transitive dependencies—passing every `.jar` by hand on `-cp` breaks down.
+
+A **build tool** downloads libraries by name and version, compiles your code with them on the classpath, and runs your tests.
+
+## Predict
+
+<Ask
+  ask="You add a dependency in pom.xml or build.gradle.kts with group, artifact, and version. Where do Maven and Gradle fetch it from the first time?"
+  options={[
+    { text: 'It is already inside the JDK', why: 'The JDK holds only the standard library. Third-party libraries live in remote repositories.' },
+    { text: 'From a repository such as Maven Central into a local cache on your machine', right: true, why: 'Both tools download the JAR and its transitive dependencies once into your local cache.' },
+    { text: 'From your Git repository history', why: 'JAR binaries are normally not committed to Git; the build file lists coordinates instead.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between Maven and Gradle to see the files and folders each expects.
+
+<BuildLayout client:visible />
+
+## The rule
+
+<Rule>
+A Java project puts application code in `src/main/java`, tests in `src/test/java`, and external libraries as coordinates in `pom.xml` (Maven) or `build.gradle.kts` (Gradle).
+</Rule>
+
+Commit the **wrapper** (`mvnw` or `gradlew`) to Git so everyone builds with the exact same tool version without installing Maven or Gradle globally.
+
+## Break it
+
+Try compiling code that imports JUnit without a build tool or `-cp`:
+
+```java
+import org.junit.jupiter.api.Test;
+
+public class Main {
+    public static void main(String[] args) {}
+}
+```
+
+```text
+Main.java:1: error: package org.junit.jupiter.api does not exist
+import org.junit.jupiter.api.Test;
+                            ^
+1 error
+```
+
+`javac` only sees the standard library unless you pass the dependency JARs on `--class-path` (which Maven and Gradle build for you).
+
+## Change it
+
+In `build.gradle.kts`, declare JUnit in `dependencies` with `testImplementation("org.junit.jupiter:junit-jupiter:5.11.0")` instead of `implementation(...)`. Now JUnit is on the classpath for `src/test/java`, and kept out of your production `src/main/java` artifact.
+
+## Check
+
+<Ask
+  final
+  ask="Why do both Maven and Gradle keep src/main/java and src/test/java separate?"
+  options={[
+    { text: 'Because javac cannot compile test classes in the same folder', why: 'javac can compile any class; the split is a project convention.' },
+    { text: 'Because src/test/java uses a different language version', why: 'Both folders normally target the same Java version.' },
+    { text: 'So test code and test-only libraries are not packaged into the final application', right: true, why: 'Separating main and test keeps test frameworks and test fixtures out of production builds.' },
+  ]}
+/>

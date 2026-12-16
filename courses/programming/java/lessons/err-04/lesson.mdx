@@ -1,0 +1,106 @@
+---
+title: Your own exceptions
+question: How do you turn a low-level failure into a clear error without losing the cause?
+description: "Write custom exception classes, wrap the original cause, and translate low-level errors cleanly."
+map:
+  - idea: Custom exception
+    points: ["Extend `RuntimeException` or `Exception`", "Accept `(String message, Throwable cause)`"]
+  - idea: Exception translation
+    points: ["Catch a low-level error at a boundary", "Throw a domain exception with `super(message, cause)`"]
+  - idea: Preserving the cause
+    points: ["Stack trace shows `Caused by:`", "Never swallow the original exception"]
+sources:
+  - { title: "Creating Exception Classes (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/exceptions/creating.html" }
+  - { title: "Chained Exceptions (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/exceptions/chained.html" }
+---
+
+## Problem
+
+Your configuration loader calls `Integer.parseInt(raw)` and throws `NumberFormatException` straight to callers. The caller knows a config file failed to load, not why a random integer parser failed. You want a domain exception such as `ConfigException`, while keeping the original `NumberFormatException` for debugging.
+
+```java
+class ConfigException extends RuntimeException {
+    ConfigException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+
+static int loadPort(String raw) {
+    try {
+        return Integer.parseInt(raw);
+    } catch (NumberFormatException e) {
+        throw new ConfigException("port must be a number: " + raw, e);
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="loadPort passes e to super(message, cause). When main catches ConfigException and prints the stack trace, what appears?"
+  options={[
+    { text: 'Only the ConfigException message; the NumberFormatException is discarded', why: 'Passing e to super(message, cause) chains the original exception onto the new one.' },
+    { text: 'ConfigException first, followed by Caused by: java.lang.NumberFormatException', right: true, why: 'Exception chaining keeps both the high-level domain context and the original low-level stack trace.' },
+    { text: 'Two separate uncaught crashes', why: 'It is a single ConfigException object whose getCause() field points to e.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+When translating a low-level failure into your own exception, always pass the original `Throwable` as the `cause` to `super(message, cause)`. Callers see a clear domain error, and logs still show `Caused by:`.
+</Rule>
+
+Running `loadPort("abc")` and printing the stack trace produces:
+
+```text
+ConfigException: port must be a number: abc
+	at Main.loadPort(Main.java:12)
+	at Main.main(Main.java:18)
+Caused by: java.lang.NumberFormatException: For input string: "abc"
+	at java.base/java.lang.NumberFormatException.forInputString(NumberFormatException.java:67)
+	at java.base/java.lang.Integer.parseInt(Integer.java:662)
+	at java.base/java.lang.Integer.parseInt(Integer.java:778)
+	at Main.loadPort(Main.java:10)
+	... 1 more
+```
+
+Extend `RuntimeException` when callers cannot reasonably recover or when enforcing a contract. Extend `Exception` only when callers are expected to handle that specific failure.
+
+## Break it
+
+Omit `e` when throwing `ConfigException`:
+
+```java
+class ConfigException extends RuntimeException {
+    ConfigException(String message) {
+        super(message);
+    }
+}
+```
+
+Now `loadPort("abc")` prints:
+
+```text
+Exception in thread "main" ConfigException: port must be a number
+	at Main.loadPort(Main.java:12)
+	at Main.main(Main.java:17)
+```
+
+If a different line inside `try` had failed, you would have no `Caused by:` section to tell you what actually went wrong underneath.
+
+## Change it
+
+Give `ConfigException` both constructors: `(String message)` for validation failures with no underlying exception, and `(String message, Throwable cause)` for **exception translation** at a boundary.
+
+## Check
+
+<Ask
+  final
+  ask={'You catch SQLException in a repository method and throw new StorageException("save failed", e). How can a caller or logger inspect the original SQLException?'}
+  options={[
+    { text: 'It cannot; throwing a new exception erases the old one', why: 'Passing e as the cause stores a reference to it inside the new exception.' },
+    { text: 'By catching SQLException directly around the repository call', why: 'The repository threw StorageException, not SQLException, so catch (SQLException) will not match.' },
+    { text: 'By calling e.getCause() or reading Caused by: in the stack trace', right: true, why: 'getCause() returns the wrapped Throwable passed to super(message, cause).' },
+  ]}
+/>

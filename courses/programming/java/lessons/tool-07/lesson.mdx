@@ -1,0 +1,97 @@
+---
+title: Annotations
+question: How do @Override and @Test attach metadata to your code, and who reads them?
+description: "Declare custom annotations with @Retention and @Target, read them at run time, and see how processors work."
+map:
+  - idea: Writing an annotation
+    points: ["`@interface Name { String label(); }`", "Metadata, no behaviour by itself"]
+  - idea: "`@Retention`"
+    points: ["`SOURCE`, `CLASS` (default), `RUNTIME`", "Controls how long Java keeps it"]
+  - idea: Who reads it
+    points: ["Compiler / annotation processor at build time", "Reflection (`getAnnotation`) at run time"]
+sources:
+  - { title: "Annotations (The Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/java/annotations/" }
+  - { title: "RetentionPolicy (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/annotation/RetentionPolicy.html" }
+---
+import RetentionStages from './RetentionStages.svelte';
+
+## Problem
+
+You write `@Override` on a method and `javac` checks the superclass. You write `@Test` on a method and JUnit runs it. Annotations do not execute code on their own—they attach **metadata** that either the compiler, an annotation processor, or run-time reflection inspects.
+
+```java
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.METHOD)
+@interface Check {
+    String label();
+}
+
+public class Main {
+    @Check(label = "smoke")
+    static void ping() {}
+
+    public static void main(String[] args) throws Exception {
+        Method m = Main.class.getDeclaredMethod("ping");
+        Check c = m.getAnnotation(Check.class);
+        System.out.println(c.label());
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="You remove @Retention(RetentionPolicy.RUNTIME) from @interface Check and run Main. What happens on c.label()?"
+  options={[
+    { text: 'It prints smoke because RUNTIME is the default retention', why: 'The default RetentionPolicy is CLASS, not RUNTIME.' },
+    { text: 'It throws NullPointerException because getAnnotation returns null', right: true, why: 'Without RUNTIME retention, the JVM does not expose @Check to reflection at run time.' },
+    { text: 'It fails to compile unless @Retention is specified', why: '@Retention is optional on @interface declarations; Java defaults to RetentionPolicy.CLASS.' },
+  ]}
+/>
+
+## Watch it run
+
+Click each retention policy to see which stages can still see the annotation.
+
+<RetentionStages client:visible />
+
+## The rule
+
+<Rule>
+Declare an annotation with `@interface`, restrict where it can sit with `@Target`, and choose how long Java keeps it with `@Retention` (`SOURCE`, `CLASS`, or `RUNTIME`). Only `RUNTIME` annotations are visible to reflection.
+</Rule>
+
+With `@Retention(RetentionPolicy.RUNTIME)`, `Main` prints:
+
+```text
+smoke
+```
+
+An **annotation processor** (run by `javac` during compilation) can also read `SOURCE` or `CLASS` annotations and generate new `.java` files or fail the build before your program ever runs.
+
+## Break it
+
+Run `Main` after deleting `@Retention(RetentionPolicy.RUNTIME)` from `@interface Check`:
+
+```text
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "Check.label()" because "<local2>" is null
+	at Main.main(Main.java:14)
+```
+
+`getAnnotation(Check.class)` returned `null` because the default retention `CLASS` is not kept for run-time reflection.
+
+## Change it
+
+Change `@Target(ElementType.METHOD)` to `@Target({ElementType.METHOD, ElementType.TYPE})` so `@Check` can also be placed on a class declaration, or add `String label() default "unit";` so `@Check` can be written without arguments.
+
+## Check
+
+<Ask
+  final
+  ask="Why is @Override declared with @Retention(RetentionPolicy.SOURCE) in the JDK?"
+  options={[
+    { text: 'Because only javac needs to check method overriding; the JVM does not need @Override at run time', right: true, why: 'Once javac verifies the override, keeping @Override in .class files or at run time would waste space.' },
+    { text: 'Because methods cannot have RUNTIME annotations', why: 'Methods can have RUNTIME annotations such as @Test or our @Check.' },
+    { text: 'Because SOURCE annotations are faster for reflection', why: 'SOURCE annotations are not visible to reflection at all.' },
+  ]}
+/>
