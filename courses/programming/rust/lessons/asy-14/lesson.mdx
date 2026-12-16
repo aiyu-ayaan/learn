@@ -137,8 +137,8 @@ slow read: Err(Kind(TimedOut))
   ask="Why does a completion-based API like tokio-uring require an owned buffer (such as Vec<u8>) instead of a borrowed &mut [u8] slice?"
   options={[
     { text: "Because io_uring cannot read or write more than 4096 bytes at a time", why: "Buffer size is not the issue; io_uring handles arbitrarily large buffers." },
-    { text: "Because Vec<u8> is faster to index than a slice", why: "Indexing speed is identical. The requirement is about memory safety when a future is cancelled." },
-    { text: "Because the kernel holds a pointer to the buffer while the future is Pending, so dropping a borrowed stack slice would cause use-after-free", right: true, why: "In completion-based I/O, the kernel writes into the buffer asynchronously after submission. Transferring buffer ownership keeps the memory valid even if the Rust future is dropped before completion." },
+    { text: "Because Vec<u8> is faster to index than a slice when the kernel copies into it", why: "Indexing speed is identical. The requirement is about memory safety when a future is cancelled." },
+    { text: "The kernel holds the buffer pointer while Pending, so the future must own it", right: true, why: "In completion-based I/O, the kernel writes into the buffer asynchronously after submission. Transferring buffer ownership keeps the memory valid even if the Rust future is dropped before completion." },
     { text: "Because Rust's AsyncRead trait is unstable on Linux", why: "Tokio's AsyncRead works on Linux using readiness-based epoll. Completion-based I/O uses owned buffers specifically for safety across cancellation." },
   ]}
 />

@@ -49,7 +49,7 @@ Passing `&mut *p` and `&*p` creates **aliasing**—two live references to the sa
   ask="You compile this program with -O (optimisations enabled) on rustc 1.100.1. Why can read_write_read return (1, 1) even though line 4 wrote *a = 10?"
   options={[
     { text: 'Because #[inline(never)] prevents *a = 10 from writing back to main', why: '#[inline(never)] stops the compiler from merging the function into main, not from storing through a; in fact x became 10.' },
-    { text: 'Because &mut i32 promises a does not alias b, so the optimiser skips reloading *b (and UB output is unreliable)', right: true, why: 'The compiler emits aliasing guarantees for &mut T and &T, so with -O it kept the value of *b in a register. Because aliasing &mut and & is UB, no output from this program is reliable.' },
+    { text: '&mut i32 promises a and b do not alias, so *b is not reloaded', right: true, why: 'The compiler emits aliasing guarantees for &mut T and &T, so with -O it kept the value of *b in a register. Because aliasing &mut and & is UB, no output from this program is reliable.' },
     { text: 'Because &raw mut x creates a copy of x on the stack', why: '&raw mut x takes the address of x without copying its value.' },
   ]}
 />

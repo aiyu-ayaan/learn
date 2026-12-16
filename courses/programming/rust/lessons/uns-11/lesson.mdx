@@ -38,7 +38,7 @@ fn main() {
   ask="You compile that 8-line program with rustc 1.100.1 in Rust 2024 edition. What happens?"
   options={[
     { text: 'It compiles and prints 1, because both lines are inside an unsafe block', why: 'In Rust 2024, the static_mut_refs lint is deny by default, so taking a reference to a static mut fails to compile even inside unsafe.' },
-    { text: 'Compile error on println!("{COUNTER}"), because it implicitly creates a shared reference to a static mut', right: true, why: 'Format macros borrow their arguments, turning {COUNTER} into &COUNTER. Rust 2024 denies references to static mut by default.' },
+    { text: 'Compile error on the println! line: it makes a shared reference to a static mut', right: true, why: 'Format macros borrow their arguments, turning {COUNTER} into &COUNTER. Rust 2024 denies references to static mut by default.' },
     { text: 'Compile error on COUNTER += 1, because static mut syntax was removed in Rust 2024', why: 'static mut still exists in Rust 2024 (for FFI and raw pointers); what became deny-by-default is creating & or &mut references to it.' },
   ]}
 />

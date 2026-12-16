@@ -114,7 +114,7 @@ In the unaligned-read case, replacing `*p` with `p.read_unaligned()` likewise pa
   final
   ask="Your unsafe function dereferences a misaligned *const u32. All tests pass on x86-64 under cargo test --release, because x86-64 hardware supports unaligned loads. Is the function sound?"
   options={[
-    { text: "No: dereferencing a misaligned pointer is UB in Rust regardless of CPU support, so the optimiser can still miscompile it", right: true, why: "UB is a language-level rule, not a CPU rule. The compiler assumes *p is 4-byte aligned and may emit instructions or optimisations that break." },
+    { text: "No: a misaligned dereference is undefined behaviour on every CPU", right: true, why: "UB is a language-level rule, not a CPU rule. The compiler assumes *p is 4-byte aligned and may emit instructions or optimisations that break." },
     { text: "Yes, as long as you only compile for x86-64 targets", why: "Even on x86-64, LLVM can use aligned vector instructions or optimise away checks based on the alignment promise. Use ptr::read_unaligned instead." },
     { text: "Yes, because cargo test --release exercises the optimised binary that users run", why: "A passing release test never proves UB is absent; a minor compiler upgrade or surrounding code change can change the generated machine code." },
   ]}

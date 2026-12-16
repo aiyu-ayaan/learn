@@ -53,7 +53,7 @@ All three produce `0x3f800000`, and `size_of::<FloatBits>()` is `4` bytes. Yet o
   options={[
     { text: "Because unions always live on the heap, so reading them dereferences a raw pointer", why: "A union lives inline wherever you put it (here 4 bytes on the stack), with no heap allocation." },
     { text: "Because u32 has stricter alignment than f32", why: "Both f32 and u32 have size 4 and alignment 4. Alignment is not why union reads are unsafe." },
-    { text: "Because a union has no tag recording which field was written, so reading a field might observe invalid or uninitialised bytes", right: true, why: "Writing overwrites the bytes safely, but reading asks Rust to interpret those bytes as a chosen type without any tag check." },
+    { text: "A union has no tag, so the field you read may hold invalid bytes", right: true, why: "Writing overwrites the bytes safely, but reading asks Rust to interpret those bytes as a chosen type without any tag check." },
   ]}
 />
 
@@ -133,7 +133,7 @@ On little-endian x86-64, this compiles with zero `unsafe` and zero warnings, and
   ask="You need to turn a [u8; 4] packet header (big-endian on the wire) into a u32. Which approach is best?"
   options={[
     { text: "unsafe { std::mem::transmute::<[u8; 4], u32>(bytes) }, because it is faster", why: "transmute uses the host machine's native byte order (little-endian on x86-64), giving the wrong number for big-endian data, and rustc warns unnecessary_transmutes." },
-    { text: "u32::from_be_bytes(bytes), which needs no unsafe and handles big-endian byte order on every CPU", right: true, why: "from_be_bytes is safe, documents the wire byte order explicitly, and compiles to the same single load/byte-swap instruction." },
+    { text: "u32::from_be_bytes(bytes), with no unsafe and the same result on every CPU", right: true, why: "from_be_bytes is safe, documents the wire byte order explicitly, and compiles to the same single load/byte-swap instruction." },
     { text: "A union { bytes: [u8; 4], num: u32 }, because reading a union is endian-independent", why: "A union reads the raw bytes in host native endianness too, requires unsafe, and still gives the wrong result on little-endian CPUs." },
   ]}
 />

@@ -54,7 +54,7 @@ static GLOBAL: CountingSystem = CountingSystem;
   ask="You add println!(&quot;alloc {}&quot;, layout.size()); inside CountingSystem::alloc so you can log every allocation as it happens. What is the trap?"
   options={[
     { text: 'Compile error, because println! is forbidden inside an unsafe fn', why: 'println! is a safe macro and compiles inside unsafe fn; the danger happens at run time.' },
-    { text: 'Re-entrancy: formatting or buffering stdout may allocate, calling CountingSystem::alloc again in an infinite loop', right: true, why: 'The GlobalAlloc documentation warns against calling std features that may allocate inside alloc(). Stick to core types like atomics when implementing a global allocator.' },
+    { text: 'Re-entry: printing may allocate, which calls CountingSystem::alloc again, forever', right: true, why: 'The GlobalAlloc documentation warns against calling std features that may allocate inside alloc(). Stick to core types like atomics when implementing a global allocator.' },
     { text: 'println! silently bypasses #[global_allocator] and allocates through System directly', why: 'Once registered with #[global_allocator], std itself routes heap allocations through your CountingSystem.' },
   ]}
 />

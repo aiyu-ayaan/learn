@@ -80,7 +80,7 @@ banner = Hello, Rust
   ask="Why does main call free_banner(raw) instead of turning raw into a CString with CString::from_raw(raw) and letting Rust drop it?"
   options={[
     { text: 'Because CString::from_raw does not exist in std::ffi', why: 'CString::from_raw does exist, but its safety contract requires a pointer previously returned by CString::into_raw, not C malloc.' },
-    { text: 'Because C allocated raw with malloc, so C must free it; freeing it through Rust is undefined behaviour', right: true, why: 'Rust and C may use different global allocators. Memory allocated by C malloc must be freed by C free, and memory allocated by CString::into_raw must be reclaimed by CString::from_raw.' },
+    { text: 'C allocated raw with malloc, so only C may free it', right: true, why: 'Rust and C may use different global allocators. Memory allocated by C malloc must be freed by C free, and memory allocated by CString::into_raw must be reclaimed by CString::from_raw.' },
     { text: 'Because CStr::from_ptr already freed raw after reading the bytes', why: 'CStr::from_ptr only borrows the buffer for reading and never frees anything.' },
   ]}
 />
@@ -175,7 +175,7 @@ Err(NulError(4, [82, 117, 115, 116, 0, 108, 97, 110, 103]))
   final
   ask='You write `let p = CString::new("hi").unwrap().as_ptr();` and then pass `p` to a C function on the next line. What is wrong?'
   options={[
-    { text: 'p is a dangling pointer because the temporary CString was dropped at the semicolon', right: true, why: 'as_ptr borrows the CString without keeping it alive. Bind the CString to a local variable so it lives past the C call.' },
+    { text: 'p dangles: the temporary CString was dropped at the semicolon', right: true, why: 'as_ptr borrows the CString without keeping it alive. Bind the CString to a local variable so it lives past the C call.' },
     { text: 'as_ptr omits the trailing NUL byte unless you call into_raw first', why: 'CString always stores the trailing NUL byte in its buffer, so as_ptr already points to a NUL-terminated string.' },
     { text: 'CString::new returns a CStr, which cannot be passed to C', why: 'CString::new returns Result<CString, NulError>. The bug is lifetime: the temporary CString is freed before C reads p.' },
   ]}

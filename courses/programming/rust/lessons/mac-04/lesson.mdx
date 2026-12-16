@@ -149,6 +149,6 @@ error[E0603]: function `format_tag` is private
   options={[
     { text: 'beta must add use alpha::tools::format_id; before calling make_id!()', why: '$crate::tools::format_id() is already a full path starting at alpha, so beta does not need to import it.' },
     { text: 'format_id can remain private because $crate grants access to items inside alpha', why: 'The Rust Reference states that $crate has no effect on visibility; private helpers still trigger E0603 from another crate.' },
-    { text: "Both mod tools and fn format_id must be pub, and beta invokes alpha::make_id!() at alpha's crate root", right: true, why: "#[macro_export] places make_id! at the root of alpha, and $crate::tools::format_id() resolves only if the path is public to beta." },
+    { text: "Make mod tools and fn format_id pub; beta calls alpha::make_id!()", right: true, why: "#[macro_export] places make_id! at the root of alpha, and $crate::tools::format_id() resolves only if the path is public to beta." },
   ]}
 />

@@ -140,6 +140,6 @@ id=7 size=8
   options={[
     { text: "PhantomData<T>, because the iterator points at T values", why: "PhantomData<T> does not bind the lifetime 'a (causing E0392) and models owning T rather than borrowing &'a T." },
     { text: "PhantomData<*mut T>, so the iterator can be mutated", why: "PhantomData<*mut T> leaves 'a unbound and makes Iter invariant over T." },
-    { text: "PhantomData<&'a T>, which binds 'a and T and makes Iter covariant over both", right: true, why: "As the Rustonomicon shows for slice::Iter, PhantomData<&'a T> tells the compiler the iterator logically yields shared references &'a T, with zero runtime cost." },
+    { text: "PhantomData<&'a T>, so Iter is covariant in 'a and T", right: true, why: "As the Rustonomicon shows for slice::Iter, PhantomData<&'a T> tells the compiler the iterator logically yields shared references &'a T, with zero runtime cost." },
   ]}
 />

@@ -517,7 +517,7 @@ test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
   ask="Why does MyVec::drain set self.len = 0 immediately instead of waiting until Drain::drop finishes?"
   options={[
     { text: 'Because Rust forbids mutating a usize field inside a Drop implementation', why: 'Drop::drop takes &mut self and can mutate fields freely. The issue is that Drop is not guaranteed to run.' },
-    { text: 'So that if the caller forgets Drain with mem::forget, MyVec never sees moved-out or double-dropped elements afterward', right: true, why: 'mem::forget is safe Rust and skips Drain::drop. Setting len = 0 upfront means a forgotten Drain leaks its unvisited elements rather than causing a double free or reading moved memory.' },
+    { text: 'So a mem::forget of Drain never exposes moved-out elements', right: true, why: 'mem::forget is safe Rust and skips Drain::drop. Setting len = 0 upfront means a forgotten Drain leaks its unvisited elements rather than causing a double free or reading moved memory.' },
     { text: 'Because setting len = 0 automatically frees the RawVec buffer', why: 'Drain keeps the RawVec allocation alive so the caller can push new elements without reallocating.' },
   ]}
 />

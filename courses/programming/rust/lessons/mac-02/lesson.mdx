@@ -4,7 +4,7 @@ question: "How does macro_rules! decide which arm runs and what code it writes?"
 description: "Write declarative Rust macros with macro_rules! using ordered matchers, transcribers and tokens."
 map:
   - idea: Rule structure
-    points: ["(matcher) => { transcriber };", "Delimiters can be (), [] or {}"]
+    points: ["(matcher) => { transcriber };", "The left side matches, the right side writes code"]
   - idea: Matching order
     points: ["Arms are tried top to bottom", "First matching arm wins"]
   - idea: Syntax, not values

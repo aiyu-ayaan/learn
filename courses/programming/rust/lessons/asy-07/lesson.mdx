@@ -58,7 +58,7 @@ async fn main() {
   ask='When fetch("fast", 30) finishes first inside tokio::select!, what happens to fetch("slow", 80)?'
   options={[
     { text: 'slow keeps running in the background and prints "finished slow" 50 ms later', why: 'select! runs both branches on the current task, not as separate background tasks. When fast wins, select! drops slow immediately.' },
-    { text: 'slow is dropped immediately, printing "dropped slow" without ever printing "finished slow"', right: true, why: 'Dropping a future cancels it at its current .await point (asy-11). Its local Guard runs Drop, and the lines after sleep never execute.' },
+    { text: 'slow is dropped, so it prints "dropped slow" and never "finished slow"', right: true, why: 'Dropping a future cancels it at its current .await point (asy-11). Its local Guard runs Drop, and the lines after sleep never execute.' },
     { text: 'select! waits for slow to finish before returning fast', why: 'Waiting for every branch is what tokio::join! does. tokio::select! completes on the first branch that finishes.' },
   ]}
 />
@@ -156,6 +156,6 @@ second: slow
   options={[
     { text: 'tokio::select!, because it returns as soon as either service replies', why: 'select! drops the slower request when the first replies, so you would never receive both results.' },
     { text: 'Two sequential .await calls, because join! runs them on separate OS threads', why: 'Sequential .await waits for the first call before starting the second. join! overlaps both waits on the same task.' },
-    { text: 'tokio::join!, because it runs both futures concurrently and returns a tuple of both results', right: true, why: 'join! polls both requests concurrently and completes with (profile, billing) once both finish.' },
+    { text: 'tokio::join!, because it runs both at once and returns both results', right: true, why: 'join! polls both requests concurrently and completes with (profile, billing) once both finish.' },
   ]}
 />

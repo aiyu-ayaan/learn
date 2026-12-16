@@ -54,7 +54,7 @@ async fn main() {
   ask="When does a future passed to tokio::spawn start running?"
   options={[
     { text: 'Only when you call handle.await later in the second loop', why: 'Unlike a bare async fn future, tokio::spawn hands the future to the runtime scheduler immediately. The JoinHandle only waits for the result.' },
-    { text: 'Immediately after tokio::spawn submits it to the runtime, even before handle.await', right: true, why: 'Spawning puts the task into the runtime scheduler right away, so all 10,000 tasks overlap their 20 ms waits and finished in 41 ms in our run.' },
+    { text: 'Soon after tokio::spawn, before any handle.await', right: true, why: 'Spawning puts the task into the runtime scheduler right away, so all 10,000 tasks overlap their 20 ms waits and finished in 41 ms in our run.' },
     { text: 'Only after main spawns 10,000 separate OS threads, one per task', why: 'Tokio multiplexes all 10,000 tasks onto a small pool of worker OS threads (by default one per CPU core).' },
   ]}
 />
@@ -164,8 +164,8 @@ hello
   final
   ask="Why does tokio::spawn require F: Future + Send + 'static, whereas tokio::join! does not?"
   options={[
-    { text: 'tokio::spawn may run the task on any worker thread and outlive the current stack frame; join! polls all branches on the current task and finishes before the scope ends', right: true, why: 'Send lets the work-stealing runtime move the task between threads at .await points, and static ensures the task holds no dangling references to the spawning stack frame.' },
+    { text: 'spawn can outlive this frame on another thread; join! ends inside it', right: true, why: 'Send lets the work-stealing runtime move the task between threads at .await points, and static ensures the task holds no dangling references to the spawning stack frame.' },
     { text: 'tokio::join! disables Rust borrow checking for async blocks', why: 'Rust never disables borrow checking. join! finishes before the enclosing function continues, so borrowed locals stay valid for the entire join!.' },
-    { text: 'tokio::spawn only accepts closures, whereas join! accepts futures', why: 'Both tokio::spawn and tokio::join! accept futures. The difference is lifetime and cross-thread scheduling.' },
+    { text: 'tokio::spawn only accepts closures, while join! accepts any futures you pass', why: 'Both tokio::spawn and tokio::join! accept futures. The difference is lifetime and cross-thread scheduling.' },
   ]}
 />

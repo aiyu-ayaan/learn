@@ -236,7 +236,7 @@ Notice why `drop(spawner);` is required: `Executor::run` stops only when `self.r
   ask="If you delete the line drop(spawner); before executor.run(); in main, what happens after both tasks finish?"
   options={[
     { text: "The program panics because Spawner cannot outlive Executor::run", why: "Holding Spawner alongside Executor is valid Rust and does not panic." },
-    { text: "executor.run() hangs forever on self.ready.recv() because spawner still holds an open SyncSender", right: true, why: "mpsc::Receiver::recv returns Err only after every Sender clone is dropped. Because main still owns spawner, the channel stays open and recv waits forever." },
+    { text: "run() hangs in self.ready.recv(): spawner still holds a SyncSender", right: true, why: "mpsc::Receiver::recv returns Err only after every Sender clone is dropped. Because main still owns spawner, the channel stays open and recv waits forever." },
     { text: "The tasks never get polled because spawner locks the channel", why: "SyncSender does not lock the receiver; both tasks still run and finish, and the hang happens after they finish." },
     { text: "The program exits normally as soon as the last Task returns Poll::Ready", why: "Executor does not track a task count. It relies on all SyncSender clones dropping to close the ready queue." },
   ]}

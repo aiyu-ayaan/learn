@@ -54,7 +54,7 @@ Look at the third arm: `($($x:expr),+ $(,)?)`. Now suppose you call `my_vec![10,
 <Ask
   ask="What happens when you compile my_vec![10, 20, 30,]?"
   options={[
-    { text: 'It compiles and builds [10, 20, 30], because $(,)? accepts zero or one trailing comma', right: true, why: '$($x:expr),+ matches 10, 20, 30 separated by commas, and $(,)? optionally absorbs the final comma.' },
+    { text: 'It builds [10, 20, 30]: $(,)? allows one trailing comma', right: true, why: '$($x:expr),+ matches 10, 20, 30 separated by commas, and $(,)? optionally absorbs the final comma.' },
     { text: 'It fails to compile because the comma after 30 expects another expression', why: 'Without $(,)?, $($x:expr),+ would indeed expect another expression after the comma. Adding $(,)? allows an optional trailing comma.' },
     { text: 'It builds a four-element Vec with a default value after 30', why: 'A trailing comma is matched and discarded by $(,)?; it does not bind $x or push an extra item.' },
   ]}

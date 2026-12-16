@@ -252,7 +252,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
   final
   ask="Why does serve use a tokio::sync::watch channel (instead of tokio::sync::oneshot) to distribute the shutdown signal?"
   options={[
-    { text: "Because watch::Receiver can be cloned and shared with the accept loop and every client task, waking all of them at once", right: true, why: "A oneshot channel has only a single receiver, so it cannot notify the accept loop and an arbitrary number of client tasks. Cloning watch::Receiver wakes every listener when the sender writes true." },
+    { text: "One send on a watch channel wakes every cloned Receiver at once", right: true, why: "A oneshot channel has only a single receiver, so it cannot notify the accept loop and an arbitrary number of client tasks. Cloning watch::Receiver wakes every listener when the sender writes true." },
     { text: "Because oneshot channels cannot be used inside tokio::select!", why: "oneshot::Receiver works fine in tokio::select!, but only one task can hold that receiver." },
     { text: "Because watch channels persist shutdown state on disk", why: "watch is an in-memory channel; nothing is written to disk." },
     { text: "Because watch::changed() automatically aborts every task in the JoinSet", why: "watch only wakes tasks waiting on changed(). Each task breaks out of its own loop cleanly, and serve awaits clients.join_next()." },

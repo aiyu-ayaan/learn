@@ -164,7 +164,7 @@ This compiles in Rust 2024 and prints `42` with no `unsafe` block in `main`. Not
   ask="You declare unsafe trait Zeroable {} so safe code can call std::mem::zeroed::<T>(). Why is it unsafe to write unsafe impl Zeroable for bool or &u32?"
   options={[
     { text: "Both bool and &u32 are safe to zero-initialise, so unsafe impl is fine for both", why: "0 is false for bool, so all-zero bytes are valid for bool, but an all-zero &u32 is a null reference, which is immediate undefined behaviour." },
-    { text: "All-zero bytes are valid for bool (false), but an all-zero &u32 is a null reference, breaking the trait's invariant", right: true, why: "A reference &T must never be null. Implementing Zeroable for &u32 lets safe code call zeroed::<&u32>() and create undefined behaviour." },
+    { text: "Zero bytes are a valid bool (false), but a zero &u32 is a null reference", right: true, why: "A reference &T must never be null. Implementing Zeroable for &u32 lets safe code call zeroed::<&u32>() and create undefined behaviour." },
     { text: "The compiler forbids unsafe impl on built-in types like bool and references", why: "The compiler does not check the invariant of an unsafe trait — that is the exact reason unsafe impl exists." },
   ]}
 />

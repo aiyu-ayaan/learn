@@ -42,8 +42,8 @@ async fn main() {
   ask="Which line prints first when this program runs?"
   options={[
     { text: 'inside greet, because greet() runs as soon as you call it', why: 'That is how eager promises work in languages like JavaScript. Rust futures are lazy: calling greet() only constructs a future value without running its body.' },
-    { text: 'after calling greet, because greet() does nothing until fut.await polls it', right: true, why: 'Calling an async fn returns a Future without executing any line inside it. The body runs only when fut.await polls the future.' },
-    { text: 'Either order, because greet() starts running on another thread', why: 'Calling an async fn does not spawn a task or a thread. Everything stays idle until something polls the returned future.' },
+    { text: 'after calling greet, because nothing runs until fut.await polls it', right: true, why: 'Calling an async fn returns a Future without executing any line inside it. The body runs only when fut.await polls the future.' },
+    { text: 'Either order, because greet() starts running on another thread at once', why: 'Calling an async fn does not spawn a task or a thread. Everything stays idle until something polls the returned future.' },
   ]}
 />
 

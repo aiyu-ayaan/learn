@@ -156,6 +156,6 @@ Re-run `size_of::<CReordered>()`. Even under `#[repr(C)]`, placing larger-alignm
   options={[
     { text: "None: a single-field Rust struct always has the same ABI as its inner field", why: "Default repr(Rust) does not guarantee the same function-call ABI as the inner type across FFI." },
     { text: "#[repr(packed)], because it removes padding around the u32", why: "packed drops alignment to 1, which changes the alignment from 4 to 1 and breaks matching C's uint32_t alignment." },
-    { text: "#[repr(transparent)], which guarantees the same layout and ABI as the single non-zero-sized field", right: true, why: "The Rust Reference specifies that #[repr(transparent)] gives a single-field wrapper the exact layout and ABI of its wrapped type." },
+    { text: "#[repr(transparent)], which promises the inner field's layout and ABI", right: true, why: "The Rust Reference specifies that #[repr(transparent)] gives a single-field wrapper the exact layout and ABI of its wrapped type." },
   ]}
 />

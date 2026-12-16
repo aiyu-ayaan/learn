@@ -54,7 +54,7 @@ async fn main() {
 <Ask
   ask="The runtime is configured with current_thread, so only one OS thread runs all four 80 ms tasks. Roughly how long does main take?"
   options={[
-    { text: 'About 320 ms: one OS thread must finish task A before starting task B', why: 'That happens with blocking std::thread::sleep. Async sleep yields control back to the runtime so the same thread starts B, C and D while A is waiting.' },
+    { text: 'About 320 ms: one OS thread must finish each 80 ms wait before it starts the next', why: 'That happens with blocking std::thread::sleep. Async sleep yields control back to the runtime so the same thread starts B, C and D while A is waiting.' },
     { text: 'About 81 ms: one OS thread starts all four waits and switches while they wait', right: true, why: 'In our run, all four tasks ran on the same OS thread and finished in 81 ms total. Overlapping waits on one thread is concurrency without parallelism.' },
     { text: 'About 20 ms: async splits an 80 ms sleep across four CPU cores', why: 'No single sleep finishes faster than 80 ms, and current_thread uses only one OS thread.' },
   ]}
@@ -143,7 +143,7 @@ With `tokio 1.54.2`, it compiles and finishes in roughly one sleep interval:
   final
   ask="You are writing a program that multiplies huge matrices with no disk or network waits, and you want to use all 8 CPU cores. Which approach fits better?"
   options={[
-    { text: 'OS threads or a data-parallel library like Rayon, because CPU-bound work needs parallelism across cores', right: true, why: 'Async saves time when tasks spend time waiting on I/O or timers. Pure CPU work never yields to wait, so OS threads across cores give real speedup.' },
+    { text: 'OS threads or Rayon, because CPU-bound work needs several cores', right: true, why: 'Async saves time when tasks spend time waiting on I/O or timers. Pure CPU work never yields to wait, so OS threads across cores give real speedup.' },
     { text: 'Async tasks on a single current_thread runtime, because async makes any loop run faster', why: 'A single-threaded async runtime cannot run CPU loops in parallel. Switching tasks without waiting adds overhead rather than speed.' },
     { text: 'Async tasks, because Rust OS threads cannot run in parallel', why: 'Rust OS threads (std::thread) are real operating-system threads that the kernel schedules in parallel across CPU cores.' },
   ]}

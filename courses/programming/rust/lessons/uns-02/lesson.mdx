@@ -107,7 +107,7 @@ This compiles without `unsafe` and prints `null? true`. Inspecting a raw pointer
   final
   ask="Why does Rust provide &raw const x instead of only letting you write &x as *const T?"
   options={[
-    { text: "&x first creates a safe reference, which requires aligned, initialised memory and obeying borrow rules; &raw const skips that step", right: true, why: "Creating an invalid &T is immediate undefined behaviour, even if you convert it to *const T on the same line. &raw const takes the address directly." },
+    { text: "&x makes a reference first, with rules that &raw const skips", right: true, why: "Creating an invalid &T is immediate undefined behaviour, even if you convert it to *const T on the same line. &raw const takes the address directly." },
     { text: "&raw const returns a smaller pointer than &x as *const T", why: "Both produce the same *const T type with the exact same size (8 bytes for a sized T)." },
     { text: "&raw const lets you dereference the pointer without an unsafe block", why: "Dereferencing any raw pointer still requires unsafe, no matter how it was created." },
   ]}

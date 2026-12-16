@@ -81,7 +81,7 @@ impl Future for TimerFuture {
   options={[
     { text: 'Thousands of times, once per loop iteration until 30 ms have passed', why: 'That would be a busy loop. When the queue is empty, the executor blocks on a Condvar and does zero polling until waker.wake() runs.' },
     { text: 'Once, because poll blocks for 30 ms inside TimerFuture', why: 'TimerFuture::poll never calls thread::sleep. On the first poll it stores cx.waker().clone() and returns Poll::Pending immediately.' },
-    { text: 'Twice: once to register the waker (Pending), and once after waker.wake() (Ready)', right: true, why: 'In our real run with rustc 1.100.1, TimerFuture printed "timer done after 2 polls". Zero polls happen while the timer sleeps.' },
+    { text: 'Twice: once returns Pending, once after waker.wake() returns Ready', right: true, why: 'In our real run with rustc 1.100.1, TimerFuture printed "timer done after 2 polls". Zero polls happen while the timer sleeps.' },
   ]}
 />
 
@@ -227,7 +227,7 @@ finished = true, polls = 2
   final
   ask="Why does std::future::Future pass &mut Context<'_> into poll instead of letting the executor poll every Pending future in a loop?"
   options={[
-    { text: 'So a Pending future can hand its Waker to an OS event or timer, letting the executor sleep until something is ready', right: true, why: 'Waker-driven scheduling avoids burning CPU on busy loops. Tasks are re-queued only when their event calls wake().' },
+    { text: 'So a Pending future can pass its Waker to whatever will wake it later', right: true, why: 'Waker-driven scheduling avoids burning CPU on busy loops. Tasks are re-queued only when their event calls wake().' },
     { text: 'Because Context stores the future return value before Poll::Ready is returned', why: 'The output value is returned directly inside Poll::Ready(val). Context exists to provide the task Waker.' },
     { text: 'Because Rust forbids loops inside an executor function', why: 'An executor is a regular Rust loop; it uses Waker and parking so that loop sleeps instead of spinning.' },
   ]}

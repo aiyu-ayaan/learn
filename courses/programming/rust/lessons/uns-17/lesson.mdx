@@ -301,7 +301,7 @@ Without the `Release` -> `Acquire` happens-before edge, two threads accessing `U
   ask="In MyArc::drop, why do we run fetch_sub(1, Ordering::Release) and then fence(Ordering::Acquire) before calling Box::from_raw?"
   options={[
     { text: "Because AtomicUsize::fetch_sub does not accept Ordering::Relaxed", why: "fetch_sub accepts Relaxed, and MyArc::clone uses Relaxed. Drop needs Release and Acquire specifically to order other threads' accesses to data before T is dropped." },
-    { text: "So every earlier thread's reads of data happen-before the final thread drops T and frees the allocation", right: true, why: "Release on each decrement publishes prior accesses to data; fence(Acquire) in the final dropper synchronises with every earlier Release decrement before Box::from_raw destroys T and frees memory." },
+    { text: "So all earlier uses of data happen-before T is dropped and freed", right: true, why: "Release on each decrement publishes prior accesses to data; fence(Acquire) in the final dropper synchronises with every earlier Release decrement before Box::from_raw destroys T and frees memory." },
     { text: "Because Box::from_raw requires Ordering::SeqCst on every allocation", why: "Box::from_raw does not take an Ordering at all. The Acquire fence establishes the happens-before edge needed to avoid a data race on T." },
   ]}
 />

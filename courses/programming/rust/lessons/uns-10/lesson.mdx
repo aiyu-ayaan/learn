@@ -40,7 +40,7 @@ fn main() {
 <Ask
   ask="Does std::mem::forget(s) require an unsafe block?"
   options={[
-    { text: 'No — leaking memory is safe in Rust, so mem::forget is a safe function', right: true, why: 'Safe Rust can already leak memory using an Rc cycle, so Rust treats leaking as memory-safe. mem::forget moves s and skips its destructor without unsafe.' },
+    { text: 'No: leaking memory is safe, so mem::forget is safe', right: true, why: 'Safe Rust can already leak memory using an Rc cycle, so Rust treats leaking as memory-safe. mem::forget moves s and skips its destructor without unsafe.' },
     { text: 'Yes — skipping String::drop corrupts the heap allocator', why: 'Skipping drop leaves the 2 heap bytes allocated until the process exits; it never reads freed memory or corrupts the allocator.' },
     { text: 'No, but only for Copy types that have no destructor', why: 'mem::forget accepts any T, including String and Vec, specifically to suppress their destructors.' },
   ]}
@@ -138,7 +138,7 @@ Because `mem::forget(guard)` disarmed the guard on the normal path, `Guard::drop
   ask="An unsafe library spawns a background write into a caller's stack buffer and returns a Handle whose Drop waits for the write to finish. Why is this API unsound?"
   options={[
     { text: 'Because Drop runs on the wrong thread', why: 'Drop runs on whichever thread drops the Handle; the problem is that Drop might not run at all.' },
-    { text: 'Because a safe caller can pass Handle to mem::forget, return from the function, and let the background thread write into a freed stack frame', right: true, why: 'This is the classic leakpocalypse rule from the Rustonomicon: safe Rust may leak any value with mem::forget, so soundness must never depend on Drop running.' },
+    { text: 'Safe code can mem::forget the Handle and leave the thread a freed stack frame', right: true, why: 'This is the classic leakpocalypse rule from the Rustonomicon: safe Rust may leak any value with mem::forget, so soundness must never depend on Drop running.' },
     { text: 'Because background threads cannot access stack memory even with scoped threads', why: 'std::thread::scope safely lends stack memory by running a closure and joining before returning—not by relying on a returned handle being dropped.' },
   ]}
 />

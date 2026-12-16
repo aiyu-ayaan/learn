@@ -253,7 +253,7 @@ Run `cargo run -p app`:
   options={[
     { text: 'Define a second #[proc_macro_attribute] function named ignore_field', why: 'A separate attribute macro is not needed and cannot attach to struct fields directly. Helper attributes are inert markers read by the derive macro.' },
     { text: 'Call input.generics.split_for_impl() inside the derive function', why: 'split_for_impl handles generic type parameters, lifetimes, and where clauses, not custom field attributes.' },
-    { text: 'Declare attributes(ignore_field) in #[proc_macro_derive(Check, attributes(ignore_field))]', right: true, why: 'Listing the attribute name in attributes(...) registers it as an inert derive helper attribute in scope on the annotated item and its fields.' },
+    { text: 'Add attributes(ignore_field) to #[proc_macro_derive(Check)]', right: true, why: 'Listing the attribute name in attributes(...) registers it as an inert derive helper attribute in scope on the annotated item and its fields.' },
     { text: 'Re-emit the struct definition with #[ignore_field] stripped out', why: 'Derive macros append items and never replace the struct definition. Re-emitting the struct causes a duplicate definition error.' },
   ]}
 />

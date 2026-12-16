@@ -138,7 +138,7 @@ The output is still `written`, and under `cargo +nightly miri run` (nightly only
   final
   ask="You fill a [MaybeUninit<String>; 3] in a loop, and your code panics after writing slots 0 and 1 (leaving slot 2 uninitialised). Without a custom drop guard, what happens to slots 0 and 1 during unwinding?"
   options={[
-    { text: 'Their heap buffers leak, because MaybeUninit<String> does not drop its contents', right: true, why: 'MaybeUninit never calls String::drop on unwind. You need a drop guard that tracks how many slots were initialised and calls assume_init_drop on those slots (covered in uns-10).' },
+    { text: 'Their heap buffers leak: MaybeUninit never drops its contents', right: true, why: 'MaybeUninit never calls String::drop on unwind. You need a drop guard that tracks how many slots were initialised and calls assume_init_drop on those slots (covered in uns-10).' },
     { text: 'The compiler uses drop flags to drop slots 0 and 1 and skip slot 2', why: 'Drop flags track whole local bindings of normal types, not individual slots inside MaybeUninit.' },
     { text: 'Unwinding immediately causes undefined behaviour by dropping slot 2', why: 'MaybeUninit skips T::drop completely, so slot 2 is not dropped; the problem is leaking slots 0 and 1, not dropping slot 2.' },
   ]}

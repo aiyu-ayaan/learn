@@ -42,9 +42,9 @@ async fn main() {
 <Ask
   ask="Suppose you wrap a Tokio mpsc::Receiver in ReceiverStream::new(rx) and loop with while let Some(w) = rx_stream.next().await. What makes the loop stop?"
   options={[
-    { text: "The loop stops as soon as the channel is momentarily empty", why: "When the channel is empty but a sender still exists, poll_next returns Poll::Pending and waits for the next send rather than ending the stream." },
+    { text: "The loop stops as soon as the channel is empty for a moment, even with senders alive", why: "When the channel is empty but a sender still exists, poll_next returns Poll::Pending and waits for the next send rather than ending the stream." },
     { text: "You must call rx_stream.close() from inside the loop", why: "You do not have to close it manually when producers finish. Dropping the senders signals the end." },
-    { text: "All senders drop and the buffered messages are drained, so poll_next returns Poll::Ready(None)", right: true, why: "A stream ends only when poll_next returns Poll::Ready(None). For ReceiverStream, that happens once no Sender remains and the queue is empty." },
+    { text: "Every sender is dropped and the buffer is empty, so it returns Ready(None)", right: true, why: "A stream ends only when poll_next returns Poll::Ready(None). For ReceiverStream, that happens once no Sender remains and the queue is empty." },
   ]}
 />
 

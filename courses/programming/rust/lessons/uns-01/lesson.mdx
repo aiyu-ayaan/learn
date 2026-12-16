@@ -54,7 +54,7 @@ This compiles and prints `[99, 20] [30, 88]`. The compiler cannot see that `[..m
   ask="Does putting code inside an unsafe { ... } block turn off the borrow checker for that block?"
   options={[
     { text: "Yes: inside unsafe, Rust stops checking borrows and lifetimes", why: "That is a common belief, but false. References created inside unsafe still go through the borrow checker." },
-    { text: "No: the borrow checker still runs, and unsafe only unlocks five specific operations", right: true, why: "The Rust Book lists five extra abilities unlocked by unsafe. Borrow checking and type checking stay active." },
+    { text: "No: the borrow checker still runs inside unsafe", right: true, why: "The Rust Book lists five extra abilities unlocked by unsafe. Borrow checking and type checking stay active." },
     { text: "Only for slices and arrays, not for local variables", why: "Borrow checking does not make exceptions by type. All references inside unsafe follow the same rules." },
   ]}
 />

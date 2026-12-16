@@ -115,7 +115,7 @@ add8 = [11, 22, 33, 44, 55, 66, 77, 88]
   ask="Why does calling add8_avx2 require an unsafe block even though add8_avx2 is written as a plain fn (not unsafe fn)?"
   options={[
     { text: 'Because any function that uses arrays of length 8 needs unsafe', why: 'Fixed-size arrays like [i32; 8] are completely safe in Rust.' },
-    { text: 'Because calling a #[target_feature] function on a CPU without that feature is undefined behaviour, so the caller must prove the CPU supports it', right: true, why: 'The attribute lets the compiler emit AVX2 instructions inside add8_avx2. Calling it from a function without avx2 requires unsafe, usually guarded by is_x86_feature_detected!("avx2").' },
+    { text: 'Calling it on a CPU without the feature is undefined behaviour', right: true, why: 'The attribute lets the compiler emit AVX2 instructions inside add8_avx2. Calling it from a function without avx2 requires unsafe, usually guarded by is_x86_feature_detected!("avx2").' },
     { text: 'Because std::arch::x86_64 functions always allocate uninitialised memory', why: 'SIMD intrinsics operate on CPU vector registers, not heap allocations. The unsafety is hardware feature availability.' },
   ]}
 />
@@ -213,8 +213,8 @@ In production code you would call the portable `v.swap_bytes()`, which compiles 
   final
   ask='You write a #[unsafe(naked)] pub extern "C" fn and put a single naked_asm! block inside it. What must your assembly handle that a normal Rust function handles automatically?'
   options={[
-    { text: 'Reading arguments from the ABI registers and returning with ret, because the compiler emits no prologue or epilogue', right: true, why: 'A naked function suppresses compiler-generated setup and return code, so your naked_asm! must follow the function ABI and return (or jump) explicitly.' },
-    { text: 'Checking is_x86_feature_detected! before every instruction', why: 'Runtime feature checks are for optional CPU extensions like AVX2, not for naked functions.' },
+    { text: 'Reading arguments from registers and returning with ret itself', right: true, why: 'A naked function suppresses compiler-generated setup and return code, so your naked_asm! must follow the function ABI and return (or jump) explicitly.' },
+    { text: 'Checking is_x86_feature_detected! before every single instruction it runs', why: 'Runtime feature checks are for optional CPU extensions like AVX2, not for naked functions.' },
     { text: 'Allocating a heap buffer for local variables', why: 'Naked functions do not allocate on the heap; they operate directly on CPU registers and the stack pointer according to the ABI.' },
   ]}
 />
