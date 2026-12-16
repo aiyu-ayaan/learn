@@ -61,11 +61,15 @@ Optional<String> empty = Optional.empty();
 System.out.println(empty.get());
 ```
 
+<div style={{ overflowX: 'auto', maxWidth: '100%' }}>
+
 ```text
 Exception in thread "main" java.util.NoSuchElementException: No value present
 	at java.base/java.util.Optional.get(Optional.java:143)
 	at Main.main(Main.java:6)
 ```
+
+</div>
 
 There is no value inside `empty`, so `get()` throws `NoSuchElementException`.
 

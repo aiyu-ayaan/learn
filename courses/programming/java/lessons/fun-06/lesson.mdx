@@ -56,11 +56,15 @@ Map<Integer, String> m = words.stream()
     .collect(Collectors.toMap(String::length, w -> w));
 ```
 
+<div style={{ overflowX: 'auto', maxWidth: '100%' }}>
+
 ```text
 Exception in thread "main" java.lang.IllegalStateException: Duplicate key 3 (attempted merging values ant and bat)
 	at java.base/java.util.stream.Collectors.duplicateKeyException(Collectors.java:135)
 	at Main.main(Main.java:9)
 ```
+
+</div>
 
 `"ant"` and `"bat"` both have length `3`. Because `toMap` was not told how to combine two values with the same key, it stops with `IllegalStateException`.
 
