@@ -1,0 +1,106 @@
+---
+title: Imports and rules
+question: How do you split a long CLAUDE.md, and load some instructions only for some files?
+description: Import files with @path, split instructions into .claude/rules, and scope a rule to files with paths.
+map:
+  - idea: Imports
+    points: ["`@path/to/file` loads the file with the CLAUDE.md", "Relative to the file that holds the import", "Up to four hops deep"]
+  - idea: Code spans
+    points: ["`@file` in backticks stays literal"]
+  - idea: Rules
+    points: ["One topic per file in `.claude/rules/`", "No `paths`: loaded at launch"]
+  - idea: Path-scoped rules
+    points: ["`paths:` glob in the frontmatter", "Loaded when Claude reads a matching file"]
+sources:
+  - { title: "How Claude remembers your project: imports and rules", url: "https://code.claude.com/docs/en/memory" }
+---
+
+## Problem
+
+Your CLAUDE.md has grown to 300 lines. Half of it is about the API folder and the rest is general. Claude reads all of it in every session, also when you only edit a README. You want to split it, and load the API part only when it matters.
+
+## Predict
+
+<Ask
+  ask="Your CLAUDE.md contains the line: See `@README.md` for the overview. Is README.md loaded into context?"
+  options={[
+    { text: 'No: the import is inside backticks, so the text stays literal', right: true, why: 'The documentation says import parsing skips code spans and fenced code blocks. To mention a path without importing it, wrap it in backticks.' },
+    { text: 'Yes: any @ followed by a path is an import', why: 'Outside backticks it is. Inside a code span it is only text.' },
+    { text: 'Yes, but only when the file is under 200 lines', why: 'There is no such size condition for imports. The 200 lines is a target size for each CLAUDE.md file.' },
+  ]}
+/>
+
+## Imports
+
+In a CLAUDE.md, write `@path/to/import` and the file is expanded and loaded next to it. Relative paths resolve relative to the file that contains the import, not the working directory. Imports can import other files, up to four hops.
+
+```text
+See @README.md for project overview and @package.json for available npm commands for this project.
+
+# Additional Instructions
+- git workflow @docs/git-instructions.md
+```
+
+An import helps you organize a file. It does not make it cheaper: the imported text is still in context. A path with spaces needs a backslash before each space, and a quoted path is not imported at all.
+
+## Rules
+
+For larger projects, put markdown files in `.claude/rules/`, one topic per file, such as `testing.md`. A rule without `paths` loads at launch with the same priority as `.claude/CLAUDE.md`. A rule with a `paths` field loads only when Claude works on a matching file:
+
+```markdown
+---
+paths:
+  - "src/api/**/*.ts"
+---
+
+# API Development Rules
+
+- All API endpoints must include input validation
+```
+
+It loads when Claude uses Read, Write or Edit on a matching file, and when it views one with a Bash command that counts as a read, such as `cat` or `head` on a single file.
+
+## The rule
+
+<Rule>
+Use an import to organize, and use a path-scoped rule to save context. Only the second one keeps text out of the window until the matching files are touched.
+</Rule>
+
+## Break it
+
+Two mistakes in the import syntax:
+
+```text
+- API conventions @Design Docs/api-conventions.md
+- API conventions @"Design Docs/api-conventions.md"
+```
+
+The documentation says that the first one ends the path at the first space, and that the second one, with quotes, is not imported at all. The working form puts a backslash before the space: `@Design\ Docs/api-conventions.md`.
+
+## Change it
+
+Move the API instructions out of CLAUDE.md into `.claude/rules/api.md`:
+
+```markdown
+---
+paths:
+  - "api/**/*.py"
+---
+
+- Every handler validates its input before using it.
+- Handlers return errors in the standard error format.
+```
+
+Now they load only when Claude reads or edits a file under `api/`. Remember the cost: the documentation says a path-scoped rule is loaded into the message history, so compaction summarizes it away with everything else. If a rule must persist across compaction, drop `paths:` or move it to the project-root CLAUDE.md.
+
+## Check
+
+<Ask
+  final
+  ask="You want your API rules in context only when Claude touches files under api/. What do you use?"
+  options={[
+    { text: 'An @api-rules.md import in CLAUDE.md', why: 'An import loads the file together with CLAUDE.md, in every session.' },
+    { text: 'A rule file with no paths in .claude/rules/', why: 'A rule without paths loads at launch, in every session.' },
+    { text: 'A rule file in .claude/rules/ with a paths glob such as api/**/*.py', right: true, why: 'A path-scoped rule loads when Claude uses a file tool on a matching file.' },
+  ]}
+/>

@@ -1,0 +1,78 @@
+---
+title: AGENTS.md
+question: Your repo has an AGENTS.md for other tools. Does Claude Code read it?
+description: Learn when Claude Code reads AGENTS.md, when it reads CLAUDE.md instead, and how to share one file.
+map:
+  - idea: Default
+    points: ["AGENTS.md alone: Claude reads it", "AGENTS.md and CLAUDE.md: Claude reads CLAUDE.md only"]
+  - idea: Share one file
+    points: ["`@AGENTS.md` in CLAUDE.md", "Add Claude-only notes below"]
+  - idea: The setting
+    points: ["Project instructions in `/config`", "`claude-md-and-agents-md` reads both"]
+  - idea: Traps
+    points: ["A CLAUDE.local.md counts as a CLAUDE.md"]
+sources:
+  - { title: "How Claude remembers your project: AGENTS.md", url: "https://code.claude.com/docs/en/memory" }
+---
+
+## Problem
+
+Your team uses several coding tools, and the repository has an `AGENTS.md` that they all read. You add Claude Code. Do you need a second file, and what happens if you add one?
+
+## Predict
+
+<Ask
+  ask="A repository has both AGENTS.md and CLAUDE.md, and the setting is at its default. What does Claude read?"
+  options={[
+    { text: 'Both, with CLAUDE.md first', why: 'That is the claude-md-and-agents-md value of the setting, which you have to choose. It is not the default.' },
+    { text: 'AGENTS.md only, because other tools use it', why: 'The default reads AGENTS.md only when there is no CLAUDE.md in the working directory or above it.' },
+    { text: 'CLAUDE.md files only', right: true, why: 'The memory page says that with an AGENTS.md and a CLAUDE.md or CLAUDE.local.md in your working directory or above, Claude reads the CLAUDE.md files only.' },
+  ]}
+/>
+
+## What Claude reads
+
+The table from the memory page, for the default setting:
+
+| Your repository has | Claude reads |
+| --- | --- |
+| An `AGENTS.md`, and no `CLAUDE.md` or `CLAUDE.local.md` in your working directory or above | Your `AGENTS.md` |
+| An `AGENTS.md` and a `CLAUDE.md` or `CLAUDE.local.md` in your working directory or above | Your `CLAUDE.md` files only |
+| A `CLAUDE.md` that imports `AGENTS.md` | Your `CLAUDE.md`, with `AGENTS.md` included through the import |
+
+Your `~/.claude/CLAUDE.md`, your organization's managed `CLAUDE.md` and `.claude/rules/` files do not count for this check. Reading AGENTS.md directly needs Claude Code v2.1.277 or later.
+
+## The rule
+
+<Rule>
+By default Claude reads AGENTS.md only when no CLAUDE.md is in the way. To keep one shared file, import it from CLAUDE.md.
+</Rule>
+
+## Break it
+
+You keep `AGENTS.md` as the single file, and then add a `CLAUDE.local.md` for your personal notes. The memory page warns about this: a `CLAUDE.local.md` counts, so Claude stops reading `AGENTS.md` for you. Your teammates are unaffected, because they have no such file. To keep both, set **Project instructions** to `claude-md-and-agents-md`.
+
+## Change it
+
+Share one file and add Claude-only notes. This is the pattern from the memory page:
+
+```markdown
+@AGENTS.md
+
+## Claude Code
+- Use plan mode for changes under src/auth/.
+```
+
+The import includes `AGENTS.md`. Everything below it is for Claude Code. To change what loads, open `/config` and set **Project instructions**. The values are `claude-md-or-agents-md` (the default), `claude-md-and-agents-md`, `claude-md`, and `managed-only`.
+
+## Check
+
+<Ask
+  final
+  ask="Your repository has only AGENTS.md. You add a CLAUDE.local.md with a few personal notes, and Claude stops following the shared instructions. What happened?"
+  options={[
+    { text: 'The file CLAUDE.local.md counts as a CLAUDE.md, so Claude no longer reads AGENTS.md by default', right: true, why: 'The memory page says so: because CLAUDE.local.md counts, adding one stops Claude from reading AGENTS.md for you, unless you change the Project instructions setting.' },
+    { text: 'AGENTS.md was deleted by Claude Code', why: 'Claude Code does not delete instruction files. It only changes which ones it reads.' },
+    { text: 'AGENTS.md only works with Claude Code before v2.1.277', why: 'Reading AGENTS.md directly requires v2.1.277 or later, so newer versions read it.' },
+  ]}
+/>

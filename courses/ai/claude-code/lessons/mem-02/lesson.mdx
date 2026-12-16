@@ -1,0 +1,86 @@
+---
+title: CLAUDE.md
+question: Where does Claude read instructions from, and in what order?
+description: Write a CLAUDE.md that Claude reads every session, and see which files load at launch and which on demand.
+map:
+  - idea: What it is
+    points: ["A markdown file Claude reads at the start of every session", "Context, not enforced configuration"]
+  - idea: Four scopes
+    points: ["Managed policy", "User: `~/.claude/CLAUDE.md`", "Project: `./CLAUDE.md`", "Local: `./CLAUDE.local.md`"]
+  - idea: Load order
+    points: ["Launch directory and above, top down", "Subdirectories on demand"]
+  - idea: Write it well
+    points: ["Concrete and checkable", "Under 200 lines"]
+sources:
+  - { title: "How Claude remembers your project", url: "https://code.claude.com/docs/en/memory" }
+  - { title: "Explore the context window", url: "https://code.claude.com/docs/en/context-window" }
+---
+import LoadOrder from './LoadOrder.svelte';
+
+## Problem
+
+Each session starts fresh. If you tell Claude on Monday to run the tests with `python3 -m unittest`, you must tell it again on Tuesday. A **CLAUDE.md** file is where you write that down once.
+
+## Predict
+
+<Ask
+  ask="A repository is shop/ and you start Claude Code in shop/api/. Both shop/CLAUDE.md and shop/api/CLAUDE.md exist. What happens?"
+  options={[
+    { text: 'Only shop/api/CLAUDE.md loads, because it is closest', why: 'Files do not override each other. The documentation says all discovered files are concatenated into context.' },
+    { text: 'Only shop/CLAUDE.md loads, because it is the project root', why: 'Claude loads the file in the directory where you started, and the ones above it.' },
+    { text: 'Both load, the higher directory first, so the closer file is read last', right: true, why: 'The documentation says content is ordered from the highest directory down to your working directory, and nothing is overridden.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose where Claude Code starts, and then let Claude read a file in `tests/`. The paths follow the example on the memory page.
+
+<LoadOrder client:visible />
+
+## Where the files live
+
+The memory page lists four scopes, from broadest to most specific:
+
+| Scope | Location | Shared with |
+| --- | --- | --- |
+| Managed policy | `/etc/claude-code/CLAUDE.md` on Linux and WSL | All users in an organization |
+| User | `~/.claude/CLAUDE.md` | Only you, all projects |
+| Project | `./CLAUDE.md` or `./.claude/CLAUDE.md` | The team, through version control |
+| Local | `./CLAUDE.local.md`, added to `.gitignore` | Only you, this project |
+
+Run `/init` to generate a starting CLAUDE.md. Claude analyzes the codebase and writes the build commands, test instructions and conventions it finds. Then refine it with what Claude could not discover on its own.
+
+## The rule
+
+<Rule>
+CLAUDE.md files are read as context, not enforced as settings. Files in the launch directory and above load at launch, top down, and all are added together. Files in subdirectories load when Claude reads, writes or edits a file there.
+</Rule>
+
+## Break it
+
+Two things make instructions fail. First, vagueness: "Format code properly" gives Claude nothing to check, while "Use 2-space indentation" does. Second, contradiction: the documentation says that if two instructions conflict, Claude may pick one arbitrarily. Another place to look is the filesystem root. Claude Code skips it when it checks parent directories, so if you start in `/app`, write `/app/CLAUDE.md` and not `/CLAUDE.md`.
+
+## Change it
+
+Write three lines you would otherwise type every session, each concrete:
+
+```markdown
+- Run tests with `python3 -m unittest` before you finish.
+- Use 4-space indentation in Python files.
+- Never edit files under `migrations/`. Add a new migration instead.
+```
+
+Save them as `CLAUDE.md` in your project root and start a new session. The memory page says to run `/context all` and check the list under **Memory files** to confirm the file loaded. Keep each file under 200 lines: longer files use more context and reduce adherence.
+
+## Check
+
+<Ask
+  final
+  ask="You keep personal notes about your sandbox URL in the project, and you do not want to commit them. Where do they go?"
+  options={[
+    { text: 'CLAUDE.local.md in the project root, added to .gitignore', right: true, why: 'The memory page lists CLAUDE.local.md for personal project-specific preferences, and says to add it to .gitignore. It loads next to CLAUDE.md.' },
+    { text: 'The project CLAUDE.md, with a comment saying it is private', why: 'The project CLAUDE.md is shared with the team through version control, so a comment does not keep it private.' },
+    { text: '/CLAUDE.md at the filesystem root', why: 'Claude Code skips the filesystem root when it checks parent directories, so the file would not load.' },
+  ]}
+/>

@@ -1,0 +1,111 @@
+---
+title: "Project: a CLAUDE.md that earns its tokens"
+question: Can you cut a vague CLAUDE.md to a short one whose every line Claude can check?
+description: Rewrite a vague CLAUDE.md into concrete lines, move the API part into a scoped rule, and check it.
+map:
+  - idea: Find the vague lines
+    points: ["Could Claude check this line?", "Look for contradictions"]
+  - idea: Make each line checkable
+    points: ["A command, a number or a path", "One fact per line"]
+  - idea: Scope what is local
+    points: ["API rules go to `.claude/rules/api.md`", "With a `paths` glob"]
+  - idea: Verify
+    points: ["Line count", "No leftover vague phrases"]
+sources:
+  - { title: "How Claude remembers your project: write effective instructions", url: "https://code.claude.com/docs/en/memory" }
+  - { title: "Best practices", url: "https://code.claude.com/docs/en/best-practices" }
+---
+
+## Problem
+
+This is the `CLAUDE.md` of a project called Shop. Claude reads it in every session:
+
+```markdown
+# Shop
+
+Write clean code and format it properly.
+Test your changes before you finish.
+Keep files organized.
+Be careful with the database.
+Use good names.
+The API is in the api folder. Handlers there must validate input and use the standard error format.
+Use tabs for indentation. Use 2 spaces for indentation.
+```
+
+Your job: make every line earn its place, using what the memory page says about writing instructions.
+
+## Checkpoint 1: find what Claude cannot check
+
+The page says to write instructions that are concrete enough to verify, and to keep files short. Measure first:
+
+```bash
+wc -l before/CLAUDE.md
+grep -n -i -E "clean|properly|organized|careful|good names" before/CLAUDE.md
+grep -n -i "indentation" before/CLAUDE.md
+```
+
+```text
+9 before/CLAUDE.md
+3:Write clean code and format it properly.
+5:Keep files organized.
+6:Be careful with the database.
+7:Use good names.
+9:Use tabs for indentation. Use 2 spaces for indentation.
+```
+
+Four lines name no command, number or path: Claude cannot tell whether "clean" or "organized" was achieved. Line 9 contradicts itself, and the page says Claude may pick one arbitrarily when two instructions conflict. The API line matters only when Claude works on the API.
+
+## Checkpoint 2: make each line concrete
+
+Replace the vague lines with one fact each. A command, a number or a path makes a line checkable:
+
+```markdown
+# Shop
+
+- Run tests with `python3 -m unittest` before you finish.
+- Use 4-space indentation in Python files.
+- Never edit files under `migrations/`. Add a new migration instead.
+```
+
+The three lines are the examples of the memory page, adapted to this project: a test command, an indentation size, and a path with a clear action.
+
+## Checkpoint 3: move the API part into a scoped rule
+
+The API rule needs to be in context only when Claude touches the API. Put it in `.claude/rules/api.md` with a `paths` field:
+
+```markdown
+---
+paths:
+  - "api/**/*.py"
+---
+
+- Every handler validates its input before using it.
+- Handlers return errors in the standard error format.
+```
+
+## Checkpoint 4: verify
+
+```bash
+wc -l after/CLAUDE.md
+find after -type f | sort
+```
+
+```text
+5 after/CLAUDE.md
+after/CLAUDE.md
+after/.claude/rules/api.md
+```
+
+The file went from 9 to 5 lines, and the rule is in its own file. The page's size target is under 200 lines per file, so both versions pass it, but the gain is not the count. The gain is that each remaining line can be checked, and that the API text loads only when it is needed. Whether Claude follows these lines better in your project is something to test in your sessions: the page says instructions are context, not enforced configuration.
+
+## Check
+
+<Ask
+  final
+  ask="Which line is the best one to keep in a CLAUDE.md?"
+  options={[
+    { text: 'Keep files organized.', why: 'Nothing here can be checked: Claude does not know what organized means in your project.' },
+    { text: 'Run tests with python3 -m unittest before you finish.', right: true, why: 'It names a command and a moment, so Claude can do it and you can see whether it did.' },
+    { text: 'Be careful with the database.', why: 'It names no action. A concrete version would say which files or commands to avoid.' },
+  ]}
+/>

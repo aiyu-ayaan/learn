@@ -1,0 +1,67 @@
+---
+title: The context window
+question: Claude has not read your prompt yet and the window is already 8,000 tokens full. What is in it?
+description: See what fills the context window before and during a session, and how to read your own with /context.
+map:
+  - idea: Before you type
+    points: ["System prompt, tool names, skill descriptions", "CLAUDE.md and auto memory", "About 7,850 tokens in the example"]
+  - idea: As Claude works
+    points: ["Each file read, edit and command output is added", "Rules load next to matching files"]
+  - idea: Subagents
+    points: ["Their reading stays in their own window", "Only a summary comes back"]
+  - idea: Your session
+    points: ["`/context` shows real numbers", "`/context all` lists each file"]
+sources:
+  - { title: "Explore the context window", url: "https://code.claude.com/docs/en/context-window" }
+  - { title: "How Claude Code works: context", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Claude Code has a context window: everything the model can see in one request. You type 45 tokens of prompt, and a few minutes later the window holds over 20,000. Where do the tokens come from, and what do you control?
+
+## Predict
+
+<Ask
+  ask="Before you type your first prompt, does anything use the context window?"
+  options={[
+    { text: 'No: it starts empty and fills only with what you type', why: 'The documentation lists what loads before you type anything: CLAUDE.md, auto memory, MCP tool names and skill descriptions, plus the system prompt.' },
+    { text: 'Yes: the system prompt, memory, tool names, skills and CLAUDE.md files are already loaded', right: true, why: 'In the example of the documentation, 7,850 tokens are in use before the first prompt.' },
+    { text: 'Yes, but only your CLAUDE.md file', why: 'CLAUDE.md is one part. Auto memory, tool names, skill descriptions, the environment info and the system prompt also load.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the documentation's example session. The numbers are the illustrative ones from the page.
+
+<Trace traces={traces} name="One session fills up" />
+
+## The rule
+
+<Rule>
+The window starts at about 8,000 tokens in the example and every file read, command output and reply is added to it. Work that does not need to stay in your window can go to a subagent, which keeps its reading in its own window.
+</Rule>
+
+The documentation lists this timeline for its example. Before you type: CLAUDE.md, auto memory, MCP tool names and skill descriptions load. As Claude works: each file read adds to the context, path-scoped rules load next to matching files, and a hook fires after each edit. A subagent does research in its own window, and only its summary comes back. Then `/compact` replaces the conversation with a summary, which a later lesson covers.
+
+## Break it
+
+The example numbers are not yours. The page says the counts are illustrative and vary with the size of your CLAUDE.md, your MCP servers and your files. A rule of thumb from the example, such as "7,850 tokens at startup", would be wrong for a project with a large CLAUDE.md or many skills. Do not plan around it: measure your own session.
+
+## Change it
+
+Run `/context` in your session. It shows a live breakdown by category, with optimization suggestions, including which CLAUDE.md and auto memory files loaded. `/context all` adds the per-file list in fullscreen mode. Run `/memory` to open and edit those files.
+
+## Check
+
+<Ask
+  final
+  ask="You send Claude to read twelve large files, only to learn which one defines a function. What keeps those files out of your main window?"
+  options={[
+    { text: 'Nothing: every file Claude reads stays in the window', why: 'That is true when Claude reads in your session. A subagent has its own window.' },
+    { text: 'Run /clear after each file', why: '/clear starts a new conversation and loses the work. It does not keep the reading out of the window.' },
+    { text: 'Ask a subagent to find it, so the reading happens in its own window and a summary comes back', right: true, why: 'The documentation says a subagent handles research in its own separate context window, so the large file reads stay out of yours. Only the summary and a small metadata trailer come back.' },
+  ]}
+/>

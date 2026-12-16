@@ -1,0 +1,96 @@
+---
+title: Auto memory
+question: Claude remembered something from last week. Where is it stored, and can you edit it?
+description: Learn what auto memory saves, where the files live, how much loads at startup, and how to switch it off.
+map:
+  - idea: What it saves
+    points: ["user, feedback, project and reference notes", "Not what the code or CLAUDE.md already say"]
+  - idea: Where
+    points: ["`~/.claude/projects/<project>/memory/`", "One directory per git repository", "Machine-local"]
+  - idea: What loads
+    points: ["First 200 lines or 25 KB of `MEMORY.md`", "Topic files only when Claude needs them"]
+  - idea: Control
+    points: ["`/memory` toggle and files", "`autoMemoryEnabled`", "Plain markdown you can edit"]
+sources:
+  - { title: "How Claude remembers your project: auto memory", url: "https://code.claude.com/docs/en/memory" }
+---
+
+## Problem
+
+CLAUDE.md holds what you write. But Claude also learns things while it works: that you prefer `pnpm`, that the API tests need a local Redis. **Auto memory** lets it keep such notes across sessions without you writing anything.
+
+## Predict
+
+<Ask
+  ask="A new session starts. Which part of auto memory is loaded into context at the start?"
+  options={[
+    { text: 'Every memory file in the directory', why: 'Topic files are not loaded at startup. Claude reads them on demand with its file tools.' },
+    { text: 'Nothing: Claude must search for memories itself', why: 'The MEMORY.md index is loaded at session start, so Claude knows what is stored where.' },
+    { text: 'The first 200 lines or 25 KB of MEMORY.md, the index', right: true, why: 'The memory page says the first 200 lines or 25 KB, whichever comes first, load at session start, and topic files are read when needed.' },
+  ]}
+/>
+
+## What is stored
+
+Claude saves four kinds of notes, written as a `type` in each file's frontmatter:
+
+* `user`: your role, expertise and working preferences
+* `feedback`: corrections you give and approaches you confirm
+* `project`: ongoing work, deadlines and decisions Claude cannot derive from the code or git history
+* `reference`: where to find information outside the project, such as a dashboard
+
+Claude skips what it can derive from the codebase, and what your CLAUDE.md files already say. It does not save something every session.
+
+The directory for each project is `~/.claude/projects/<project>/memory/`:
+
+```text
+~/.claude/projects/<project>/memory/
+├── MEMORY.md           # Index, one line per memory, loaded at session start
+├── user_role.md        # One memory
+├── feedback_testing.md # One memory
+└── ...
+```
+
+The `<project>` name comes from the git repository, so all worktrees and subdirectories of one repository share a directory. Auto memory is machine-local. The cleanup of old session transcripts leaves the memory files alone.
+
+## The rule
+
+<Rule>
+Auto memory is plain markdown that Claude writes and you can read, edit and delete. Only the start of the `MEMORY.md` index loads at launch, so keep that file short and put detail in topic files.
+</Rule>
+
+## Break it
+
+An index that grows past its limits stops being read in full. The memory page says that after Claude writes to `MEMORY.md`, Claude Code measures it against the 200-line and 25 KB limits. Near a limit, Claude is reminded to shorten it. Over a limit, the write still succeeds, but Claude gets an error telling it to rewrite the index. What the startup load reads is only the first 200 lines or 25 KB, so entries below that are not in context at launch.
+
+## Change it
+
+Open `/memory` in a session. It lists your CLAUDE.md files and memory locations, has the auto memory toggle, and has an option to open the memory folder. To turn auto memory off for one project, put this in the project settings file:
+
+```json
+{
+  "autoMemoryEnabled": false
+}
+```
+
+Checked with `python3 -m json.tool am.json`, which prints the file back with no error:
+
+```text
+{
+    "autoMemoryEnabled": false
+}
+```
+
+To turn it off with an environment variable, set `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. If you ask Claude to remember something, such as "always use pnpm, not npm", it goes to auto memory. To add it to CLAUDE.md instead, say "add this to CLAUDE.md".
+
+## Check
+
+<Ask
+  final
+  ask="You want a rule that your whole team gets in every session. Auto memory or CLAUDE.md?"
+  options={[
+    { text: 'Auto memory, because Claude keeps it across sessions', why: 'Auto memory is machine-local, so teammates and other machines do not get it.' },
+    { text: 'CLAUDE.md in the project, committed to version control', right: true, why: 'A project CLAUDE.md is shared through source control. Auto memory is machine-local and for notes Claude keeps for itself.' },
+    { text: 'Either, because both are shared with the team', why: 'Only the project CLAUDE.md is. Auto memory files are not shared across machines or cloud environments.' },
+  ]}
+/>

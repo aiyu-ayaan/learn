@@ -1,0 +1,81 @@
+---
+title: Prompt caching
+question: Why is the turn after a model switch slow, and why does /compact cost less than you expect?
+description: See how the prompt cache reuses the start of each request, and which actions make the next turn slower.
+map:
+  - idea: Prefix match
+    points: ["Each request re-sends everything", "The API reuses the longest matching start", "A change in the prefix recomputes the rest"]
+  - idea: Layers
+    points: ["System prompt first", "Project context second", "Conversation last"]
+  - idea: Actions that invalidate
+    points: ["Switching model", "Fast mode toggle", "Some MCP or plugin changes", "Compaction"]
+  - idea: Habit
+    points: ["Pick model and effort at the start", "Compact at a natural break"]
+sources:
+  - { title: "How Claude Code uses prompt caching", url: "https://code.claude.com/docs/en/prompt-caching" }
+---
+import CacheSim from './CacheSim.svelte';
+
+## Problem
+
+The model has no memory between requests. Each time you send a message, Claude Code sends the whole context again: system prompt, project context, every earlier message and tool result, and your new one. Without a trick, you would pay for reading all of it every turn.
+
+## Predict
+
+<Ask
+  ask="You have chatted for ten turns, with a warm cache. You run /model and pick another model, with the same conversation. What does the next request cost?"
+  options={[
+    { text: 'About the same as the last turn, because the content is identical', why: 'The cache does not depend on content alone. The documentation says each model has its own cache.' },
+    { text: 'Less than the last turn, because the new model is faster', why: 'Speed of the model is not the point. The cache belongs to the old model, so the new one starts empty.' },
+    { text: 'The whole history is processed again, with no cache hits', right: true, why: 'The page says each model has its own cache. Switching means the next request reads the entire conversation with no cache hits, even if the content is identical.' },
+  ]}
+/>
+
+## Watch it run
+
+The cache matches the start of each request. Press the buttons and watch which blocks are read from the cache. The token sizes are illustrative.
+
+<CacheSim client:visible />
+
+## The idea
+
+The API compares each request with content it recently processed, starting from the beginning. The match is exact, so a change anywhere in the prefix recomputes everything after it. There is no per-file caching.
+
+Claude Code orders a request so that what changes least comes first:
+
+| Layer | Content | Changes when |
+| --- | --- | --- |
+| System prompt | Core instructions, tool definitions | The set of loaded tool definitions changes |
+| Project context | CLAUDE.md, auto memory, unscoped rules | Session starts, or after `/clear` or `/compact` |
+| Conversation | Your messages, replies, tool results | Every turn |
+
+A new message goes at the end, so everything before it stays cached.
+
+## The rule
+
+<Rule>
+A request is cached by its start. Anything that changes the start (a different model, a rebuilt project context, a changed tool list) makes the next turn read everything again.
+</Rule>
+
+## Break it
+
+Actions that the page lists as invalidating the cache: switching models, changing effort level on some models, turning fast mode on or off, connecting or removing an MCP server whose tools load upfront, denying an entire tool, compacting, accumulating many images, and upgrading Claude Code. Each one gives you a single slower, more expensive turn, after which the new prefix is cached. Plan mode and skill loading do not invalidate it, because they add their instructions as conversation messages.
+
+## Change it
+
+Two habits from the page:
+
+* Pick your model and effort level at the top of a session, and save `/compact` for natural breaks between tasks.
+* Run `/compact` while the cache is warm. The summarizing request repeats your system prompt, tools and history, so when the cache is warm it reads that prefix from the cache and costs a fraction of what the context size suggests. After a long idle break, there is no cache, and the same history is processed as new input.
+
+## Check
+
+<Ask
+  final
+  ask="Which of these keeps the cached prefix intact?"
+  options={[
+    { text: 'Switching from one model to another with /model', why: 'Each model has its own cache, so the next request starts without hits.' },
+    { text: 'Turning plan mode on', right: true, why: 'Plan mode appends its instructions as conversation messages, so the cached prefix stays intact.' },
+    { text: 'Running /compact', why: 'Compaction replaces the history with a new, shorter one that shares no prefix with the old, and the project context is rebuilt.' },
+  ]}
+/>

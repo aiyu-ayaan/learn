@@ -1,0 +1,89 @@
+---
+title: Compaction
+question: The window is full and Claude compacts it. What comes back, and what is lost?
+description: See what survives /compact, why instructions given only in chat can vanish, and how to steer the summary.
+map:
+  - idea: What happens
+    points: ["The history is replaced by a summary", "Auto at the auto-compact window, or `/compact`"]
+  - idea: Reloaded from disk
+    points: ["Project CLAUDE.md and unscoped rules", "Auto memory", "Skill descriptions"]
+  - idea: On demand
+    points: ["Nested CLAUDE.md files", "Rules with `paths:`"]
+  - idea: Steer it
+    points: ["`/compact focus on the API changes`", "Persistent rules go in CLAUDE.md"]
+sources:
+  - { title: "Explore the context window: what survives compaction", url: "https://code.claude.com/docs/en/context-window" }
+  - { title: "How Claude Code works: when context fills up", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+  - { title: "How Claude remembers your project: troubleshooting", url: "https://code.claude.com/docs/en/memory" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+A long session reaches the end of the window. Claude Code compacts: it replaces the conversation with a summary. Later you notice that Claude no longer follows a rule you gave it an hour ago. Where did it go?
+
+## Predict
+
+<Ask
+  ask="Early in a session you typed: always answer in French. You never put that in CLAUDE.md. After compaction, what is likely true?"
+  options={[
+    { text: 'It is gone or weakened: instructions given only in conversation can be lost', right: true, why: 'The documentation says the summary keeps your requests and key code, but detailed instructions from early in the conversation may be lost. Persistent rules belong in CLAUDE.md.' },
+    { text: 'It is fully kept, because the summary copies every instruction', why: 'The summary is a summary. It does not copy the conversation.' },
+    { text: 'It is stored in auto memory automatically', why: 'Auto memory holds what Claude decides is worth saving. It does not store every instruction you type.' },
+  ]}
+/>
+
+## Watch it run
+
+The documentation's example session had 22,225 tokens before `/compact`. Step through what is in the window afterwards.
+
+<Trace traces={traces} name="After /compact" />
+
+## What survives
+
+The context window page lists what happens to each mechanism:
+
+| Mechanism | After compaction |
+| --- | --- |
+| Project-root CLAUDE.md and unscoped rules | Reloaded from disk |
+| Auto memory | Reloaded from disk |
+| Skill descriptions | Rebuilt and reloaded |
+| Nested CLAUDE.md files, rules with `paths:` | Reloaded on demand |
+| Files Claude read or edited | Up to five of the most recent come back, as text or as a path |
+| Invoked skill bodies | Added back, up to a token limit; oldest dropped first |
+| Background commands and subagents | Keep running |
+| What you said in conversation | Summarized with the rest |
+
+If you see the label `Referenced file` after compaction, Claude has only that file's path.
+
+## The rule
+
+<Rule>
+Compaction keeps what is on disk and summarizes what is only in the conversation. A rule that must last goes in the project-root CLAUDE.md.
+</Rule>
+
+## Break it
+
+Path-scoped rules and nested CLAUDE.md files load into the message history when Claude touches their files. The context window page says that compaction therefore summarizes them away with everything else, and that they load again on demand. If a rule must persist across compaction, drop its `paths:` frontmatter or move it to the project-root CLAUDE.md.
+
+## Change it
+
+Steer the summary before a long new task. Run `/compact` with instructions:
+
+```text
+/compact focus on the auth bug fix
+```
+
+The summary keeps what you choose, instead of what the automatic pass guesses is important. You can also add a "Compact Instructions" section to CLAUDE.md. Other choices from the documentation: `/rewind` and **Summarize from here** to compact only part of the conversation, `/autocompact 500k` to compact earlier or later, and `/clear` between unrelated tasks.
+
+## Check
+
+<Ask
+  final
+  ask="You have a path-scoped rule for the api/ folder, and after /compact Claude seems to ignore it. What is the most likely reason?"
+  options={[
+    { text: 'The rule file was deleted by compaction', why: 'Compaction does not touch files on disk. It changes what is in the conversation.' },
+    { text: 'The rule was summarized away, and loads again only when Claude next touches a matching file', right: true, why: 'Path-scoped rules load when a matching file is read, written or edited. Compaction summarizes them with the rest, and they reload on demand.' },
+    { text: 'Rules are never kept in context', why: 'They are. They load when Claude works on a matching file.' },
+  ]}
+/>

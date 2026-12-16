@@ -212,3 +212,16 @@ Next: push, so #34 and #35 close. Then write `ai-agents` section 0 or `llm-basic
 - Not started: sections 0 to 2 of `ai-agents` (19 lessons), `claude-code` (21), `antigravity` (21), `prompt-engineering` (17), `claude-api` (23, needs an API key, none was set), `mcp` (13).
 
 Next: sections 0 to 2 of the other six AI courses, or `llm-basics` section 3 (`gen-01` to `gen-04`).
+
+## 2026-12-16: AI shelf, `llm-basics` sections 3 and 4, `claude-code` sections 0 to 2
+
+- `llm-basics`: sections 3 and 4 are written and committed (`gen-01` to `gen-04`, `trn-01` to `trn-03`). Section 5 (`lim-01` to `lim-03`) is not written; its three folders are empty. Issue #43 stays open.
+- `claude-code` (issue #38): all 21 lessons of sections 0 to 2 are written, one commit per section: `start-01` to `start-05`, `use-01` to `use-08`, `mem-01` to `mem-08`.
+- Real runs, Claude Code 2.1.348: `claude --version`, the unknown-option and invalid-value errors, `claude --help`, headless `claude -p` runs that edited a small repository (`start-03`, `start-05`, `use-08`, with `git diff` and test output pasted), and `python3 -m json.tool` on the JSON examples (`use-03`, `use-07`, `mem-05`). The `haiku` model was used for the headless runs. In `use-08` one paragraph of Claude's answer, about an approval step of this machine's hooks, was cut.
+- Sourced from the documentation only, not run: everything interactive (shortcuts, `/diff`, `/rewind`, `/btw`, `/context`, Vim mode, tmux, notifications) and all of section 2 except the line counts in `mem-08`. A try to show CLAUDE.md, import and AGENTS.md loading with headless runs gave results that disagree with the memory page (the project CLAUDE.md was not listed by `/context`, and Claude can also read files with its own tools), so none of it was used as evidence. Worth redoing in an interactive session.
+- Token numbers in `mem-01`, `mem-06` and `mem-07` are the illustrative numbers of the context window page, and the lessons say so. `mem-07/CacheSim` uses made-up block sizes for the same reason.
+- Checked: `pnpm test` 19 pass, `pnpm lint:lessons claude-code` 0 errors 0 warnings, `pnpm verify:traces claude-code` ok, `pnpm build` 732 pages. Screenshots at 390 pixels of `start-01`, `start-04`, `use-03`, `use-08`, `mem-01`, `mem-02`, `mem-07`, and at 1440 of `start-04` and `mem-07`.
+- Not checked: no click-through of the simulators or Ask components in a real browser, source links not opened one by one, no learner has used these lessons.
+- Not started: sections 0 to 2 of `ai-agents` (19), `antigravity` (21), `prompt-engineering` (17), `claude-api` (23, no API key), `mcp` (13).
+
+Next: `llm-basics` section 5, then the other AI courses.
