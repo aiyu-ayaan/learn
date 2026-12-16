@@ -1,0 +1,131 @@
+---
+title: Iterator helpers and laziness
+question: Why do iterator methods avoid building intermediate arrays and skip extra work?
+description: "Use JavaScript iterator helpers (map, filter, take, drop, Iterator.from) for lazy evaluation."
+map:
+  - idea: Lazy helpers
+    points: ["`map`, `filter`, `take`, `drop`", "Return a new iterator; do no work yet"]
+  - idea: Consumers
+    points: ["`toArray()`, `for...of`, `next()`", "Pull values one at a time"]
+  - idea: "`Iterator.from`"
+    points: ["Wraps an array or custom iterable", "Gives it iterator helpers"]
+  - idea: Order matters
+    points: ["`filter().take(n)` vs `take(n).filter()`"]
+sources:
+  - { title: "Iterator (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator" }
+  - { title: "Iterator.from (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator/from" }
+  - { title: "Iterator.prototype.take (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator/take" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want the first two doubled items from a long list, or from an infinite generator. With array methods, `.map()` processes every single item and builds a brand-new array before `.slice(0, 2)` throws almost all of it away.
+
+With **iterator helpers**, you can chain `.map()`, `.filter()`, `.drop()`, and `.take()` without doing work for items you never ask for.
+
+## Predict
+
+```js
+function* naturals() {
+  let n = 1;
+  while (true) yield n++;
+}
+
+const res = naturals()
+  .map((x) => {
+    console.log('map', x);
+    return x * 2;
+  })
+  .take(2)
+  .toArray();
+
+console.log('res:', res);
+```
+
+<Ask
+  ask="How many times is map logged?"
+  options={[
+    { text: 'It loops forever because naturals() is infinite', why: 'take(2) stops pulling after two values, so the generator never runs forever.' },
+    { text: 'Zero times, because iterators are lazy', why: 'toArray() at the end is a consumer that pulls values through the chain.' },
+    { text: 'Two times: map 1 and map 2', right: true, why: 'toArray() pulls from take(2), which pulls only two values from map().' },
+  ]}
+/>
+
+## Watch it run
+
+Compare eager array methods with lazy iterator helpers, and see what happens when nothing consumes the chain.
+
+<Cases client:visible cases={cases} label="Choose an operation" result="Output" />
+
+## The rule
+
+<Rule>
+Iterator helpers (`map`, `filter`, `take`, `drop`) are **lazy**: they return a new iterator and do no work until a consumer (`toArray()`, `for...of`, `next()`) pulls values, one at a time.
+</Rule>
+
+When `take(2)` gets its second value, it stops calling `next()` upstream. Remaining items are never touched, and no intermediate arrays are allocated.
+
+## Lazy helpers vs consumers
+
+A **lazy** helper wraps an iterator and returns another iterator. A **consumer** pulls values until the iterator ends or stops early:
+
+- Lazy helpers: `map()`, `filter()`, `take()`, `drop()`, `flatMap()`
+- Consumers: `toArray()`, `forEach()`, `reduce()`, `find()`, `some()`, `every()`, and `for...of`
+
+Plain arrays do not have `.take()` directly. Call `arr.values()` or `Iterator.from(arr)` to get an iterator first:
+
+```js
+const it = Iterator.from([10, 20, 30, 40]).drop(1).take(2);
+console.log('first:', it.toArray());
+console.log('second:', it.toArray());
+```
+
+```text
+first: [ 20, 30 ]
+second: []
+```
+
+## Break it
+
+Calling `.take()` on a plain array throws a `TypeError`:
+
+```js
+[1, 2, 3].take(2);
+```
+
+```text
+TypeError: [1,2,3].take is not a function
+```
+
+`take` lives on `Iterator.prototype`, not `Array.prototype`. Use `[1, 2, 3].values().take(2)` or `Iterator.from([1, 2, 3]).take(2)`.
+
+## Change it
+
+Swap `.filter(...)` and `.take(3)` on `naturals()`:
+
+```js
+function* naturals() { let n = 1; while (true) yield n++; }
+console.log(naturals().take(3).filter((x) => x % 2 === 0).toArray());
+console.log(naturals().filter((x) => x % 2 === 0).take(3).toArray());
+```
+
+```text
+[ 2 ]
+[ 2, 4, 6 ]
+```
+
+`take(3).filter(...)` cuts off the stream at `1, 2, 3` first, leaving only one even number. `filter(...).take(3)` keeps pulling until three even numbers pass the filter.
+
+## Check
+
+<Ask
+  final
+  ask="You have a 10,000-item array items. You want the first 5 items that are longer than 3 characters, without scanning the whole array. Which chain does that?"
+  options={[
+    { text: 'items.values().filter((s) => s.length > 3).take(5).toArray()', code: true, right: true, why: 'values() returns a lazy iterator, filter() checks items one by one, and take(5) stops as soon as 5 match.' },
+    { text: 'items.filter((s) => s.length > 3).slice(0, 5)', code: true, why: 'Array.prototype.filter scans all 10,000 items before slice(0, 5) runs.' },
+    { text: 'items.values().take(5).filter((s) => s.length > 3).toArray()', code: true, why: 'This only checks the first 5 items of items, so you may get fewer than 5 matches.' },
+  ]}
+/>

@@ -1,0 +1,174 @@
+---
+title: The iterator protocol
+question: How does for...of know how to step through any collection?
+description: "Learn the JavaScript iterator protocol: Symbol.iterator, next(), { value, done }, and custom iterables."
+map:
+  - idea: Iterable
+    points: ["Has `[Symbol.iterator]()`", "Returns an iterator"]
+  - idea: Iterator
+    points: ["Has `next()`", "Returns `{ value, done }`"]
+  - idea: Built-ins
+    points: ["`for...of`, `...spread`, destructuring", "All call `[Symbol.iterator]()`"]
+  - idea: Exhausted
+    points: ["`done: true` stays `done: true`", "One-shot when iterator is consumed"]
+sources:
+  - { title: "Iteration protocols (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Iteration_protocols" }
+  - { title: "Symbol.iterator (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Symbol/iterator" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You have an object that represents a range of numbers, and you want to loop over it with `for...of`:
+
+```js
+const range = { from: 1, to: 3 };
+for (const n of range) {
+  console.log(n);
+}
+```
+
+```text
+TypeError: range is not iterable
+```
+
+Arrays, strings, `Map`, and `Set` all work with `for...of`. Plain objects do not, because `for...of` looks for a specific method on the value.
+
+## Predict
+
+```js
+const it = ['a', 'b'][Symbol.iterator]();
+console.log(it.next());
+console.log(it.next());
+console.log(it.next());
+```
+
+<Ask
+  ask="What does the third console.log(it.next()) print?"
+  options={[
+    { text: 'undefined', why: 'next() always returns an object with value and done, never bare undefined.' },
+    { text: '{ value: undefined, done: true }', right: true, why: 'After the last item, next() signals the end with done: true and value: undefined.' },
+    { text: 'It throws a TypeError because no items remain', why: 'Iterators do not throw when they finish. They return done: true.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through calling `next()` by hand, and see how `for...of` does the exact same work behind the scenes.
+
+<Trace traces={traces} name="The iterator protocol" choose="Choose a program" focus={0} />
+
+## The rule
+
+<Rule>
+An **iterable** is an object with a `[Symbol.iterator]()` method that returns an **iterator**. An iterator is an object with a `next()` method that returns `{ value, done }`.
+</Rule>
+
+While items remain, `done` is `false` and `value` holds the next item. When nothing is left, `done` is `true`.
+
+## Making your own iterable
+
+Add `[Symbol.iterator]()` to `range`. Each call to `[Symbol.iterator]()` creates a fresh iterator with its own `cur` counter:
+
+```js
+const range = {
+  from: 1,
+  to: 3,
+  [Symbol.iterator]() {
+    let cur = this.from;
+    const end = this.to;
+    return {
+      next() {
+        if (cur <= end) return { value: cur++, done: false };
+        return { value: undefined, done: true };
+      },
+    };
+  },
+};
+
+console.log([...range]);
+const [first, second] = range;
+console.log(first, second);
+```
+
+```text
+[ 1, 2, 3 ]
+1 2
+```
+
+Not only `for...of` uses `[Symbol.iterator]()`. Spread (`[...range]`) and array destructuring (`const [first, second] = range`) call the exact same method.
+
+## Iterators are often single-use
+
+An array iterator (`['a', 'b'][Symbol.iterator]()`) is itself iterable because its `[Symbol.iterator]()` returns `this`. Once you loop through it, its internal index is at the end, so a second loop sees nothing:
+
+```js
+const arrIt = ['a', 'b'][Symbol.iterator]();
+console.log('first loop:', [...arrIt]);
+console.log('second loop:', [...arrIt]);
+```
+
+```text
+first loop: [ 'a', 'b' ]
+second loop: []
+```
+
+If you want to loop over a collection more than once, `[Symbol.iterator]()` should return a brand-new iterator each time it is called, as `range` above does.
+
+## Break it
+
+If `[Symbol.iterator]()` does not return an object, `for...of` stops with a `TypeError`:
+
+```js
+const bad = {
+  [Symbol.iterator]() {
+    return 42;
+  },
+};
+for (const x of bad) {
+  console.log(x);
+}
+```
+
+```text
+main.mjs:6
+for (const x of bad) {
+                ^
+
+TypeError: Result of the Symbol.iterator method is not an object
+```
+
+Read it like this: the `^` points to `bad` in the `for...of` header, and the message tells you `[Symbol.iterator]()` returned `42` instead of an iterator object with `next()`.
+
+## Change it
+
+Call `it.next()` one more time after `{ value: undefined, done: true }`:
+
+```js
+const it = ['a', 'b'][Symbol.iterator]();
+console.log(it.next());
+console.log(it.next());
+console.log(it.next());
+console.log(it.next());
+```
+
+```text
+{ value: 'a', done: false }
+{ value: 'b', done: false }
+{ value: undefined, done: true }
+{ value: undefined, done: true }
+```
+
+Once an iterator is finished, every extra `next()` call keeps returning `{ value: undefined, done: true }`. It never restarts on its own.
+
+## Check
+
+<Ask
+  final
+  ask="You write a playlist object and want [...playlist] to return its songs one by one. What must playlist have?"
+  options={[
+    { text: 'A next() method directly on playlist that returns each song', why: 'Spread looks for [Symbol.iterator](), not a bare next() method.' },
+    { text: 'A length property and numbered keys 0, 1, 2', why: 'Array-like objects work with Array.from, but spread and for...of require [Symbol.iterator]().' },
+    { text: 'A [Symbol.iterator]() method returning an object with next()', right: true, why: 'Spread calls [Symbol.iterator]() to get an iterator, then calls next() until done is true.' },
+  ]}
+/>

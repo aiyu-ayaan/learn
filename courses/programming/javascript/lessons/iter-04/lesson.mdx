@@ -1,0 +1,171 @@
+---
+title: Async iteration
+question: How do you loop over values that arrive one at a time over the network or from a stream?
+description: "Use Symbol.asyncIterator, async function*, and for await...of to consume streams and async data."
+map:
+  - idea: Async iterator
+    points: ["`[Symbol.asyncIterator]()`", "`next()` returns a Promise for `{ value, done }`"]
+  - idea: "`async function*`"
+    points: ["Can `await` and `yield` together", "Pauses until the next pull"]
+  - idea: "`for await...of`"
+    points: ["Awaits each item in order", "Works on streams and `async function*`"]
+  - idea: Early exit
+    points: ["`break` stops pulling more items"]
+sources:
+  - { title: "for await...of (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/for-await...of" }
+  - { title: "Symbol.asyncIterator (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Symbol/asyncIterator" }
+  - { title: "async function* (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/async_function*" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A normal iterator's `next()` must hand back `{ value, done }` right away. That works for arrays and counters, but not when each item comes from a network page, a file chunk, or a timer.
+
+When you have to wait for each next value, `next()` needs to return a **Promise** that resolves to `{ value, done }`.
+
+## Predict
+
+```js
+async function* ticks() {
+  yield 1;
+  yield 2;
+}
+
+for (const x of ticks()) {
+  console.log(x);
+}
+```
+
+<Ask
+  ask="What happens when you loop over ticks() with a plain for...of instead of for await...of?"
+  options={[
+    { text: 'It prints two Promise objects', why: 'Plain for...of looks for [Symbol.iterator](), which an async generator does not have.' },
+    { text: 'It throws a TypeError because ticks() is not sync iterable', right: true, why: 'An async generator has [Symbol.asyncIterator](), not [Symbol.iterator](), so plain for...of rejects it.' },
+    { text: 'It prints 1 and 2, one after another', why: 'for...of never awaits promises or reads [Symbol.asyncIterator]().' },
+  ]}
+/>
+
+## Watch it run
+
+Explore `for await...of` with `async function*`, manual `await it.next()`, `ReadableStream`, and error handling.
+
+<Cases client:visible cases={cases} label="Choose an async pattern" result="Output" />
+
+## The rule
+
+<Rule>
+An **async iterable** has `[Symbol.asyncIterator]()` whose `next()` returns a Promise for `{ value, done }`. Write one with `async function*` and read it with `for await...of`.
+</Rule>
+
+Inside an `async function*`, you can both `await` asynchronous work (such as `fetch` or a timer) and `yield` values one at a time. Each `for await...of` round awaits the next value before moving on.
+
+## Streams and error handling
+
+Web `ReadableStream` objects implement `[Symbol.asyncIterator]()`, so `for await...of` reads chunks in order without manual reader locks:
+
+```js
+const stream = new ReadableStream({
+  start(controller) {
+    controller.enqueue('chunk 1');
+    controller.enqueue('chunk 2');
+    controller.close();
+  },
+});
+
+for await (const chunk of stream) {
+  console.log(chunk);
+}
+```
+
+```text
+chunk 1
+chunk 2
+```
+
+If the async generator throws (or an awaited promise rejects), wrap the `for await...of` loop in `try...catch`:
+
+```js
+async function* steps() {
+  yield 'a';
+  yield 'b';
+  throw new Error('stream failed');
+}
+
+try {
+  for await (const s of steps()) {
+    console.log(s);
+  }
+} catch (e) {
+  console.log(e.name + ': ' + e.message);
+}
+```
+
+```text
+a
+b
+Error: stream failed
+```
+
+## Break it
+
+Forgetting `await` in `for await...of` fails at runtime with a `TypeError`:
+
+```js
+async function* ticks() {
+  yield 1;
+  yield 2;
+}
+
+for (const x of ticks()) {
+  console.log(x);
+}
+```
+
+```text
+main.mjs:6
+for (const x of ticks()) {
+                ^
+
+TypeError: ticks is not a function or its return value is not iterable
+```
+
+The `^` points to `ticks()`. Add `await` after `for` (`for await (const x of ticks())`) inside an `async` function or top-level module.
+
+## Change it
+
+Add `if (x === 2) break;` inside `for await (const x of ticks())`:
+
+```js
+async function* ticks() {
+  for (let i = 1; i <= 3; i++) {
+    await Promise.resolve();
+    yield i;
+  }
+}
+
+for await (const x of ticks()) {
+  console.log(x);
+  if (x === 2) break;
+}
+```
+
+```text
+1
+2
+```
+
+Like sync `for...of`, `break` stops asking for more values and closes the async generator early.
+
+## Check
+
+<Ask
+  final
+  ask="You want to fetch pages of results from an API one by one and stop as soon as a page is empty. Which combination fits?"
+  options={[
+    { text: 'A regular function* that yields fetch(url) promises, read with for...of', why: 'for...of will not await each fetch; you would have to await inside the loop body and could not check the response before yielding.' },
+    { text: 'Array.map over page numbers with Promise.all', why: 'Promise.all starts every page up front instead of fetching one by one and stopping when a page is empty.' },
+    { text: 'An async function* that awaits each fetch and yields items, read with for await...of', right: true, why: 'async function* lets you await each page in order, stop when empty, and yield items as they arrive.' },
+  ]}
+/>

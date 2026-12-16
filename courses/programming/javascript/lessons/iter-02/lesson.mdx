@@ -1,0 +1,176 @@
+---
+title: Generators
+question: How can a function pause in the middle and hand back one value at a time?
+description: "Write JavaScript generator functions with function* and yield to pause execution and yield values one by one."
+map:
+  - idea: "`function*`"
+    points: ["Returns a paused generator", "Body does not run until `next()`"]
+  - idea: "`yield`"
+    points: ["Hands back `{ value, done: false }`", "Saves local variables while paused"]
+  - idea: "`yield*`"
+    points: ["Delegates to another iterable"]
+  - idea: Infinite sequences
+    points: ["`while (true)` is safe", "Runs only as far as pulled"]
+sources:
+  - { title: "function* (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/function*" }
+  - { title: "yield (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/yield" }
+  - { title: "yield* (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/yield*" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Writing `[Symbol.iterator]()` by hand means managing a `next()` method and state variables in an object. For anything with branches or loops, that boilerplate gets noisy fast.
+
+A **generator function** lets you write a normal loop and pause whenever you have the next value ready.
+
+## Predict
+
+```js
+function* count() {
+  console.log('start');
+  yield 1;
+  console.log('mid');
+  yield 2;
+}
+
+const g = count();
+console.log('after call');
+```
+
+<Ask
+  ask="What is printed first?"
+  options={[
+    { text: 'after call', right: true, why: 'Calling count() only creates a paused generator. Its body waits until the first g.next().' },
+    { text: 'start', why: 'A normal function runs its body on call, but a generator function pauses before the first line.' },
+    { text: '1', why: 'yield 1 is not printed, and the body has not even started running yet.' },
+  ]}
+/>
+
+## Watch it run
+
+Watch how `count()` pauses at each `yield` and keeps its local variable `n` alive between calls, and how `for...of` stops an infinite generator safely.
+
+<Trace traces={traces} name="Generators" choose="Choose a program" focus={0} />
+
+## The rule
+
+<Rule>
+A **generator function** (`function*`) returns a **generator** object without running its body. Each `next()` runs until the next `yield`, pauses the function with its local variables intact, and returns `{ value, done: false }`.
+</Rule>
+
+A generator is both an iterator and an iterable, so `for...of` and `[...gen()]` work on it directly.
+
+## Infinite sequences and yield*
+
+Because a generator pauses after every `yield`, a `while (true)` loop inside one does not hang your program as long as the caller stops pulling:
+
+```js
+function* naturals() {
+  let n = 1;
+  while (true) {
+    yield n++;
+  }
+}
+
+for (const n of naturals()) {
+  if (n > 3) break;
+  console.log(n);
+}
+```
+
+```text
+1
+2
+3
+```
+
+To forward values from another iterable or generator, use `yield*`:
+
+```js
+function* inner() {
+  yield 'a';
+  yield 'b';
+}
+
+function* outer() {
+  yield 1;
+  yield* inner();
+  yield 2;
+}
+
+console.log([...outer()]);
+```
+
+```text
+[ 1, 'a', 'b', 2 ]
+```
+
+## Break it
+
+`yield` only works directly inside a `function*` body. Putting it inside a nested callback like `.forEach()` fails when the file is parsed:
+
+```js
+function* doubleAll(items) {
+  items.forEach((x) => {
+    yield x * 2;
+  });
+}
+```
+
+```text
+main.mjs:3
+    yield x * 2;
+    ^^^^^
+
+SyntaxError: Unexpected strict mode reserved word
+```
+
+The arrow function inside `forEach` is not a generator, so `yield` is not valid there. Use a `for...of` loop directly inside `doubleAll` instead.
+
+## Change it
+
+Add `return 'end'` at the end of `count()`, then compare calling `g.next()` by hand with `[...count()]`:
+
+```js
+function* count() {
+  console.log('start');
+  yield 1;
+  console.log('mid');
+  yield 2;
+  return 'end';
+}
+
+const g = count();
+console.log('after call');
+console.log(g.next());
+console.log(g.next());
+console.log(g.next());
+console.log('for..of:', [...count()]);
+```
+
+```text
+after call
+start
+{ value: 1, done: false }
+mid
+{ value: 2, done: false }
+{ value: 'end', done: true }
+start
+mid
+for..of: [ 1, 2 ]
+```
+
+The `return` value appears in the final `{ value: 'end', done: true }` object, but `for...of` and spread stop as soon as `done` is `true` and skip `'end'`.
+
+## Check
+
+<Ask
+  final
+  ask="You call const g = count(); g.next(); where count yields 1, then 2, then 3. Which lines of count have run?"
+  options={[
+    { text: 'The entire function ran, and 1, 2, 3 are queued', why: 'Generators do not pre-compute values. They stop at the first yield.' },
+    { text: 'None of the body has run yet', why: 'count() alone does not run the body, but g.next() runs up to the first yield.' },
+    { text: 'Only up to the first yield, and the function is now paused', right: true, why: 'One g.next() advances execution to the next yield and pauses there.' },
+  ]}
+/>
