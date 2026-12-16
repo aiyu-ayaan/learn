@@ -234,3 +234,30 @@ Next: `llm-basics` section 5, then the other AI courses.
 - Not started: sections 4 to 14 of `claude-code` (`perm-*`, `set-*`, `skl-*`, hooks, subagents, MCP, plugins, parallel, CI, beyond the terminal, Agent SDK). 104 lessons. Issue #38 stays open.
 
 Next: section 4 (`perm-01` to `perm-10`). Fetch each docs page first, run what `claude -p` can run, and commit one section at a time.
+
+## 2026-12-17: `claude-code` sections 4 to 14 (partly written), handover
+
+Written and committed, one commit per section. All use Claude Code 2.1.348 or 2.1.349. None was looked at at 390 and 1440 pixels, and no source link was opened one by one.
+
+| Section | Lessons | State |
+| --- | --- | --- |
+| 3 Sessions | `ses-01` to `ses-04` | done |
+| 4 Permissions | `perm-01` to `perm-10` | done, written by hand; runs with `--settings` and `dontAsk`/`plan` |
+| 5 Settings | `set-01` to `set-04` | partial (wip commit); `set-05` to `set-07` not written |
+| 6 Skills | `skl-01` to `skl-08` | not started |
+| 7 Hooks | `hook-01` to `hook-05` | partial (wip commit); `hook-06` to `hook-19` not written |
+| 8 Subagents | `sub-01` to `sub-09` | done by a subagent, not reviewed line by line |
+| 9 MCP | `mcp-01` to `mcp-06` | partial; `mcp-07` to `mcp-09` not written |
+| 10 Plugins | `plg-01` to `plg-07` | done by a subagent that was stopped before it wrote its notes; not reviewed |
+| 11 Parallel | `par-01` to `par-10` | done by a subagent, not reviewed line by line |
+| 12 Automation | `auto-01` to `auto-05` | partial; `auto-06` to `auto-09` not written |
+| 13 Beyond the terminal | `ext-01` to `ext-05` | done, docs-only except `claude --help` |
+| 14 Agent SDK | `sdk-01` | partial; `sdk-02` to `sdk-11` not written |
+
+- Left to write: 46 lessons (`set-05`..`set-07`, `skl-*`, `hook-06`..`hook-19`, `mcp-07`..`mcp-09`, `auto-06`..`auto-09`, `sdk-02`..`sdk-11`). Their folders exist and are empty.
+- Problems found in subagent output and fixed: descriptions over 110 characters, unquoted colons in front matter, `\"` inside `ask="..."` (MDX has no backslash escapes; the same bug was in three Go lessons, fixed in c44fa90), words the lint forbids.
+- Checked: `pnpm lint:lessons claude-code` 0 errors 0 warnings, `pnpm test` 19 pass, `pnpm build` 988 pages, `pnpm verify:traces claude-code` ok.
+- Docs-only (stated in each lesson): anything interactive, auto mode, the sandbox, agent view and teams, IDE and desktop.
+- Issue #38 stays open.
+
+Next: write the 46 lessons one section at a time. Do not use parallel subagents again without a limit: they reached the usage limit before they finished.
