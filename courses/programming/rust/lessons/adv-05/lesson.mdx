@@ -1,0 +1,165 @@
+---
+title: Run-time type information
+question: "A function gets a value of some unknown type. How can it ask, while running, which type it is?"
+description: "Rust's Any trait and TypeId: downcast_ref, downcast and is, the 'static rule, and what type_name promises."
+map:
+  - idea: "`TypeId`"
+    points: ["A unique id for each `'static` type", "`TypeId::of::<T>()`"]
+  - idea: "`dyn Any`"
+    points: ["Any `'static` type can become `&dyn Any`", "Asks for its `TypeId` at run time"]
+  - idea: "Getting the value back"
+    points: ["`downcast_ref::<T>()` gives `Option<&T>`", "`Box::downcast` gives the box back typed", "Only the exact type matches"]
+  - idea: "Limits"
+    points: ["No borrowed data inside", "`type_name` is for people, not for comparing"]
+sources:
+  - { title: "Module std::any", url: "https://doc.rust-lang.org/std/any/index.html" }
+  - { title: "Trait std::any::Any", url: "https://doc.rust-lang.org/std/any/trait.Any.html" }
+  - { title: "Struct std::any::TypeId", url: "https://doc.rust-lang.org/std/any/struct.TypeId.html" }
+  - { title: "Function std::any::type_name", url: "https://doc.rust-lang.org/std/any/fn.type_name.html" }
+---
+
+## Problem
+
+A logging function accepts values of many types. For an `i32` or a `String` it can print something useful. For any other type it gives up.
+
+Generics do not help here: the caller chooses the type, and `describe` has to find out what it got while the program runs.
+
+```rust
+use std::any::Any;
+
+fn describe(value: &dyn Any) -> String {
+    if let Some(n) = value.downcast_ref::<i32>() {
+        format!("an i32: {n}")
+    } else if let Some(s) = value.downcast_ref::<String>() {
+        format!("a String: {s}")
+    } else {
+        String::from("something else")
+    }
+}
+
+fn main() {
+    println!("{}", describe(&7));
+    println!("{}", describe(&String::from("hi")));
+    println!("{}", describe(&"hi"));
+    println!("{}", describe(&7i64));
+}
+```
+
+## Predict
+
+<Ask
+  ask='What does describe(&"hi") print?'
+  options={[
+    { text: 'a String: hi', why: 'The text "hi" written in the code has type &str, not String. downcast_ref::<String>() matches only a String.' },
+    { text: 'something else', right: true, why: 'The value is a &str. Neither downcast matches its exact type, so the last branch runs.' },
+    { text: 'A compile error: &str does not implement Any', why: "A &'static str does implement Any, because \"hi\" lives for the whole program. The call compiles and returns at run time." },
+  ]}
+/>
+
+The program prints:
+
+```text
+an i32: 7
+a String: hi
+something else
+something else
+```
+
+`7i64` is an `i64`, so the `i32` test does not match it either. A downcast matches one exact type, never a similar one.
+
+## The rule
+
+<Rule>
+Every `'static` type has a **`TypeId`**, and a `&dyn Any` can tell its `TypeId` at run time. **`downcast_ref::<T>()`** compares it with `TypeId::of::<T>()` and returns `Some` only for that exact type.
+</Rule>
+
+## How it works
+
+The **`Any`** trait is implemented for every type that is `'static`. Its one method, `type_id`, returns a **`TypeId`**: a value that is unique for each type in the program. A `&dyn Any` is a trait object ([Trait objects](/rust/gen-08)), so `type_id` is looked up in its vtable and tells the real type.
+
+`downcast_ref::<T>()` compares that `TypeId` with `TypeId::of::<T>()`. If they are equal, it gives back the pointer as `&T`; otherwise `None`. A `Box<dyn Any>` can also be turned back into a typed box:
+
+```rust
+use std::any::{Any, TypeId};
+
+fn main() {
+    let boxed: Box<dyn Any> = Box::new(5);
+    println!("{:?}", boxed.downcast_ref::<i64>());
+    println!("{:?}", boxed.downcast_ref::<i32>());
+    println!("{}", boxed.type_id() == TypeId::of::<i32>());
+    println!("{}", std::any::type_name::<Vec<&str>>());
+    match boxed.downcast::<i32>() {
+        Ok(n) => println!("owned again: {}", *n + 1),
+        Err(_) => println!("not an i32"),
+    }
+}
+```
+
+```text
+None
+Some(5)
+false
+alloc::vec::Vec<&str>
+owned again: 6
+```
+
+The third line is a trap. `boxed.type_id()` is called on the `Box<dyn Any>` itself, which is also `'static` and so also `Any`. It gives the `TypeId` of the box, not of the `5`. Write `(*boxed).type_id()` to ask the value inside.
+
+`type_name` gives a readable name, here `alloc::vec::Vec<&str>`. Its documentation says the text may change between compiler versions, so use it in messages, never to compare types.
+
+## Break it
+
+Pass a borrowed text through `&dyn Any`:
+
+```rust
+use std::any::Any;
+
+fn store(value: &dyn Any) {
+    println!("{:?}", value.type_id());
+}
+
+fn main() {
+    let text = String::from("borrowed");
+    let r: &str = &text;
+    store(&r);
+}
+```
+
+```text
+error[E0597]: `text` does not live long enough
+  --> main.rs:9:19
+   |
+ 8 |     let text = String::from("borrowed");
+   |         ---- binding `text` declared here
+ 9 |     let r: &str = &text;
+   |                   ^^^^^ borrowed value does not live long enough
+10 |     store(&r);
+   |           -- coercion requires that `text` is borrowed for `'static`
+11 | }
+   | - `text` dropped here while still borrowed
+```
+
+Read the line under `store(&r)`: turning `&r` into `&dyn Any` requires a borrow for `'static`. Only `'static` types are `Any`, and `r` borrows `text`, which is dropped at the end of `main`. Pass an owned `String` instead, or a `&'static str` such as `"borrowed"`.
+
+## Change it
+
+Add a branch for `&str` before the last `else`:
+
+```rust
+} else if let Some(s) = value.downcast_ref::<&str>() {
+    format!("a &str: {s}")
+```
+
+Now `describe(&"hi")` prints `a &str: hi`, and `describe(&7i64)` still prints `something else`.
+
+## Check
+
+<Ask
+  final
+  ask="let v: Box<dyn Any> = Box::new(3.5f32); What does v.downcast_ref::<f64>() return?"
+  options={[
+    { text: 'Some(3.5)', why: 'An f32 can be converted to an f64 by as, but a downcast never converts. It only checks whether the TypeId is exactly the one of f64.' },
+    { text: 'A compile error: f32 is not f64', why: 'The compiler does not know what is inside a Box<dyn Any>. The check happens at run time and gives an Option.' },
+    { text: 'None', right: true, why: 'The TypeId stored for the value is the one of f32. It is not equal to TypeId::of::<f64>(), so downcast_ref returns None.' },
+  ]}
+/>

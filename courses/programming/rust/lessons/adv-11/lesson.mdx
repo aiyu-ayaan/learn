@@ -1,0 +1,102 @@
+---
+title: How Rust evolves
+question: "A new feature is merged into the compiler today. When can you use it on stable Rust?"
+description: "How Rust changes: RFCs, nightly feature gates, stabilisation, the release train and future-incompat."
+map:
+  - idea: "RFC"
+    points: ["A written design for a substantial change", "Accepted by the team for that area"]
+  - idea: "Nightly"
+    points: ["Built every night from the main branch", "Unstable features need `#![feature]`"]
+  - idea: "Release train"
+    points: ["Every six weeks: nightly to beta, beta to stable"]
+  - idea: "Stabilisation"
+    points: ["The gate is removed", "Then it rides the trains to stable"]
+  - idea: "Breaking changes"
+    points: ["Wait for an edition", "Or warn first: future-incompat"]
+sources:
+  - { title: "How Rust is made and \"nightly Rust\" (The Rust book)", url: "https://doc.rust-lang.org/book/appendix-07-nightly-rust.html" }
+  - { title: "The Rust RFCs repository", url: "https://github.com/rust-lang/rfcs" }
+  - { title: "RFC 243: trait-based exception handling", url: "https://github.com/rust-lang/rfcs/blob/master/text/0243-trait-based-exception-handling.md" }
+  - { title: "Request for stabilization (rustc dev guide)", url: "https://rustc-dev-guide.rust-lang.org/stabilization_guide.html" }
+  - { title: "try_blocks (The Unstable Book)", url: "https://doc.rust-lang.org/nightly/unstable-book/language-features/try-blocks.html" }
+  - { title: "Future incompat report (The Cargo book)", url: "https://doc.rust-lang.org/cargo/reference/future-incompat-report.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You read about a Rust feature and copy the example:
+
+```rust
+fn main() {
+    let sum: Option<i32> = try { "4".parse::<i32>().ok()? + "5".parse::<i32>().ok()? };
+    println!("{sum:?}");
+}
+```
+
+Your stable compiler, rustc 1.100.1, refuses it. The page said the feature exists. To use it, or to know when you can, you need to know the road a change takes into Rust.
+
+## Predict
+
+<Ask
+  ask="A finished, stable change lands on Rust's main branch the day after a beta was made. When is it first in a stable release?"
+  options={[
+    { text: 'The next day', why: 'The next day it is in nightly, not stable. A stable release is made from beta every six weeks, and beta is made from nightly.' },
+    { text: 'In about twelve weeks', right: true, why: 'It waits about six weeks for the next beta to branch off nightly, then six weeks in beta before that beta becomes stable.' },
+    { text: 'With the next edition, up to three years later', why: 'Editions are for changes that could break old code. Other changes ship in the normal six-week releases.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a step on the road to stable." result="What rustc does" />
+
+A substantial change starts as an **RFC** (request for comments): a design document in the `rust-lang/rfcs` repository. When the team for that area accepts it, the work goes into the compiler behind a **feature gate**. Only a crate that writes `#![feature(name)]` can use it, and only on **nightly**, the build made every night from the main branch.
+
+People try the feature on nightly and report problems. When the design is settled, a **stabilisation** report is written and the team decides. Then the gate is removed. From that moment the feature is in nightly without a gate, and it rides the **release train**: every six weeks, the current nightly becomes a beta, and the current beta becomes the next stable release.
+
+A change that would break code that compiles today waits for the next **edition** ([Editions](/rust/mod-14)), or first comes as a **future-incompatibility** warning. Cargo collects these warnings for all your dependencies, and `cargo report future-incompatibilities` shows them, so authors have time to fix their code before the warning becomes an error.
+
+## The rule
+
+<Rule>
+A new feature goes through an **RFC**, then nightly behind a **feature gate**, then **stabilisation**, then the six-week **release train** to stable. Stable Rust never accepts `#![feature]`.
+</Rule>
+
+## Break it
+
+Add the gate and build with stable:
+
+```text
+error[E0554]: `#![feature]` may not be used on the stable release channel
+ --> main.rs:1:1
+  |
+1 | #![feature(try_blocks)]
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+E0554 is not about this one feature: stable refuses every `#![feature]` line. This is a promise of stable Rust: code that builds on stable does not depend on anything that may still change. The error without the gate was E0658, `try` expression is experimental, which names the feature and links its tracking issue.
+
+## Change it
+
+Run the same file with nightly, for this one command:
+
+```text
+$ rustc +nightly main.rs && ./main
+Some(9)
+```
+
+`+nightly` asks `rustup` to use the nightly toolchain without changing your default. Try it to learn and to give feedback, not in code others must build on stable: a feature gate can change or disappear before it is stabilised.
+
+## Check
+
+<Ask
+  final
+  ask="A crate you depend on prints a future-incompatibility warning. What does that mean for your build?"
+  options={[
+    { text: 'It is already broken on the newest stable', why: 'Future-incompatibility warnings come before the break. The crate still builds today.' },
+    { text: 'The crate uses #![feature] and needs nightly', why: 'A crate with #![feature] does not build on stable at all. The warning is about code that builds now.' },
+    { text: 'It builds today, but a future rustc may turn the warning into an error', right: true, why: 'Cargo warns about changes that may become hard errors in a future version, so you can update the crate first.' },
+  ]}
+/>

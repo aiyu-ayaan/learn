@@ -1,0 +1,110 @@
+---
+title: Inside the compiler
+question: "What happens to x * 2 between your file and the program that runs?"
+description: "How rustc compiles Rust: tokens, AST, HIR, MIR, LLVM IR, machine code and linking, with real output."
+map:
+  - idea: "Front end"
+    points: ["Tokens, then a syntax tree (AST)", "Macros expanded, names resolved"]
+  - idea: "HIR"
+    points: ["Desugared AST", "Type inference and type checking"]
+  - idea: "MIR"
+    points: ["Basic blocks", "Borrow checking", "Monomorphization collection"]
+  - idea: "Back end"
+    points: ["LLVM IR, then machine code", "Linking joins the crates into one file"]
+sources:
+  - { title: "Overview of the compiler (rustc dev guide)", url: "https://rustc-dev-guide.rust-lang.org/overview.html" }
+  - { title: "Codegen options (The rustc book)", url: "https://doc.rust-lang.org/rustc/codegen-options/index.html" }
+  - { title: "Command-line arguments: --emit (The rustc book)", url: "https://doc.rust-lang.org/rustc/command-line-arguments.html#--emit-specifies-the-types-of-output-files-to-generate" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Here is a small program:
+
+```rust
+fn double(x: u32) -> u32 {
+    x * 2
+}
+
+fn main() {
+    println!("{}", double(21));
+}
+```
+
+`rustc main.rs` turns it into a file the processor can run. That does not happen in one jump. The compiler rewrites the program several times, and each form is good at one job. You can ask `rustc` to show most of them.
+
+## Predict
+
+<Ask
+  ask="Build it with rustc -C opt-level=3 --emit=llvm-ir and search the file for double. How many functions named double are there?"
+  options={[
+    { text: 'One, because the source has one fn double', why: 'That is what the unoptimised build shows. With opt-level=3, LLVM puts the body of double into main, and then double is not needed.' },
+    { text: 'None: the compiler works out 21 * 2 itself', right: true, why: 'The search finds no double at all. main stores the constant 42 directly: store i32 42. The function was inlined and the multiplication done while compiling.' },
+    { text: 'Two: one for debug and one for release', why: 'One build makes one set of code. Debug and release are two different builds, each with its own output file.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a stage, in order." result="What rustc shows" />
+
+The compiler works in stages. Each one takes the form made by the one before:
+
+1. The **lexer** cuts the text into tokens. The **parser** builds an **AST**, a tree of the syntax as you wrote it. Macros are expanded and names are resolved.
+2. The AST is lowered to **HIR**, where short forms such as `for` loops and `format_args!` are written out. Types are inferred and checked here.
+3. HIR is lowered (through THIR, where `match` is checked for missing cases) to **MIR**: blocks of simple steps that jump to each other. The **borrow checker** works on MIR. MIR is also where the compiler lists which copies of generic functions to make ([Monomorphisation](/rust/gen-02)).
+4. **Code generation** turns MIR into **LLVM IR**. LLVM optimises it and writes **machine code**.
+5. The **linker** joins the machine code of every crate into one program.
+
+## The rule
+
+<Rule>
+`rustc` lowers a program step by step: tokens and **AST**, then **HIR** for type checking, then **MIR** for borrow checking, then **LLVM IR** and machine code, and the linker joins the crates.
+</Rule>
+
+## Break it
+
+Ask a stable compiler for HIR:
+
+```text
+$ rustc -Zunpretty=hir main.rs
+error: the option `Z` is only accepted on the nightly compiler
+
+error: 1 nightly option was parsed
+  |
+  = help: consider switching to a nightly toolchain: `rustup default nightly`
+```
+
+`-Z` options look inside the compiler and may change at any time, so only nightly accepts them. On stable, `--emit` can write `mir`, `llvm-ir`, `asm` and `obj`. The two nightly stages above were made with `rustc +nightly`, which runs a nightly toolchain for one command without changing your default.
+
+## Change it
+
+Print MIR from an optimised build: `rustc -C opt-level=3 --emit=mir main.rs`.
+
+```text
+fn double(_1: u32) -> u32 {
+    debug x => _1;
+    let mut _0: u32;
+
+    bb0: {
+        _0 = Mul(copy _1, const 2_u32);
+        return;
+    }
+}
+```
+
+The overflow check is gone: `MulWithOverflow` and its `assert` became a plain `Mul`. The rustc book says `-C overflow-checks` is on only when debug assertions are, and debug assertions are on only at `opt-level` 0. So this build wraps on overflow instead of panicking ([Integers](/rust/bas-04)).
+
+## Check
+
+<Ask
+  final
+  ask="A program has a use-after-move error. Which form of the program does the compiler use to find it?"
+  options={[
+    { text: 'The AST, while it parses the file', why: 'The parser checks only that the text is valid syntax. A use after a move is valid syntax.' },
+    { text: 'LLVM IR, while LLVM optimises', why: 'LLVM knows nothing about ownership. By the time LLVM IR exists, the borrow checker has already accepted the program.' },
+    { text: 'MIR, in the borrow checker', right: true, why: 'Moves and borrows are checked on MIR, where every place and every step of the control flow is written out.' },
+  ]}
+/>

@@ -1,0 +1,131 @@
+---
+title: Life without std
+question: "What is left of Rust when there is no operating system to ask for memory, files or a screen?"
+description: "Rust no_std: core, alloc and std, the panic_handler, no_main, and a program that runs without std."
+map:
+  - idea: "Three layers"
+    points: ["`core`: no OS, no heap", "`alloc`: `Box`, `Vec`, `String`", "`std`: files, threads, printing"]
+  - idea: "`#![no_std]`"
+    points: ["Links `core` instead of `std`", "The core prelude"]
+  - idea: "What you must give"
+    points: ["A `#[panic_handler]`", "An entry point, with `#![no_main]`", "An allocator, to use `alloc`"]
+  - idea: "The `std` runtime"
+    points: ["Runs before `main`", "Gone with `no_std`"]
+sources:
+  - { title: "The no_std attribute (The Rust Reference)", url: "https://doc.rust-lang.org/reference/names/preludes.html#the-no_std-attribute" }
+  - { title: "The panic_handler attribute (The Rust Reference)", url: "https://doc.rust-lang.org/reference/panic.html#the-panic_handler-attribute" }
+  - { title: "The no_main attribute (The Rust Reference)", url: "https://doc.rust-lang.org/reference/crates-and-source-files.html#the-no_main-attribute" }
+  - { title: "A no_std Rust environment (The Embedded Rust book)", url: "https://docs.rust-embedded.org/book/intro/no-std.html" }
+  - { title: "Crate core", url: "https://doc.rust-lang.org/core/index.html" }
+  - { title: "Crate alloc", url: "https://doc.rust-lang.org/alloc/index.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+The program in a washing machine or a heart monitor runs on a small chip with no operating system. Nothing can open a file, start a thread or print to a screen. The library `std` asks the operating system for all of these.
+
+So a crate for such a chip starts with one line:
+
+```rust
+#![no_std]
+
+pub fn evens(limit: u32) -> Vec<u32> {
+    (0..limit).filter(|n| n % 2 == 0).collect()
+}
+```
+
+## Predict
+
+<Ask
+  ask="This crate is compiled as a library. What happens?"
+  options={[
+    { text: 'It compiles: Vec is part of the language', why: 'Vec is a library type, not part of the language. It needs heap memory, and the heap types are not in core.' },
+    { text: 'It compiles, but collect() panics at run time', why: 'The problem is found before anything runs: the name Vec does not exist in this crate.' },
+    { text: 'error: cannot find type Vec in this scope', right: true, why: 'With no_std, the prelude comes from core, which has no heap. Vec lives in alloc, so the name is unknown.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose what the crate uses." result="Compiler output" />
+
+The standard library is three crates stacked on each other:
+
+- **`core`** works anywhere. It has the primitive types, `Option`, `Result`, slices, iterators, atomics. It assumes no operating system and no heap.
+- **`alloc`** adds the heap types: `Box`, `Vec`, `String`, `Rc`. It needs an allocator.
+- **`std`** adds everything that needs an operating system: files, the network, threads, `println!`. It re-exports `core` and `alloc` too.
+
+`#![no_std]` makes the crate link `core` instead of `std`, and use the core prelude. Without `std`, the crate also loses the **runtime** that `std` runs before `main`: it reads the command-line arguments, sets up stack overflow protection and starts the main thread.
+
+## The rule
+
+<Rule>
+`#![no_std]` links **`core`** instead of `std`. Add **`alloc`** for heap types when there is an allocator. A `no_std` program must give its own **`#[panic_handler]`**, and usually its own entry point.
+</Rule>
+
+## A program with no std
+
+A library can stop there. A program needs two more things that `std` normally gives: what to do on a panic, and where to start. This one runs on Linux. It takes `write` from the C library to print, because there is no `println!`:
+
+```rust
+#![no_std]
+#![no_main]
+
+use core::panic::PanicInfo;
+
+unsafe extern "C" {
+    fn write(fd: i32, buf: *const u8, count: usize) -> isize;
+}
+
+#[panic_handler]
+fn panic(_info: &PanicInfo) -> ! {
+    loop {}
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn main(_argc: i32, _argv: *const *const u8) -> i32 {
+    let text = b"hello without std\n";
+    unsafe { write(1, text.as_ptr(), text.len()) };
+    let total: u32 = [1u32, 2, 3].iter().sum();
+    total as i32
+}
+```
+
+```text
+$ rustc --edition 2024 -C panic=abort -C opt-level=1 -C link-arg=-lc main.rs
+$ ./main; echo "exit $?"
+hello without std
+exit 6
+```
+
+- `#![no_main]` tells the compiler not to make the usual Rust `main`. The C start-up code calls the `main` symbol defined here, which `#[unsafe(no_mangle)]` keeps under that name ([Calling C](/rust/uns-13)).
+- The **panic handler** is the function that runs on a panic. It returns `!` ([The never type](/rust/adv-01)), because a panic never goes back.
+- `-C panic=abort` turns off unwinding, which needs `std`. In this run a build without `-C opt-level=1` failed to link with `undefined symbol: rust_eh_personality`.
+
+## Break it
+
+Delete the `#[panic_handler]` function:
+
+```text
+error: `#[panic_handler]` function required, but not found
+```
+
+`core` code can panic, for example on an index out of bounds, so every program must say what a panic does. With `std` that is printing the message and unwinding. Without `std`, there is no default, and the compiler stops.
+
+## Change it
+
+Put `extern crate alloc;` and `use alloc::vec::Vec;` at the top of the library from the Problem. It compiles. A program that calls `evens` would now also need a global allocator ([Allocators](/rust/uns-12)), because nothing else gives `alloc` its memory.
+
+## Check
+
+<Ask
+  final
+  ask="A no_std crate for a chip needs to count words in a &str and return the count. Which crates does it need?"
+  options={[
+    { text: 'Only core', right: true, why: 'str, its split_whitespace iterator and usize are all in core. Nothing here needs the heap or an operating system.' },
+    { text: 'core and alloc', why: 'alloc is needed only to make heap values such as String or Vec. Counting words in a borrowed &str makes none.' },
+    { text: 'std: text handling needs the full standard library', why: 'Most text methods on str live in core. std adds files, threads and printing, which this task does not use.' },
+  ]}
+/>

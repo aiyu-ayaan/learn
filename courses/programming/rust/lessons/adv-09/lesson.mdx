@@ -1,0 +1,127 @@
+---
+title: Rust design patterns
+question: "How do you make a mistake in using your code fail to compile, instead of failing later?"
+description: "Rust design patterns with real runs: newtype, builder, drop guard, visitor, typestate, and their rule."
+map:
+  - idea: "Newtype"
+    points: ["One field, a new type", "Same bytes, different meaning"]
+  - idea: "Builder"
+    points: ["Setters take and return `self`", "Defaults for what you leave out"]
+  - idea: "Guard"
+    points: ["Change in `new`, undo in `Drop`"]
+  - idea: "Visitor"
+    points: ["One structure, many operations"]
+  - idea: "Typestate"
+    points: ["State in a type parameter", "Methods exist only in the right state"]
+sources:
+  - { title: "Type safety (Rust API Guidelines)", url: "https://rust-lang.github.io/api-guidelines/type-safety.html" }
+  - { title: "Implementing an object-oriented design pattern (The Rust book)", url: "https://doc.rust-lang.org/book/ch18-03-oo-design-patterns.html" }
+  - { title: "Builder (Rust Design Patterns)", url: "https://rust-unofficial.github.io/patterns/patterns/creational/builder.html" }
+  - { title: "RAII with guards (Rust Design Patterns)", url: "https://rust-unofficial.github.io/patterns/patterns/behavioural/RAII.html" }
+  - { title: "Visitor (Rust Design Patterns)", url: "https://rust-unofficial.github.io/patterns/patterns/behavioural/visitor.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A function that works with heights takes an `f64`. One caller passes a height in metres, another in feet. Both are `f64`, so the compiler cannot tell them apart. So you give each unit its own type:
+
+```rust
+struct Meters(f64);
+struct Feet(f64);
+
+fn climb(height: Meters) {
+    println!("climbing {} m", height.0);
+}
+
+fn main() {
+    let tower = Meters(330.0);
+    climb(tower);
+    let plane = Feet(30000.0);
+    climb(plane);
+}
+```
+
+## Predict
+
+<Ask
+  ask="Meters and Feet each hold one f64. Does climb(plane) compile?"
+  options={[
+    { text: 'Yes: both are an f64 in memory', why: 'They are the same in memory, but Rust compares type names, not layouts. Meters and Feet are two different types.' },
+    { text: 'No: the compiler expects Meters and finds Feet', right: true, why: 'climb asks for Meters. Feet is another type, so the call is error[E0308], mismatched types.' },
+    { text: 'Yes, but it panics when climb runs', why: 'Rust does not check types while the program runs. A wrong type is found by the compiler, before anything runs.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a pattern." result="Output or error" />
+
+A **design pattern** is a known shape of code for a common problem. In Rust, many patterns have one aim: let the type system find mistakes.
+
+- A **newtype** is a struct with one field ([Tuple and unit structs, newtype](/rust/typ-02)). It costs nothing in memory, and it gives a plain value a meaning the compiler checks.
+- A **builder** collects settings step by step, then makes the value with `build`. Callers name only what they change.
+- A **guard** makes a change when it is made and undoes it in `Drop` ([Drop and RAII](/rust/ptr-03)). The undo cannot be forgotten.
+- A **visitor** separates a data structure from the operations on it. A new operation is a new type, and the structure does not change.
+- **Typestate** puts the state of a value into its type ([Phantom types and typestate](/rust/gen-17)). A method that is wrong in one state does not exist in that state.
+
+## The rule
+
+<Rule>
+Turn a rule of your API into a type: a **newtype** for a meaning, a **guard** for an undo, a **typestate** for an order of steps. Then breaking the rule is a compile error, not a bug.
+</Rule>
+
+## Break it
+
+Publish a post that was never approved:
+
+```rust
+fn main() {
+    let post = Post::new("hello");
+    post.publish();
+}
+```
+
+```text
+error[E0599]: no method named `publish` found for struct `Post<Draft>` in the current scope
+  --> main.rs:26:10
+   |
+ 4 | struct Post<State> {
+   | ------------------ method `publish` not found for this struct
+...
+26 |     post.publish();
+   |          ^^^^^^^ method not found in `Post<Draft>`
+   |
+   = note: the method was found for `Post<Approved>`
+```
+
+The error names the state: `Post<Draft>`. The note says where `publish` does exist: on `Post<Approved>`. The order "approve, then publish" is now checked by the compiler.
+
+## Change it
+
+Approve first:
+
+```rust
+let post = Post::new("hello");
+let post = post.approve();
+post.publish();
+```
+
+```text
+published: hello
+```
+
+`approve` takes the `Post<Draft>` by value and returns a new `Post<Approved>`. The old draft is moved, so it cannot be published by mistake either.
+
+## Check
+
+<Ask
+  final
+  ask="A file must be unlocked after you finish writing, even if your code returns early. Which pattern makes forgetting the unlock impossible?"
+  options={[
+    { text: 'A builder', why: 'A builder helps make a value with many settings. It does nothing when the work ends.' },
+    { text: 'A newtype around the file', why: 'A newtype gives the file a new name and checked meaning, but nothing runs when it goes away unless you add Drop.' },
+    { text: 'A guard that unlocks in Drop', right: true, why: 'Drop runs on every path out of the scope, also an early return. That is how MutexGuard releases a lock.' },
+  ]}
+/>

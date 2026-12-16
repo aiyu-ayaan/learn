@@ -1,0 +1,116 @@
+---
+title: Performance
+question: "Two loops add up the same numbers. Why is one 20 times slower?"
+description: "Rust performance you can measure: allocations, with_capacity, bounds checks, cache order and inlining."
+map:
+  - idea: "Allocations"
+    points: ["Each growth is a new buffer and a copy", "`with_capacity` asks once"]
+  - idea: "Bounds checks"
+    points: ["Stay when the index may pass the end", "Iterators need none"]
+  - idea: "Memory order"
+    points: ["Neighbouring bytes arrive together in the cache", "Read in the order things are stored"]
+  - idea: "Inlining"
+    points: ["The body is copied into the caller", "Opens more optimisation"]
+  - idea: "Measure"
+    points: ["Release builds only", "`black_box` hides values from the optimiser"]
+sources:
+  - { title: "Capacity and reallocation (Struct std::vec::Vec)", url: "https://doc.rust-lang.org/std/vec/struct.Vec.html#capacity-and-reallocation" }
+  - { title: "The inline attribute (The Rust Reference)", url: "https://doc.rust-lang.org/reference/attributes/codegen.html#the-inline-attribute" }
+  - { title: "Function std::hint::black_box", url: "https://doc.rust-lang.org/std/hint/fn.black_box.html" }
+  - { title: "Bounds checks (The Rust Performance Book)", url: "https://nnethercote.github.io/perf-book/bounds-checks.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You fill a `Vec` with 1000 numbers, one `push` at a time:
+
+```rust
+let mut v = Vec::new();
+for i in 0..1000 {
+    v.push(i);
+}
+```
+
+A `Vec` keeps its items in one heap buffer ([Vec growth](/rust/col-01)). When the buffer is full, `push` gets a bigger one and copies every item into it.
+
+## Predict
+
+<Ask
+  ask="How often does the buffer change while 1000 numbers are pushed?"
+  options={[
+    { text: '1000 times, once for each push', why: 'That would make push slow for big vectors. Vec grows by more than one place each time, so most pushes only write into free space.' },
+    { text: 'Never: Vec::new() makes room for 1000', why: 'Vec::new() makes no buffer at all; its capacity is 0. The first push makes the first buffer.' },
+    { text: '9 times, getting bigger each time', right: true, why: 'In this run the capacity went 4, 8, 16 and so on up to 1024: 9 buffers. The documentation does not promise this growth plan, only that push is fast on average.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a measurement." result="Measured" />
+
+Four costs explain most slow Rust code:
+
+- **Allocations.** Getting heap memory and copying into it takes time. `Vec::with_capacity(n)` asks for room for `n` items once.
+- **Bounds checks.** `v[i]` checks `i < v.len()` and panics otherwise ([Arrays](/rust/bas-09)). The optimiser removes the check when it can prove the index is in range, as with an iterator. When it cannot, the check stays, and it can also stop other optimisations.
+- **Memory order.** The processor loads memory in small blocks into its **cache**. Reading the next byte is fast when its block is already there. Reading far away bytes, one after another, makes the processor wait for memory each time.
+- **Inlining.** The compiler copies a small function's body into its caller. The call disappears, and the optimiser can work on both as one piece of code. `#[inline]` and `#[inline(never)]` are hints that change its choice.
+
+## The rule
+
+<Rule>
+Speed comes from what the machine does: **allocations**, **cache** misses, checks and calls. Measure a release build, find which of these costs time, and only then change the code.
+</Rule>
+
+## Break it
+
+The first version of the memory-order test filled the grid with ones and summed it directly:
+
+```rust
+let grid = vec![1u32; N * N];
+let t = Instant::now();
+let mut rows = 0u64;
+for r in 0..N {
+    for c in 0..N {
+        rows += grid[r * N + c] as u64;
+    }
+}
+let row_time = t.elapsed();
+// and the same with the loops swapped
+```
+
+```text
+row by row:       16777216 in 4.106889ms
+column by column: 16777216 in 3.991474ms
+```
+
+The two orders took the same time. The optimiser could see every value and reshaped the work, so the test measured something other than what it says. The table above came from a second version: varied values, the sums in two functions, and the grid passed through `std::hint::black_box`, which the optimiser must treat as unknown. A benchmark must stop the optimiser from knowing the answer in advance.
+
+## Change it
+
+In `sum_index`, the loop runs to a separate `n`. Loop to `v.len()` instead:
+
+```rust
+pub fn sum_len(v: &[u64]) -> u64 {
+    let mut s = 0;
+    for i in 0..v.len() {
+        s += v[i];
+    }
+    s
+}
+```
+
+The assembly of `sum_len` has 0 calls to `panic_bounds_check`. The optimiser can now see that `i` is always less than `v.len()`.
+
+## Check
+
+<Ask
+  final
+  ask="A Vec<Point> holds 1 million points. A loop reads every point's x in order, but each Point also has 60 bytes of other fields. What is the likely cost?"
+  options={[
+    { text: 'Bounds checks: every p.x is checked', why: 'A for loop over the Vec uses an iterator, so there are no index checks to pay for.' },
+    { text: 'Memory: most bytes brought into the cache are never used', right: true, why: 'Each Point fills a whole block of cache with fields the loop does not read. Keeping all x values together in their own Vec<f32> makes every loaded byte useful. Measured here with 1 million points: 3.1 ms for Vec<Point>, 1.0 ms for a Vec<f32> of the x values.' },
+    { text: 'Allocations: reading a field copies the Point to the heap', why: 'Reading p.x copies one number, and never allocates. The Vec allocated its buffer once when it was built.' },
+  ]}
+/>

@@ -1,0 +1,163 @@
+---
+title: API guidelines
+question: "You add one public field to your library's struct. Whose code stops compiling?"
+description: "Rust API guidelines: as_, to_ and into_ names, semver hazards, #[non_exhaustive] and sealed traits."
+map:
+  - idea: "Names"
+    points: ["`as_`: free, borrowed to borrowed", "`to_`: costs work", "`into_`: takes ownership"]
+  - idea: "Semver"
+    points: ["A change that can break a user is major", "A new public field breaks struct literals"]
+  - idea: "Room to grow"
+    points: ["`#[non_exhaustive]` forbids outside struct literals", "Give a constructor instead"]
+  - idea: "Sealed trait"
+    points: ["Supertrait in a private module", "Only your crate can implement it"]
+sources:
+  - { title: "Naming (Rust API Guidelines)", url: "https://rust-lang.github.io/api-guidelines/naming.html" }
+  - { title: "Sealed traits (Rust API Guidelines)", url: "https://rust-lang.github.io/api-guidelines/future-proofing.html#sealed-traits-protect-against-downstream-implementations-c-sealed" }
+  - { title: "Adding a public field when no private field exists (Cargo book, SemVer compatibility)", url: "https://doc.rust-lang.org/cargo/reference/semver.html#struct-add-public-field-when-no-private" }
+  - { title: "Adding non_exhaustive (Cargo book, SemVer compatibility)", url: "https://doc.rust-lang.org/cargo/reference/semver.html#attr-adding-non-exhaustive" }
+---
+
+## Problem
+
+You publish a library crate `geo`, version 1.0.0:
+
+```rust
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+```
+
+Another program uses it:
+
+```rust
+use geo::Point;
+
+fn main() {
+    let p = Point { x: 1, y: 2 };
+    println!("{} {}", p.x, p.y);
+}
+```
+
+Later you need a third coordinate, and add `pub z: i32`. Cargo compares version numbers to decide which updates a user gets automatically ([Dependencies](/rust/mod-07)): a change from 1.0.0 to 1.1.0 is accepted without asking.
+
+## Predict
+
+<Ask
+  ask="Can the version with z be published as 1.1.0, an update that breaks no one?"
+  options={[
+    { text: 'Yes: adding never breaks code that already works', why: 'Adding a method is usually safe. Adding a field changes what a struct literal must list, and the user code lists every field.' },
+    { text: 'No: Point { x: 1, y: 2 } stops compiling, so it is a major change', right: true, why: 'A struct literal must name every field. With z added, the user code fails with error[E0063]: missing field z. It needs 2.0.0.' },
+    { text: 'Yes, as long as z has a default value', why: 'Rust structs have no default values for fields. A struct literal must give z, so the old code breaks.' },
+  ]}
+/>
+
+The user's build, after the change:
+
+```text
+error[E0063]: missing field `z` in initializer of `Point`
+ --> src/main.rs:4:13
+  |
+4 |     let p = Point { x: 1, y: 2 };
+  |             ^^^^^ missing `z`
+```
+
+## The rule
+
+<Rule>
+A public item is a promise. Before you publish, decide what you may want to change later: **`#[non_exhaustive]`** leaves room to add fields, a **sealed trait** leaves room to add methods, and names follow `as_`, `to_` and `into_`.
+</Rule>
+
+## Three guidelines
+
+The **Rust API Guidelines** are a list of advice for library authors, kept by the Rust library team. Three of them:
+
+**Names say the cost.** A conversion method named `as_...` is free and goes from borrowed to borrowed, as in `str::as_bytes`. `to_...` does real work, as in `str::to_lowercase`, which may allocate. `into_...` takes ownership, as in `String::into_bytes`. A reader can guess the cost from the name.
+
+**Leave room to grow.** Cargo's semver list calls adding a public field to a struct with no private fields a **major change**: one that needs a new first number. Mark the struct `#[non_exhaustive]` from version 1.0.0, and other crates cannot write a struct literal of it at all. Then adding a field later breaks no one. Give users a constructor such as `Point::new(1, 2)` instead.
+
+**Seal traits you may extend.** If other crates may implement your trait, adding a method to it breaks their code. A **sealed trait** has a supertrait that other crates cannot name:
+
+```rust
+mod private {
+    pub trait Sealed {}
+}
+
+pub trait Shape: private::Sealed {
+    fn area(&self) -> f64;
+}
+
+pub struct Square(pub f64);
+
+impl private::Sealed for Square {}
+
+impl Shape for Square {
+    fn area(&self) -> f64 {
+        self.0 * self.0
+    }
+}
+```
+
+Other crates can use `Shape` and call `area`. Only `geo` can implement it.
+
+## Break it
+
+Try to implement the sealed trait in the user's crate:
+
+```rust
+use geo::Shape;
+
+struct Circle(f64);
+
+impl Shape for Circle {
+    fn area(&self) -> f64 {
+        3.14 * self.0 * self.0
+    }
+}
+```
+
+```text
+error[E0277]: the trait bound `Circle: geo::private::Sealed` is not satisfied
+  --> src/main.rs:5:16
+   |
+ 5 | impl Shape for Circle {
+   |                ^^^^^^ unsatisfied trait bound
+   |
+note: required by a bound in `Shape`
+  --> geo/src/lib.rs:10:18
+   |
+10 | pub trait Shape: private::Sealed {
+   |                  ^^^^^^^^^^^^^^^ required by this bound in `Shape`
+   = note: `Shape` is a "sealed trait", because to implement it you also need to implement `geo::private::Sealed`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following type implements the trait:
+             geo::Square
+```
+
+The compiler recognises the pattern and says so in the note. `Circle` would need `Sealed`, which lives in a private module of `geo`. That is the point: `geo` can now add a method to `Shape` in a minor version.
+
+## Change it
+
+Put `#[non_exhaustive]` on `Point` in version 1.0.0, before any `z` exists. The user's struct literal stops compiling at once:
+
+```text
+error[E0639]: cannot create non-exhaustive struct using struct expression
+ --> src/main.rs:4:13
+  |
+4 |     let p = Point { x: 1, y: 2 };
+  |             ^^^^^^^^^^^^^^^^^^^^
+```
+
+Inside `geo` itself, struct literals still work. Other crates must use the constructor you give them, so the fields can grow. Cargo's semver list calls adding `#[non_exhaustive]` to an existing struct a major change too: decide it before 1.0.0.
+
+## Check
+
+<Ask
+  final
+  ask="Your method borrows a Celsius value and returns a new Fahrenheit value; it does a little arithmetic. Which name fits the guidelines?"
+  options={[
+    { text: 'to_fahrenheit', right: true, why: 'to_ is for conversions that do work and take a borrow. Celsius stays usable, and a new value comes back.' },
+    { text: 'as_fahrenheit', why: 'as_ is for free views that return a borrow, like str::as_bytes. This method computes and returns a new value.' },
+    { text: 'into_fahrenheit', why: 'into_ takes ownership of self. This method only borrows the Celsius value, so the caller keeps it.' },
+  ]}
+/>

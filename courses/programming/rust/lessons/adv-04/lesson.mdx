@@ -1,0 +1,114 @@
+---
+title: Generic associated types
+question: "How can an iterator hand out a mutable window into its own data, one window at a time?"
+description: "Rust generic associated types (GATs): type Item<'a>, lending iterators, and the required where Self: 'a."
+map:
+  - idea: "Plain associated type"
+    points: ["One `Item` for the whole iterator", "Cannot name the borrow of `self` in `next`"]
+  - idea: "Generic associated type"
+    points: ["`type Item<'a>`: one type for each lifetime", "Or `type Pointer<T>`: one for each type"]
+  - idea: "Lending iterator"
+    points: ["`next(&'a mut self) -> Option<Self::Item<'a>>`", "Each item borrows the iterator"]
+  - idea: "Rules"
+    points: ["Needs `where Self: 'a`", "Two items cannot be alive at once"]
+sources:
+  - { title: "Associated types (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/associated-items.html#associated-types" }
+  - { title: "Required where clauses on generic associated types (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/associated-items.html#required-where-clauses-on-generic-associated-types" }
+  - { title: "Generic associated types to be stable in Rust 1.65 (Rust blog)", url: "https://blog.rust-lang.org/2022/10/28/gats-stabilization/" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to walk over an array in overlapping windows of two, and change each window: add the first number to the second. That gives running totals.
+
+```rust
+struct WindowsMut<'s> {
+    data: &'s mut [i32],
+    start: usize,
+}
+
+impl<'s> Iterator for WindowsMut<'s> {
+    type Item = &'s mut [i32];
+
+    fn next(&mut self) -> Option<&'s mut [i32]> {
+        let window = self.data.get_mut(self.start..self.start + 2)?;
+        self.start += 1;
+        Some(window)
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="Does this Iterator implementation compile?"
+  options={[
+    { text: 'Yes: each window is a valid &mut [i32] into data', why: 'Each window is valid on its own. The trouble is the lifetime: the window is borrowed through &mut self, but Item promises it lives for all of s.' },
+    { text: 'No: Iterator items cannot be slices', why: 'Iterators of slices are common, for example chunks() gives &[T]. The problem is only where this slice is borrowed from.' },
+    { text: 'No: the window borrows self, and Item cannot say so', right: true, why: "next gets &mut self for a short lifetime. Item is one fixed type, &'s mut [i32], with no way to mention that short lifetime, so the compiler refuses." },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a step." result="Compiler or program output" />
+
+In `Iterator`, `Item` is one type for the whole iterator. The items may not borrow from the iterator itself, because `next` can be called again while an item is still alive. With overlapping `&mut` windows, two alive items would be two mutable borrows of the same number.
+
+A **generic associated type** (**GAT**) is an associated type with its own parameters, such as `type Item<'a>`. It is a family of types, one for each lifetime. A trait whose `next` returns `Self::Item<'a>` for the `'a` of `&'a mut self` is a **lending iterator**: each item is lent out by the iterator, and must be given back before the next one.
+
+## The rule
+
+<Rule>
+A **generic associated type** such as `type Item<'a>` lets each call choose the type, so `next(&'a mut self)` can return an item that borrows `self` for `'a`. The borrow checker then lets only one item live at a time.
+</Rule>
+
+## Break it
+
+Leave out the `where` clause:
+
+```rust
+trait LendingIterator {
+    type Item<'a>;
+
+    fn next<'a>(&'a mut self) -> Option<Self::Item<'a>>;
+}
+```
+
+```text
+error: missing required bound on `Item`
+ --> main.rs:2:5
+  |
+2 |     type Item<'a>;
+  |     ^^^^^^^^^^^^^-
+  |                  |
+  |                  help: add the required where clause: `where Self: 'a`
+  |
+  = note: this bound is currently required to ensure that impls have maximum flexibility
+```
+
+`next` uses `Item<'a>` together with `&'a mut self`, so `Self` must live at least as long as `'a`. The compiler asks you to write that down: `where Self: 'a`. The help line gives the exact text.
+
+## Change it
+
+Make the windows three numbers wide, and add the first number to the third. In `next`, change `self.start + 2` to `self.start + 3`, and in the loop write `w[2] += w[0];`:
+
+```text
+[1, 2, 4, 6]
+```
+
+There are now two windows: `[1, 2, 3]` turns the 3 into 4, then `[2, 4, 4]` turns the last 4 into 6.
+
+## Check
+
+<Ask
+  final
+  ask="A trait has fn get<'a>(&'a self) -> Self::Out<'a>. A type implements it with type Out<'a> = &'a str where Self: 'a. What does this allow?"
+  options={[
+    { text: 'get can return a &str that borrows from self', right: true, why: "Out<'a> is chosen for each call. With 'a the lifetime of &'a self, get can hand out text stored inside self." },
+    { text: 'get must return a &str that lives for the whole program', why: "That would be &'static str. Out<'a> follows the 'a of each call, which is the borrow of self, not the whole program." },
+    { text: 'Nothing new: type Out = &str works the same way', why: "That line does not compile: rustc says missing lifetime in associated type. Out<'a> exists to give that lifetime a name." },
+  ]}
+/>

@@ -1,0 +1,142 @@
+---
+title: Compile-time evaluation
+question: "Can the compiler run your code, so the program starts with the answer already in it?"
+description: "Rust const fn, const items and const blocks: code the compiler runs at compile time, and the errors it gives."
+map:
+  - idea: "Const context"
+    points: ["`const` items, array lengths, `const { }` blocks", "The compiler runs the code there"]
+  - idea: "`const fn`"
+    points: ["Can run in a const context", "Also a normal function at run time"]
+  - idea: "Errors move earlier"
+    points: ["A panic or overflow in evaluation is a compile error"]
+  - idea: "Limits"
+    points: ["Only `const fn` calls", "`while` works, `for` does not"]
+sources:
+  - { title: "Constant evaluation (The Rust Reference)", url: "https://doc.rust-lang.org/reference/const_eval.html" }
+  - { title: "Constant items (The Rust Reference)", url: "https://doc.rust-lang.org/reference/items/constant-items.html" }
+  - { title: "Const blocks (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/block-expr.html#const-blocks" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A program needs a table of the first 8 square numbers. It could fill the table each time it starts. But the table never changes, so the work could be done once, before the program exists:
+
+```rust
+const fn squares() -> [u32; 8] {
+    let mut t = [0; 8];
+    let mut i = 0;
+    while i <= 8 {
+        t[i] = (i * i) as u32;
+        i += 1;
+    }
+    t
+}
+
+const TABLE: [u32; 8] = squares();
+
+fn main() {
+    println!("{TABLE:?}");
+}
+```
+
+There is a mistake: `i <= 8` reaches index 8 in an array of 8.
+
+## Predict
+
+<Ask
+  ask="When does this mistake show up?"
+  options={[
+    { text: 'When the program runs, as a panic: index out of bounds', why: 'That would happen in a normal function. Here squares() runs while the program is built, so the panic happens then.' },
+    { text: 'When you compile: the build fails with an error', right: true, why: 'TABLE is a constant, so the compiler runs squares() itself. Its out-of-bounds index becomes error[E0080], and no program is made.' },
+    { text: 'Never: the write past the end is silently skipped', why: 'Rust checks every index, at run time and at compile time. An index of 8 in an array of 8 is never ignored.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a program." result="What the compiler or the program gives" />
+
+Some places in a program need a value that is known while it is compiled: the value of a `const`, the length of an array, and a `const { ... }` block. Such a place is a **const context**. In a const context, the compiler runs the code itself. This is **constant evaluation**.
+
+A function marked **`const fn`** may be called in a const context. It is still a normal function too: called with a value known only at run time, it runs at run time.
+
+The compiler runs const code with the same checks as a running program. An index out of bounds, an overflow or a failed `assert!` stops the build with `error[E0080]`.
+
+## The rule
+
+<Rule>
+In a **const context** (a `const` item, an array length, a `const { }` block) the compiler runs the code while it builds the program. Only **`const fn`** calls are allowed there, and a panic there is a compile error.
+</Rule>
+
+## Break it
+
+Remove `const` from the function:
+
+```rust
+fn square(n: u32) -> u32 {
+    n * n
+}
+
+const SIZE: u32 = square(12);
+
+fn main() {
+    println!("{SIZE}");
+}
+```
+
+```text
+error[E0015]: cannot call non-const function `square` in constants
+ --> main.rs:5:19
+  |
+5 | const SIZE: u32 = square(12);
+  |                   ^^^^^^^^^^
+  |
+note: function `square` is not const
+ --> main.rs:1:1
+  |
+1 | fn square(n: u32) -> u32 {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: calls in constants are limited to constant functions, tuple structs and tuple variants
+```
+
+A normal function may do things the compiler cannot do while it builds, so it is refused. Put `const` back in front of `fn`, and `SIZE` is 144.
+
+## Change it
+
+Write the table loop with `for` instead of `while`:
+
+```rust
+const fn sum(xs: &[u32]) -> u32 {
+    let mut total = 0;
+    for x in xs {
+        total += *x;
+    }
+    total
+}
+```
+
+```text
+error[E0015]: cannot use `for` loop on `&[u32]` in constant functions
+ --> main.rs:3:14
+  |
+3 |     for x in xs {
+  |              ^^
+  |
+  = note: calls in constant functions are limited to constant functions, tuple structs and tuple variants
+```
+
+A `for` loop calls `IntoIterator::into_iter` and `Iterator::next`, and these trait methods are not `const fn` in rustc 1.100.1. That is why const code in this lesson counts with `while`.
+
+## Check
+
+<Ask
+  final
+  ask="fn pack<T>(v: T) has the line const { assert!(align_of::<T>() == 1) };. Where does pack(7u32) fail?"
+  options={[
+    { text: 'At run time, the first time pack runs', why: 'A const block runs in a const context. The assert is checked when the copy pack::<u32> is built, not when it runs.' },
+    { text: 'Nowhere: an assert in a const block is skipped in release builds', why: 'A const block runs while the program is built, in release builds too: rustc -O gives the same error[E0080].' },
+    { text: 'At compile time, when the compiler makes pack::<u32>', right: true, why: 'u32 has an alignment of 4, so the assert fails while the compiler evaluates the const block for T = u32. The build stops with error[E0080].' },
+  ]}
+/>

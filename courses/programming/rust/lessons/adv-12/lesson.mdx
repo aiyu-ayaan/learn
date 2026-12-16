@@ -1,0 +1,146 @@
+---
+title: Reading the Reference
+question: "The Rust Reference shows a rule as a line of symbols. How do you read it, and what does it not tell you?"
+description: "How to read the Rust Reference: grammar notation (?, *, |, except), rule paragraphs, and the syntax index."
+map:
+  - idea: "Grammar notation"
+    points: ["`x?` optional, `x*` zero or more, `x+` one or more", "`|` either one, `( )` groups", "`except` takes cases out"]
+  - idea: "Grammar is not everything"
+    points: ["It says what parses", "Numbered paragraphs say what is allowed"]
+  - idea: "Finding things"
+    points: ["Syntax index: keywords, symbols, forms", "Rule names such as `statement.let.behavior`"]
+sources:
+  - { title: "Notation (The Rust Reference)", url: "https://doc.rust-lang.org/reference/notation.html" }
+  - { title: "let statements (The Rust Reference)", url: "https://doc.rust-lang.org/reference/statements.html#let-statements" }
+  - { title: "break expressions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/loop-expr.html#break-expressions" }
+  - { title: "Syntax index (The Rust Reference)", url: "https://doc.rust-lang.org/reference/syntax-index.html" }
+---
+
+## Problem
+
+The Rust book teaches by example. When you need the exact rule, you go to **The Rust Reference**. Its page on `let` statements starts with this:
+
+```text
+LetStatement →
+    OuterAttribute* let PatternNoTopAlt ( : Type )?
+    (
+          = Expression
+        | = Expression except LazyBooleanExpression or end with a }
+              else BlockExpressionNoInnerAttributes
+    )? ;
+```
+
+You want to write `let ... else` ([Short forms](/rust/typ-08)) with a condition made of two booleans:
+
+```rust
+fn main() {
+    let ready = true;
+    let late = false;
+    let true = ready || late else { return };
+    println!("go");
+}
+```
+
+## Predict
+
+<Ask
+  ask="LazyBooleanExpression is the grammar's name for && and ||. Does the let line compile?"
+  options={[
+    { text: 'Yes: ready || late is an Expression', why: 'It is an Expression, and the first alternative, = Expression, allows it. But that alternative has no else. The alternative with else says: except LazyBooleanExpression.' },
+    { text: 'No: a || expression is not allowed right before else', right: true, why: 'The else form takes Expression except LazyBooleanExpression. rustc says: a || expression cannot be directly assigned in let...else, and suggests parentheses.' },
+    { text: 'No: true is not a pattern', why: 'A literal such as true is a valid pattern. It is refutable, which is why this let needs an else.' },
+  ]}
+/>
+
+```text
+error: a `||` expression cannot be directly assigned in `let...else`
+ --> main.rs:4:16
+  |
+4 |     let true = ready || late else { return };
+  |                ^^^^^^^^^^^^^
+  |
+help: wrap the expression in parentheses
+  |
+4 |     let true = (ready || late) else { return };
+  |                +             +
+```
+
+## How to read a grammar line
+
+The Reference's notation page lists the symbols. The ones you meet most:
+
+| Notation | Meaning |
+| --- | --- |
+| `x?` | Optional. `( : Type )?`: the type may be left out |
+| `x*` | Zero or more. `OuterAttribute*`: any number of attributes |
+| `x+` | One or more |
+| `a \| b` | Either one: the two `= Expression` forms |
+| `( )` | Groups. `( : Type )` is one optional piece |
+| `CamelCase` | Another rule, with its own page, such as `Expression` |
+| `except` | Takes cases out: no `&&`, `\|\|` or `}` at the end, before `else` |
+
+The words in plain type, such as `let`, `else` and `;`, are written exactly as shown. Read the line from left to right, and go to the page of each `CamelCase` name you need.
+
+To find where a keyword or a symbol is explained, use the **syntax index**, an appendix of the Reference. For `else` it links both `let` statements and `if` expressions.
+
+## The rule
+
+<Rule>
+A **grammar** line in the Reference says which text **parses**. The numbered paragraphs below it say what is **allowed**. A program must pass both.
+</Rule>
+
+## Break it
+
+The grammar allows any block after `else`. So this parses:
+
+```rust
+fn first_number(text: &str) -> i32 {
+    let Ok(n) = text.parse::<i32>() else { 0 };
+    n
+}
+```
+
+```text
+error[E0308]: `else` clause of `let...else` does not diverge
+ --> main.rs:2:42
+  |
+2 |     let Ok(n) = text.parse::<i32>() else { 0 };
+  |                                          ^^^^^ expected `!`, found integer
+  |
+  = note: expected type `!`
+             found type `{integer}`
+  = help: try adding a diverging expression, such as `return` or `panic!(..)`
+  = help: ...or use `match` instead of `let...else`
+```
+
+The grammar does not forbid `{ 0 }`. The paragraph marked `statement.let.behavior` does: "The else block must always diverge (evaluate to the never type)." That is the `!` in the error ([The never type](/rust/adv-01)). Write `else { return 0 };`, and `first_number("seven")` returns `0`.
+
+## Change it
+
+The grammar makes both `( : Type )?` and the part with `=` optional. So `let x;` alone is a valid statement:
+
+```rust
+fn main() {
+    let x;
+    x = 5;
+    println!("{x}");
+}
+```
+
+```text
+5
+```
+
+The paragraph `statement.let.inference` adds the condition: with no type written, the compiler infers it, here from `x = 5`.
+
+## Check
+
+<Ask
+  final
+  ask="The Reference says: BreakExpression → break LIFETIME_OR_LABEL? Expression?. LIFETIME_OR_LABEL is a label such as 'outer. Which line does this grammar accept?"
+  options={[
+    { text: "break 5 'outer", why: 'The grammar puts the label before the expression. Read the sequence from left to right: break, then the label, then the expression.' },
+    { text: "break 'outer 'inner", why: 'LIFETIME_OR_LABEL? means at most one label. A second label is not an Expression.' },
+    { text: "break 'outer n", right: true, why: "break, then one optional label, then one optional expression, in that order. Inside 'outer: loop, it ends that loop with the value n." },
+  ]}
+/>

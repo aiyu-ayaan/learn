@@ -1,0 +1,133 @@
+---
+title: Coercion and method lookup
+question: "A Box<String> has no to_uppercase method. Why does b.to_uppercase() work?"
+description: "How Rust's dot operator finds a method: candidate receiver types, auto-ref, auto-deref and unsizing coercions."
+map:
+  - idea: "Candidate receiver types"
+    points: ["Dereference the receiver again and again", "After each type, add `&T` and `&mut T`"]
+  - idea: "The search"
+    points: ["Each candidate in order", "Inherent methods, then trait methods", "First match wins"]
+  - idea: "Coercion"
+    points: ["Deref: `&String` to `&str`", "Unsizing: `&[i32; 3]` to `&[i32]`, `Box<i32>` to `Box<dyn Display>`"]
+  - idea: "Where it stops"
+    points: ["`Option<String>` does not deref to `String`"]
+sources:
+  - { title: "Method-call expressions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/expressions/method-call-expr.html" }
+  - { title: "Type coercions (The Rust Reference)", url: "https://doc.rust-lang.org/reference/type-coercions.html" }
+  - { title: "Implicit deref coercions with functions and methods (The Rust book)", url: "https://doc.rust-lang.org/book/ch15-02-deref.html#implicit-deref-coercions-with-functions-and-methods" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A type that wraps a `Vec` hands out the `Vec` through `Deref` ([Deref](/rust/ptr-02)), and it has its own `len` as well:
+
+```rust
+use std::ops::Deref;
+
+struct Wrapper(Vec<i32>);
+
+impl Deref for Wrapper {
+    type Target = Vec<i32>;
+    fn deref(&self) -> &Vec<i32> {
+        &self.0
+    }
+}
+
+impl Wrapper {
+    fn len(&self) -> usize {
+        99
+    }
+}
+
+fn main() {
+    let w = Wrapper(vec![1, 2, 3]);
+    println!("{}", w.len());
+}
+```
+
+Two methods called `len` can be reached from `w`. The dot has to choose one.
+
+## Predict
+
+<Ask
+  ask="What does the program print?"
+  options={[
+    { text: '3', why: 'The Vec<i32> does hold 3 numbers. But the dot looks at Wrapper itself before it dereferences to Vec<i32>, and Wrapper has a len.' },
+    { text: '99', right: true, why: 'The dot tries Wrapper first. Wrapper has an inherent len(&self), so lookup stops there and never reaches Vec::len.' },
+    { text: 'A compile error: two methods named len', why: 'That happens for two traits implemented on the same type. Here the two len live on different types, and the dot takes the first type that has one.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a call." result="Output" />
+
+For `receiver.method()`, the compiler first builds a list of **candidate receiver types**. It starts with the type of the receiver, then dereferences it again and again, and writes down each type it meets. After each type `T` it adds `&T` and `&mut T`. At the end it may add the slice form of an array.
+
+Then it walks the list in order. For each candidate it looks for inherent methods first, then methods of traits in scope. The first method whose receiver type matches is called. This is why the dot adds `&` and `*` for you.
+
+At other places, such as a function argument or a `let` with a type, the compiler makes a **coercion**: it changes a value into the type that is expected. A **deref coercion** turns `&String` into `&str`. An **unsizing coercion** turns `&[i32; 3]` into `&[i32]`, or `Box<i32>` into `Box<dyn Display>` ([Unsized types](/rust/ptr-10), [Trait objects](/rust/gen-08)).
+
+## The rule
+
+<Rule>
+The dot tries **candidate receiver types** in order: the type itself, then each dereferenced type, each with `&` and `&mut` added. It calls the first method it finds, so a method on the outer type hides one on the inner type.
+</Rule>
+
+## Break it
+
+`Option<String>` holds a `String`, but `Option` does not implement `Deref`:
+
+```rust
+fn main() {
+    let name: Option<String> = Some(String::from("ferris"));
+    println!("{}", name.to_uppercase());
+}
+```
+
+```text
+error[E0599]: no method named `to_uppercase` found for enum `Option<T>` in the current scope
+   --> main.rs:3:25
+    |
+  3 |     println!("{}", name.to_uppercase());
+    |                         ^^^^^^^^^^^^ method not found in `Option<String>`
+    |
+note: the method `to_uppercase` exists on the type `String`
+help: consider using `Option::expect` to unwrap the `String` value, panicking if the value is an `Option::None`
+    |
+  3 |     println!("{}", name.expect("REASON").to_uppercase());
+    |                        +++++++++++++++++
+```
+
+The candidate list for `Option<String>` is `Option<String>`, `&Option<String>`, `&mut Option<String>`. It ends there, because there is no `Deref` to follow. The note shows that the method exists one level inside. Decide yourself what `None` should give: `name.as_deref().map(str::to_uppercase).unwrap_or_default()` prints `FERRIS`.
+
+## Change it
+
+Reach the inner `len` on purpose. Add two lines to `main`:
+
+```rust
+println!("{}", (*w).len());
+println!("{}", Vec::len(&w));
+```
+
+```text
+99
+3
+3
+```
+
+`(*w)` starts the lookup at `Vec<i32>`, so `Wrapper::len` is never a candidate. `Vec::len(&w)` names the method in full ([Naming the exact method](/rust/gen-15)), and `&w` coerces from `&Wrapper` to `&Vec<i32>`.
+
+## Check
+
+<Ask
+  final
+  ask="let v: Box<Vec<i32>> = Box::new(vec![5, 6]); Where does v.first() find first?"
+  options={[
+    { text: 'On Box<Vec<i32>>', why: 'Box has no first method. Lookup has to dereference further.' },
+    { text: 'On Vec<i32>', why: 'Vec<i32> has no inherent first. first is a method of slices, which Vec reaches by dereferencing once more.' },
+    { text: 'On [i32], after two dereferences', right: true, why: 'Box<Vec<i32>> dereferences to Vec<i32>, which dereferences to [i32]. first(&self) is found there, on &[i32].' },
+  ]}
+/>

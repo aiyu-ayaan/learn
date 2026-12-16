@@ -1,0 +1,152 @@
+---
+title: The never type
+question: "How can one match arm give a number while the other gives nothing at all?"
+description: "The Rust never type !: diverging expressions, continue, panic and exit in any type, and never type fallback."
+map:
+  - idea: "The never type `!`"
+    points: ["No value has this type", "The type of code that never finishes"]
+  - idea: "Diverging expressions"
+    points: ["`continue`, `break`, `return`, `panic!`", "`loop` without `break`, `process::exit`"]
+  - idea: "Coercion"
+    points: ["`!` fits where any type is expected", "So match arms can differ"]
+  - idea: "Fallback"
+    points: ["With nothing else to infer, `!` stays `!`", "On every edition"]
+sources:
+  - { title: "Never type (The Rust Reference)", url: "https://doc.rust-lang.org/reference/types/never.html" }
+  - { title: "The never type that never returns (The Rust book)", url: "https://doc.rust-lang.org/book/ch20-03-advanced-types.html#the-never-type-that-never-returns" }
+  - { title: "Never type fallback change (The edition guide)", url: "https://doc.rust-lang.org/edition-guide/rust-2024/never-type-fallback.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You add up the numbers in a list of texts, and skip the texts that are not numbers:
+
+```rust
+let mut total: u32 = 0;
+for text in ["4", "x", "5"] {
+    let n: u32 = match text.parse() {
+        Ok(n) => n,
+        Err(_) => continue,
+    };
+    total += n;
+}
+println!("total = {total}");
+```
+
+All arms of a `match` must have the same type. The first arm gives a `u32`. The second arm gives no value at all.
+
+## Predict
+
+<Ask
+  ask="Does this program compile?"
+  options={[
+    { text: 'No: the Err arm has no u32, so the arms have different types', why: 'The arms do need one type. But continue has a type, and that type fits where a u32 is expected.' },
+    { text: 'Yes: continue never finishes, so its type fits as a u32', right: true, why: 'continue has the never type !. Code of type ! never produces a value, so the compiler lets it stand in for any type. The program prints total = 9.' },
+    { text: 'Yes: the compiler fills the Err arm with 0', why: 'Rust never invents a default value. If it did, total would still be 9 here, but a text that fails to parse is skipped, not counted as 0.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose an expression that never finishes." result="Output" />
+
+The **never type** is written `!`. No value has this type. An expression has type `!` when it can never finish with a value: `continue`, `break`, `return`, `panic!`, a `loop` with no `break`, or a call to a function such as `std::process::exit`. Such an expression is called **diverging**.
+
+Because a diverging expression never gives a value, the compiler can treat it as any type it needs. That is why `continue` fits in a `u32` arm, and `fail("odd")` fits in the `else` of a `u32` `if`.
+
+## The rule
+
+<Rule>
+A **diverging** expression has the **never type** `!`, and `!` coerces to any type. So an arm, a branch or a function body that never finishes fits wherever a value is expected.
+</Rule>
+
+## Break it
+
+A function that says it returns `!` must really never finish:
+
+```rust
+fn fail(msg: &str) -> ! {
+    println!("{msg}");
+}
+
+fn main() {
+    fail("stop");
+}
+```
+
+```text
+error[E0308]: mismatched types
+ --> main.rs:1:23
+  |
+1 | fn fail(msg: &str) -> ! {
+  |    ----               ^ expected `!`, found `()`
+  |    |
+  |    implicitly returns `()` as its body has no tail or `return` expression
+  |
+  = note:   expected type `!`
+          found unit type `()`
+```
+
+After `println!`, the body ends and gives back `()`, a real value. The compiler points at the `!` it expected and the `()` it found. End the body with `panic!("{msg}")`, `loop {}` or `std::process::exit(1)`, and it compiles.
+
+## Fallback
+
+Sometimes the compiler has nothing to tell it which type a diverging expression should become. Then it uses a **fallback** type, and on every edition that fallback is `!` itself. This code from the edition guide stops compiling because of it:
+
+```rust
+fn f<T: Default>() -> Result<T, ()> {
+    Ok(T::default())
+}
+
+fn run() -> Result<(), ()> {
+    f()?;
+    Ok(())
+}
+```
+
+```text
+error[E0277]: the trait bound `!: Default` is not satisfied
+ --> main.rs:6:5
+  |
+6 |     f()?;
+  |     ^^^ the trait `Default` is not implemented for `!`
+  |
+  = help: you might have intended to use the type `()` here instead
+```
+
+Nothing uses the value inside `Ok`, so `T` falls back to `!`, and `!` has no default value. Name the type, `f::<()>()?;`, and `run()` returns `Ok(())`. The same error came from rustc 1.100.1 with `--edition 2021` and `--edition 2024`.
+
+## Change it
+
+The standard library calls an error that cannot happen `Infallible`, which is another name for `!`. Write the never type into a `Result`:
+
+```rust
+fn always_ok() -> Result<u32, !> {
+    Ok(42)
+}
+
+fn main() {
+    let Ok(n) = always_ok();
+    println!("n = {n}");
+}
+```
+
+```text
+n = 42
+```
+
+`let Ok(n) = ...` usually needs an `else`, because the value could be `Err`. Here no `Err` value can exist, so the pattern covers every case.
+
+## Check
+
+<Ask
+  final
+  ask="Which line compiles in a function that returns String?"
+  options={[
+    { text: 'let s: String = if ok { name } else { 0 };', why: 'Here the else arm gives an integer, a real value. Only an expression of type ! can stand in for a String.' },
+    { text: 'let s: String = if ok { name } else { println!("no") };', why: 'println! finishes and gives back (). The type () is a value, not !, so it does not fit a String.' },
+    { text: 'let s: String = if ok { name } else { return String::new() };', right: true, why: 'return leaves the function, so the else arm diverges. Its type is !, which coerces to String.' },
+  ]}
+/>
