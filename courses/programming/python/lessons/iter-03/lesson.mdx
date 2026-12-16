@@ -1,0 +1,96 @@
+---
+title: Generators
+question: How can a function return a value, pause in the middle, and pick up right where it left off?
+description: "Learn how Python generators work with yield: suspended stack frames, lazy execution, and StopIteration."
+map:
+  - idea: "`yield`"
+    points: ["Any function with `yield` is a **generator function**", "Calling it returns a **generator** without running the body"]
+  - idea: Paused frame
+    points: ["`next(g)` runs until the next `yield`", "Local variables stay alive in the suspended frame"]
+  - idea: Finishing
+    points: ["Reaching the end of the function raises `StopIteration`"]
+sources:
+  - { title: "Generators (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/classes.html#generators" }
+  - { title: "Yield expressions (Python Language Reference)", url: "https://docs.python.org/3/reference/expressions.html#yield-expressions" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to produce a sequence of numbers one at a time without building a whole list first. You write a function with `yield`:
+
+```python
+def count_up(n):
+    i = 0
+    while i < n:
+        yield i
+        i += 1
+
+g = count_up(2)
+```
+
+## Predict
+
+<Ask
+  ask="When g = count_up(2) runs (before any next(g) call), does Python run i = 0?"
+  options={[
+    { text: "Yes, it runs up to the first yield", why: "Calling a generator function does not run any line of its body. It only builds the generator object." },
+    { text: "No, it only creates a paused generator object", right: true, why: "Python sees yield in count_up, so count_up(2) returns a generator object without running i = 0 yet. Execution starts on the first next(g)." },
+    { text: "Yes, it runs the whole loop and stores [0, 1]", why: "A generator never builds a list ahead of time. It pauses at each yield and waits for the next call." },
+  ]}
+/>
+
+## Watch it run
+
+Watch the generator frame keep `i` alive between `next(g)` calls, then switch to the second trace to see when `print` lines run.
+
+<Trace traces={traces} name="Generator frames" choose="Choose a program" focus={0} />
+
+## The rule
+
+<Rule>
+A function containing `yield` is a **generator function**. Calling it returns a **generator** (which is an iterator) whose frame pauses at each `yield` and resumes on `next()`.
+</Rule>
+
+## Break it
+
+Once the generator function reaches its end, calling `next(g)` again raises `StopIteration`:
+
+```python
+def count_up(n):
+    i = 0
+    while i < n:
+        yield i
+        i += 1
+
+g = count_up(1)
+print(next(g))
+print(next(g))
+```
+
+```text
+0
+Traceback (most recent call last):
+  File "main.py", line 9, in <module>
+    print(next(g))
+          ~~~~^^^
+StopIteration
+```
+
+Like any other iterator, a generator is single-pass. When `while i < n` becomes false and the function ends, Python raises `StopIteration`.
+
+## Change it
+
+Put `print('start')` before `i = 0` in `count_up`, and call `g = count_up(2)` without calling `next(g)`. Nothing prints—proof that the body waits until the first `next(g)`.
+
+## Check
+
+<Ask
+  final
+  ask="Given def gen(): yield 'a'; yield 'b', what do print(next(gen())) and a second print(next(gen())) print?"
+  options={[
+    { text: "a then b", why: "Each call to gen() creates a brand-new generator starting at the top of the function." },
+    { text: "StopIteration on the second call", why: "The second gen() is a fresh generator, not the first one." },
+    { text: "a then a", right: true, why: "Calling gen() twice creates two separate generators, so both next() calls pause at the first yield." },
+  ]}
+/>

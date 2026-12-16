@@ -1,0 +1,86 @@
+---
+title: Generator expressions and laziness
+question: How do you process a million values without keeping a million-item list in memory?
+description: "Compare Python generator expressions with list comprehensions: lazy evaluation, memory, and early stopping."
+map:
+  - idea: Syntax
+    points: ["`(expr for x in items)` makes a **generator expression**", "Omit extra parens as sole arg: `sum(x * x for x in nums)`"]
+  - idea: Laziness
+    points: ["Values are computed one at a time on `next()`", "Memory stays constant even for huge inputs", "Functions like `any()` can stop early"]
+  - idea: Limits
+    points: ["Single-pass only", "No indexing (`g[0]`) and no `len(g)`"]
+sources:
+  - { title: "Generator expressions (Python Language Reference)", url: "https://docs.python.org/3/reference/expressions.html#generator-expressions" }
+  - { title: "sys.getsizeof (Python Standard Library)", url: "https://docs.python.org/3/library/sys.html#sys.getsizeof" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to transform a sequence without building a full intermediate list. You write a **generator expression** with round brackets instead of square ones:
+
+```python
+nums = [1, 2, 3]
+gen = (x * 10 for x in nums)
+nums[0] = 5
+print(next(gen))
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: "10", why: "A generator expression does not compute x * 10 when it is created. It waits until next(gen) asks for the first value." },
+    { text: "50", right: true, why: "gen is lazy: it reads nums[0] only when next(gen) runs, after nums[0] was changed to 5." },
+    { text: "[50, 20, 30]", why: "next(gen) pulls only the first item, not the whole sequence." },
+  ]}
+/>
+
+## Watch it run
+
+We ran each case with Python 3.14.6. Choose one to compare list comprehensions and generator expressions.
+
+<Cases client:visible cases={cases} label="Choose a case." result="Output" />
+
+## The rule
+
+<Rule>
+A **generator expression** `(expr for x in items)` computes each item **lazily** when `next()` asks for it, using constant memory instead of building a list.
+</Rule>
+
+## Break it
+
+Because a generator expression does not store its items in a list, you cannot index into it or ask for `len(gen)`:
+
+```python
+gen = (x * 2 for x in range(5))
+print(gen[0])
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    print(gen[0])
+          ~~~^^^
+TypeError: 'generator' object is not subscriptable
+```
+
+Python tells you `generator` is not subscriptable: it has no stored slots at index `0`, `1`, `2`, because each value is produced only when pulled.
+
+## Change it
+
+Replace `gen[0]` with `next(gen)` to pull the first value (`0`), or convert to a list with `list(gen)` when you truly need indexing or multiple passes.
+
+## Check
+
+<Ask
+  final
+  ask="After g = (x + 1 for x in [10, 20]), what does print(sum(g), sum(g)) show?"
+  options={[
+    { text: "32 32", why: "A generator expression produces a single-pass generator. The first sum(g) consumes it completely." },
+    { text: "30 0", why: "x + 1 adds 1 to both 10 and 20, so the first sum is 11 + 21 = 32." },
+    { text: "32 0", right: true, why: "The first sum(g) pulls 11 and 21 (total 32) and exhausts g. The second sum(g) sees an empty generator and returns 0." },
+  ]}
+/>

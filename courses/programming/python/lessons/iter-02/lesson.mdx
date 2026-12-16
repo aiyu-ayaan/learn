@@ -1,0 +1,103 @@
+---
+title: Iterators run out
+question: Why does a second loop over zip(), a file, or an iterator print nothing?
+description: "See why Python iterators are single-pass, why iter(it) is it, and how files and zip() run out."
+map:
+  - idea: Single pass
+    points: ["An iterator never rewinds on its own", "Once exhausted, every `next()` raises `StopIteration`"]
+  - idea: "iter(it) is it"
+    points: ["Calling `iter()` on an iterator returns itself", "That is why `for x in it:` does not restart"]
+  - idea: Built-in iterators
+    points: ["Open files are iterators over lines", "`zip(a, b)` is an iterator that stops at the shortest input"]
+sources:
+  - { title: "Iterator Types (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#iterator-types" }
+  - { title: "zip() (Python Built-in Functions)", url: "https://docs.python.org/3/library/functions.html#zip" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You build an iterator, convert it to a list, and then try to read it a second time:
+
+```python
+names = ['ada', 'lin']
+it = iter(names)
+print(list(it))
+print(list(it))
+```
+
+## Predict
+
+<Ask
+  ask="What does the second print(list(it)) print?"
+  options={[
+    { text: "['ada', 'lin']", why: "A list can be looped over many times because each loop calls iter(names) for a fresh iterator. Here, it is already an iterator." },
+    { text: "[]", right: true, why: "The first list(it) pulls every item until StopIteration. The iterator stays at the end, so the second list(it) gets StopIteration right away and returns []." },
+    { text: "StopIteration", why: "list() catches StopIteration and stops, returning whatever it collected—in this case, nothing." },
+  ]}
+/>
+
+## Watch it run
+
+Watch the index reach the end on the first `list(it)`, then switch to `iter(it) returns itself` and `zip stops at the shortest`.
+
+<Trace traces={traces} name="Single-pass iterators" choose="Choose a program" focus={0} />
+
+## The rule
+
+<Rule>
+An **exhausted** iterator stays empty forever, and `iter(it)` returns `it` itself. If you need a second pass, store the items in a collection or create a new iterator.
+</Rule>
+
+## Files and `zip` are iterators
+
+Two common objects behave the exact same way:
+
+- **Open files.** `open('data.txt')` returns a file object that is its own iterator. If you loop `for line in f:` once, a second `for line in f:` reads zero lines unless you rewind with `f.seek(0)` or reopen the file.
+- **`zip(a, b)`.** `zip` returns an iterator of tuples. It stops as soon as the shortest input runs out, and once consumed, it produces nothing on a second pass.
+
+## Break it
+
+By default, `zip` silently ignores extra items in longer inputs. Pass `strict=True` when unequal lengths are a bug:
+
+```python
+a = [1, 2, 3]
+b = ['x', 'y']
+print(list(zip(a, b, strict=True)))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 3, in <module>
+    print(list(zip(a, b, strict=True)))
+          ~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: zip() argument 2 is shorter than argument 1
+```
+
+Reading from the last line up: `ValueError` tells you the second argument (`b`) ran out before the first (`a`).
+
+## Change it
+
+In the first program, save the result once:
+
+```python
+names = ['ada', 'lin']
+it = iter(names)
+saved = list(it)
+print(saved)
+print(saved)
+```
+
+Both lines print `['ada', 'lin']`.
+
+## Check
+
+<Ask
+  final
+  ask="After pairs = zip([1, 2], ['a', 'b']); first = dict(pairs); second = list(pairs), what is second?"
+  options={[
+    { text: "[]", right: true, why: "zip() returns a single-pass iterator. dict(pairs) consumes it completely, leaving second as []." },
+    { text: "[(1, 'a'), (2, 'b')]", why: "dict(pairs) already pulled every tuple from the zip iterator, so nothing is left for list(pairs)." },
+    { text: "['a', 'b']", why: "zip() yields (key, value) tuples, not values alone, and it is already exhausted." },
+  ]}
+/>

@@ -1,0 +1,139 @@
+---
+title: "Project: log analyser"
+question: How do you analyse a log file that is larger than memory?
+description: "Build a streaming Python log analyser with generators, Counter, and islice without loading the file."
+map:
+  - idea: Stream lines
+    points: ["Loop over the file or generator line by line", "Skip blanks and `#` comments lazily"]
+  - idea: Filter and parse
+    points: ["Use `split(maxsplit=3)` to read date, level, service, message", "Keep only matching rows"]
+  - idea: Aggregate and bound
+    points: ["`Counter(...)` consumes the stream in one pass", "`islice(..., n)` caps output without reading the whole file"]
+sources:
+  - { title: "Methods of File Objects (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/inputoutput.html#methods-of-file-objects" }
+  - { title: "itertools.islice (Python Standard Library)", url: "https://docs.python.org/3/library/itertools.html#itertools.islice" }
+  - { title: "collections.Counter (Python Standard Library)", url: "https://docs.python.org/3/library/collections.html#collections.Counter" }
+---
+
+## Problem
+
+A server writes millions of log lines to a file. The file is larger than your computer's RAM, so `f.readlines()` would crash or stall the machine. You need to clean the lines, filter for `ERROR` entries, count errors per service, and inspect the first few matches—all in one streaming pass.
+
+Sample input:
+
+```text
+2026-12-16 INFO auth user logged in
+# comment line
+2026-12-16 ERROR db connection timed out
+
+2026-12-16 WARN cache miss for key 42
+2026-12-16 ERROR auth invalid token
+2026-12-16 ERROR db connection timed out
+2026-12-16 ERROR api upstream 502
+```
+
+## Step 1: stream clean lines
+
+Write a generator function that strips whitespace and skips empty lines and `#` comments. Nothing is stored in a list:
+
+```python
+from itertools import islice
+
+LOGS = """\
+2026-12-16 INFO auth user logged in
+# comment line
+2026-12-16 ERROR db connection timed out
+
+2026-12-16 WARN cache miss for key 42
+2026-12-16 ERROR auth invalid token
+2026-12-16 ERROR db connection timed out
+2026-12-16 ERROR api upstream 502
+"""
+
+def clean_lines(lines):
+    for raw in lines:
+        line = raw.strip()
+        if line and not line.startswith('#'):
+            yield line
+
+for line in islice(clean_lines(LOGS.splitlines()), 3):
+    print(line)
+```
+
+```text
+2026-12-16 INFO auth user logged in
+2026-12-16 ERROR db connection timed out
+2026-12-16 WARN cache miss for key 42
+```
+
+When reading from a real file, pass the open file object `f` directly instead of `LOGS.splitlines()`, because an open file is already a line-by-line iterator.
+
+## Step 2: filter and extract the service
+
+Add a second generator stage that splits each line into four parts (`date`, `level`, `service`, `message`) and yields the service name when `level == 'ERROR'`:
+
+```python
+def error_services(lines):
+    for line in lines:
+        parts = line.split(maxsplit=3)
+        if len(parts) == 4 and parts[1] == 'ERROR':
+            yield parts[2]
+
+print(list(error_services(clean_lines(LOGS.splitlines()))))
+```
+
+```text
+['db', 'auth', 'db', 'api']
+```
+
+`maxsplit=3` stops splitting after the third space, so the message stays intact in `parts[3]`.
+
+## Step 3: count errors in one pass
+
+Feed the pipeline straight into `Counter` (from lesson `coll-07`). `Counter` pulls one service name at a time and keeps only the counts in memory:
+
+```python
+from collections import Counter
+
+counts = Counter(error_services(clean_lines(LOGS.splitlines())))
+for service, total in counts.most_common():
+    print(f'{service:<8} {total}')
+```
+
+```text
+db       2
+auth     1
+api      1
+```
+
+## Step 4: preview matches without reading the whole file
+
+When you only want the first two `ERROR` lines, combine a generator expression with `islice`. Execution stops as soon as two lines are found:
+
+```python
+errors = (line for line in clean_lines(LOGS.splitlines()) if ' ERROR ' in line)
+for line in islice(errors, 2):
+    print(line)
+```
+
+```text
+2026-12-16 ERROR db connection timed out
+2026-12-16 ERROR auth invalid token
+```
+
+## Go further
+
+- Replace `LOGS.splitlines()` with `with open('server.log') as f:` to stream a real file from disk.
+- Write a `grep(pattern, lines)` generator and chain it before `error_services`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does this log analyser use generator functions and islice instead of f.readlines()?"
+  options={[
+    { text: "Because f.readlines() cannot read files that contain # comment lines", why: "readlines() reads every line regardless of content. The problem is memory, not # comments." },
+    { text: "Because generators stream one line at a time in constant memory, and islice stops reading early", right: true, why: "readlines() loads the entire file into a list in RAM. A generator pipeline processes one line at a time and stops as soon as islice has enough items." },
+    { text: "Because Counter only accepts generators, not lists", why: "Counter works on any iterable, including lists. The generator keeps memory small before Counter runs." },
+  ]}
+/>
