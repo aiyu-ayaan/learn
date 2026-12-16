@@ -1,0 +1,104 @@
+---
+title: Packages
+question: How does Go decide which names another package can see, and who can import internal?
+description: "Organise Go code into packages, control visibility with capital letters, and hide helpers in internal."
+map:
+  - idea: Package names
+    points: ["One folder, one package", "Short lowercase name"]
+  - idea: Exported identifiers
+    points: ["Capital first letter: visible outside", "Lowercase: private to the package"]
+  - idea: "`internal/` directory"
+    points: ["Only code rooted at its parent can import it", "Enforced by the go command"]
+sources:
+  - { title: "Packages (Go specification)", url: "https://go.dev/ref/spec#Packages" }
+  - { title: "Exported identifiers (Go specification)", url: "https://go.dev/ref/spec#Exported_identifiers" }
+  - { title: "Internal directories (Go 1.4 release notes)", url: "https://go.dev/doc/go1.4#internalpackages" }
+---
+import PackageTree from './PackageTree.svelte';
+
+## Problem
+
+You split a program into `greet/greet.go` and `main.go`. You want `Hello` to be part of the package's public API, `prefix` to stay private inside `greet`, and `internal/secret` to be hidden from other modules:
+
+```go
+// greet/greet.go
+package greet
+
+func Hello(name string) string {
+	return prefix + name
+}
+
+var prefix = "hi, "
+```
+
+Go has no `public` or `private` keywords. How does it know what to share?
+
+## Predict
+
+<Ask
+  ask="Can main.go read greet.prefix?"
+  options={[
+    { text: 'Yes, any file in the same module can read every variable', why: 'Visibility in Go is per package, not per module.' },
+    { text: 'No, because prefix starts with a lowercase letter', right: true, why: 'Only identifiers starting with an uppercase letter are exported outside their package.' },
+    { text: 'No, because var declarations are never visible outside a file', why: 'Package-level var declarations are visible to other files in the same package, and to importers if capitalised.' },
+  ]}
+/>
+
+## Watch it run
+
+Select where the import happens. White cards show the names that caller can use.
+
+<PackageTree client:visible />
+
+## The rule
+
+<Rule>
+Every directory of Go files is one **package**. An identifier starting with an uppercase letter is **exported** and visible to importers; an identifier starting with a lowercase letter stays inside the package.
+</Rule>
+
+When `main.go` imports both `example.com/app/greet` and `example.com/app/internal/secret`, both calls work:
+
+```text
+hi, go
+ok
+```
+
+A directory named `internal` is special to the `go` command. Only packages inside the directory tree rooted at `internal`'s parent (`example.com/app`) may import `example.com/app/internal/secret`. Other modules cannot.
+
+## Break it
+
+Try to read `greet.prefix` from `main.go`:
+
+```go
+fmt.Println(greet.prefix)
+```
+
+```text
+# example.com/app
+./main.go:10:20: prefix not exported by package greet
+```
+
+And if a separate module `example.com/other` tries to import `example.com/app/internal/secret`:
+
+```text
+package example.com/other
+	main.go:3:8: use of internal package example.com/app/internal/secret not allowed
+```
+
+Both checks happen at compile time, before any code runs.
+
+## Change it
+
+Rename `prefix` to `Prefix` in `greet/greet.go` and read `greet.Prefix` in `main.go`. Running `go run .` now prints `hi, ` followed by `hi, go` and `ok`.
+
+## Check
+
+<Ask
+  final
+  ask="Which package can import example.com/app/internal/db?"
+  options={[
+    { text: 'Any package in any module that lists example.com/app in go.mod', why: 'External modules are outside the parent directory of internal.' },
+    { text: 'Only files inside example.com/app/internal/', why: 'Siblings of internal inside example.com/app can import it too.' },
+    { text: 'Any package inside example.com/app, including example.com/app/cmd/server', right: true, why: 'Packages rooted at the parent of internal (example.com/app) are allowed to import it.' },
+  ]}
+/>

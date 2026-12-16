@@ -1,0 +1,93 @@
+---
+title: Versions
+question: How does Go pick dependency versions, and why do v2 modules have /v2 in their import path?
+description: "Understand Go semantic import versions, v2 module paths, and minimal version selection in go.mod."
+map:
+  - idea: Semantic versioning
+    points: ["vMAJOR.MINOR.PATCH", "v0 allows breaking changes", "v2+ adds /v2 to module path"]
+  - idea: Minimal version selection
+    points: ["Picks highest required minimum", "Ignores newer unrequested releases"]
+sources:
+  - { title: "Module version numbering (Go docs)", url: "https://go.dev/doc/modules/version-numbers" }
+  - { title: "Minimal version selection (Go Modules Reference)", url: "https://go.dev/ref/mod#minimal-version-selection" }
+---
+import MvsSim from './MvsSim.svelte';
+
+## Problem
+
+Your module requires `A v1.1.0` (which needs `C v1.2.0`) and `B v1.2.0` (which needs `C v1.4.0`). Meanwhile, the author of `C` recently published `v1.9.0`.
+
+Which version of `C` does `go build` use? And what happens when `lib` releases a breaking `v2.0.0`?
+
+## Predict
+
+<Ask
+  ask="With requirements for C v1.2.0 and C v1.4.0, and C v1.9.0 available online, which version does Go select?"
+  options={[
+    { text: 'C v1.9.0, because Go always upgrades to the newest compatible release', why: 'Minimal version selection never picks a version higher than what the build graph explicitly requires.' },
+    { text: 'C v1.4.0, the highest version explicitly required in the dependency graph', right: true, why: 'Go picks the maximum of all minimum required versions so builds stay predictable.' },
+    { text: 'C v1.2.0, the lowest version required by any dependency', why: 'v1.2.0 would not satisfy B, which requires at least v1.4.0.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch scenarios to see how Minimal Version Selection chooses versions and how `v1` and `v2` coexist.
+
+<MvsSim client:visible />
+
+## The rule
+
+<Rule>
+Go selects the highest version explicitly required by any module in the build (**minimal version selection**), and requires major versions `v2` and above to include `/vN` in the module path (**semantic import versioning**).
+</Rule>
+
+Because `example.com/lib` and `example.com/lib/v2` have different import paths, a program can import both at once:
+
+```go
+import (
+	"fmt"
+
+	libv1 "example.com/lib"
+	libv2 "example.com/lib/v2"
+)
+
+func main() {
+	fmt.Println(libv1.Version(), libv2.Version())
+}
+```
+
+```text
+v1 v2
+```
+
+## Break it
+
+Require `v2.0.0` of a module without adding `/v2` to its module path in `go.mod`:
+
+```text
+require example.com/lib v2.0.0
+```
+
+```text
+go: errors parsing go.mod:
+go.mod:5: require example.com/lib: version "v2.0.0" invalid: should be v0 or v1, not v2
+```
+
+The `go` command rejects `v2.0.0` on a path without `/v2` because major version 2 is allowed to break `v1` callers.
+
+## Change it
+
+Change the `go.mod` line to `require example.com/lib/v2 v2.0.0` and import `"example.com/lib/v2"`. Now `go build` accepts the `v2` major version.
+
+## Check
+
+<Ask
+  final
+  ask="Why does Go put /v2 in the import path of a v2 module?"
+  options={[
+    { text: 'So gofmt can format v2 files differently', why: 'Formatting rules do not depend on the major version.' },
+    { text: 'Because Go modules cannot use v1.x tags', why: 'v0 and v1 modules use the base path without a /vN suffix.' },
+    { text: 'So v1 and v2 are distinct import paths and can be used side by side without breaking callers', right: true, why: 'Different import paths let one dependency upgrade to v2 while another still imports v1.' },
+  ]}
+/>

@@ -1,0 +1,97 @@
+---
+title: Build tags and cross-compiling
+question: How do you ship a single Go binary with assets for another operating system?
+description: "Cross-compile Go programs with GOOS and GOARCH, select files with build tags, and embed assets."
+map:
+  - idea: Cross-compiling
+    points: ["Set GOOS and GOARCH before go build", "No separate SDK needed for pure Go"]
+  - idea: Build tags
+    points: ["//go:build linux at top of file", "Suffixes like _linux.go also filter"]
+  - idea: Embedding files
+    points: ["import _ \"embed\"", "//go:embed path packs bytes into binary"]
+sources:
+  - { title: "Build constraints (go/build package)", url: "https://pkg.go.dev/go/build#hdr-Build_Constraints" }
+  - { title: "Package embed (Go standard library)", url: "https://pkg.go.dev/embed" }
+  - { title: "Installing Go from source: Environment variables", url: "https://go.dev/doc/install/source#environment" }
+---
+import BuildMatrix from './BuildMatrix.svelte';
+
+## Problem
+
+You are developing on Linux, and you want to ship a Windows binary that includes a platform-specific message and the contents of `greet.txt` without needing `greet.txt` on disk at runtime:
+
+```go
+package main
+
+import (
+	_ "embed"
+	"fmt"
+)
+
+//go:embed greet.txt
+var greeting string
+
+func main() {
+	fmt.Print(platformName, ": ", greeting)
+}
+```
+
+How do you compile for Windows from Linux, and how does Go know which file defines `platformName`?
+
+## Predict
+
+<Ask
+  ask="You run GOOS=windows GOARCH=amd64 go build -o app.exe . on Linux. What happens?"
+  options={[
+    { text: 'Go compiles a Windows executable on Linux, baking greet.txt into app.exe', right: true, why: 'The Go toolchain has built-in cross-compilation for pure Go code and //go:embed packs greet.txt into the binary.' },
+    { text: 'Go refuses unless a Windows compiler is installed', why: 'Only cgo builds need an external C cross-compiler; pure Go cross-compiles out of the box.' },
+    { text: 'The binary builds, but crashes at runtime unless greet.txt sits next to app.exe', why: '//go:embed copies the file contents into the compiled binary at build time.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch target platforms to see which files Go compiles and embeds.
+
+<BuildMatrix client:visible />
+
+## The rule
+
+<Rule>
+Set `GOOS` and `GOARCH` to cross-compile, add `//go:build` **build constraints** (or filename suffixes like `_linux.go`) to include files per target, and use `//go:embed` to bundle files into the binary.
+</Rule>
+
+Running `go run .` on Linux with `//go:build linux` in `platform_linux.go` and `//go:build !linux` in `platform_other.go` prints:
+
+```text
+linux: hello from embedded file
+```
+
+Running `GOOS=windows GOARCH=amd64 go build -o app.exe .` produces a 1.9 MB Windows executable directly on Linux.
+
+## Break it
+
+Change the two build tags so neither matches Linux (`//go:build windows` and `//go:build darwin`), then run `go run .` on Linux:
+
+```text
+# example.com/builddemo
+./main.go:12:12: undefined: platformName
+```
+
+Because both platform files were excluded on Linux, `platformName` is never defined.
+
+## Change it
+
+Add `//go:build linux || darwin` to one file and `//go:build !linux && !darwin` to the other, or name the files `platform_linux.go` and `platform_windows.go` so Go applies the OS filter from the filename automatically.
+
+## Check
+
+<Ask
+  final
+  ask="You embed config.json with //go:embed config.json into var raw []byte. Later you delete config.json from disk and run the compiled binary. What happens?"
+  options={[
+    { text: 'The binary fails with file not found', why: 'The file is read at compile time, not when the binary runs.' },
+    { text: 'raw still holds the bytes of config.json', right: true, why: '//go:embed copies the file into the binary during go build, so the binary is self-contained.' },
+    { text: 'raw is nil because embed only stores the file path', why: '//go:embed embeds the file contents, not a path.' },
+  ]}
+/>

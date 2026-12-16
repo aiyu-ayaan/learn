@@ -1,0 +1,106 @@
+---
+title: Initialisation
+question: In what order do package variables, init functions, and main run?
+description: "Trace the order Go initialises package variables, imported packages, and init functions before main runs."
+map:
+  - idea: Imported packages
+    points: ["Initialised before the package that imports them", "Each imported package runs once"]
+  - idea: Package variables
+    points: ["Ready before any init runs", "Declaration order, respecting dependencies"]
+  - idea: "`init()` functions"
+    points: ["Zero arguments, no return value", "Cannot be called directly"]
+sources:
+  - { title: "Package initialization (Go specification)", url: "https://go.dev/ref/spec#Package_initialization" }
+  - { title: "The init function (Effective Go)", url: "https://go.dev/doc/effective_go#init" }
+---
+import InitOrder from './InitOrder.svelte';
+
+## Problem
+
+Package `main` imports `helper` and declares two package-level variables where `a` reads `b`, plus two `init` functions:
+
+```go
+var (
+	a = trace("main.a", b+1)
+	b = trace("main.b", helper.Value)
+)
+
+func init() { fmt.Println("main.init 1") }
+func init() { fmt.Println("main.init 2") }
+```
+
+Nothing inside `main()` has run yet. Which line runs first?
+
+## Predict
+
+<Ask
+  ask="Between main.a, main.b, and main.init 1, which runs first?"
+  options={[
+    { text: 'main.b, because a depends on b and variables run before init', right: true, why: 'Go initialises package variables before init functions, and evaluates b first because a refers to b.' },
+    { text: 'main.a, because it is written on the line above main.b', why: 'Declaration order is used only when there is no dependency between variables.' },
+    { text: 'main.init 1, because init sets up the package before variables are set', why: 'init functions run only after all package-level variables are initialised.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the startup sequence, and switch whether `a` depends on `b`.
+
+<InitOrder client:visible />
+
+## The rule
+
+<Rule>
+Go initialises imported packages first, then package-level variables in dependency order, then **init** functions in declaration order, and finally `main`.
+</Rule>
+
+Running the full program prints:
+
+```text
+helper.Value
+helper.init
+main.b
+main.a
+main.init 1
+main.init 2
+main 11 10
+```
+
+A package can have more than one `init()` function, even in the same file. Go runs every `init()` once, and you cannot call `init()` from your own code.
+
+## Break it
+
+Make two package-level variables depend on each other:
+
+```go
+var (
+	a = b + 1
+	b = a + 1
+)
+```
+
+```text
+# command-line-arguments
+./main.go:4:2: initialization cycle for a
+	./main.go:4:2: a refers to
+	./main.go:5:2: b refers to
+	./main.go:4:2: a
+```
+
+The compiler traces the dependency chain and refuses to build when a variable leads back to itself.
+
+## Change it
+
+In `main.go`, replace `b+1` with `1` so `a` no longer depends on `b`. Now `main.a` prints before `main.b`, and `main` prints `1 10`.
+
+## Check
+
+<Ask
+  final
+  ask="Package main imports package db. Package db imports package log. Which init() runs first?"
+  options={[
+    { text: 'main.init', why: 'main depends on db, so main is initialised last.' },
+    { text: 'log.init', right: true, why: 'Initialisation walks the import graph bottom-up: log has no imports here, so it runs before db and main.' },
+    { text: 'db.init', why: 'db imports log, so log must be ready before db.init can run.' },
+  ]}
+/>

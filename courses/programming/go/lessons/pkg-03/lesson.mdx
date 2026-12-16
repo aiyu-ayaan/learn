@@ -1,0 +1,91 @@
+---
+title: Project layout
+question: How do you organise commands and packages in Go without creating import cycles?
+description: "Structure Go projects with cmd and internal, keep packages focused, and break import cycles cleanly."
+map:
+  - idea: "`cmd/` directory"
+    points: ["One subfolder per binary", "Each holds package main"]
+  - idea: Small packages
+    points: ["Group by responsibility, not by type", "Keep public APIs narrow"]
+  - idea: Import cycles
+    points: ["Go forbids a -> b -> a", "Break by extracting a shared package or merging"]
+sources:
+  - { title: "Organizing a Go module (Go docs)", url: "https://go.dev/doc/modules/layout" }
+  - { title: "Package names (Effective Go)", url: "https://go.dev/doc/effective_go#package-names" }
+---
+import LayoutDiagram from './LayoutDiagram.svelte';
+
+## Problem
+
+Your program grows from one file into a CLI tool with storage logic. You put the entry point in `cmd/app/main.go` and the storage package in `internal/store/store.go`:
+
+```go
+// cmd/app/main.go
+package main
+
+import (
+	"fmt"
+
+	"example.com/layout/internal/store"
+)
+
+func main() {
+	fmt.Println(store.Load())
+}
+```
+
+You run `go run ./cmd/app`, and it prints `ready`. Later, you split another feature into packages `a` and `b`, and both need a function from the other.
+
+## Predict
+
+<Ask
+  ask="Package a imports package b, and package b imports package a. What does Go do?"
+  options={[
+    { text: 'It compiles both packages together as one unit', why: 'Go compiles each package separately, in dependency order.' },
+    { text: 'It compiles with a warning about circular imports', why: 'Go treats import cycles as compile errors, not warnings.' },
+    { text: 'It refuses to compile with an import cycle error', right: true, why: 'The Go compiler requires the package import graph to have no cycles.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a clean `cmd` + `internal` layout with an import cycle and how to break it.
+
+<LayoutDiagram client:visible />
+
+## The rule
+
+<Rule>
+Put executables under `cmd/<name>`, shared private packages under `internal/`, and keep imports strictly one-way with no cycles.
+</Rule>
+
+A small project needs only `go.mod` and `.go` files in the root folder. Add `cmd/` when you build more than one binary or want a clean separation between CLI wiring and library code.
+
+## Break it
+
+Have `a` import `b` and `b` import `a`:
+
+```text
+package example.com/cycle
+	imports example.com/cycle/a
+	imports example.com/cycle/b
+	imports example.com/cycle/a: import cycle not allowed
+```
+
+The compiler prints the exact chain of imports that loops back to `a`.
+
+## Change it
+
+Move the types or functions that both `a` and `b` need into a third package `model` (so `a` and `b` both import `model`, and neither imports the other), or merge `a` and `b` into one package.
+
+## Check
+
+<Ask
+  final
+  ask="You have a module with two binaries: an API server and a migration CLI. Where should their main packages live?"
+  options={[
+    { text: 'In cmd/server/main.go and cmd/migrate/main.go', right: true, why: 'Each binary gets its own subdirectory under cmd/ with package main, and both can share internal/ packages.' },
+    { text: 'In two main.go files in the module root', why: 'All .go files in one directory belong to the same package and cannot define two main() functions.' },
+    { text: 'In internal/server/main.go and internal/migrate/main.go', why: 'internal/ is for shared library packages; executables belong in cmd/.' },
+  ]}
+/>

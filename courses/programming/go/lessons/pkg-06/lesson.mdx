@@ -1,0 +1,106 @@
+---
+title: Documentation
+question: How do Go doc comments work, and how does go test verify your examples?
+description: "Write Go doc comments for go doc and pkg.go.dev, and add Example tests verified by go test."
+map:
+  - idea: Doc comments
+    points: ["Placed right above the declaration", "Start with the name being documented"]
+  - idea: "`go doc`"
+    points: ["Reads comments from local packages", "No special tags or syntax needed"]
+  - idea: Testable examples
+    points: ["Function named ExampleXxx in *_test.go", "Ends with // Output: checked by go test"]
+sources:
+  - { title: "Go Doc Comments (Go docs)", url: "https://go.dev/doc/comment" }
+  - { title: "Testable Examples in Go (Go blog)", url: "https://go.dev/blog/examples" }
+---
+
+## Problem
+
+You write a helper function and want both `go doc` and `pkg.go.dev` to show clear documentation, along with a usage example that never goes stale:
+
+```go
+// Package math provides small integer helpers.
+package math
+
+// Double returns n multiplied by 2.
+func Double(n int) int {
+	return n * 2
+}
+```
+
+In `math_test.go`, you add an example function:
+
+```go
+func ExampleDouble() {
+	fmt.Println(math.Double(21))
+	// Output: 42
+}
+```
+
+How does Go treat that `// Output: 42` comment?
+
+## Predict
+
+<Ask
+  ask="What happens when you run go test -v on a package that has ExampleDouble with // Output: 42?"
+  options={[
+    { text: 'go test ignores ExampleDouble because its name does not start with Test', why: 'go test runs both Test* and Example* functions.' },
+    { text: 'go test compiles ExampleDouble but does not run it', why: 'Without // Output:, Go only compiles the example; with // Output:, Go runs it and checks stdout.' },
+    { text: 'go test runs ExampleDouble and compares its printed output with 42', right: true, why: 'An // Output: comment turns an Example function into a runnable test.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A comment directly above a package or exported declaration becomes its **doc comment**, and an `Example` function in a `_test.go` file with an `// Output:` comment is compiled, run, and checked by `go test`.
+</Rule>
+
+Running `go test -v` and `go doc Double` prints:
+
+```text
+=== RUN   ExampleDouble
+--- PASS: ExampleDouble (0.00s)
+PASS
+ok  	example.com/docdemo	0.002s
+package math // import "."
+
+func Double(n int) int
+    Double returns n multiplied by 2.
+```
+
+Start doc comments with the name of the symbol they describe (`Double returns ...`, `Package math provides ...`). `go doc` and `pkg.go.dev` extract them without special annotations.
+
+## Break it
+
+Change `// Output: 42` to `// Output: 40` in `math_test.go` and run `go test -v`:
+
+```text
+=== RUN   ExampleDouble
+--- FAIL: ExampleDouble (0.00s)
+got:
+42
+want:
+40
+FAIL
+exit status 1
+FAIL	example.com/docdemo	0.002s
+```
+
+`go test` catches the mismatch between the real output and the documented output.
+
+## Change it
+
+Remove the `// Output: 42` line from `ExampleDouble` and run `go test -v`. Go still compiles `ExampleDouble` so type errors are caught, while skipping execution.
+
+## Check
+
+<Ask
+  final
+  ask="Where should a doc comment for an exported function Connect be placed?"
+  options={[
+    { text: 'Directly above func Connect, with no blank line between the comment and func', right: true, why: 'Go attaches a comment to a declaration only when there is no blank line separating them.' },
+    { text: 'Inside the body of func Connect, on the first line', why: 'Comments inside a function body are ignored by go doc.' },
+    { text: 'At the top of the file above package', why: 'A comment above package documents the whole package, not Connect.' },
+  ]}
+/>
