@@ -1,0 +1,109 @@
+---
+title: UnboundLocalError
+question: Why does an assignment on line 4 break a print on line 3?
+description: See why Python marks assigned names as local for the whole function and triggers UnboundLocalError.
+map:
+  - idea: Whole-function rule
+    points: ["Python checks for `=` at compile time", "Any assignment marks the name local everywhere in the function"]
+  - idea: Why line 3 fails
+    points: ["`print(count)` looks in the local frame", "The local slot is still empty"]
+  - idea: Three fixes
+    points: ["Pass `count` in and return the new value", "Use a different local name", "Declare `global count` if you mean the module variable"]
+sources:
+  - { title: "Why am I getting an UnboundLocalError? (Python FAQ)", url: "https://docs.python.org/3/faq/programming.html#why-am-i-getting-an-unboundlocalerror-when-the-variable-has-a-value" }
+  - { title: "Naming and binding (Python Language Reference)", url: "https://docs.python.org/3/reference/executionmodel.html#naming-and-binding" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You keep a counter at module level and write a function that prints it before updating it:
+
+```python
+count = 0
+
+def step():
+    print(count)
+    count = count + 1
+
+step()
+```
+
+`count` already exists outside `step`. You might expect `print(count)` to print `0` before line 4 runs.
+
+## Predict
+
+<Ask
+  ask="What happens when step() runs?"
+  options={[
+    { text: "It prints 0, then updates count to 1", why: "Without global, assigning to count makes count local, and Python decides that before line 3 runs." },
+    { text: "It prints 0, then fails on line 4", why: "Line 3 already tries to read the local variable count before it has any value." },
+    { text: "It fails on line 3 with UnboundLocalError", right: true, why: "Because line 4 assigns to count, Python marks count as local for the whole function, so line 3 finds an empty local slot." },
+  ]}
+/>
+
+## Watch it run
+
+Compare a function that only reads `count`, one that uses `global count`, and one that binds a new local name.
+
+<Trace traces={traces} name="Local vs global binding" choose="Choose a version" focus={0} />
+
+## The rule
+
+<Rule>
+If a name is assigned anywhere inside a function without `global` or `nonlocal`, Python treats that name as **local** throughout the entire function.
+</Rule>
+
+Python makes that decision when it compiles the function body, not line by line as it runs. Assignments include `=`, `+=`, `for x in ...`, and `import x`. When `print(count)` runs before the assignment, Python looks only in `step`'s local frame, finds nothing bound to `count` yet, and stops.
+
+## Break it
+
+Here is the exact error from the program in Problem:
+
+```python
+count = 0
+def step():
+    print(count)
+    count = count + 1
+
+step()
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 6, in <module>
+    step()
+    ~~~~^^
+  File "main.py", line 3, in step
+    print(count)
+          ^^^^^
+UnboundLocalError: cannot access local variable 'count' where it is not associated with a value
+```
+
+Read the last line first: `count` is already classified as a local variable, and on line 3 it has no value yet.
+
+## Change it
+
+Pass `count` as an argument and return the updated value:
+
+```python
+def step(count):
+    print(count)
+    return count + 1
+
+count = step(0)
+```
+
+Now `count` is a parameter with a value from the moment `step` starts, and `main` receives the new value cleanly.
+
+## Check
+
+<Ask
+  final
+  ask="Given total = 10 at module level and def add(): total += 5, what happens when add() runs?"
+  options={[
+    { text: "UnboundLocalError on total += 5", right: true, why: "+= assigns to total, so Python treats total as local and cannot read it before it is bound." },
+    { text: "total becomes 15", why: "Without global total, += does not rebind the module variable." },
+    { text: "It creates a local total = 5 and leaves module total as 10", why: "total += 5 must read total before adding 5, and the local total has no value yet." },
+  ]}
+/>

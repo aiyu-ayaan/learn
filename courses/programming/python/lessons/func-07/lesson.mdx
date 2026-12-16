@@ -1,0 +1,104 @@
+---
+title: Decorators
+question: What does @log above a def actually do?
+description: Learn how Python decorators wrap a function at definition time and why functools.wraps preserves metadata.
+map:
+  - idea: Decorator syntax
+    points: ["`@log` means `greet = log(greet)`", "Runs once when `def` finishes"]
+  - idea: Wrapper function
+    points: ["Accepts `*args, **kwargs`", "Calls the original function and returns its result"]
+  - idea: "`functools.wraps`"
+    points: ["`@functools.wraps(fn)` on the wrapper", "Keeps `__name__`, `__doc__`, and annotations"]
+sources:
+  - { title: "Function definitions (Python Language Reference)", url: "https://docs.python.org/3/reference/compound_stmts.html#function-definitions" }
+  - { title: "functools.wraps (Python Standard Library)", url: "https://docs.python.org/3/library/functools.html#functools.wraps" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want every call to `greet` to print a log line without editing `greet` itself:
+
+```python
+def log(fn):
+    def wrapper(*args, **kwargs):
+        print("calling", fn.__name__)
+        return fn(*args, **kwargs)
+    return wrapper
+
+@log
+def greet(name):
+    return f"hi {name}"
+
+print(greet("Ada"))
+print(greet.__name__)
+```
+
+## Predict
+
+<Ask
+  ask="What does print(greet.__name__) show without functools.wraps?"
+  options={[
+    { text: "greet", why: "@log replaces greet with the returned wrapper function, whose own __name__ is wrapper." },
+    { text: "log", why: "log is the decorator factory; it returned wrapper, not itself." },
+    { text: "wrapper", right: true, why: "greet = log(greet) rebinds greet to wrapper, so greet.__name__ is 'wrapper'." },
+  ]}
+/>
+
+## Watch it run
+
+Step through how `@log` swaps `greet` for `wrapper`, then compare with `@functools.wraps(fn)`.
+
+<Trace traces={traces} name="How a decorator wraps a function" choose="Choose a version" focus={0} />
+
+## The rule
+
+<Rule>
+`@dec` above `def f` is shorthand for `f = dec(f)` run at definition time; use `@functools.wraps(fn)` on the inner wrapper so `f` keeps its original `__name__` and docstring.
+</Rule>
+
+Because `log(greet)` runs as soon as `def greet` finishes, `greet` already points to `wrapper` before anyone calls `greet("Ada")`.
+
+## Break it
+
+A wrapper without `*args, **kwargs` breaks as soon as the wrapped function takes an argument:
+
+```python
+def log(fn):
+    def wrapper():
+        print("calling", fn.__name__)
+        return fn()
+    return wrapper
+
+@log
+def greet(name):
+    return f"hi {name}"
+
+print(greet("Ada"))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 11, in <module>
+    print(greet("Ada"))
+          ~~~~~^^^^^^^
+TypeError: log.<locals>.wrapper() takes 0 positional arguments but 1 was given
+```
+
+Python called `wrapper("Ada")` because `greet` is bound to `wrapper`, and `wrapper()` takes no parameters.
+
+## Change it
+
+Add `@functools.wraps(fn)` above `def wrapper(*args, **kwargs):` (after `import functools`). Now `greet.__name__` prints `greet` and `help(greet)` shows `greet`'s own signature and docstring.
+
+## Check
+
+<Ask
+  final
+  ask="When does the decorator function dec run in @dec followed by def f():?"
+  options={[
+    { text: "Right when def f finishes, before f is ever called", right: true, why: "@dec is equivalent to f = dec(f) at definition time." },
+    { text: "Only on the first call to f()", why: "Python applies the decorator immediately when executing the def statement." },
+    { text: "Every time f() is called", why: "dec runs once to build the wrapper; each call to f() runs the returned wrapper." },
+  ]}
+/>

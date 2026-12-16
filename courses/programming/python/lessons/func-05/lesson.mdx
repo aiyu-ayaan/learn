@@ -1,0 +1,96 @@
+---
+title: Functions are objects
+question: Can you store a function in a list or pass it without calling it?
+description: See how Python treats functions as objects you can bind, store in dicts, pass to key=, or write with lambda.
+map:
+  - idea: Function objects
+    points: ["`def` creates an object and binds a name", "Deleting one name leaves other references working"]
+  - idea: Passing vs calling
+    points: ["`len` passes the function", "`len()` calls it now"]
+  - idea: "`lambda`"
+    points: ["Short one-expression function", "Handy for `sorted(..., key=...)`"]
+sources:
+  - { title: "Lambda expressions (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/controlflow.html#lambda-expressions" }
+  - { title: "sorted (built-in functions)", url: "https://docs.python.org/3/library/functions.html#sorted" }
+---
+import FuncObjects from './FuncObjects.svelte';
+
+## Problem
+
+You want to sort words by length, or pick an operation from a dictionary `ops = {'+': add, '-': sub}` without writing a long `if`/`elif` chain. Both need a way to hand a function to another piece of code without running it yet.
+
+```python
+def double(x):
+    return x * 2
+
+f = double
+del double
+print(f(5))
+```
+
+## Predict
+
+<Ask
+  ask="What does print(f(5)) do after del double?"
+  options={[
+    { text: "NameError, because double was deleted", why: "del double removes only the name double, not the function object itself." },
+    { text: "Prints 10", right: true, why: "f still refers to the same function object on the heap, so calling f(5) still works." },
+    { text: "Prints None", why: "Deleting double does not change what the function returns." },
+  ]}
+/>
+
+## Watch it run
+
+Click through the four steps to see how names and `key=` refer to function objects.
+
+<FuncObjects client:visible />
+
+## The rule
+
+<Rule>
+A function in Python is an **object** like any other: you can bind new names to it, store it in a list or dict, and pass it as an argument without `()`.
+</Rule>
+
+When you need a tiny one-expression function for a single call—such as `sorted(words, key=lambda w: w[-1])`—`lambda` creates a function object inline without giving it a `def` name.
+
+## Break it
+
+Writing `()` after a function name calls it immediately instead of passing it:
+
+```python
+words = ["pear", "fig", "apple"]
+print(sorted(words, key=len()))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    print(sorted(words, key=len()))
+                            ~~~^^
+TypeError: len() takes exactly one argument (0 given)
+```
+
+Python evaluates `len()` before `sorted` even starts, and `len` has no argument to measure. Remove the `()` so `key=len` passes the function object.
+
+## Change it
+
+Put functions in a dict and look them up by key:
+
+```python
+ops = {"+": lambda a, b: a + b, "-": lambda a, b: a - b}
+print(ops["+"](4, 3))
+```
+
+This prints `7`. `ops["+"]` evaluates to the function object, and `(4, 3)` calls it.
+
+## Check
+
+<Ask
+  final
+  ask="You want to sort nums = [-5, 2, -1] by distance from zero using abs. Which call is right?"
+  options={[
+    { text: "sorted(nums, key=abs())", why: "abs() calls abs with no arguments before sorted runs, raising TypeError." },
+    { text: "sorted(nums, key='abs')", why: "key expects a callable function, not a string." },
+    { text: "sorted(nums, key=abs)", right: true, why: "Passing abs without parentheses hands the function object to sorted, which calls abs on each number." },
+  ]}
+/>
