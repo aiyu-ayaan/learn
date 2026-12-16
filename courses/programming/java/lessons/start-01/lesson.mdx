@@ -1,0 +1,89 @@
+---
+title: Installing a JDK
+question: Which Java download do you need to write and compile programs?
+description: "Choose a Java LTS version and vendor, install a JDK, and check javac and java in your terminal."
+map:
+  - idea: JDK
+    points: ["Includes `javac`, `jshell`, and the JVM", "Install this to write code"]
+  - idea: LTS versions
+    points: ["New release every 6 months", "Long-term support: 17, 21, 25"]
+  - idea: Vendors
+    points: ["Temurin, Oracle, Corretto", "Built from OpenJDK"]
+sources:
+  - { title: "Getting Started with Java (dev.java)", url: "https://dev.java/learn/getting-started/" }
+  - { title: "Eclipse Temurin (Adoptium)", url: "https://adoptium.net/" }
+---
+import JdkLayout from './JdkLayout.svelte';
+
+## Problem
+
+You want to write and run Java on your computer, and the download page shows JDK 17, 21, 25, JRE, Oracle, and Eclipse Temurin. Which one do you install, and how do you check that it works?
+
+```text
+$ java -version
+openjdk version "21.0.13.1" 2026-11-17
+$ javac -version
+javac 21.0.13.1
+```
+
+## Predict
+
+<Ask
+  ask="You see a download named JRE and one named JDK. Which one lets you compile your own .java files?"
+  options={[
+    { text: 'The JRE, because it is smaller and faster to install', why: 'The JRE runs compiled programs, but it leaves out the compiler javac.' },
+    { text: 'The JDK, because it includes javac and the runtime', right: true, why: 'JDK stands for Java Development Kit. It contains the compiler, tools, and the runtime.' },
+    { text: 'Either one, because both come with javac', why: 'Only the JDK includes developer tools such as javac and jshell.' },
+  ]}
+/>
+
+## Watch it run
+
+<JdkLayout client:visible />
+
+## The rule
+
+<Rule>
+Install a **JDK** (Java Development Kit) from a **long-term support (LTS)** release such as Java 21 or 25. Check your setup in a terminal with `java -version` and `javac -version`.
+</Rule>
+
+Different **vendors** (Eclipse Temurin, Oracle, Amazon Corretto) package builds from the same OpenJDK source. Pick an LTS build so you get updates for years instead of six months.
+
+## Break it
+
+Ask `javac` to target a version that does not exist, or run `javac` before adding its `bin` folder to your `PATH`:
+
+```text
+$ javac --release 99 Main.java
+error: release version 99 not supported
+Usage: javac <options> <source files>
+use --help for a list of possible options
+```
+
+If your terminal prints `command not found` for `javac`, the JDK is either not installed or not on your `PATH`. Open a new terminal after installing, and check `javac -version` again.
+
+## Change it
+
+Write a one-line check in `Main.java` that prints the version running your code:
+
+```java
+public class Main {
+    public static void main(String[] args) {
+        System.out.println(System.getProperty("java.version"));
+    }
+}
+```
+
+Run `java Main.java`. On this machine it prints `21.0.13.1`, matching `java -version`.
+
+## Check
+
+<Ask
+  final
+  ask="Why do teams pick an LTS release such as Java 21 instead of a 6-month feature release?"
+  options={[
+    { text: 'Feature releases cannot run compiled code', why: 'Feature releases are full JDKs. They only stop receiving updates sooner.' },
+    { text: 'LTS releases only work on Linux', why: 'Every LTS release is built for Windows, macOS, and Linux.' },
+    { text: 'LTS releases receive security and bug fixes for years', right: true, why: 'Non-LTS releases are supported for six months, while LTS releases are maintained for years.' },
+  ]}
+/>

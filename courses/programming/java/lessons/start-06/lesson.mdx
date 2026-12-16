@@ -1,0 +1,87 @@
+---
+title: Printing and formatting
+question: How do you line up numbers, round decimals, and write multi-line strings cleanly?
+description: "Format Java output with printf, String.formatted, alignment widths, and text blocks."
+map:
+  - idea: "`printf` and `formatted`"
+    points: ["`%s` text, `%d` integer, `%.2f` decimals, `%n` newline"]
+  - idea: Alignment
+    points: ["`%-6s` left-aligned, `%4d` right-aligned"]
+  - idea: Text blocks
+    points: ["`\"\"\"` plus a newline", "Strips common indentation"]
+sources:
+  - { title: "PrintStream.printf (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/PrintStream.html#printf(java.lang.String,java.lang.Object...)" }
+  - { title: "String.formatted (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html#formatted(java.lang.Object...)" }
+  - { title: "Text Blocks (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-3.html#jls-3.10.6" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Concatenating text and numbers with `+` gets messy fast when you want two decimal places, aligned columns, or a multi-line message:
+
+```java
+System.out.printf("%s: %d items, $%.2f%n", "Tea", 3, 4.5);
+```
+
+What does each `%` marker do, and what happens if the value does not match the marker?
+
+## Predict
+
+<Ask
+  ask="What does System.out.printf(&quot;%.2f%n&quot;, 4.5); print?"
+  options={[
+    { text: '4.5', why: '%.2f always prints two digits after the decimal point.' },
+    { text: '4.50', right: true, why: '.2 sets two decimal places, so 4.5 becomes 4.50, and %n adds a newline.' },
+    { text: '4', why: '%d drops decimals; %.2f keeps two decimal places.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case. The results come from real runs.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Use **`printf`** (or **`String.formatted`** to get a `String`) with `%s` for text, `%d` for integers, `%.2f` for floating-point decimals, and `%n` for a newline. Use **`"""` text blocks** for multi-line strings.
+</Rule>
+
+The closing `"""` decides how much leading indentation Java strips from every line above it.
+
+## Break it
+
+Pass a `String` where `printf` expects an integer (`%d`):
+
+```java
+System.out.printf("%d%n", "three");
+```
+
+It compiles, then stops at run time:
+
+```text
+Exception in thread "main" java.util.IllegalFormatConversionException: d != java.lang.String
+	at java.base/java.util.Formatter$FormatSpecifier.failConversion(Formatter.java:4515)
+	at Main.main(Main.java:3)
+```
+
+Read `d != java.lang.String`: the `%d` placeholder received a `String`.
+
+## Change it
+
+Change `%-6s %4d` to `%6s %04d` on `Tea` and `3`. The `-` disappears so `Tea` aligns on the right, and `0` pads `3` with leading zeros to `0003`.
+
+## Check
+
+<Ask
+  final
+  ask="In a text block, what must follow the opening &quot;&quot;&quot;?"
+  options={[
+    { text: 'A newline before the first line of text', right: true, why: 'The opening """ must be followed by optional whitespace and a line break.' },
+    { text: 'A semicolon on the same line', why: 'The semicolon goes at the end of the assignment, after the closing """.' },
+    { text: 'The first line of text on the same line as """', why: 'Putting text right after the opening """ is a compile error.' },
+  ]}
+/>

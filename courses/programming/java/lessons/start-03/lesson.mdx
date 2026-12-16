@@ -1,0 +1,80 @@
+---
+title: From source to running code
+question: What does javac produce, and what does the java command actually run?
+description: "Follow Java code from Main.java through javac and Main.class bytecode to the JVM."
+map:
+  - idea: "`javac Main.java`"
+    points: ["Checks syntax and types", "Writes `Main.class`"]
+  - idea: Bytecode
+    points: ["Instructions for the JVM", "Same `.class` file on any OS"]
+  - idea: "`java Main`"
+    points: ["Takes the class name, not `.class`", "`java Main.java` compiles in memory"]
+sources:
+  - { title: "The javac Command (Java SE 21)", url: "https://docs.oracle.com/en/java/javase/21/docs/specs/man/javac.html" }
+  - { title: "The java Command (Java SE 21)", url: "https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html" }
+---
+import Pipeline from './Pipeline.svelte';
+
+## Problem
+
+You write `Main.java`, run `javac Main.java`, and a new file `Main.class` appears beside it. Then you run `java Main` (without `.class`) and it prints `5`. Why are there two steps, and what is inside `Main.class`?
+
+```java
+public class Main {
+    public static void main(String[] args) {
+        int a = 2 + 3;
+        System.out.println(a);
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="You run javac Main.java to make Main.class. Then you edit Main.java to print 99, save it, and run java Main without running javac again. What does it print?"
+  options={[
+    { text: '99, because java reads Main.java', why: 'java Main loads Main.class, not Main.java.' },
+    { text: 'It refuses to run until you recompile', why: 'java does not check whether Main.java is newer than Main.class.' },
+    { text: '5, because Main.class still holds the old bytecode', right: true, why: 'java Main runs Main.class on disk. Until you run javac again, Main.class stays unchanged.' },
+  ]}
+/>
+
+## Watch it run
+
+<Pipeline client:visible />
+
+## The rule
+
+<Rule>
+`javac` compiles `.java` source into **bytecode** in a `.class` file. The **JVM** (`java Main`) loads that `.class` file by class name and turns bytecode into machine instructions as it runs.
+</Rule>
+
+For a single-file program, `java Main.java` compiles in memory and runs without leaving a `.class` file on disk. Once your program has multiple files, `javac` compiles them to `.class` files first.
+
+## Break it
+
+Pass the `.class` extension to `java`:
+
+```text
+$ java Main.class
+Error: Could not find or load main class Main.class
+Caused by: java.lang.ClassNotFoundException: Main.class
+```
+
+`java` treats `Main.class` as a class named `class` inside a package named `Main`. Drop the `.class` suffix and pass `java Main`.
+
+## Change it
+
+Run `javap -c Main` after compiling `Main.java`. You will see `iconst_5` in `main`: `javac` already folded `2 + 3` into `5` before the JVM ever ran.
+
+## Check
+
+<Ask
+  final
+  ask="Why can the same Main.class file run on Windows, macOS, and Linux without recompiling?"
+  options={[
+    { text: 'Main.class holds JVM bytecode, and each OS has its own JVM to run it', right: true, why: 'Bytecode targets the JVM rather than a specific CPU or OS.' },
+    { text: 'javac embeds three separate native binaries inside Main.class', why: 'Main.class is 384 bytes of bytecode, not native machine code.' },
+    { text: 'Main.class is still plain Java text inside', why: 'Main.class is a binary bytecode format.' },
+  ]}
+/>

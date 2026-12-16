@@ -1,0 +1,101 @@
+---
+title: Hello, world
+question: What does the JVM look for when it starts a Java program?
+description: "Write and run your first Java program with class Main, main, and System.out.println."
+map:
+  - idea: "`Main.java`"
+    points: ["Public class name matches file name"]
+  - idea: "`main`"
+    points: ["`public static void main(String[] args)`", "Entry point for the JVM"]
+  - idea: "`System.out.println`"
+    points: ["Prints text and a new line"]
+sources:
+  - { title: "Getting Started with Java (dev.java)", url: "https://dev.java/learn/getting-started/" }
+  - { title: "Launching Single-File Source-Code Programs (dev.java)", url: "https://dev.java/learn/launching-single-file-source-code-programs/" }
+---
+import Anatomy from './Anatomy.svelte';
+
+## Problem
+
+You have a working JDK and want to print one line on the screen. Save this in a file named `Main.java`:
+
+```java
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("Hello, world!");
+    }
+}
+```
+
+Compile and run it:
+
+```text
+$ javac Main.java && java Main
+Hello, world!
+```
+
+## Predict
+
+<Ask
+  ask="If you leave out the word static from main, what happens when you compile and run Main?"
+  options={[
+    { text: 'It compiles, then java stops with an error saying main is not static', right: true, why: 'A non-static main is valid Java syntax, so javac accepts it. When java tries to start the program, it refuses.' },
+    { text: 'javac refuses to compile the file', why: 'A class is allowed to have a non-static method named main. Only the launcher needs static.' },
+    { text: 'It runs normally and prints Hello, world!', why: 'The JVM starts without creating a Main object first, so main must be static.' },
+  ]}
+/>
+
+## Watch it run
+
+<Anatomy client:visible />
+
+## The rule
+
+<Rule>
+Every Java program starts in an **entry-point method** named `main`: `public static void main(String[] args)` inside a class whose name matches a `public` file name. Use `System.out.println(...)` to print a line.
+</Rule>
+
+Java 25 added compact source files and `IO.println(...)` to shorten small scripts. On Java 21 LTS, stick to `public class Main` and `System.out.println(...)`.
+
+## Break it
+
+Remove `static` from `main`:
+
+```java
+public class Main {
+    public void main(String[] args) {
+        System.out.println("Hello, world!");
+    }
+}
+```
+
+`javac Main.java` succeeds, then `java Main` refuses to start:
+
+```text
+Error: Main method is not static in class Main, please define the main method as:
+   public static void main(String[] args)
+```
+
+Read the message: it prints the exact signature the JVM expects.
+
+## Change it
+
+Change `"Hello, world!"` to print two lines by adding a second `System.out.println("Second line");`, or pass an argument on the command line and print `args[0]`:
+
+```java
+System.out.println(args[0]);
+```
+
+Run `java Main.java Ada`. It prints `Ada`.
+
+## Check
+
+<Ask
+  final
+  ask="You save a public class named Greeting in a file named Main.java. What happens?"
+  options={[
+    { text: 'It runs as long as main is inside Greeting', why: 'The file name must still match the public class name.' },
+    { text: 'javac creates Greeting.class and warns you', why: 'javac treats a mismatched public class and file name as an error, not a warning.' },
+    { text: 'javac refuses to compile because the public class name does not match the file name', right: true, why: 'A public class Greeting must live in Greeting.java.' },
+  ]}
+/>

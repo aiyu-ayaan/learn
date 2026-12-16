@@ -1,0 +1,92 @@
+---
+title: Reading errors
+question: How do you find the line in your code from a compiler error or a stack trace?
+description: "Read Java compile errors and runtime stack traces so you know which line failed and why."
+map:
+  - idea: Compile error
+    points: ["Printed by `javac` before running", "File, line, message, and `^` caret"]
+  - idea: Stack trace
+    points: ["Printed when an exception stops `java`", "Top `at` line is where it happened"]
+  - idea: Reading order
+    points: ["Read the first error first", "Ignore `java.base/...` frames until you hit your class"]
+sources:
+  - { title: "The javac Command (Java SE 21)", url: "https://docs.oracle.com/en/java/javase/21/docs/specs/man/javac.html" }
+  - { title: "Throwable.printStackTrace (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Throwable.html#printStackTrace()" }
+---
+import ErrorParts from './ErrorParts.svelte';
+
+## Problem
+
+Your program fails, and the terminal prints five lines with file names, colons, `^`, or `at ...`. Which line tells you what broke, and which line is your own code?
+
+```java
+public class Main {
+    static int divide(int a, int b) {
+        return a / b;
+    }
+    public static void main(String[] args) {
+        System.out.println(divide(10, 0));
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="The program above compiles and then crashes on divide(10, 0). Which line appears first after Exception in thread &quot;main&quot;?"
+  options={[
+    { text: 'Main.main(Main.java:6), because main started the program', why: 'main is the caller, so it sits lower in the stack trace.' },
+    { text: 'Main.divide(Main.java:3), because the division by zero happened there', right: true, why: 'A stack trace puts the method where the exception was thrown at the top, and its callers below.' },
+    { text: 'Nothing prints; Java returns 0 for integer division by zero', why: 'Integer division by zero throws ArithmeticException.' },
+  ]}
+/>
+
+## Watch it run
+
+<ErrorParts client:visible />
+
+## The rule
+
+<Rule>
+A **compile error** from `javac` stops before the program exists and points at `File.java:line` with a `^` caret. A runtime **exception** prints a **stack trace**: read the exception message on line 1, then scan down the `at` lines for the first line in your own file.
+</Rule>
+
+When `javac` prints several errors, fix the first one and recompile. Later errors are often caused by the first mistake.
+
+## Break it
+
+Put a `String` into an `int`:
+
+```java
+public class Main {
+    public static void main(String[] args) {
+        int price = "ten";
+        System.out.println(price);
+    }
+}
+```
+
+```text
+Main.java:3: error: incompatible types: String cannot be converted to int
+        int price = "ten";
+                    ^
+1 error
+```
+
+Line 3 is where to look, `"ten"` is what `^` points to, and `incompatible types` is why `javac` stopped.
+
+## Change it
+
+In `divide(10, 0)`, replace `0` with `2` and run `javac Main.java && java Main`. It prints `5` with no exception.
+
+## Check
+
+<Ask
+  final
+  ask="A stack trace shows three at lines inside java.base/java.util.Scanner followed by at Main.main(Main.java:6). Where should you look first in your code?"
+  options={[
+    { text: 'Line 6 of Main.java', right: true, why: 'The java.base frames are inside the standard library. The first frame in your own file is Main.java line 6.' },
+    { text: 'Line 1 of Scanner.java in the JDK', why: 'The bug is almost always in how your code called Scanner, not in Scanner itself.' },
+    { text: 'Recompile Main.java because stack traces only come from old .class files', why: 'A stack trace is a runtime failure, not a stale build.' },
+  ]}
+/>

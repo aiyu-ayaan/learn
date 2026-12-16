@@ -1,0 +1,126 @@
+---
+title: "Project: guessing game"
+question: How do you read keyboard input, pick a random number, and loop until the player wins?
+description: "Build a number guessing game in Java using Scanner input, Random numbers, and a while loop."
+map:
+  - idea: "`Random`"
+    points: ["`new Random().nextInt(1, 21)`", "Lower bound inclusive, upper exclusive"]
+  - idea: "`Scanner`"
+    points: ["`new Scanner(System.in)`", "Check `hasNextInt()` before `nextInt()`"]
+  - idea: Game loop
+    points: ["`while` repeats until `break`", "Count tries on each guess"]
+sources:
+  - { title: "Scanner (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Scanner.html" }
+  - { title: "Random.nextInt (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Random.html#nextInt(int,int)" }
+---
+
+## Problem
+
+Build a guessing game in `Main.java`. The program picks a secret number from 1 to 20, reads guesses from the keyboard, tells the player whether each guess is too low or too high, and stops when they find it.
+
+```text
+$ java Main.java
+Guess a number from 1 to 20.
+10
+Too high
+5
+Got it in 2 tries.
+```
+
+## Step 1: pick the secret number
+
+`Random.nextInt(1, 21)` picks a whole number from `1` (included) up to `21` (excluded), so `1` through `20`:
+
+```java
+int secret = new Random().nextInt(1, 21);
+```
+
+You will need `import java.util.Random;` and `import java.util.Scanner;` at the top of `Main.java`.
+
+## Step 2: read guesses in a loop
+
+`Scanner(System.in)` reads from the terminal. Checking `in.hasNextInt()` before `in.nextInt()` keeps the loop from crashing if input ends or the user types text instead of a number:
+
+```java
+Scanner in = new Scanner(System.in);
+int tries = 0;
+
+System.out.println("Guess a number from 1 to 20.");
+while (in.hasNextInt()) {
+    int guess = in.nextInt();
+    tries++;
+    if (guess < secret) {
+        System.out.println("Too low");
+    } else if (guess > secret) {
+        System.out.println("Too high");
+    } else {
+        System.out.println("Got it in " + tries + " tries.");
+        break;
+    }
+}
+```
+
+## Step 3: put it together and run
+
+Combine the imports, `public class Main`, and `main`:
+
+```java
+import java.util.Random;
+import java.util.Scanner;
+
+public class Main {
+    public static void main(String[] args) {
+        int secret = new Random().nextInt(1, 21);
+        Scanner in = new Scanner(System.in);
+        int tries = 0;
+
+        System.out.println("Guess a number from 1 to 20.");
+        while (in.hasNextInt()) {
+            int guess = in.nextInt();
+            tries++;
+            if (guess < secret) {
+                System.out.println("Too low");
+            } else if (guess > secret) {
+                System.out.println("Too high");
+            } else {
+                System.out.println("Got it in " + tries + " tries.");
+                break;
+            }
+        }
+    }
+}
+```
+
+Run `java Main.java` and type numbers until you hit the secret.
+
+## Step 4: see what happens without hasNextInt
+
+If you call `in.nextInt()` directly and the user types `"ten"`, Java throws `InputMismatchException`:
+
+```text
+Exception in thread "main" java.util.InputMismatchException
+	at java.base/java.util.Scanner.throwFor(Scanner.java:947)
+	at java.base/java.util.Scanner.next(Scanner.java:1602)
+	at java.base/java.util.Scanner.nextInt(Scanner.java:2267)
+	at java.base/java.util.Scanner.nextInt(Scanner.java:2221)
+	at Main.main(Main.java:6)
+```
+
+`hasNextInt()` checks the next token first and lets the loop exit cleanly when it is not an integer.
+
+## Go further
+
+- Change the range to `1` through `100` (`nextInt(1, 101)`).
+- Limit the player to 7 guesses by adding `&& tries < 7` to the `while` condition, and print the secret number if they run out.
+
+## Check
+
+<Ask
+  final
+  ask="Why does the game call new Random().nextInt(1, 21) to pick a number from 1 to 20?"
+  options={[
+    { text: 'Because nextInt(1, 20) would only pick numbers from 1 to 19', right: true, why: 'The first bound is inclusive and the second bound is exclusive, so 21 is the first number not included.' },
+    { text: 'Because nextInt always adds 1 to the result', why: 'The lower bound is 1, and the upper bound 21 is excluded.' },
+    { text: 'Because 21 is the largest number Random can return', why: 'nextInt can return any int range; 21 is the exclusive upper bound here.' },
+  ]}
+/>

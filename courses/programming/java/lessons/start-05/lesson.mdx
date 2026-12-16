@@ -1,0 +1,91 @@
+---
+title: jshell and an editor
+question: How can you test one Java expression without writing a whole class?
+description: "Try single Java lines interactively with jshell without writing a full Main class every time."
+map:
+  - idea: "`jshell`"
+    points: ["Runs one expression or statement at a time", "No `class` or `main` needed"]
+  - idea: Scratch variables
+    points: ["Expressions get names like `$2`", "Type `/vars`, `/help`, `/exit`"]
+  - idea: Editor + terminal
+    points: ["Use `jshell` for quick checks", "Save real programs in `.java` files"]
+sources:
+  - { title: "Introduction to JShell (Java SE 21)", url: "https://docs.oracle.com/en/java/javase/21/jshell/introduction-jshell.html" }
+  - { title: "The jshell Command (Java SE 21)", url: "https://docs.oracle.com/en/java/javase/21/docs/specs/man/jshell.html" }
+---
+
+## Problem
+
+You want to check what `"java".toUpperCase()` returns, or test a formula. Writing a full `Main.java` file with `public class Main` and `main` takes five lines before you see one answer.
+
+```text
+$ jshell
+|  Welcome to JShell -- Version 21.0.13.1
+|  For an introduction type: /help intro
+
+jshell> "java".toUpperCase()
+$1 ==> "JAVA"
+```
+
+## Predict
+
+<Ask
+  ask="You type x + 1 in jshell after int x = 6 * 7, without writing a semicolon or System.out.println. What happens?"
+  options={[
+    { text: 'jshell waits for a semicolon before running it', why: 'Single statements and expressions in jshell do not require a trailing semicolon.' },
+    { text: 'jshell evaluates it, stores the result in $2, and prints $2 ==> 43', right: true, why: 'jshell prints the value of every expression and gives it a scratch name such as $2.' },
+    { text: 'jshell prints a syntax error because System.out.println is missing', why: 'Printing is automatic for expressions in jshell.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+**`jshell`** is Java's **REPL** (Read-Eval-Print Loop): it compiles and runs one snippet at a time without `class` or `main`. Use `jshell` to test small ideas, and move real programs into `.java` files in your editor.
+</Rule>
+
+Commands starting with `/` control `jshell` itself: `/vars` lists your variables, `/list` shows what you typed, and `/exit` quits.
+
+## Break it
+
+Try assigning a `String` to an `int` inside `jshell`:
+
+```text
+jshell> int y = "hi"
+|  Error:
+|  incompatible types: java.lang.String cannot be converted to int
+|  int y = "hi";
+|          ^--^
+```
+
+`jshell` still enforces every Java type rule, and your earlier variables stay alive so you can fix the line and keep going.
+
+## Change it
+
+Start `jshell`, run `int x = 6 * 7`, then `x + 1`, then `"java".length()`, and finally `/exit`:
+
+```text
+jshell> int x = 6 * 7
+x ==> 42
+
+jshell> x + 1
+$2 ==> 43
+
+jshell> "java".length()
+$3 ==> 4
+
+jshell> /exit
+|  Goodbye
+```
+
+## Check
+
+<Ask
+  final
+  ask="When should you switch from jshell to a .java file in an editor?"
+  options={[
+    { text: 'When you want to save, share, and run a multi-line program repeatedly', right: true, why: 'jshell is for quick experiments; .java files hold programs you keep, edit, and version.' },
+    { text: 'Whenever you need to use String methods', why: 'Standard library classes and methods work directly inside jshell.' },
+    { text: 'Because jshell skips type checking', why: 'jshell runs the same Java compiler checks as javac.' },
+  ]}
+/>
