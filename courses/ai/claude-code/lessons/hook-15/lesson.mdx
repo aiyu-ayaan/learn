@@ -1,0 +1,104 @@
+---
+title: Worktree and model events
+question: How do you customize worktree setup and block unwanted model switches?
+description: Use WorktreeCreate, WorktreeRemove, and PreModelSwitch to manage isolated checkouts and control model changes.
+map:
+  - idea: Worktree hooks
+    points: ["`WorktreeCreate` replaces default git worktree creation", "Command hook prints the new path to stdout", "`WorktreeRemove` cleans up `worktree_path`"]
+  - idea: PreModelSwitch
+    points: ["Fires before a model change takes effect", "Matcher filters on `to_model`", "Exit 2 or deny JSON blocks the switch"]
+sources:
+  - { title: "Hooks reference: WorktreeCreate and WorktreeRemove", url: "https://code.claude.com/docs/en/hooks#worktreecreate" }
+  - { title: "Hooks reference: PreModelSwitch", url: "https://code.claude.com/docs/en/hooks#premodelswitch" }
+---
+
+## Problem
+
+Running `--worktree` or a subagent with `isolation: "worktree"` creates a fresh Git worktree by default. Sometimes you use another version-control tool, or you need `.env` copied and dependencies linked into every new worktree. At the same time, you may want to prevent a session from switching to an expensive model.
+
+## Predict
+
+<Ask
+  ask="Your WorktreeCreate command hook creates a directory, prints 'Created worktree' on line 1 of stdout, and prints /tmp/wt/feat on line 2. What happens?"
+  options={[
+    { text: 'Claude Code uses the last line as the path and ignores the first', why: 'Claude Code reads stdout as the worktree path, so extra text on stdout corrupts the path.' },
+    { text: 'The extra stdout line breaks path resolution; logs must go to stderr', right: true, why: 'A WorktreeCreate command hook must print only the resulting directory path to stdout.' },
+    { text: 'Claude Code parses JSON from stdout and looks for a path key', why: 'Command hooks return the plain path on stdout; only HTTP hooks return hookSpecificOutput.worktreePath.' },
+  ]}
+/>
+
+## Watch it run
+
+Here is a `WorktreeCreate` script (`worktree-create.sh`) that reads `.name` from stdin, creates the directory, and prints only the path to stdout:
+
+```bash
+#!/bin/bash
+set -e
+input=$(cat)
+name=$(echo "$input" | jq -r '.name // "wt"')
+target="/tmp/cc-hooks-b-scratch/worktrees/$name"
+mkdir -p "$target"
+echo "$target"
+```
+
+And here is a `PreModelSwitch` script (`model-guard.sh`) that blocks switches to any `opus` model:
+
+```bash
+#!/bin/bash
+input=$(cat)
+to_model=$(echo "$input" | jq -r '.to_model // ""')
+if [[ "$to_model" == *opus* ]]; then
+  echo "Blocked switch to $to_model: use Sonnet or Haiku in this repository." >&2
+  exit 2
+fi
+exit 0
+```
+
+Running both scripts with real JSON on stdin gives:
+
+```text
+WorktreeCreate:
+  /tmp/cc-hooks-b-scratch/worktrees/feat-auth
+  exit=0
+
+PreModelSwitch (to_model=claude-opus-4-6):
+  stderr: Blocked switch to claude-opus-4-6: use Sonnet or Haiku in this repository.
+  exit=2
+
+PreModelSwitch (to_model=claude-haiku-4-5):
+  exit=0
+```
+
+## The rule
+
+<Rule>
+`WorktreeCreate` replaces default worktree creation and returns the new path on stdout (or `hookSpecificOutput.worktreePath` for HTTP); `WorktreeRemove` cleans up `worktree_path`. `PreModelSwitch` matches on `to_model` and blocks with exit 2 or `permissionDecision`.
+</Rule>
+
+| Event | Matcher filters on | Key input fields | Can block |
+| --- | --- | --- | --- |
+| `WorktreeCreate` | None | `name` | Yes (non-zero exit fails creation) |
+| `WorktreeRemove` | None | `worktree_path` | No |
+| `PreModelSwitch` | Canonical `to_model` | `from_model`, `to_model` | Yes |
+
+## Break it
+
+Putting `echo "Setting up $name..."` in `worktree-create.sh` without `>&2` sends that text to stdout instead of stderr. Claude Code reads stdout as the worktree directory path, so setup fails. Always send progress logs to `>&2`.
+
+On `WorktreeCreate`, any non-zero exit code (not only exit 2) aborts worktree creation. On `WorktreeRemove`, exit codes cannot stop removal.
+
+## Change it
+
+In `model-guard.sh`, change `[[ "$to_model" == *opus* ]]` to check `from_model` as well, or return JSON `permissionDecision: "deny"` on `PreModelSwitch` instead of exit 2 when you want structured reasons.
+
+## Check
+
+<Ask
+  final
+  ask="You want a hook to block switching to any Opus model, while allowing Sonnet and Haiku. Which event and matcher do you use?"
+  options={[
+    { text: 'PreModelSwitch with matcher .*opus.*', right: true, why: 'PreModelSwitch evaluates matchers against to_model and can block with exit 2 or permissionDecision.' },
+    { text: 'WorktreeCreate with matcher opus', why: 'WorktreeCreate manages isolated checkouts and has no matcher support.' },
+    { text: 'PostToolUse with matcher Model', why: 'Model switching is a session control event, not a tool call.' },
+  ]}
+/>

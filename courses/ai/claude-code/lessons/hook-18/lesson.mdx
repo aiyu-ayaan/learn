@@ -1,0 +1,90 @@
+---
+title: Debugging hooks
+question: Your hook did not fire, or failed with a cryptic error. How do you find out why?
+description: Diagnose silent matchers, permission errors, and broken JSON output using /hooks, --debug, and Ctrl+O.
+map:
+  - idea: Built-in inspection
+    points: ["`/hooks` lists loaded hooks read-only", "`claude --debug` traces hook execution", "`Ctrl+O` opens the transcript view"]
+  - idea: Common failures
+    points: ["Wrong matcher case or regex", "Missing `chmod +x` gives exit 126", "Noisy stdout breaks JSON parsing"]
+sources:
+  - { title: "Hooks reference: troubleshooting", url: "https://code.claude.com/docs/en/hooks#troubleshooting" }
+  - { title: "Hooks reference: configuration", url: "https://code.claude.com/docs/en/hooks#configuration" }
+---
+
+## Problem
+
+You added a hook to `.claude/settings.json`, started a session, and nothing happened—or Claude Code showed a hook error. Because hooks run outside the conversation, you need a systematic way to see whether the hook loaded, matched, ran, and returned valid output.
+
+## Predict
+
+<Ask
+  ask="You create hooks/guard.sh, register it in .claude/settings.json, and forget to run chmod +x on it. When Claude Code runs the hook via bash, what happens?"
+  options={[
+    { text: 'Bash runs it anyway because of #!/bin/bash', why: 'A shebang only works when the file has execute permission.' },
+    { text: 'It fails with Permission denied and exit code 126', right: true, why: 'Executing a non-executable script in bash fails with Permission denied (exit 126).' },
+    { text: 'Claude Code automatically runs chmod +x before executing', why: 'Claude Code does not modify file permissions on your hook scripts.' },
+  ]}
+/>
+
+## Watch it run
+
+Two real failure modes tested in bash show what goes wrong inside hook scripts.
+
+First, a script without execute permission (`noexec.sh`):
+
+```text
+bash: line 1: /tmp/cc-hooks-b-scratch/noexec.sh: Permission denied
+exit=126
+```
+
+Second, a script (`noisy.sh`) that prints a status line to stdout before its JSON output:
+
+```bash
+#!/bin/bash
+echo "Shell profile loaded"
+echo '{"continue": true}'
+```
+
+Piping `noisy.sh` into `jq .` fails at the first line because stdout is no longer valid JSON:
+
+```text
+jq: parse error: Invalid numeric literal at line 1, column 6
+exit=5
+```
+
+When debugging inside Claude Code, use these built-in checks (documented in the reference):
+
+| Tool | What it shows |
+| --- | --- |
+| `/hooks` | Read-only list of active hooks and which settings file defined each |
+| `/doctor` | Invalid JSON in settings files or broken configuration paths |
+| `claude --debug` | Detailed execution trace of which hooks matched and ran |
+| `Ctrl+O` | Transcript view showing hook errors, exit codes, and output |
+| `claude --safe-mode` | Starts without user hooks or customizations to isolate a broken setup |
+
+## The rule
+
+<Rule>
+Check `/hooks` and `/doctor` to confirm the hook loaded, run `claude --debug` or press `Ctrl+O` to inspect execution, and test your script directly by piping sample JSON on stdin.
+</Rule>
+
+## Break it
+
+If your `~/.bashrc` or `~/.zshrc` prints text on non-interactive shells, a command hook that sources your profile pollutes stdout and breaks JSON parsing. Guard interactive output in shell profiles with `[[ $- == *i* ]]`, and send hook debug logs to stderr (`>&2`) or a log file.
+
+## Change it
+
+Run `chmod +x noexec.sh` and remove the `echo "Shell profile loaded"` line from `noisy.sh`. Piping `noisy.sh` into `jq .` now prints `{ "continue": true }` with exit 0.
+
+## Check
+
+<Ask
+  final
+  ask="Your PreToolUse hook is registered in .claude/settings.json, /hooks lists it, and the script works when you pipe JSON into it manually. Yet it never runs during a session. What should you check first?"
+  options={[
+    { text: 'Whether the matcher string matches the exact tool name and case', right: true, why: 'A valid hook with a mismatched case (like read instead of Read) loads cleanly in /hooks and silently never fires.' },
+    { text: 'Whether jq is installed on the machine', why: 'You already verified the script works when piped JSON manually.' },
+    { text: 'Whether chmod +x is set on the script', why: 'If permissions were missing, the manual test would have failed with exit 126.' },
+  ]}
+/>

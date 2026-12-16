@@ -1,0 +1,112 @@
+---
+title: Compaction and file events
+question: How do your hooks react when context shrinks, a file changes, or Claude changes folders?
+description: Use PreCompact, PostCompact, FileChanged, and CwdChanged to guard compaction and update environment state.
+map:
+  - idea: Compaction events
+    points: ["`PreCompact` runs before compaction; exit 2 blocks it", "`PreCompact` stdout adds summary instructions", "`PostCompact` runs after with `compact_summary`"]
+  - idea: Environment events
+    points: ["`FileChanged` watches named files by `|` list", "`CwdChanged` fires after directory changes", "Both write exports to `CLAUDE_ENV_FILE`"]
+sources:
+  - { title: "Hooks reference: PreCompact and PostCompact", url: "https://code.claude.com/docs/en/hooks#precompact" }
+  - { title: "Hooks reference: FileChanged and CwdChanged", url: "https://code.claude.com/docs/en/hooks#filechanged" }
+---
+
+## Problem
+
+In a long session, Claude Code summarizes older turns to free context space. Important file paths can drop out of that summary. Meanwhile, if you edit `.env` or Claude runs `cd` into a service folder, subsequent `Bash` calls still see the old environment. You need hooks that fire on **compaction** and on **workspace changes**.
+
+## Predict
+
+<Ask
+  ask="A PreCompact hook prints a line to stdout and exits with 0. What happens to that line?"
+  options={[
+    { text: 'Claude Code ignores stdout on PreCompact', why: 'PreCompact reads stdout and passes it to the summarizer as extra instructions.' },
+    { text: 'Claude Code appends it as extra instructions for the compaction summary', right: true, why: 'On exit 0, PreCompact stdout is added as instructions for what the summary should keep.' },
+    { text: 'Compaction is blocked and Claude sees the line as an error', why: 'Blocking uses exit 2 and stderr, not exit 0 and stdout.' },
+  ]}
+/>
+
+## Watch it run
+
+Here is a `PreCompact` script (`precompact.sh`) that blocks automatic compaction so you can commit first, and adds retention instructions on manual `/compact`:
+
+```bash
+#!/bin/bash
+input=$(cat)
+trigger=$(echo "$input" | jq -r '.trigger // ""')
+if [ "$trigger" = "auto" ]; then
+  echo "Blocked auto-compaction: save or commit current changes first." >&2
+  exit 2
+fi
+echo "Keep all modified file paths and failing test names in the summary."
+exit 0
+```
+
+Piping two real JSON payloads into `precompact.sh` on stdin gives:
+
+```text
+{"session_id":"s1","cwd":"/tmp/app","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":null}
+stderr: Blocked auto-compaction: save or commit current changes first.
+exit=2
+
+{"session_id":"s1","cwd":"/tmp/app","hook_event_name":"PreCompact","trigger":"manual","custom_instructions":"focus on api"}
+stdout: Keep all modified file paths and failing test names in the summary.
+exit=0
+```
+
+For directory changes, `CwdChanged` and `FileChanged` receive **`CLAUDE_ENV_FILE`**. Appending `export` lines to that file makes them available to later `Bash` tool calls:
+
+```bash
+#!/bin/bash
+input=$(cat)
+new_cwd=$(echo "$input" | jq -r '.cwd // ""')
+if [ -n "$CLAUDE_ENV_FILE" ] && [[ "$new_cwd" == */api ]]; then
+  echo 'export SERVICE_NAME="api"' >> "$CLAUDE_ENV_FILE"
+fi
+exit 0
+```
+
+Running this script with `CLAUDE_ENV_FILE` set to a temporary file and `cwd` set to `/tmp/app/api` wrote:
+
+```text
+exit=0
+export SERVICE_NAME="api"
+```
+
+## The rule
+
+<Rule>
+`PreCompact` runs before compaction and can block with exit 2 or guide the summary via stdout; `PostCompact` runs after with `compact_summary`. `FileChanged` and `CwdChanged` cannot block, and update `CLAUDE_ENV_FILE` for later `Bash` calls.
+</Rule>
+
+Matcher support differs across these four events:
+
+| Event | Matcher filters on | Key input fields | Can block |
+| --- | --- | --- | --- |
+| `PreCompact` | `manual` or `auto` | `trigger`, `custom_instructions` | Yes |
+| `PostCompact` | `manual` or `auto` | `trigger`, `compact_summary` | No |
+| `FileChanged` | Literal filenames separated by `\|` | `file_path` | No |
+| `CwdChanged` | None | `cwd` | No |
+
+## Break it
+
+Do not use a wildcard or regex in a `FileChanged` matcher. Unlike `PreToolUse`, `FileChanged` splits its matcher on `|` into literal filenames to watch on disk, such as `.envrc|.env`. Writing `*.env` watches a literal name instead of matching `.env`, so the hook never fires.
+
+Also do not try to block compaction from `PostCompact`. By the time `PostCompact` runs, the summary is already written.
+
+## Change it
+
+In `precompact.sh`, remove the `if [ "$trigger" = "auto" ]` block and test the `auto` JSON payload again. The script now prints the retention line to stdout and exits 0, so automatic compaction proceeds with your extra instructions.
+
+## Check
+
+<Ask
+  final
+  ask="You want Claude Code to reload environment variables from .envrc whenever that file is edited on disk during a session. Which event and matcher do you configure?"
+  options={[
+    { text: 'CwdChanged with matcher .envrc', why: 'CwdChanged has no matcher support and fires only when the working directory changes.' },
+    { text: 'PostCompact with matcher .envrc', why: 'PostCompact fires after context compaction, not when a file changes on disk.' },
+    { text: 'FileChanged with matcher .envrc', right: true, why: 'FileChanged watches the literal filenames in its matcher and has access to CLAUDE_ENV_FILE.' },
+  ]}
+/>

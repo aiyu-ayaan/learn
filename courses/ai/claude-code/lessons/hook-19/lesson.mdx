@@ -1,0 +1,150 @@
+---
+title: "Project: a hook set for a repository"
+question: How do you combine a secret guard, a formatter, and a test gate in one repository?
+description: Build and test a complete repository hook set with PreToolUse, PostToolUse, and Stop scripts.
+map:
+  - idea: Three-hook repository set
+    points: ["`PreToolUse` (`Edit|Write`) blocks secrets with exit 2", "`PostToolUse` (`Edit|Write`) formats changed files", "`Stop` runs tests and checks `stop_hook_active`"]
+  - idea: Shared configuration
+    points: ["Save scripts in `.claude/hooks/` with `chmod +x`", "Register them in `.claude/settings.json`"]
+sources:
+  - { title: "Hooks reference", url: "https://code.claude.com/docs/en/hooks" }
+  - { title: "Automate actions with hooks", url: "https://code.claude.com/docs/en/hooks-guide" }
+---
+
+## Problem
+
+You want every contributor's Claude Code session in a repository to follow three rules automatically: never write an AWS key or private key to disk, format edited JSON files right after writing, and never stop while tests are failing. You will build and test all three scripts and wire them in `.claude/settings.json`.
+
+## 1. Guard secrets before edits
+
+Create `.claude/hooks/secret-guard.sh` and make it executable (`chmod +x`). It reads `content` (for `Write`) or `new_string` (for `Edit`) and exits 2 if it detects a key pattern:
+
+```bash
+#!/bin/bash
+input=$(cat)
+text=$(echo "$input" | jq -r '(.tool_input.content // .tool_input.new_string // "")')
+if echo "$text" | grep -qE 'AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
+  echo "Blocked: possible secret or private key in edit." >&2
+  exit 2
+fi
+exit 0
+```
+
+Testing both a secret-bearing payload and a clean payload on stdin gives:
+
+```text
+{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"/tmp/app/config.txt","content":"AWS_KEY=AKIAIOSFODNN7EXAMPLE"}}
+stderr: Blocked: possible secret or private key in edit.
+exit=2
+
+{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"/tmp/app/config.txt","content":"PORT=3000"}}
+exit=0
+```
+
+## 2. Format JSON files after edits
+
+Create `.claude/hooks/format-file.sh` (`chmod +x`). It reads `.tool_input.file_path` and formats `.json` files in place with `jq`:
+
+```bash
+#!/bin/bash
+input=$(cat)
+file_path=$(echo "$input" | jq -r '.tool_input.file_path // ""')
+if [[ "$file_path" == *.json ]] && [ -f "$file_path" ]; then
+  tmp=$(mktemp)
+  if jq '.' "$file_path" > "$tmp" 2>/dev/null; then
+    mv "$tmp" "$file_path"
+  else
+    rm -f "$tmp"
+  fi
+fi
+exit 0
+```
+
+Running it against a one-line `sample.json` (`{"a":1,"b":[2,3]}`) formats the file and exits 0:
+
+```text
+exit=0
+{
+  "a": 1,
+  "b": [
+    2,
+    3
+  ]
+}
+```
+
+## 3. Gate Stop on passing tests
+
+Create `.claude/hooks/test-gate.sh` (`chmod +x`). Check `stop_hook_active` first so a failing test suite cannot trap Claude in an endless loop:
+
+```bash
+#!/bin/bash
+input=$(cat)
+active=$(echo "$input" | jq -r '.stop_hook_active // false')
+if [ "$active" = "true" ]; then
+  exit 0
+fi
+if ! python3 -c "assert 1 + 1 == 3" 2>/dev/null; then
+  echo "Tests failed. Fix the failing assertion before stopping." >&2
+  exit 2
+fi
+exit 0
+```
+
+Replace `python3 -c "..."` with your repository's test command (such as `pnpm test` or `pytest`). Piping `stop_hook_active: false` and `stop_hook_active: true` gives:
+
+```text
+{"hook_event_name":"Stop","stop_hook_active":false}
+stderr: Tests failed. Fix the failing assertion before stopping.
+exit=2
+
+{"hook_event_name":"Stop","stop_hook_active":true}
+exit=0
+```
+
+## 4. Wire the set in .claude/settings.json
+
+Commit the scripts and `.claude/settings.json` together so every teammate gets the same rules:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/secret-guard.sh\"" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/format-file.sh\"" }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/test-gate.sh\"" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does test-gate.sh check stop_hook_active before running the test command?"
+  options={[
+    { text: 'To skip tests on the very first turn of a session', why: 'stop_hook_active is false on the first Stop of a turn, so tests run normally.' },
+    { text: 'To prevent an infinite loop when Claude has already continued once due to a Stop hook', right: true, why: 'When stop_hook_active is true, Claude is already responding to a previous Stop block; exiting 0 avoids looping forever.' },
+    { text: 'Because Stop hooks cannot exit 2 when stop_hook_active is false', why: 'Stop hooks exit 2 specifically when stop_hook_active is false to send Claude back to fix failures.' },
+  ]}
+/>

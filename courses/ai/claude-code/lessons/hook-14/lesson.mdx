@@ -1,0 +1,91 @@
+---
+title: Subagent, task and team events
+question: How do you gate task creation, task completion, and teammates before they go idle?
+description: Use SubagentStart, TaskCreated, TaskCompleted, and TeammateIdle to observe subagents and enforce task gates.
+map:
+  - idea: SubagentStart
+    points: ["Fires when a subagent spawns", "Matches on `agent_type`", "Cannot block the spawn"]
+  - idea: Task and team gates
+    points: ["`TaskCreated` and `TaskCompleted` match no filter", "`TeammateIdle` fires before a teammate stops", "Exit 2 blocks and sends stderr back"]
+sources:
+  - { title: "Hooks reference: SubagentStart", url: "https://code.claude.com/docs/en/hooks#subagentstart" }
+  - { title: "Hooks reference: TaskCreated and TaskCompleted", url: "https://code.claude.com/docs/en/hooks#taskcompleted" }
+  - { title: "Hooks reference: TeammateIdle", url: "https://code.claude.com/docs/en/hooks#teammateidle" }
+---
+
+## Problem
+
+When Claude splits work across subagents or an agent team, a teammate can mark a task complete before the tests pass, or go idle while work remains. You need hooks that watch **subagent** spawns and enforce checks on **task** and **teammate** transitions.
+
+## Predict
+
+<Ask
+  ask="A TaskCompleted hook runs the test suite. A test fails, and the hook prints the failure to stderr and exits with 2. What happens?"
+  options={[
+    { text: 'The task stays open and Claude receives the stderr message', right: true, why: 'TaskCompleted is a blocking event. Exit 2 rejects the completion and sends stderr back as feedback.' },
+    { text: 'The task is marked complete anyway because the tool already ran', why: 'Unlike PostToolUse, TaskCompleted checks before finalizing the state change and can block it.' },
+    { text: 'The entire Claude Code session exits with code 2', why: 'Exit 2 in a hook blocks the lifecycle action and feeds stderr to the model; it does not crash the session.' },
+  ]}
+/>
+
+## Watch it run
+
+Here is a `TaskCompleted` gate script (`task-gate.sh`) that blocks completion if the test command fails:
+
+```bash
+#!/bin/bash
+input=$(cat)
+subject=$(echo "$input" | jq -r '.task_subject // ""')
+if ! python3 -c "assert 2 + 2 == 5" 2>/dev/null; then
+  echo "Cannot complete task '$subject': test suite failed." >&2
+  exit 2
+fi
+exit 0
+```
+
+Piping a `TaskCompleted` JSON payload into `task-gate.sh` on stdin gives:
+
+```text
+{"session_id":"s1","cwd":"/tmp/app","hook_event_name":"TaskCompleted","task_id":"task_7","task_subject":"Add rate limiter"}
+stderr: Cannot complete task 'Add rate limiter': test suite failed.
+exit=2
+```
+
+Each of these four events carries its own identity fields on stdin:
+
+| Event | Matcher filters on | Key input fields | Can block |
+| --- | --- | --- | --- |
+| `SubagentStart` | `agent_type` (for example `Explore`, `db-agent`) | `agent_id`, `agent_type` | No |
+| `TaskCreated` | None | `task_id`, `task_subject`, `task_description`, `teammate_name`, `team_name` | Yes |
+| `TaskCompleted` | None | `task_id`, `task_subject`, `task_description`, `teammate_name`, `team_name` | Yes |
+| `TeammateIdle` | None | `teammate_name`, `team_name` | Yes |
+
+`TeammateIdle` and agent teams are part of the experimental agent teams feature (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`).
+
+## The rule
+
+<Rule>
+`SubagentStart` is observational and matches on `agent_type`. `TaskCreated`, `TaskCompleted`, and `TeammateIdle` take no matcher and block with exit 2, sending stderr back to the model.
+</Rule>
+
+## Break it
+
+Exiting 2 from `SubagentStart` does not stop the subagent from starting. Because `SubagentStart` cannot block, use `PreToolUse` with matcher `Agent` when you need to forbid spawning a subagent.
+
+Also note that `TaskCreated`, `TaskCompleted`, and `TeammateIdle` ignore any `matcher` field you put in `settings.json`—they fire on every occurrence, so filter inside your script using `.team_name` or `.task_subject`.
+
+## Change it
+
+Change `assert 2 + 2 == 5` in `task-gate.sh` to `assert 2 + 2 == 4` and pipe the same JSON payload again. The script prints nothing and exits 0, allowing the task to be marked complete.
+
+## Check
+
+<Ask
+  final
+  ask="You want to log every time the Explore subagent starts, without logging general-purpose subagents. Which hook and matcher do you use?"
+  options={[
+    { text: 'TaskCreated with matcher Explore', why: 'TaskCreated fires for task creation and does not support matchers.' },
+    { text: 'TeammateIdle with matcher Explore', why: 'TeammateIdle fires when an agent team member goes idle and has no matcher support.' },
+    { text: 'SubagentStart with matcher Explore', right: true, why: 'SubagentStart fires on subagent spawn and matches against agent_type.' },
+  ]}
+/>

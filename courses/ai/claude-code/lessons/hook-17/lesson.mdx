@@ -1,0 +1,90 @@
+---
+title: Hooks in skills and subagents
+question: How do you attach a hook so it runs only during one skill or one subagent?
+description: Scope hooks to a skill or subagent using YAML frontmatter, once, and automatic SubagentStop mapping.
+map:
+  - idea: Frontmatter hooks
+    points: ["Defined under `hooks:` in `SKILL.md` or agent `.md`", "Active only while that skill or subagent runs"]
+  - idea: Special behaviors
+    points: ["`once: true` unregisters after first successful run", "`Stop` in agent frontmatter runs as `SubagentStop`"]
+sources:
+  - { title: "Hooks reference: hooks in skills and agents", url: "https://code.claude.com/docs/en/hooks#hooks-in-skills-and-agents" }
+  - { title: "Extend Claude with skills", url: "https://code.claude.com/docs/en/skills" }
+---
+
+## Problem
+
+A hook in `.claude/settings.json` runs for the whole repository on every turn. Sometimes you only want a guardrail while a specific **skill** (like a release checklist) or a specific **subagent** (like a database reviewer) is active. Putting it in global settings slows down every unrelated prompt.
+
+## Predict
+
+<Ask
+  ask="You add a Stop hook inside a custom subagent's YAML frontmatter in .claude/agents/reviewer.md. When does it fire?"
+  options={[
+    { text: 'Only when the main session stops', why: 'Hooks in subagent frontmatter are scoped to that subagent, not the main session.' },
+    { text: 'When that subagent finishes, mapped to SubagentStop', right: true, why: 'Claude Code automatically maps a Stop hook in subagent frontmatter to SubagentStop for that subagent.' },
+    { text: 'Never, because subagents only support PreToolUse', why: 'Subagent frontmatter supports lifecycle hooks including Stop, which runs as SubagentStop.' },
+  ]}
+/>
+
+## Watch it run
+
+In a skill's `SKILL.md`, add a `hooks:` block in the YAML frontmatter. Add **`once: true`** when a setup check should run only on its first successful execution in the session:
+
+```yaml
+---
+name: deploy-check
+description: Runs pre-deployment checks before releasing.
+hooks:
+  PreToolUse:
+    - matcher: "Bash"
+      hooks:
+        - type: "command"
+          command: "bash ${CLAUDE_PROJECT_DIR}/.claude/hooks/verify-env.sh"
+          once: true
+---
+```
+
+In a subagent file (`.claude/agents/reviewer.md`), write `hooks:` in the same YAML format. A `Stop` entry there is treated as `SubagentStop`:
+
+```yaml
+---
+name: reviewer
+description: Reviews diffs without editing files.
+hooks:
+  Stop:
+    - hooks:
+        - type: "command"
+          command: "bash ${CLAUDE_PROJECT_DIR}/.claude/hooks/check-review.sh"
+---
+```
+
+These frontmatter schemas come from the hooks and skills documentation (not executed in a live skill session here).
+
+## The rule
+
+<Rule>
+Hooks in `SKILL.md` or subagent frontmatter live only while that component runs. Set `once: true` to unregister a hook after its first successful run; `Stop` in a subagent maps to `SubagentStop`.
+</Rule>
+
+## Break it
+
+Do not expect a skill's `PreToolUse` hook to guard later turns after the skill finishes, or before the skill is invoked. If a rule must hold across the entire repository at all times (such as blocking secrets), put it in `.claude/settings.json` instead.
+
+Also remember that `once: true` removes the hook only after a **successful** run—if the hook fails or blocks, it stays registered and runs again next time.
+
+## Change it
+
+Remove `once: true` from `deploy-check` if the environment check must run before every `Bash` call during the skill rather than only the first one.
+
+## Check
+
+<Ask
+  final
+  ask="You want a one-time environment check to run on the first Bash call inside your release skill, and then unregister itself for the rest of the session. What do you add?"
+  options={[
+    { text: 'Put disableAllHooks: true inside the script', why: 'disableAllHooks is a settings key that disables every hook in the project, not only one hook.' },
+    { text: 'Use PreModelSwitch instead of PreToolUse', why: 'PreModelSwitch fires on model changes, not tool calls.' },
+    { text: 'Add once: true to the hook handler in the skill frontmatter', right: true, why: 'once: true unregisters that hook handler after its first successful run.' },
+  ]}
+/>

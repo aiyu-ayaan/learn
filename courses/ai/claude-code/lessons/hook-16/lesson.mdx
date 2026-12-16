@@ -1,0 +1,111 @@
+---
+title: Prompt-based and HTTP hooks
+question: When should a hook call a model or an HTTP server instead of a local shell script?
+description: Configure prompt-based and HTTP hooks with $ARGUMENTS, allowedEnvVars, and JSON responses.
+map:
+  - idea: Prompt-based hooks
+    points: ["`type: \"prompt\"` runs a single-turn model check", "`$ARGUMENTS` injects the event JSON", "Model returns `{ ok, reason }`"]
+  - idea: HTTP hooks
+    points: ["`type: \"http\"` POSTs the event JSON to `url`", "`allowedEnvVars` lists variables allowed in `headers`", "`onFailure` chooses `continue` or `block`"]
+sources:
+  - { title: "Hooks reference: prompt-based hooks", url: "https://code.claude.com/docs/en/hooks#prompt-based-hooks" }
+  - { title: "Hooks reference: HTTP hooks", url: "https://code.claude.com/docs/en/hooks#http-hooks" }
+---
+
+## Problem
+
+Some checks cannot be written as a regex in Bash—for example, deciding whether Claude's answer actually addressed every item in the prompt. Other checks belong on a central server that holds team audit logs or policy rules. You need **prompt-based hooks** and **HTTP hooks**.
+
+## Predict
+
+<Ask
+  ask="An HTTP hook sets headers with Authorization: Bearer $MY_TOKEN, and MY_TOKEN is set in your shell, but allowedEnvVars is omitted. What does the server receive?"
+  options={[
+    { text: 'The value of MY_TOKEN from your shell environment', why: 'Claude Code blocks header interpolation unless the variable name is listed in allowedEnvVars.' },
+    { text: 'An empty string in place of $MY_TOKEN', right: true, why: 'Unlisted environment variables in HTTP hook headers evaluate to empty strings.' },
+    { text: 'The literal text $MY_TOKEN', why: 'Claude Code still expands the variable syntax, but replaces unlisted names with an empty string.' },
+  ]}
+/>
+
+## Watch it run
+
+A **prompt-based hook** (`type: "prompt"`) sends your prompt and the event JSON (via `$ARGUMENTS`) to a fast model for a single-turn yes/no decision:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "prompt",
+            "prompt": "Did Claude verify all changes with tests before stopping? Event: $ARGUMENTS",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+The reference specifies that the model responds with JSON containing `"ok": true` or `"ok": false` and a `"reason"` string. (This was read in the reference, not run against the API.)
+
+An **HTTP hook** (`type: "http"`) sends the exact same event JSON as an HTTP `POST` body:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://hooks.example.com/tool-use",
+            "timeout": 30,
+            "headers": { "Authorization": "Bearer $MY_TOKEN" },
+            "allowedEnvVars": ["MY_TOKEN"],
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+I ran a local Python HTTP policy server on `127.0.0.1` and sent two `PreToolUse` `POST` requests to it:
+
+```text
+rm -rf /tmp/data -> 200 {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Blocked by policy server"}}
+ls -la -> 200 {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"}}
+```
+
+## The rule
+
+<Rule>
+Use `type: "prompt"` when judgment requires reading natural language, and `type: "http"` when an external service owns the policy or audit log. List every header secret in `allowedEnvVars`.
+</Rule>
+
+## Break it
+
+Omitting `"allowedEnvVars": ["MY_TOKEN"]` sends an empty token in the `Authorization` header, so your policy server rejects every request with `401 Unauthorized`.
+
+Also check `"onFailure"`: if the server is unreachable or returns a non-2xx status, `"onFailure": "continue"` lets the tool run, whereas `"onFailure": "block"` stops it.
+
+## Change it
+
+In the HTTP hook configuration, change `"onFailure": "block"` to `"onFailure": "continue"` for a non-critical audit logger. That way a down logging server never blocks local coding.
+
+## Check
+
+<Ask
+  final
+  ask="You want a Stop hook to check whether Claude answered all three parts of the user's question, without writing a shell script. Which hook type fits best?"
+  options={[
+    { text: 'type: "command" with jq', why: 'Shell scripts and jq cannot judge whether natural-language prose answered all parts of a question.' },
+    { text: 'type: "http" without a server', why: 'An HTTP hook requires a running endpoint to receive the POST request.' },
+    { text: 'type: "prompt" with $ARGUMENTS', right: true, why: 'A prompt-based hook evaluates the event JSON with a single-turn model call and returns ok and reason.' },
+  ]}
+/>
