@@ -1,0 +1,84 @@
+---
+title: Execution modes
+question: When does agy pause to ask before editing a file or running a command?
+description: Switch between default, accept-edits, auto, and plan modes in agy with Shift+Tab or --mode.
+map:
+  - idea: Four modes
+    points: ["`default`: review every edit and command", "`accept-edits`: auto-approve workspace edits"]
+  - idea: Auto and plan
+    points: ["`auto`: sandboxed and safe commands run too", "`plan`: prepends `/plan` before writing code"]
+  - idea: Switching
+    points: ["`Shift+Tab` cycles modes mid-session", "Override at launch with `--mode`"]
+  - idea: Precedence
+    points: ["`/permissions` rules and `--dangerously-skip-permissions` win", "`auto` requires the terminal sandbox"]
+sources:
+  - { title: "Choose an execution mode (Antigravity)", url: "https://antigravity.google/docs/cli/modes/" }
+---
+import ModeSimulator from './ModeSimulator.svelte';
+
+## Problem
+
+You want the agent to refactor five files and run tests without pausing on every single edit, while still asking before anything risky. Or you want the opposite: inspect a plan before touching a single line.
+
+```sh
+agy --mode=accept-edits
+```
+
+## Predict
+
+<Ask
+  ask="You start agy in accept-edits mode and ask the agent to fix a bug and run the test suite. Which step still pauses for your confirmation?"
+  options={[
+    { text: 'Editing an existing file inside the workspace', why: 'accept-edits automatically approves workspace file edits and creations.' },
+    { text: 'Running the test command in the terminal', right: true, why: 'accept-edits auto-approves workspace file changes, but still asks before running shell commands.' },
+    { text: 'Creating a new file inside the workspace', why: 'File creations inside the workspace are also auto-approved in accept-edits mode.' },
+  ]}
+/>
+
+## Watch it run
+
+Select a mode or press **Cycle (Shift+Tab)** to compare what runs automatically and what pauses to ask.
+
+<ModeSimulator client:visible />
+
+## The rule
+
+<Rule>
+Execution modes set how much `agy` does without asking: `default` asks for edits and commands, `accept-edits` auto-approves workspace edits, `auto` adds sandboxed and safe commands, and `plan` outlines steps before editing.
+</Rule>
+
+## Availability and overrides
+
+Since `v1.5.7`, `agy` starts in `auto` mode where it is available (personal accounts on macOS, Linux, and supported Windows 11 builds with the terminal sandbox), and in `default` mode otherwise. You can persist your baseline in `/config` under **Agent Mode** (`agentMode` in `settings.json`).
+
+Explicit allow, ask, and deny rules from `/permissions`, along with `--dangerously-skip-permissions`, take precedence over every execution mode.
+
+## Break it
+
+Passing an unknown mode name to `--mode` prints a warning at startup instead of silently enabling that mode:
+
+```sh
+agy --mode=invalid
+```
+
+```text
+warning: unrecognized --mode value "invalid" (valid: accept-edits, auto, plan)
+```
+
+Notice that `default` is not listed as a `--mode` value: to use `default` mode, cycle with `Shift+Tab` until the mode indicator clears, or set **Agent Mode** to `default` in `/config`.
+
+## Change it
+
+Launch `agy --mode=plan` on an unfamiliar repository, ask the agent how a module works, and review the outline it proposes. Once you are ready to implement, press `Shift+Tab` while the prompt box is focused to switch to `accept-edits` or `auto` without restarting the session.
+
+## Check
+
+<Ask
+  final
+  ask="You are in default mode and the agent pauses with a pending file edit preview. You want to approve this edit and let the rest of the workspace edits proceed automatically. What can you do?"
+  options={[
+    { text: 'Press Shift+Tab to switch to accept-edits or auto mode', right: true, why: 'Switching to accept-edits or auto while a file edit is pending approves queued workspace edits automatically.' },
+    { text: 'Press Esc to dismiss the diff and continue', why: 'Pressing Esc does not dismiss a pending file edit preview; you must accept, reject, or switch modes.' },
+    { text: 'Restart agy with --sandbox', why: '--sandbox turns on terminal sandboxing, not automatic file edit approval.' },
+  ]}
+/>
