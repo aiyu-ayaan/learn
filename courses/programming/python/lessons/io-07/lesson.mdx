@@ -1,0 +1,110 @@
+---
+title: SQLite
+question: How do you query a local database safely without SQL injection or half-saved writes?
+description: "Use Python's built-in sqlite3 module with ? parameters, transactions, and sqlite3.Row."
+map:
+  - idea: Queries and parameters
+    points: ["Use `?` placeholders, never f-strings", "Pass a tuple like `(value,)`", "`fetchall()` / `fetchone()` read rows"]
+  - idea: Transactions
+    points: ["`with conn:` commits on exit", "Rolls back automatically on exception", "Call `conn.close()` when finished"]
+  - idea: Rows
+    points: ["Default rows are tuples", "`conn.row_factory = sqlite3.Row` gives name access"]
+sources:
+  - { title: "sqlite3 (Python Standard Library)", url: "https://docs.python.org/3/library/sqlite3.html" }
+---
+import SqliteFlow from './SqliteFlow.svelte';
+
+## Problem
+
+JSON and CSV rewrite the whole file whenever one row changes. When your program needs to search, filter and update records safely, Python ships with **SQLite** built in (`import sqlite3`).
+
+```python
+import sqlite3
+
+conn = sqlite3.connect(":memory:")
+with conn:
+    conn.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, qty INTEGER)")
+    conn.execute("INSERT INTO items (name, qty) VALUES (?, ?)", ("apple", 3))
+    conn.execute("INSERT INTO items (name, qty) VALUES (?, ?)", ("pear", 12))
+
+rows = conn.execute("SELECT name, qty FROM items WHERE qty > ? ORDER BY name", (2,)).fetchall()
+print(rows)
+conn.close()
+```
+
+```text
+[('apple', 3), ('pear', 12)]
+```
+
+## Predict
+
+```python
+conn.execute("INSERT INTO items (name) VALUES (?)", ("apple"))
+```
+
+<Ask
+  ask="Why does this line fail even though there is one ? placeholder and one string?"
+  options={[
+    { text: "Because SQLite requires double quotes around strings", why: "SQLite accepts a Python str parameter; the problem is the outer parentheses." },
+    { text: "Because ('apple') without a comma is a 5-character str, not a 1-item tuple", right: true, why: "Python treats ('apple') as the string 'apple', so sqlite3 sees a sequence of 5 characters ('a', 'p', 'p', 'l', 'e') for 1 placeholder." },
+    { text: "Because INSERT requires a primary key", why: "SQLite does not require an explicit primary key column on every table." },
+  ]}
+/>
+
+## Watch it run
+
+Step through parameterised writes, queries, and `with conn:` **transactions**.
+
+<SqliteFlow client:visible />
+
+## The rule
+
+<Rule>
+Always pass values to `sqlite3` using `?` **parameters** in a tuple—never string formatting—and wrap writes in `with conn:` so they commit together or roll back on error.
+</Rule>
+
+Using `with conn:` manages the **transaction** (commit or rollback), not closing the connection—call `conn.close()` when your program is done with the database. Set `conn.row_factory = sqlite3.Row` when you want to read columns by name (`row["name"]`) instead of index (`row[0]`).
+
+## Break it
+
+Forgetting the trailing comma in a 1-item tuple triggers `ProgrammingError`:
+
+```python
+import sqlite3
+
+with sqlite3.connect(":memory:") as conn:
+    conn.execute("CREATE TABLE items (name TEXT)")
+    conn.execute("INSERT INTO items (name) VALUES (?)", ("apple"))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    conn.execute("INSERT INTO items (name) VALUES (?)", ("apple"))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.ProgrammingError: Incorrect number of bindings supplied. The current statement uses 1, and there are 5 supplied.
+```
+
+The message says `1` placeholder and `5` bindings supplied—because `"apple"` has 5 characters, and Python iterated over the string.
+
+## Change it
+
+Add the trailing comma so `("apple",)` is a 1-tuple:
+
+```python
+conn.execute("INSERT INTO items (name) VALUES (?)", ("apple",))
+```
+
+Now `sqlite3` sees 1 parameter for 1 `?` placeholder, and the insert succeeds.
+
+## Check
+
+<Ask
+  final
+  ask="Why must you use ? placeholders instead of an f-string like f'WHERE name = {user_input}'?"
+  options={[
+    { text: "f-strings are slower to compile in Python", why: "Speed is not the main reason; safety and correctness are." },
+    { text: "SQLite raises SyntaxError on f-strings", why: "Python builds the f-string before sqlite3 sees it, so sqlite3 cannot stop it." },
+    { text: "? placeholders keep values separate from SQL syntax, preventing SQL injection and quote errors", right: true, why: "With ?, SQLite treats user input purely as a value, so quotes or SQL keywords inside it cannot alter the query." },
+  ]}
+/>

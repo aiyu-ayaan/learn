@@ -1,0 +1,110 @@
+---
+title: JSON and CSV
+question: Why do tuples turn into lists and numbers into strings when you save data?
+description: "Read and write JSON and CSV in Python with json and csv, and see what types each format changes or loses."
+map:
+  - idea: JSON
+    points: ["`json.dumps` and `json.loads` use strings", "`json.dump` and `json.load` use files", "Keys become `str`; tuples become `list`"]
+  - idea: CSV
+    points: ["Every cell is a `str`", "Open files with `newline=''`", "`csv.writer` handles commas in values"]
+sources:
+  - { title: "json (Python Standard Library)", url: "https://docs.python.org/3/library/json.html" }
+  - { title: "csv (Python Standard Library)", url: "https://docs.python.org/3/library/csv.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want to save settings or tables to a file so another program—or your own program tomorrow—can read them back. Neither **JSON** nor **CSV** knows all of Python's types, so reading data back does not always return the exact same objects you wrote.
+
+```python
+import json
+
+data = {1: ("a", "b"), "ok": True}
+text = json.dumps(data)
+print(text)
+```
+
+```text
+{"1": ["a", "b"], "ok": true}
+```
+
+## Predict
+
+```python
+import json
+
+text = json.dumps({1: ("a", "b")})
+back = json.loads(text)
+```
+
+<Ask
+  ask="What is back after json.loads(text)?"
+  options={[
+    { text: "{1: ('a', 'b')}", why: "JSON has no integer keys and no tuple type, so both are changed when written." },
+    { text: "{'1': ('a', 'b')}", why: "JSON turns Python tuples into JSON arrays, which come back as lists." },
+    { text: "{'1': ['a', 'b']}", right: true, why: "JSON object keys must be strings, and JSON arrays load back as Python lists." },
+  ]}
+/>
+
+## Watch it run
+
+Choose each case to see what `json` and `csv` output and which types come back.
+
+<Cases client:visible cases={cases} label="Choose a format example." result="Output" />
+
+## The rule
+
+<Rule>
+JSON supports only strings, numbers, booleans, `null`, arrays and string-keyed objects; CSV stores only text cells. Both formats drop Python-specific types such as tuples, sets and integer dict keys.
+</Rule>
+
+Use `json.dump(obj, file)` and `json.load(file)` to read and write files directly, or `dumps`/`loads` for strings. When opening a CSV file with `open(..., newline="", encoding="utf-8")`, pass `newline=""` so the `csv` module controls line endings and handles newlines inside quoted cells.
+
+## Break it
+
+Passing a `set` to `json.dumps` fails because JSON has no set type:
+
+```python
+import json
+
+tags = {"a", "b"}
+print(json.dumps({"tags": tags}))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    print(json.dumps({'tags': tags}))
+          ~~~~~~~~~~^^^^^^^^^^^^^^^^
+TypeError: Object of type set is not JSON serializable
+when serializing dict item 'tags'
+```
+
+Python tells you both the type that failed (`set`) and where it was (`dict item 'tags'`). Convert sets to lists (`sorted(tags)`) before calling `json.dumps`.
+
+## Change it
+
+Replace `csv.DictReader(f)` with `csv.reader(f)` on `'item,qty\napple,3\npear,12\n'`:
+
+```python
+import csv, io
+
+f = io.StringIO("item,qty\napple,3\npear,12\n")
+print(list(csv.reader(f)))
+```
+
+It prints `[['item', 'qty'], ['apple', '3'], ['pear', '12']]`: the header row stays in the list as the first row of strings instead of becoming dict keys.
+
+## Check
+
+<Ask
+  final
+  ask="You read a CSV file with csv.DictReader and get row = {'item': 'apple', 'qty': '3'}. What does row['qty'] + 1 do?"
+  options={[
+    { text: "Raises TypeError, because row['qty'] is a str", right: true, why: "CSV has no number type, so every cell is a str. Use int(row['qty']) + 1." },
+    { text: "Evaluates to 4", why: "csv.DictReader does not convert digits to int; row['qty'] is '3', not 3." },
+    { text: "Evaluates to '31'", why: "Python does not convert 1 to a string for +; adding a str and an int raises TypeError." },
+  ]}
+/>

@@ -1,0 +1,120 @@
+---
+title: HTTP
+question: What happens when you fetch a URL and the server returns 404 or never answers?
+description: "Fetch URLs with urllib.request, read status codes, set timeouts, and handle HTTPError and URLError."
+map:
+  - idea: Requests
+    points: ["`Request(url, headers=...)`", "`urlopen(req, timeout=5)`", "`.read()` returns `bytes`"]
+  - idea: Status and errors
+    points: ["`2xx` returns a response", "`4xx` / `5xx` raises `HTTPError`", "Network failure raises `URLError`"]
+  - idea: Timeouts
+    points: ["Always set `timeout=`", "A slow server raises `TimeoutError`"]
+sources:
+  - { title: "urllib.request (Python Standard Library)", url: "https://docs.python.org/3/library/urllib.request.html" }
+  - { title: "urllib.error (Python Standard Library)", url: "https://docs.python.org/3/library/urllib.error.html" }
+---
+import HttpFlow from './HttpFlow.svelte';
+
+## Problem
+
+Your program needs JSON from a web API. Without a **timeout**, a hung server stalls your script forever. And when the server answers with **status code** `404` or `500`, `urllib.request.urlopen` does not return a response object—it raises an exception.
+
+```python
+import json
+from urllib.request import Request, urlopen
+
+req = Request("http://127.0.0.1:8000/ok", headers={"Accept": "application/json"})
+with urlopen(req, timeout=2) as resp:
+    print(resp.status)
+    data = json.loads(resp.read().decode("utf-8"))
+    print(data)
+```
+
+```text
+200
+{'status': 'ok'}
+```
+
+## Predict
+
+```python
+from urllib.request import urlopen
+
+with urlopen("http://127.0.0.1:8000/missing", timeout=2) as resp:
+    print(resp.status)
+```
+
+<Ask
+  ask="If the server responds with HTTP 404 Not Found, what happens?"
+  options={[
+    { text: "It prints 404", why: "urlopen only returns a response object for 2xx (and handled 3xx) responses." },
+    { text: "It raises urllib.error.HTTPError with e.code == 404", right: true, why: "urllib treats 4xx and 5xx HTTP status codes as HTTPError exceptions." },
+    { text: "It returns None", why: "urlopen never returns None; it raises HTTPError or URLError on failure." },
+  ]}
+/>
+
+## Watch it run
+
+Click through the three outcomes to see what the client sends, what the server returns, and what `urlopen` does in Python.
+
+<HttpFlow client:visible />
+
+## The rule
+
+<Rule>
+Always pass `timeout=` to `urlopen`, decode the bytes returned by `resp.read()`, and catch `HTTPError` (bad status code) and `URLError` / `TimeoutError` (network or timeout failure).
+</Rule>
+
+`HTTPError` is a subclass of `URLError`, so catch `HTTPError` first if you want to inspect `e.code` (such as `404` or `503`), and `URLError` second for DNS or connection failures. For larger projects, third-party libraries like `httpx` or `requests` build on these same ideas.
+
+## Break it
+
+Calling `urlopen` when nothing is listening on that port raises `URLError`:
+
+```python
+from urllib.request import urlopen
+
+with urlopen("http://127.0.0.1:9999/status", timeout=1) as resp:
+    print(resp.status)
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 3, in <module>
+    with urlopen("http://127.0.0.1:9999/status", timeout=1) as resp:
+         ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
+```
+
+The OS refused the TCP connection, and `urlopen` wrapped that `ConnectionRefusedError` in `URLError`. Catch `URLError` and report a clear message instead of crashing with a traceback.
+
+## Change it
+
+Wrap the call in `try` / `except`:
+
+```python
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+try:
+    with urlopen("http://127.0.0.1:9999/status", timeout=1) as resp:
+        print(resp.status)
+except HTTPError as e:
+    print("HTTP error:", e.code)
+except (TimeoutError, URLError) as e:
+    print("Request failed:", e)
+```
+
+Now a refused connection prints `Request failed: <urlopen error [Errno 111] Connection refused>` and exits cleanly instead of raising an unhandled exception.
+
+## Check
+
+<Ask
+  final
+  ask="Why should every urlopen(url, timeout=...) call include a timeout?"
+  options={[
+    { text: "Because urlopen raises TypeError without timeout=", why: "timeout is optional; without it, urlopen uses the global default (no timeout)." },
+    { text: "To make the server respond faster", why: "timeout does not speed up the server; it limits how long your program waits." },
+    { text: "So a silent or hung server raises TimeoutError instead of blocking forever", right: true, why: "Without a timeout, a socket read can wait indefinitely if the server stops sending data." },
+  ]}
+/>

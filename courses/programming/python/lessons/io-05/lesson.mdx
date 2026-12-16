@@ -1,0 +1,115 @@
+---
+title: Command-line tools
+question: How does a Python script read flags, separate errors from output, and report failure to the shell?
+description: "Build command-line tools with argparse, sys.stdin/stdout/stderr, and exit codes in Python."
+map:
+  - idea: Arguments
+    points: ["`argparse.ArgumentParser` defines flags", "Positional vs `-n` / `--number`", "`--help` is generated automatically"]
+  - idea: Streams
+    points: ["`sys.stdout` for normal output (`print`)", "`sys.stderr` for errors (`file=sys.stderr`)", "`sys.stdin` for piped input"]
+  - idea: Exit codes
+    points: ["`0` means success", "Non-zero (like `1` or `2`) means failure", "`sys.exit(code)` stops with that code"]
+sources:
+  - { title: "argparse (Python Standard Library)", url: "https://docs.python.org/3/library/argparse.html" }
+  - { title: "sys (Python Standard Library)", url: "https://docs.python.org/3/library/sys.html" }
+---
+
+## Problem
+
+You wrote a script that counts lines in a file. Right now you have to edit the file path inside the code every time. You want to run `python3 count.py notes.txt -n` from the terminal, send error messages to **standard error** (`stderr`) so they do not mix with piped output, and return a non-zero **exit code** when something goes wrong.
+
+```python
+import argparse
+import sys
+
+parser = argparse.ArgumentParser(description="Count lines in a file.")
+parser.add_argument("path", help="File to read")
+parser.add_argument("-n", "--number", action="store_true", help="Show line count only")
+args = parser.parse_args()
+
+try:
+    with open(args.path, encoding="utf-8") as f:
+        lines = f.readlines()
+except FileNotFoundError:
+    print(f"error: {args.path} not found", file=sys.stderr)
+    sys.exit(2)
+
+if args.number:
+    print(len(lines))
+else:
+    print(f"{args.path}: {len(lines)} lines")
+```
+
+```text
+$ python3 cli_tool.py notes.txt
+notes.txt: 2 lines
+$ python3 cli_tool.py -n notes.txt
+2
+```
+
+## Predict
+
+```python
+python3 cli_tool.py missing.txt > out.txt
+```
+
+<Ask
+  ask="When missing.txt does not exist, where does error: missing.txt not found go?"
+  options={[
+    { text: "Into out.txt", why: "The > operator redirects standard output (stdout), not standard error (stderr)." },
+    { text: "To the terminal screen (stderr), leaving out.txt empty", right: true, why: "print(..., file=sys.stderr) writes to standard error, so it stays visible even when stdout is redirected." },
+    { text: "Nowhere, because sys.exit(2) runs before print", why: "print runs on the line before sys.exit(2), and sys.exit(2) flushes output before exiting." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Use `argparse` to parse flags and arguments, write normal results to `sys.stdout` and errors to `sys.stderr`, and end with `sys.exit(0)` on success or a non-zero exit code on failure.
+</Rule>
+
+`argparse` also builds `-h` / `--help` from your `description=` and `help=` strings, and `sys.stdin` lets your tool read piped input when no file is given. Returning `0` tells the shell (and scripts using `&&`) that the command succeeded; any non-zero number signals an error.
+
+## Break it
+
+Passing an unknown flag stops the program before your own code runs:
+
+```text
+$ python3 cli_tool.py notes.txt --bad-flag
+usage: cli_tool.py [-h] [-n] path
+cli_tool.py: error: unrecognized arguments: --bad-flag
+```
+
+`argparse` prints the usage line and error message to `stderr` and exits with code `2`. You do not need to write any validation code for missing required arguments or unknown flags.
+
+## Change it
+
+Run the tool with `--help` to see the help text `argparse` builds from your `add_argument` calls:
+
+```text
+$ python3 cli_tool.py --help
+usage: cli_tool.py [-h] [-n] path
+
+Count lines in a file.
+
+positional arguments:
+  path          File to read
+
+options:
+  -h, --help    show this help message and exit
+  -n, --number  Show line count only
+```
+
+Add `default="-"` and `nargs="?"` to `"path"` if you want the tool to fall back to `sys.stdin` when no file name is given.
+
+## Check
+
+<Ask
+  final
+  ask="In a shell pipeline, why should a CLI tool write error messages to sys.stderr instead of sys.stdout?"
+  options={[
+    { text: "So errors do not get mixed into data piped to the next command", right: true, why: "Pipes (|) and > capture stdout. Keeping errors on stderr keeps the data stream clean and lets the user see the error." },
+    { text: "Because sys.stdout cannot print strings with newlines", why: "sys.stdout prints any text, including newlines. The difference is which stream the shell redirects." },
+    { text: "Because sys.exit(1) only works after writing to sys.stderr", why: "sys.exit works regardless of what was printed; stderr is for separating diagnostics from output." },
+  ]}
+/>

@@ -1,0 +1,113 @@
+---
+title: Files and paths
+question: How do you read and write files without breaking on paths or accents?
+description: "Work with pathlib.Path, file modes like r, w and a, and explicit UTF-8 encodings in Python."
+map:
+  - idea: Paths
+    points: ["`Path('data') / 'report.csv'` joins parts", "`.name`, `.stem`, `.suffix`, `.parent`"]
+  - idea: Text and bytes
+    points: ["Files store bytes on disk", "Pass `encoding='utf-8'` for text"]
+  - idea: Modes
+    points: ["`'r'` reads, `'w'` overwrites, `'a'` appends", "Use `with` so the file always closes"]
+sources:
+  - { title: "pathlib (Python Standard Library)", url: "https://docs.python.org/3/library/pathlib.html" }
+  - { title: "open (built-in functions)", url: "https://docs.python.org/3/library/functions.html#open" }
+  - { title: "Reading and Writing Files (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/inputoutput.html#reading-and-writing-files" }
+---
+import PathAndFile from './PathAndFile.svelte';
+
+## Problem
+
+Your program saves user notes to a file and reads them back later. Gluing folder names together with `'/'` or `'\\'` breaks across operating systems, and leaving out the **encoding** can scramble accented letters on Windows or fail to decode them.
+
+```python
+from pathlib import Path
+
+p = Path("notes.txt")
+p.write_text("café\n", encoding="utf-8")
+print(p.read_text(encoding="utf-8"))
+```
+
+```text
+café
+```
+
+## Predict
+
+```python
+from pathlib import Path
+
+p = Path("notes.txt")
+p.write_text("first\n", encoding="utf-8")
+with p.open("w", encoding="utf-8") as f:
+    f.write("second\n")
+print(p.read_text(encoding="utf-8"))
+```
+
+<Ask
+  ask="What does print(p.read_text(encoding='utf-8')) show?"
+  options={[
+    { text: "first followed by second", why: "Opening with mode 'w' truncates the file to zero length before writing. Use 'a' to append." },
+    { text: "second", right: true, why: "Mode 'w' replaces any existing contents, so only 'second' remains in notes.txt." },
+    { text: "FileExistsError, because notes.txt already exists", why: "Mode 'w' overwrites an existing file. Only mode 'x' raises FileExistsError." },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the three tabs to see how `Path` splits a **path**, how an **encoding** maps characters to bytes, and what each **mode** does.
+
+<PathAndFile client:visible />
+
+## The rule
+
+<Rule>
+Use `pathlib.Path` to build and inspect paths, open files with `with` so they close on exit, and pass `encoding="utf-8"` whenever you read or write text.
+</Rule>
+
+For a quick one-shot read or write, `p.read_text(encoding="utf-8")` and `p.write_text(..., encoding="utf-8")` handle opening and closing for you. When you read line by line or append with `"a"`, use `with p.open(...) as f:` (lesson `err-05`). Add `"b"` to a mode—such as `"rb"` or `"wb"`—when reading raw bytes instead of text, and leave `encoding` off in binary mode.
+
+## Break it
+
+Reading UTF-8 bytes with the wrong encoding raises `UnicodeDecodeError`:
+
+```python
+from pathlib import Path
+
+p = Path("utf8.txt")
+p.write_text("café", encoding="utf-8")
+print(p.read_text(encoding="ascii"))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    print(p.read_text(encoding='ascii'))
+          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+UnicodeDecodeError: 'ascii' codec can't decode byte 0xc3 in position 3: ordinal not in range(128)
+```
+
+UTF-8 writes `é` as two bytes: `0xc3` and `0xa9`. ASCII only knows bytes `0` to `127`, so it stops at byte `0xc3` at index 3. Reading with `encoding="utf-8"` matches the bytes that were written.
+
+## Change it
+
+Change `"w"` to `"a"` in the Predict program and run it again:
+
+```python
+with p.open("a", encoding="utf-8") as f:
+    f.write("second\n")
+```
+
+Now `p.read_text(encoding="utf-8")` prints both `first` and `second`, because `"a"` keeps what was already on disk and writes at the end.
+
+## Check
+
+<Ask
+  final
+  ask="You have p = Path('data/2026/report.csv'). What is p.stem?"
+  options={[
+    { text: "'report'", right: true, why: "p.name is 'report.csv', p.suffix is '.csv', and p.stem is the file name without its last suffix." },
+    { text: "'report.csv'", why: "That is p.name. p.stem drops the suffix." },
+    { text: "'data/2026'", why: "That is p.parent, the directory containing the file." },
+  ]}
+/>

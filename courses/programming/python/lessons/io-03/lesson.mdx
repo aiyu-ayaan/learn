@@ -1,0 +1,118 @@
+---
+title: Dates and times
+question: Why can two different clock readings be equal, while subtracting two datetimes can fail?
+description: "Work with datetime, timedelta, timezone.utc and zoneinfo.ZoneInfo, and avoid naive vs aware datetime bugs."
+map:
+  - idea: Naive vs aware
+    points: ["**Naive** has `tzinfo=None`", "**Aware** knows its time zone", "Never mix them in `-` or `<`"]
+  - idea: Time zones
+    points: ["Use `timezone.utc` or `ZoneInfo(...)`", "`astimezone(...)` converts the clock", "Store and do math in UTC"]
+  - idea: Parse and format
+    points: ["`fromisoformat` reads ISO strings", "`strptime` / `strftime` use `%` codes", "`timedelta` measures durations"]
+sources:
+  - { title: "datetime (Python Standard Library)", url: "https://docs.python.org/3/library/datetime.html" }
+  - { title: "zoneinfo (Python Standard Library)", url: "https://docs.python.org/3/library/zoneinfo.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A server in London logs an event at `14:30`, and a browser in New York shows `10:30`. Without a time zone, `datetime(2026, 6, 15, 14, 30)` is **naive**: it has no idea where on Earth that clock is hanging. An **aware** `datetime` carries a `tzinfo`, so Python knows the exact instant it refers to.
+
+```python
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+t = datetime(2026, 6, 15, 14, 30, tzinfo=timezone.utc)
+ny = t.astimezone(ZoneInfo("America/New_York"))
+print(ny.isoformat())
+```
+
+```text
+2026-06-15T10:30:00-04:00
+```
+
+## Predict
+
+```python
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+t = datetime(2026, 6, 15, 14, 30, tzinfo=timezone.utc)
+ny = t.astimezone(ZoneInfo("America/New_York"))
+tokyo = t.astimezone(ZoneInfo("Asia/Tokyo"))
+print(ny == tokyo)
+```
+
+<Ask
+  ask="What does print(ny == tokyo) output?"
+  options={[
+    { text: "False, because 10:30 is not 23:30", why: "Aware datetimes compare the instant in time, not the wall-clock hour." },
+    { text: "True", right: true, why: "Both ny and tokyo represent the exact same instant (14:30 UTC), so == returns True." },
+    { text: "TypeError, because their time zones differ", why: "TypeError happens when comparing naive and aware datetimes. Two aware datetimes in different zones compare cleanly." },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to inspect UTC, `ZoneInfo`, `timedelta` arithmetic, parsing and daylight saving time.
+
+<Cases client:visible cases={cases} label="Choose a time example." result="Output" />
+
+## The rule
+
+<Rule>
+Create aware datetimes with `timezone.utc` or `ZoneInfo(...)`, store and do elapsed-time math in UTC, and convert to a local zone only when displaying to a user.
+</Rule>
+
+Using `datetime.now(timezone.utc)` gives the current instant in UTC. Avoid calling `datetime.now()` with no argument when you need to compare or store timestamps, because it returns a naive local time.
+
+## Break it
+
+Comparing or subtracting a naive `datetime` and an aware `datetime` raises `TypeError`:
+
+```python
+from datetime import datetime, timezone
+
+utc_time = datetime(2026, 6, 15, 14, 30, tzinfo=timezone.utc)
+local_time = datetime(2026, 6, 15, 10, 30)
+print(utc_time - local_time)
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    print(utc_time - local_time)
+          ~~~~~~~~~^~~~~~~~~~~~
+TypeError: can't subtract offset-naive and offset-aware datetimes
+```
+
+Python refuses to guess which zone `local_time` was meant to be in. Give `local_time` a `tzinfo` (or parse a string that includes an offset or `Z`).
+
+## Change it
+
+Give `local_time` the New York zone in the Break it program:
+
+```python
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+utc_time = datetime(2026, 6, 15, 14, 30, tzinfo=timezone.utc)
+local_time = datetime(2026, 6, 15, 10, 30, tzinfo=ZoneInfo("America/New_York"))
+print(utc_time - local_time)
+```
+
+It prints `0:00:00`—zero seconds apart, because 10:30 in New York (`-04:00` in June) is 14:30 UTC.
+
+## Check
+
+<Ask
+  final
+  ask="You want the exact instant 1 hour after 2026-03-08 01:30 in America/New_York (just before clocks spring forward). What should you do?"
+  options={[
+    { text: "Convert to timezone.utc, add timedelta(hours=1), then convert back", right: true, why: "Python timedelta arithmetic works on wall-clock time inside a zone. Converting to UTC first gives the true 1-hour elapsed instant (03:30-04:00)." },
+    { text: "Add timedelta(hours=1) directly to the New York datetime", why: "Direct timedelta arithmetic does not cross the DST gap; it produces 02:30-05:00, a wall-clock time that did not occur." },
+    { text: "Strip tzinfo first, add timedelta(hours=1), then re-attach ZoneInfo", why: "Stripping tzinfo makes it naive and still gives 02:30 instead of 03:30." },
+  ]}
+/>

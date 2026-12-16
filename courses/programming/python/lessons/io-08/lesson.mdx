@@ -1,0 +1,160 @@
+---
+title: "Project: feed reader"
+question: Can you fetch an RSS feed over HTTP, parse its XML, save new items in SQLite, and run it from the command line?
+description: "Build a Python CLI feed reader using urllib.request, xml.etree.ElementTree, sqlite3 and argparse."
+map:
+  - idea: Fetch
+    points: ["`urlopen(url, timeout=5)` gets bytes", "Catch `HTTPError` and `URLError`"]
+  - idea: Parse
+    points: ["`xml.etree.ElementTree.fromstring`", "`findall('./channel/item')`"]
+  - idea: Store
+    points: ["`PRIMARY KEY` on `link`", "`INSERT OR IGNORE` skips duplicates"]
+  - idea: Command line
+    points: ["`argparse` subcommands or flags", "`sys.stderr` and non-zero exit on error"]
+sources:
+  - { title: "urllib.request (Python Standard Library)", url: "https://docs.python.org/3/library/urllib.request.html" }
+  - { title: "xml.etree.ElementTree (Python Standard Library)", url: "https://docs.python.org/3/library/xml.etree.elementtree.html" }
+  - { title: "sqlite3 (Python Standard Library)", url: "https://docs.python.org/3/library/sqlite3.html" }
+  - { title: "argparse (Python Standard Library)", url: "https://docs.python.org/3/library/argparse.html" }
+---
+
+## Problem
+
+You want a small command-line tool that downloads an RSS feed, stores new articles in a local SQLite database without duplicating old ones, and prints the latest headlines. Everything uses Python's standard library: `urllib.request` (`io-06`), `xml.etree.ElementTree`, `sqlite3` (`io-07`), `pathlib` (`io-01`), and `argparse` (`io-05`).
+
+## Step 1: fetch the feed
+
+Download the XML text with a timeout and decode it as UTF-8:
+
+```python
+from urllib.request import urlopen
+
+
+def fetch_xml(url: str, timeout: float = 5.0) -> str:
+    with urlopen(url, timeout=timeout) as resp:
+        return resp.read().decode("utf-8")
+```
+
+Calling `fetch_xml` with an unreachable URL raises `URLError` or `TimeoutError`; we handle that at the command-line layer so the caller can exit cleanly.
+
+## Step 2: parse RSS items
+
+An RSS 2.0 feed puts each entry inside `<channel><item>`. Use `xml.etree.ElementTree` to extract `(link, title, pubDate)` tuples:
+
+```python
+import xml.etree.ElementTree as ET
+
+
+def parse_feed(xml_text: str) -> list[tuple[str, str, str]]:
+    root = ET.fromstring(xml_text)
+    items = []
+    for item in root.findall("./channel/item"):
+        title = item.findtext("title", default="").strip()
+        link = item.findtext("link", default="").strip()
+        pub = item.findtext("pubDate", default="").strip()
+        if title and link:
+            items.append((link, title, pub))
+    return items
+```
+
+Running `parse_feed` on a two-item feed returns:
+
+```text
+[('https://example.org/py314', 'Python 3.14 released', 'Tue, 07 Oct 2025 12:00:00 +0000'), ('https://example.org/pathlib', 'Pathlib tips', 'Wed, 08 Oct 2025 09:30:00 +0000')]
+```
+
+## Step 3: store without duplicates
+
+Make `link` the `PRIMARY KEY` in SQLite, then use `INSERT OR IGNORE` so fetching the same feed twice skips articles you already saved:
+
+```python
+import sqlite3
+from pathlib import Path
+
+
+def save_items(db_path: Path, items: list[tuple[str, str, str]]) -> int:
+    conn = sqlite3.connect(db_path)
+    try:
+        with conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS entries "
+                "(link TEXT PRIMARY KEY, title TEXT NOT NULL, published TEXT)"
+            )
+            cur = conn.executemany(
+                "INSERT OR IGNORE INTO entries (link, title, published) VALUES (?, ?, ?)",
+                items,
+            )
+            return cur.rowcount
+    finally:
+        conn.close()
+```
+
+Running `save_items` twice with the same two items prints:
+
+```text
+added1: 2 added2: 0
+```
+
+## Step 4: wire up the command line
+
+Add `list_items` and an `argparse` entry point that catches network and XML errors, writes them to `sys.stderr`, and exits with code `1`:
+
+```python
+import argparse
+import sys
+from urllib.error import HTTPError, URLError
+
+
+def list_items(db_path: Path, limit: int) -> list[tuple[str, str, str]]:
+    conn = sqlite3.connect(db_path)
+    try:
+        return conn.execute(
+            "SELECT title, link, published FROM entries ORDER BY rowid DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Fetch and list RSS entries.")
+    parser.add_argument("url", nargs="?", help="RSS feed URL to fetch")
+    parser.add_argument("--db", type=Path, default=Path("feeds.db"), help="SQLite file")
+    parser.add_argument("--limit", type=int, default=5, help="Rows to show")
+    args = parser.parse_args()
+
+    if args.url:
+        try:
+            items = parse_feed(fetch_xml(args.url))
+        except (HTTPError, URLError, TimeoutError, ET.ParseError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        added = save_items(args.db, items)
+        print(f"added {added} new item(s)")
+
+    if args.db.exists():
+        for title, link, pub in list_items(args.db, args.limit):
+            print(f"- {title} ({pub})\n  {link}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+## Go further
+
+- Parse `pubDate` into an aware UTC `datetime` with `email.utils.parsedate_to_datetime` (`io-03`) so you can sort by date across feeds.
+- Add an `--export-json` flag that writes stored entries with `json.dumps` (`io-02`).
+
+## Check
+
+<Ask
+  final
+  ask="Why does save_items use link as PRIMARY KEY together with INSERT OR IGNORE?"
+  options={[
+    { text: "So SQLite automatically sorts the table by URL", why: "PRIMARY KEY enforces uniqueness; ordering in queries still comes from ORDER BY." },
+    { text: "So fetching the same feed again skips articles already in the database instead of duplicating them or raising IntegrityError", right: true, why: "A duplicate link violates the PRIMARY KEY constraint, and INSERT OR IGNORE silently skips that row while keeping new ones." },
+    { text: "Because sqlite3 cannot store TEXT columns without a PRIMARY KEY", why: "TEXT columns do not require a PRIMARY KEY; the key is there to identify each article uniquely." },
+  ]}
+/>
