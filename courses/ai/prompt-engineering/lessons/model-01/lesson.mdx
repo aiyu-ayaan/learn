@@ -1,0 +1,81 @@
+---
+title: Prompting a new model
+question: What changes when you switch to a new model release, and where do you check?
+description: Adapt prompts for a new model release by checking its prompting guide and breaking API changes.
+map:
+  - idea: What changes between releases
+    points: ["API parameters may be removed", "Default verbosity and reasoning shift"]
+  - idea: How to adapt
+    points: ["Read the model guide first", "Check the migration checklist", "Drop workarounds the new model does not need"]
+sources:
+  - { title: "Prompting best practices (Claude Docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Migration guides (Claude Docs)", url: "https://platform.claude.com/docs/en/about-claude/models/migration-guide" }
+---
+
+## Problem
+
+You update the model ID in your app to a newer release. Right away, some requests return `400` errors on parameters that worked yesterday, and other replies are twice as long as before.
+
+```json
+{
+  "model": "claude-new-release",
+  "temperature": 0.2,
+  "messages": [
+    { "role": "user", "content": "Extract the invoice total as JSON." },
+    { "role": "assistant", "content": "{" }
+  ]
+}
+```
+
+## Predict
+
+<Ask
+  ask="What should you check first when a new model release rejects old parameters or changes output style?"
+  options={[
+    { text: "Keep the old prompt and retry the same API call until it succeeds", why: "Rejected parameters and changed defaults will keep failing or drifting on every retry." },
+    { text: "Read the new model's model guide and migration checklist for removed parameters and changed defaults", right: true, why: "Model guides document breaking API changes, updated parameter rules, and how the new release responds to instructions." },
+    { text: "Set temperature to 1.0 so the new model has more freedom", why: "Higher temperature adds randomness and may itself be unsupported on some newer models." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Every new model has different defaults and API rules, so read its <strong>model guide</strong> and <strong>migration checklist</strong> before changing prompt wording.
+</Rule>
+
+Newer releases often replace older workarounds with native controls:
+
+- **Breaking API changes:** parameters such as assistant prefill, custom sampling flags, or legacy thinking budgets may return `400` errors on newer models.
+- **Instruction sensitivity:** newer models follow literal wording more closely and often need less scaffolding than older generations.
+- **Effort and reasoning:** instead of long prose telling a model how hard to think, use the model's supported **effort** or thinking settings.
+
+## Break it
+
+Keeping legacy workarounds—like an assistant prefill or a deprecated parameter—causes hard request failures or bloated replies on a newer release:
+
+```text
+400 Bad Request: parameter or prefill configuration not supported on this model
+```
+
+Read it: the prompt itself may be fine, yet the wrapper around it uses a pattern the new model removed.
+
+## Change it
+
+Follow the migration checklist for your target model:
+
+1. Remove unsupported request parameters and assistant prefills.
+2. Replace old prose tricks with explicit output rules or structured outputs.
+3. Tune the model's supported **effort** setting if responses feel too shallow or too slow.
+
+## Check
+
+<Ask
+  final
+  ask="Your team upgrades to a faster model tier and notices it skips a test check that the older model always ran. What should you do next?"
+  options={[
+    { text: "Check the new model's prompting guide and add an explicit instruction requiring the test check before finishing", right: true, why: "Faster or newer models may take shorter paths unless your prompt explicitly requires the verification step." },
+    { text: "Add ten blank lines between paragraphs in the system prompt", why: "Whitespace does not tell the model to run a verification step." },
+    { text: "Switch back and never upgrade models", why: "Explicit instructions in the prompt fix the behavior so you can still benefit from the newer model." },
+  ]}
+/>

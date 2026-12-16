@@ -1,0 +1,81 @@
+---
+title: Migrating prompts
+question: How do you prove an existing prompt still works after switching to a new model?
+description: Test existing prompts against a new model on your evaluation set before switching production.
+map:
+  - idea: Why blind swaps fail
+    points: ["A model swap changes behavior across edge cases", "Editing everything at once hides regressions"]
+  - idea: Safe migration loop
+    points: ["Run the evaluation set on both models first", "Fix only failing cases one change at a time", "Ship after matching or beating the baseline"]
+sources:
+  - { title: "Define success and build tests (Claude Docs)", url: "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests" }
+  - { title: "Migration guides (Claude Docs)", url: "https://platform.claude.com/docs/en/about-claude/models/migration-guide" }
+---
+
+## Problem
+
+You swap the model ID in production without running your tests first. Most replies look fine in a quick manual check, yet two days later your parser breaks on edge-case inputs that the old model handled cleanly.
+
+```text
+Old model:  20 / 20 test cases pass
+New model:  deployed without running the 20 test cases
+```
+
+## Predict
+
+<Ask
+  ask="What is the safest first step when migrating an existing prompt to a new model?"
+  options={[
+    { text: "Run your existing evaluation set on the old model and the new model before editing the prompt", right: true, why: "A side-by-side baseline shows exactly which cases improved and which regressed." },
+    { text: "Rewrite the entire system prompt first so it looks modern", why: "Rewriting before measuring makes it impossible to tell whether a failure came from the model or your edit." },
+    { text: "Test two sample inputs by hand and deploy to production", why: "Two manual checks miss rare edge cases that an evaluation set catches." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Treat a <strong>model migration</strong> like a code change: run your <strong>evaluation set</strong> on both models first, then edit only the prompts that regress.
+</Rule>
+
+A clean migration follows four steps:
+
+- **Measure the baseline:** run your saved test cases on the current model and record the pass rate.
+- **Swap only the model ID:** run the exact same prompt and test cases on the new model.
+- **Fix one regression at a time:** if a case fails, make one targeted prompt edit and re-run the full set so you do not break passing cases.
+- **Ship on evidence:** switch production traffic only after the new model matches or beats the old baseline.
+
+## Break it
+
+Changing the model ID and rewriting five sections of the prompt at the same time leaves you blind when a score drops:
+
+```text
+Change 1: new model ID
+Change 2: rewrote role, examples, and formatting rules
+Result:   3 test cases fail — unclear which change broke them
+```
+
+Read it: when two variables change together, you cannot tell whether the new model caused the failure or your rewrite did.
+
+## Change it
+
+Hold the prompt steady while you measure the new model, then patch only what failed:
+
+```text
+Run 1 (old prompt, new model): 18 / 20 pass (2 JSON cases add intro text)
+Run 2 (+ "Output JSON only"): 20 / 20 pass
+```
+
+Now you know the exact edit that fixed the two failing cases and proved the other 18 still pass.
+
+## Check
+
+<Ask
+  final
+  ask="You run your 20-case evaluation set on a new model: 18 cases pass, and 2 cases fail because the model adds a greeting before JSON. What should you do next?"
+  options={[
+    { text: "Delete the 2 failing cases from the evaluation set", why: "Removing failing tests hides a real bug instead of fixing the prompt." },
+    { text: "Rewrite all 20 prompts from scratch before testing again", why: "18 cases already pass; a full rewrite risks breaking working behavior." },
+    { text: "Add one rule forbidding intro text before JSON, then re-run all 20 cases", right: true, why: "A targeted edit fixes the 2 failures while re-running all 20 confirms no regressions." },
+  ]}
+/>
