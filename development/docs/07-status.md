@@ -6,13 +6,13 @@ Development was paused on 2026-12-15. This page says what exists, what was check
 
 | Course | Written | Planned | Complete | Level target (37.5%) |
 | --- | --- | --- | --- | --- |
-| Rust | 179 | 240 | sections 0 to 14 | reached |
-| Python | 33 | 112 | sections 1 to 4 | 42 |
+| Rust | 240 | 240 | sections 0 to 19 (all) | reached |
+| Python | 61 | 112 | sections 1 to 7 | 42 |
 | JavaScript | 23 | 110 | sections 1 to 3 | 41 |
 | Go | 24 | 107 | sections 1 and 2 | 40 |
 | C++ | 24 | 113 | sections 1 and 2, and `cls-04` | 42 |
 | Java | 32 | 121 | sections 1 to 3 | 45 |
-| **All** | **315** | **803** | | |
+| **All** | **404** | **803** | | |
 
 The goal is to bring the other five courses to the same share as Rust. On 2026-12-15, 81 lessons were added toward it; 74 are still missing: Python 9, JavaScript 18, Go 16, C++ 18, Java 13. The lists are in issues #17 to #21. Sections 13 to 19 of Rust are another 85.
 
@@ -164,8 +164,8 @@ Next: a second reader for the crate, FFI and nightly programs of sections 15 to 
 
 - Done in real Chrome (Claude in Chrome) on `astro preview`. All 42 pages were read through the DOM, and four lessons were read in full as a learner: `asy-06`, `mac-02`, `uns-05` and `uns-13`.
 - Passes: every lesson has the fixed headings in order, and the 6 lessons without one are `none` in the outline. Each has one `Predict` and one `<Ask final>`, every question has exactly one right answer, and no `why` is shorter than 40 characters. The two hits for banned words are fine: "Just as `Iterator`…" and a line of compiler output. The `asy-06` trace was stepped with Next, the arrow keys and End, and its "Pin on heap" variant matches its notes. In the Check, clicking a wrong answer shows "Not quite." with its `why`, and the right one completes the lesson and ticks the sidebar. I ran the `mac-02` Change it and the `double!` program: output matches, with no warnings. I built and ran the `uns-13` C library and Rust program: the output, the Break it error and the Change it output match exactly.
-- Problem 1: the right answer is the longest option in 54 of 80 questions (68%), against 26 of 62 (42%) in sections 12 to 14. The right option is 1.3 times as long as the others (median). A learner can guess from length alone, and the guardrails forbid this. Not fixed yet.
-- Problem 2: the `mac-02` mind map says "Delimiters can be (), [] or {}", which the lesson never teaches. Not fixed yet.
+- Problem 1: the right answer is the longest option in 54 of 80 questions (68%), against 26 of 62 (42%) in sections 12 to 14. The right option is 1.3 times as long as the others (median). A learner can guess from length alone, and the guardrails forbid this. Fixed in 3ca744f (see below).
+- Problem 2: the `mac-02` mind map says "Delimiters can be (), [] or {}", which the lesson never teaches. Fixed in 3ca744f.
 - Not done: the Chrome window ignores resizing, so 390 px was not seen in real Chrome. The headless run of 84 pages covers it.
 
 ## 2026-12-16: AI shelf (coming soon)
@@ -182,3 +182,22 @@ Next: a second reader for the crate, FFI and nightly programs of sections 15 to 
 - Folder names (slugs) are permanent once a lesson is written. Rename now if one is wrong.
 
 Next: fix the two Rust problems above. Then write `ai-agents` section 0 or `llm-basics` section 0 first.
+
+## 2026-12-16: Rust finished (two fixes, sections 18 and 19)
+
+All runs used rustc and cargo 1.100.1 (edition 2024), nightly 1.102.0 (2026-11-29) where marked, Node 26.9.0 and Chrome 159. The counts in the table above were taken from the lesson folders on this date.
+
+- Fixes for sections 15 to 17 (commit 3ca744f). Option texts in 29 lessons were rewritten. The right answer is now the longest option in 18 of 80 questions and the shortest in 20 of 80. A first pass went too far (longest in 1 of 80, which is a cue the other way), so 18 original options were restored. The `mac-02` map point now reads "The left side matches, the right side writes code". Text only, so no new browser check.
+- Section 18 `adv-01` to `adv-12` (commit 9a15d48, issue #34). Every program, error and Break it was run. Nightly-only output (`adv-07` expanded code and HIR, `adv-11` `try_blocks`) is marked. `adv-06` built a real `no_std` Linux binary. `adv-08` timings are from this computer and are labelled as such. Checks: lint 0 errors, test 19 pass, traces ok, build 399 pages, headless Chrome 24/24 at 390 and 1440, all 48 source links and anchors open.
+- Section 19 `cap-01` to `cap-07` (commit 901025d, issue #35). The outline rows were renamed to "Project: ..." so they use the project template. Each project was built and run; its tests pass:
+  - `cap-01` task manager: std only, 3 tests.
+  - `cap-02` notes API: axum 0.8.9, sqlx 0.9.1 (sqlite), tokio 1.54.2. Real curl output and logs, 3 tests.
+  - `cap-03` word count in WebAssembly: wasm-bindgen 0.2.130. Run in Node and in headless Chrome; the file:// CORS error is shown.
+  - `cap-04` traffic light: `no_std`, embedded-hal 1.0.0, simulated pins, 4 tests. New component `Board.svelte` shows the 11 timelines the simulator printed. No real board was used.
+  - `cap-05` key-value store: append-only log, index, compaction, `Arc<Mutex>`, 4 tests. Writing the Check exposed a real bug (a cut last line was read as a key); `open` now cuts it off, and a test covers it.
+  - `cap-06` calculator interpreter: lexer, precedence climbing, evaluator.
+  - `cap-07` release engineering: Android aarch64 build with the NDK 28.2 linker (`file` output shown; not run on a phone). The Windows build fails for lack of mingw, and the lesson shows that error. Binary sizes for each profile setting. `cargo fmt --check`, clippy and test run locally; the GitHub workflow itself was not run.
+  - Checks: lint 0 errors (52 older warnings elsewhere), test 19 pass, traces ok, build 434 pages, headless Chrome 14/14 at 390 and 1440, all 33 source links open. The `cap-04` board was looked at in screenshots at both widths. Right answer longest in 2 of 7.
+- Not done: no learner has used sections 18 and 19. The C clip planned for `adv-07` was not made. Commits are not pushed, so #34 and #35 stay open until they are.
+
+Next: push, so #34 and #35 close. Then write `ai-agents` section 0 or `llm-basics` section 0.
