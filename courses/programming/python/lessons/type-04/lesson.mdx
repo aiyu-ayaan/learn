@@ -1,0 +1,120 @@
+---
+title: Tests with pytest
+question: How do you write repeatable tests without boilerplate classes or custom error messages?
+description: "Write plain assert tests with pytest, share setup with fixtures, and parametrize cases."
+map:
+  - idea: Plain asserts
+    points: ["`pytest` rewrites `assert` to show both sides", "Test files and functions start with `test_`"]
+  - idea: Fixtures
+    points: ["`@pytest.fixture` provides shared setup", "Passed by parameter name to each test"]
+  - idea: Parameters
+    points: ["`@pytest.mark.parametrize` runs one test per row", "Each case is reported separately"]
+sources:
+  - { title: "Get Started (pytest documentation)", url: "https://docs.pytest.org/en/stable/getting-started.html" }
+  - { title: "How to parametrize fixtures and test functions (pytest documentation)", url: "https://docs.pytest.org/en/stable/how-to/parametrize.html" }
+---
+
+## Problem
+
+You write a helper to clean user names and want to test it automatically:
+
+```python
+def normalize(text: str) -> str:
+    return text.lower()
+
+def test_normalize():
+    assert normalize("  Ada ") == "ada"
+```
+
+You run `pytest` on this file. `normalize` forgot `.strip()`, so the assertion fails.
+
+## Predict
+
+<Ask
+  ask="What does pytest print when assert normalize('  Ada ') == 'ada' fails?"
+  options={[
+    { text: "Only AssertionError, with no values", why: "Plain python3 would print bare AssertionError, but pytest rewrites assert statements before running tests." },
+    { text: "The line that failed and a diff showing '  ada ' against 'ada'", right: true, why: "pytest inspects the rewritten assert and prints both the actual value '  ada ' and the expected value 'ada'." },
+    { text: "Nothing, because test_normalize has no type annotations", why: "pytest discovers any function whose name starts with test_ regardless of type hints." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+**`pytest`** discovers files and functions named `test_*` and rewrites plain `assert` statements to show exact values on failure. Use **`@pytest.fixture`** to share setup across tests and **`@pytest.mark.parametrize`** to run one test function over many input-output pairs.
+</Rule>
+
+You do not need `self.assertEqual` or a test class. A fixture function is matched by its parameter name: when a test takes `sample_names`, `pytest` calls the `sample_names` fixture and passes its return value in.
+
+## Break it
+
+Run `pytest` on the buggy `test_app.py`:
+
+```text
+=================================== FAILURES ===================================
+________________________________ test_normalize ________________________________
+
+    def test_normalize():
+>       assert normalize("  Ada ") == "ada"
+E       AssertionError: assert '  ada ' == 'ada'
+E         
+E         - ada
+E         +   ada
+
+test_app.py:5: AssertionError
+============================== 1 failed in 0.03s ===============================
+```
+
+Read from the `>` line down: `>` marks the failing `assert`, and the `E` lines show the exact diff (`- ada` expected, `+   ada` actual).
+
+## Change it
+
+Fix `normalize` with `.strip()`, add a fixture, and parametrize three inputs:
+
+```python
+import pytest
+
+def normalize(text: str) -> str:
+    return text.strip().lower()
+
+@pytest.fixture
+def sample_names() -> list[str]:
+    return ["  Ada ", "GRACE", "linus"]
+
+def test_all_lowercase(sample_names: list[str]) -> None:
+    assert [normalize(n) for n in sample_names] == ["ada", "grace", "linus"]
+
+@pytest.mark.parametrize("raw,expected", [
+    ("  Ada ", "ada"),
+    ("GRACE", "grace"),
+    ("", ""),
+])
+def test_normalize(raw: str, expected: str) -> None:
+    assert normalize(raw) == expected
+```
+
+Run `pytest -v`:
+
+```text
+test_app.py::test_all_lowercase PASSED                                   [ 25%]
+test_app.py::test_normalize[  Ada -ada] PASSED                           [ 50%]
+test_app.py::test_normalize[GRACE-grace] PASSED                          [ 75%]
+test_app.py::test_normalize[-] PASSED                                    [100%]
+
+============================== 4 passed in 0.03s ===============================
+```
+
+Each row of `@pytest.mark.parametrize` becomes its own test case, so one failing row does not hide the others.
+
+## Check
+
+<Ask
+  final
+  ask="You have five input-output pairs to check against the same function. Which pytest feature runs each pair as its own reported case?"
+  options={[
+    { text: "A single for loop inside one test function", why: "A for loop stops at the first failure and hides whether the later pairs pass or fail." },
+    { text: "@pytest.fixture", why: "A fixture provides shared setup data or resources to tests, rather than multiplying one test into several cases." },
+    { text: "@pytest.mark.parametrize", right: true, why: "parametrize generates one independent test case per row, so pytest runs and reports every pair." },
+  ]}
+/>

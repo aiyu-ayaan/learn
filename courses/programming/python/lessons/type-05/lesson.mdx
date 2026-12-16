@@ -1,0 +1,123 @@
+---
+title: Test doubles
+question: Where should you patch a function so a test replaces it instead of calling the real one?
+description: "Replace dependencies with monkeypatch and Mock, and patch where a name is looked up."
+map:
+  - idea: Test doubles
+    points: ["`monkeypatch.setattr` swaps an attribute for one test", "`unittest.mock.Mock` records calls and arguments"]
+  - idea: Where to patch
+    points: ["Patch where the name is looked up, not where it is defined", "`from m import f` creates a separate binding in the importer"]
+sources:
+  - { title: "How to monkeypatch/mock modules and environments (pytest documentation)", url: "https://docs.pytest.org/en/stable/how-to/monkeypatch.html" }
+  - { title: "unittest.mock — Where to patch (Python Standard Library)", url: "https://docs.python.org/3/library/unittest.mock.html#where-to-patch" }
+---
+import PatchLookupDiagram from './PatchLookupDiagram.svelte';
+
+## Problem
+
+`weather.py` imports `fetch_temp` from `net.py`:
+
+```python
+# net.py
+def fetch_temp(city: str) -> int:
+    raise RuntimeError(f"tried to reach real network for {city}")
+
+# weather.py
+from net import fetch_temp
+
+def report(city: str) -> str:
+    temp = fetch_temp(city)
+    return f"{city}: {temp}C"
+```
+
+In `test_weather.py`, you try to replace `net.fetch_temp` during the test:
+
+```python
+import net
+import weather
+
+def test_wrong_target(monkeypatch):
+    monkeypatch.setattr(net, "fetch_temp", lambda city: 12)
+    assert weather.report("Oslo") == "Oslo: 12C"
+```
+
+## Predict
+
+<Ask
+  ask="What happens when you run pytest on test_wrong_target?"
+  options={[
+    { text: "It passes, because net.fetch_temp was replaced", why: "net.fetch_temp changed, but weather.py already copied a reference to the original function into its own module namespace." },
+    { text: "TypeError, because a lambda cannot replace a def function", why: "Both are callable functions, so monkeypatch accepts the lambda." },
+    { text: "It fails with RuntimeError, because weather.report still calls the original fetch_temp", right: true, why: "from net import fetch_temp bound fetch_temp inside weather. Patching net does not update weather.fetch_temp." },
+  ]}
+/>
+
+## Watch it run
+
+Remember from `name-01` and `mod-01`: `from net import fetch_temp` binds a name in `weather` to the function object. Choose a case to see which name each namespace points to.
+
+<PatchLookupDiagram client:visible />
+
+## The rule
+
+<Rule>
+A **test double** replaces a slow or external dependency during a test. With `monkeypatch.setattr` or `unittest.mock.patch`, always patch the name **where it is looked up**, not where it was originally defined.
+</Rule>
+
+`monkeypatch` restores the original attribute automatically when the test finishes. Pairing it with `unittest.mock.Mock` lets you supply a fake return value and also assert how the fake was called.
+
+## Break it
+
+Running `pytest test_weather.py` on `test_wrong_target` shows the real traceback:
+
+```text
+    def test_wrong_target(monkeypatch):
+        monkeypatch.setattr(net, "fetch_temp", lambda city: 12)
+>       assert weather.report("Oslo") == "Oslo: 12C"
+               ^^^^^^^^^^^^^^^^^^^^^^
+
+test_weather.py:7: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+weather.py:4: in report
+    temp = fetch_temp(city)
+           ^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+city = 'Oslo'
+
+    def fetch_temp(city: str) -> int:
+>       raise RuntimeError(f"tried to reach real network for {city}")
+E       RuntimeError: tried to reach real network for Oslo
+
+net.py:2: RuntimeError
+```
+
+Follow the call from `weather.py:4`: `report` looks up `fetch_temp` in `weather`, which still points to `net.py:2`.
+
+## Change it
+
+Patch `weather` instead of `net`, and use `Mock` to verify the argument:
+
+```python
+from unittest.mock import Mock
+
+def test_right_target(monkeypatch):
+    fake = Mock(return_value=12)
+    monkeypatch.setattr(weather, "fetch_temp", fake)
+    assert weather.report("Oslo") == "Oslo: 12C"
+    fake.assert_called_once_with("Oslo")
+```
+
+Now `pytest` reports `1 passed`, and `fake.assert_called_once_with("Oslo")` proves `weather.report` passed `"Oslo"` to `fetch_temp`.
+
+## Check
+
+<Ask
+  final
+  ask="app.py starts with from clock import today and calls today(). Where should a test patch today?"
+  options={[
+    { text: "On app (app.today)", right: true, why: "app.py looks up today in its own namespace, so patching app.today replaces what app calls." },
+    { text: "On clock (clock.today)", why: "Because app.py used from clock import today, changing clock.today leaves app.today pointing to the original function." },
+    { text: "On builtins (builtins.today)", why: "today is not a built-in name; it lives in clock and was imported into app." },
+  ]}
+/>

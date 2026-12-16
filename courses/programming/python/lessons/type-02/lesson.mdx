@@ -1,0 +1,97 @@
+---
+title: Unions, None and narrowing
+question: How does a type checker know a value is no longer None?
+description: Use union types like str | None and learn how type narrowing follows is None, isinstance, and early returns.
+map:
+  - idea: Union types
+    points: ["`A | B` means either `A` or `B`", "Only operations valid on both are allowed"]
+  - idea: Type narrowing
+    points: ["`if x is None:` splits the branches", "Early `return` narrows the rest of the function", "`isinstance(x, T)` narrows any union"]
+sources:
+  - { title: "Union types (Python Standard Library)", url: "https://docs.python.org/3/library/stdtypes.html#types-union" }
+  - { title: "Type narrowing (mypy documentation)", url: "https://mypy.readthedocs.io/en/stable/type_narrowing.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You look up a user name in a dict with `.get()` and turn it into uppercase:
+
+```python
+users: dict[int, str] = {1: "Ada"}
+name = users.get(1)
+print(name.upper())
+```
+
+Key `1` is right there in the dict, and `python3` prints `ADA`. Yet `mypy` rejects the file.
+
+## Predict
+
+<Ask
+  ask="Why does mypy reject print(name.upper()) even though key 1 is in users?"
+  options={[
+    { text: "dict.get is typed to return str | None, and mypy does not track which keys are in the dict", right: true, why: "mypy knows users.get(1) has type str | None. Because None has no .upper() method, mypy requires you to handle None first." },
+    { text: "dict[int, str] cannot hold string values with .upper()", why: "str has .upper(). The problem is the | None part of the return type of .get()." },
+    { text: "name needs an explicit : str annotation on line 2", why: "mypy infers types from .get(). Adding : str would fail because str | None does not fit into str." },
+  ]}
+/>
+
+## Watch it run
+
+We checked each case with `mypy` 1.20.2. Pick a case to see how the checker tracks the type on each line.
+
+<Cases client:visible cases={cases} label="Choose a narrowing pattern." result="mypy output" />
+
+## The rule
+
+<Rule>
+A **union type** (`str | None` or `int | str`) allows only operations that work on every member of the union. **Type narrowing** happens when a check like `is None`, `is not None`, or `isinstance` proves which member holds on a branch.
+</Rule>
+
+Once a branch returns or raises when `name is None`, every line after that `if` can only be reached when `name` is a `str`. The checker updates `name` from `str | None` to `str` automatically.
+
+## Break it
+
+Put `.upper()` inside the `None` branch by mistake:
+
+```python
+def format_name(users: dict[int, str], uid: int) -> str:
+    name = users.get(uid)
+    if name is None:
+        return name.upper()
+    return name
+```
+
+```text
+main.py:4: error: "None" has no attribute "upper"  [attr-defined]
+Found 1 error in 1 file (checked 1 source file)
+```
+
+Notice the error changed from `Item "None" of "str | None"` to `"None"`. Inside `if name is None:`, `mypy` already narrowed `name` down to `None`.
+
+## Change it
+
+Return a fallback in the `None` branch and call `.upper()` after the `if`:
+
+```python
+def format_name(users: dict[int, str], uid: int) -> str:
+    name = users.get(uid)
+    if name is None:
+        return "GUEST"
+    return name.upper()
+```
+
+Now `mypy` reports `Success: no issues found in 1 source file`, and `format_name({1: "Ada"}, 2)` returns `"GUEST"` at run time instead of crashing with `AttributeError`.
+
+## Check
+
+<Ask
+  final
+  ask="You have a parameter x: int | str. Which check narrows x to str in the code that follows?"
+  options={[
+    { text: "if type(x) == 'str':", why: "Comparing type(x) to a string is always False and does not narrow types for mypy." },
+    { text: "if x:", why: "if x: only removes falsy values like 0 or ''; both int and str can still be truthy." },
+    { text: "if isinstance(x, int): return str(x)", right: true, why: "Returning when isinstance(x, int) is true leaves only str for the lines after the if." },
+  ]}
+/>

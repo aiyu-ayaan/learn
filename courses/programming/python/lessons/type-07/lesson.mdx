@@ -1,0 +1,101 @@
+---
+title: Profiling
+question: How do you find which part of a program is actually slow before changing code?
+description: Measure small snippets with timeit and find slow functions across a whole program with cProfile.
+map:
+  - idea: Measure first
+    points: ["Guessing often optimises the wrong function", "Measure before and after any change"]
+  - idea: timeit
+    points: ["Times one expression across many loops", "Put setup in `-s` so it runs once"]
+  - idea: cProfile
+    points: ["`tottime` is time in the function itself", "`cumtime` includes functions it calls"]
+sources:
+  - { title: "timeit — Measure execution time of small code snippets (Python Standard Library)", url: "https://docs.python.org/3/library/timeit.html" }
+  - { title: "The Python Profilers (Python Standard Library)", url: "https://docs.python.org/3/library/profile.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A script reads 5,000 CSV lines and feels slow:
+
+```python
+def parse(line: str) -> int:
+    return sum(int(x) for x in line.split(","))
+
+def load(lines: list[str]) -> int:
+    total = 0
+    for line in lines:
+        total += parse(line)
+    return total
+```
+
+Before rewriting anything, you run `python3 -m cProfile -s cumtime prof.py`.
+
+## Predict
+
+<Ask
+  ask="cProfile reports that load has tottime 0.001s and cumtime 0.013s. What does that tell you?"
+  options={[
+    { text: "load itself is doing almost all the work", why: "tottime is the time inside load's own body (0.001s). Almost all of the 0.013s was spent in functions load called." },
+    { text: "load was called 13 times", why: "ncalls counts calls; tottime and cumtime are seconds." },
+    { text: "load spent 0.001s in its own loop and 0.012s inside functions it called", right: true, why: "cumtime equals tottime plus the time spent in callees like parse." },
+  ]}
+/>
+
+## Watch it run
+
+We ran each measurement with Python 3.14.6. Pick a case to compare `timeit` and `cProfile`.
+
+<Cases client:visible cases={cases} label="Choose a measurement." result="Output" />
+
+## The rule
+
+<Rule>
+Measure first, then optimise the hot spot. Use **`timeit`** to time a small expression over many runs, and **`cProfile`** to see each function's **`tottime`** (its own body) and **`cumtime`** (body plus callees).
+</Rule>
+
+`timeit` repeats the snippet automatically so one-off OS pauses do not skew the number, and reports the best of 5 rounds. `cProfile` instruments every function call in a full run so you can sort by `-s cumtime` or `-s tottime` to find where time goes.
+
+## Break it
+
+Run `timeit` without `-s` when your snippet uses a variable:
+
+```sh
+python3 -m timeit "9999 in data"
+```
+
+```text
+Traceback (most recent call last):
+  ...
+  File "<timeit-src>", line 6, in inner
+    9999 in data
+            ^^^^
+NameError: name 'data' is not defined
+```
+
+`timeit` compiles the snippet inside an isolated function. Any setup variable like `data` must be passed via `-s` (or `setup=` / `globals=` in Python code), which runs once before the timed loop.
+
+## Change it
+
+Compare `list` against `set` with `-s`:
+
+```sh
+python3 -m timeit -s "data = list(range(10_000))" "9999 in data"
+python3 -m timeit -s "data = set(range(10_000))" "9999 in data"
+```
+
+With Python 3.14.6, `list` takes `52.9 usec per loop` and `set` takes `25.9 nsec per loop`. Switching `data` to a `set` only helps if `cProfile` shows that lookup is actually where your program spends its time.
+
+## Check
+
+<Ask
+  final
+  ask="You want to find out which function in a 500-line script takes 80% of the total runtime. Which tool should you run first?"
+  options={[
+    { text: "python3 -m cProfile -s cumtime script.py", right: true, why: "cProfile measures every function call in the whole script and sorts the biggest time sinks to the top." },
+    { text: "python3 -m timeit on the first function in the file", why: "timeit measures one snippet in isolation; it cannot tell you which function in a full script is the bottleneck." },
+    { text: "breakpoint() on line 1", why: "pdb lets you step through lines manually, but it does not measure where CPU time goes." },
+  ]}
+/>

@@ -1,0 +1,132 @@
+---
+title: Debugging
+question: How do you inspect variables mid-run without littering your code with print calls?
+description: "Pause code with breakpoint() to step through pdb, and control diagnostics with logging."
+map:
+  - idea: Interactive debugger
+    points: ["`breakpoint()` opens `pdb`", "`p` prints, `n` steps over, `s` steps in, `c` continues"]
+  - idea: Logging
+    points: ["`logging` has levels: `DEBUG`, `INFO`, `WARNING`", "Default level is `WARNING`", "Turn detail up or down with `basicConfig(level=...)`"]
+sources:
+  - { title: "pdb — The Python Debugger (Python Standard Library)", url: "https://docs.python.org/3/library/pdb.html" }
+  - { title: "Logging HOWTO (Python Standard Library)", url: "https://docs.python.org/3/howto/logging.html" }
+---
+
+## Problem
+
+You want to see how `total` changes on each pass of a loop, or keep diagnostic messages in a tool without printing debug noise for every user:
+
+```python
+import logging
+
+logging.debug("starting calculation")
+logging.warning("low disk space")
+```
+
+You run `python3 main.py`.
+
+## Predict
+
+<Ask
+  ask="What does python3 main.py print for those two logging calls?"
+  options={[
+    { text: "Both messages, because debug is more detailed than warning", why: "logging filters out messages below the active threshold, and the default threshold is WARNING." },
+    { text: "Only WARNING:root:low disk space", right: true, why: "Python's root logger defaults to WARNING, so DEBUG and INFO messages are hidden until you lower the level." },
+    { text: "Nothing, until you call logging.basicConfig()", why: "WARNING and higher messages are shown even without calling basicConfig()." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Call **`breakpoint()`** to pause a program and open the **`pdb`** debugger (`l` list, `p` print, `n` next line, `s` step into, `c` continue). For diagnostics you keep in the code, use **`logging`** with a level (`DEBUG`, `INFO`, `WARNING`) instead of `print`.
+</Rule>
+
+## Stepping with `breakpoint()`
+
+Put `breakpoint()` on the line where you want to pause:
+
+```python
+def total_with_tax(prices: list[float]) -> float:
+    total = 0.0
+    for p in prices:
+        breakpoint()
+        total += p * 1.1
+    return total
+
+print(total_with_tax([10.0, 20.0]))
+```
+
+Running the file stops at line 4 and opens `(Pdb)`:
+
+```text
+> main.py(4)total_with_tax()
+-> breakpoint()
+(Pdb) l
+  1  	def total_with_tax(prices: list[float]) -> float:
+  2  	    total = 0.0
+  3  	    for p in prices:
+  4  ->	        breakpoint()
+  5  	        total += p * 1.1
+  6  	    return total
+  7  	
+  8  	print(total_with_tax([10.0, 20.0]))
+[EOF]
+(Pdb) p p
+10.0
+(Pdb) p total
+0.0
+(Pdb) n
+> main.py(5)total_with_tax()
+-> total += p * 1.1
+(Pdb) c
+> main.py(4)total_with_tax()
+-> breakpoint()
+(Pdb) c
+33.0
+```
+
+`n` runs one line in the current function (use `s` to step inside a called function), `p` prints any expression, and `c` runs until the next `breakpoint()` or the end of the program.
+
+## Break it
+
+When you run the `logging` snippet from **Problem** without configuring a level:
+
+```text
+WARNING:root:low disk space
+```
+
+`logging.debug("starting calculation")` produced nothing. If you expected `DEBUG` output while hunting a bug, it looks as if that line never ran.
+
+## Change it
+
+Configure the level once at startup with `logging.basicConfig`:
+
+```python
+import logging
+
+logging.basicConfig(level=logging.DEBUG, format="%(levelname)s: %(message)s")
+logging.debug("starting calculation")
+logging.info("loaded 3 items")
+logging.warning("low disk space")
+```
+
+```text
+DEBUG: starting calculation
+INFO: loaded 3 items
+WARNING: low disk space
+```
+
+When you finish investigating, change `level=logging.DEBUG` to `level=logging.INFO` or `level=logging.WARNING` in one place instead of deleting lines. For `breakpoint()`, you can also disable all breakpoints from the shell with `PYTHONBREAKPOINT=0 python3 main.py`.
+
+## Check
+
+<Ask
+  final
+  ask="You are paused in pdb on a line that calls helper(x), and you want to move inside helper to inspect its local variables. Which command do you type?"
+  options={[
+    { text: "n", why: "n (next) executes helper(x) as one step and stops on the line after the call." },
+    { text: "c", why: "c (continue) resumes normal execution until the next breakpoint or the end of the program." },
+    { text: "s", right: true, why: "s (step) enters the called function and pauses on its first line." },
+  ]}
+/>

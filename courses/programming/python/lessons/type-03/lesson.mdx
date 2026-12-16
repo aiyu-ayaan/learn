@@ -1,0 +1,103 @@
+---
+title: Generics
+question: How do you type a function that works for any list and keeps the element type?
+description: "Write generic functions with type parameters like [T] and bounds like [T: Animal]."
+map:
+  - idea: Type parameters
+    points: ["`def first[T](items: list[T]) -> T`", "Keeps the caller's element type", "No need to erase to `object` or `Any`"]
+  - idea: Bounds
+    points: ["`[T: Base]` requires a subtype of `Base`", "`[T: (int, float)]` constrains to listed types"]
+sources:
+  - { title: "Type parameter lists (Python Language Reference)", url: "https://docs.python.org/3/reference/compound_stmts.html#type-params" }
+  - { title: "Generics (mypy documentation)", url: "https://mypy.readthedocs.io/en/stable/generics.html" }
+---
+import GenericsDiagram from './GenericsDiagram.svelte';
+
+## Problem
+
+You want a helper that returns the first item of any list, so you type it with `object`:
+
+```python
+def first(items: list[object]) -> object:
+    return items[0]
+
+n = first([10, 20])
+print(n + 1)
+```
+
+Python prints `11`, because at run time `n` is still `10`. Now you run `mypy`.
+
+## Predict
+
+<Ask
+  ask="What does mypy say about n + 1 when first is typed with object?"
+  options={[
+    { text: "Error on n + 1, because mypy only knows n is an object and object does not support +", right: true, why: "Typing the return as object throws away the fact that the list held ints." },
+    { text: "Success, because [10, 20] is a list of ints", why: "The return annotation -> object hides the element type from the caller." },
+    { text: "Error on items[0], because object cannot be stored in a list", why: "list[object] can hold any value, so items[0] is valid." },
+  ]}
+/>
+
+## Watch it run
+
+Click each mode to see how a **type parameter** `[T]` carries the element type from input to output, and how a **bound** limits `T`.
+
+<GenericsDiagram client:visible />
+
+## The rule
+
+<Rule>
+A **type parameter** (`def first[T](items: list[T]) -> T`) links an input type to an output type so the checker remembers what went in. A **bound** (`[T: Animal]`) restricts `T` to subtypes of `Animal`, letting the function body call `Animal` methods safely.
+</Rule>
+
+With `def first[T](items: list[T]) -> T`, passing `[10, 20]` sets `T` to `int` for that call, and passing `["a", "b"]` sets `T` to `str`. You can also constrain `T` to a fixed set of types, such as `[T: (int, float)]`.
+
+## Break it
+
+Add a bound `[T: Animal]` so `greet` can call `.speak()`, then pass a `str`:
+
+```python
+class Animal:
+    def speak(self) -> str:
+        return "..."
+
+def greet[T: Animal](pet: T) -> T:
+    print(pet.speak())
+    return pet
+
+greet("cat")
+```
+
+```text
+main.py:9: error: Value of type variable "T" of "greet" cannot be "str"  [type-var]
+Found 1 error in 1 file (checked 1 source file)
+```
+
+`mypy` rejects line 9 because `str` is not a subtype of `Animal`.
+
+## Change it
+
+Pass an instance of a subclass of `Animal`:
+
+```python
+class Dog(Animal):
+    def speak(self) -> str:
+        return "woof"
+
+d = greet(Dog())
+print(d.speak())
+```
+
+`mypy` infers `T = Dog`, allows `pet.speak()` inside `greet`, and knows `d` has type `Dog` (not only `Animal`). Running the file prints `woof` twice.
+
+## Check
+
+<Ask
+  final
+  ask="Why use def last[T](items: list[T]) -> T instead of def last(items: list[Any]) -> Any?"
+  options={[
+    { text: "Any makes Python convert elements at run time", why: "Annotations never convert values at run time." },
+    { text: "[T] keeps type checking active on the returned value, whereas Any turns off checking for callers", right: true, why: "With [T], calling last(['a', 'b']) returns str and catches mistakes like last(['a', 'b']) + 1; Any silently allows anything." },
+    { text: "list[Any] is a syntax error in Python 3.14", why: "list[Any] is valid syntax when Any is imported from typing, but it disables type checking." },
+  ]}
+/>

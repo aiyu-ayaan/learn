@@ -1,0 +1,103 @@
+---
+title: Type hints
+question: Who actually checks Python type hints, and do you have to annotate everything at once?
+description: "See how static type checkers like mypy read type hints and how gradual typing works."
+map:
+  - idea: Static type checker
+    points: ["Python ignores hints at run time", "Tools like mypy check them before running"]
+  - idea: Gradual typing
+    points: ["Unannotated code defaults to `Any`", "Add hints one function or file at a time", "`--strict` rejects untyped functions"]
+sources:
+  - { title: "typing — Support for type hints (Python Standard Library)", url: "https://docs.python.org/3/library/typing.html" }
+  - { title: "Getting started (mypy documentation)", url: "https://mypy.readthedocs.io/en/stable/getting_started.html" }
+---
+import TypeCheckFlow from './TypeCheckFlow.svelte';
+
+## Problem
+
+You write a helper to add two whole numbers and mark its parameters with `int` (as in lesson `func-09`):
+
+```python
+def add(a: int, b: int) -> int:
+    return a + b
+
+print(add("2", "3"))
+```
+
+A caller passes two strings by mistake.
+
+## Predict
+
+<Ask
+  ask="What happens when you run python3 main.py on the code above?"
+  options={[
+    { text: "TypeError before add runs, because '2' is not an int", why: "Python stores annotations in __annotations__ and never checks them when calling a function." },
+    { text: "It prints 23 with no error", right: true, why: "Python ignores type hints at run time, and '2' + '3' joins two strings into '23'." },
+    { text: "It converts '2' and '3' to ints and prints 5", why: "Type hints never convert values. Only explicit calls like int('2') do that." },
+  ]}
+/>
+
+## Watch it run
+
+Compare what `python3` and `mypy` do with annotated and unannotated code.
+
+<TypeCheckFlow client:visible />
+
+## The rule
+
+<Rule>
+A **static type checker** (such as `mypy` or `pyright`) reads **type hints** before your program runs. Python uses **gradual typing**: unannotated parameters and returns default to `Any`, so you can add hints one function at a time.
+</Rule>
+
+`Any` is compatible with every type, and every type is compatible with `Any`. That lets typed and untyped code live in the same file while you migrate a codebase, without forcing every line to have annotations on day one.
+
+## Break it
+
+Run `mypy` on the annotated `main.py` from above:
+
+```text
+main.py:4: error: Argument 1 to "add" has incompatible type "str"; expected "int"  [arg-type]
+main.py:4: error: Argument 2 to "add" has incompatible type "str"; expected "int"  [arg-type]
+Found 2 errors in 1 file (checked 1 source file)
+```
+
+Read each line from left to right: file and line (`main.py:4`), what failed (`incompatible type "str"; expected "int"`), and the error code in brackets (`[arg-type]`). `mypy` found both bugs without running `main.py`.
+
+## Change it
+
+Remove the hints from `add`:
+
+```python
+def add(a, b):
+    return a + b
+
+print(add("2", "3"))
+```
+
+Run `mypy main.py` again:
+
+```text
+Success: no issues found in 1 source file
+```
+
+Because `add` has no annotations, `mypy` treats `a` and `b` as `Any` and skips the call check. Now run `mypy --strict main.py`:
+
+```text
+main.py:1: error: Function is missing a type annotation  [no-untyped-def]
+main.py:4: error: Call to untyped function "add" in typed context  [no-untyped-call]
+Found 2 errors in 1 file (checked 1 source file)
+```
+
+`--strict` turns off that silence when you want every function in a file to be checked.
+
+## Check
+
+<Ask
+  final
+  ask="You add type hints to one function in a large untyped module and run mypy without flags. What does mypy do with the unannotated functions?"
+  options={[
+    { text: "It treats their parameters and returns as Any and skips checking inside their bodies", right: true, why: "Gradual typing lets you annotate piece by piece: unannotated functions default to Any unless you pass flags like --strict." },
+    { text: "It refuses to check the file until every function is annotated", why: "That only happens when you opt into strict checks such as --strict or --disallow-untyped-defs." },
+    { text: "It rejects every call to an unannotated function", why: "By default mypy allows calls to unannotated functions because their types are treated as Any." },
+  ]}
+/>
