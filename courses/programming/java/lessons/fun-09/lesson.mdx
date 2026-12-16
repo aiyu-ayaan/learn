@@ -1,0 +1,116 @@
+---
+title: "Project: sales report"
+question: Can you summarize a list of sales records by region using streams and collectors?
+description: "Build a sales report in Java using records, groupingBy, summingLong, Optional, and assertions."
+map:
+  - idea: Sale record
+    points: ["Immutable `record Sale(String region, String item, long cents)`", "Compact constructor checks inputs"]
+  - idea: Grouping totals
+    points: ["`groupingBy(Sale::region, summingLong(Sale::cents))`"]
+  - idea: Top region
+    points: ["`max(Map.Entry.comparingByValue())` returns an `Optional`", "`.orElse(\"none\")` handles an empty map"]
+sources:
+  - { title: "Record classes (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.10" }
+  - { title: "Collectors (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html" }
+  - { title: "Optional (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Optional.html" }
+---
+
+## Problem
+
+Write a sales report in one file, `Main.java`. Given a list of sales, group them by region, sum the cents in each region, print the regions from highest total to lowest, and print the top region:
+
+```text
+$ java -ea Main.java
+north 3700
+east 1200
+south 300
+top north
+all checks passed
+```
+
+You will combine a **record**, **method references**, **Collectors**, and **Optional** from this section. Store money as `long` cents so totals stay exact.
+
+## Step 1: the sale record
+
+A sale should not change after it is recorded. Use a `record` with a compact constructor to reject blank names or negative amounts:
+
+```java
+record Sale(String region, String item, long cents) {
+    Sale {
+        if (region == null || region.isBlank()) throw new IllegalArgumentException("region is empty");
+        if (item == null || item.isBlank()) throw new IllegalArgumentException("item is empty");
+        if (cents < 0) throw new IllegalArgumentException("cents must be >= 0");
+    }
+}
+```
+
+## Step 2: totals by region
+
+Group sales by `Sale::region` and pass `Collectors.summingLong(Sale::cents)` as the downstream collector:
+
+```java
+static Map<String, Long> totalsByRegion(List<Sale> sales) {
+    return sales.stream().collect(
+        Collectors.groupingBy(Sale::region, Collectors.summingLong(Sale::cents))
+    );
+}
+```
+
+Notice there is no loop and no manual `getOrDefault`. Every region present in `sales` gets its exact `long` sum.
+
+## Step 3: the top region
+
+An empty sales list has no top region, so `max(...)` returns an `Optional<Map.Entry<String, Long>>`. Map the entry to its region name and unwrap with `orElse("none")`:
+
+```java
+static String topRegion(Map<String, Long> totals) {
+    return totals.entrySet().stream()
+        .max(Map.Entry.comparingByValue())
+        .map(Map.Entry::getKey)
+        .orElse("none");
+}
+```
+
+## Step 4: sort, print, and check
+
+Sort the entries in descending order by value, breaking ties alphabetically by region name, then verify the totals and the empty-map case with `assert`:
+
+```java
+public static void main(String[] args) {
+    List<Sale> sales = List.of(
+        new Sale("north", "book", 1200),
+        new Sale("south", "pen", 300),
+        new Sale("north", "lamp", 2500),
+        new Sale("east", "book", 1200)
+    );
+
+    Map<String, Long> totals = totalsByRegion(sales);
+    totals.entrySet().stream()
+        .sorted(Map.Entry.<String, Long>comparingByValue().reversed()
+            .thenComparing(Map.Entry.comparingByKey()))
+        .forEach(e -> System.out.println(e.getKey() + " " + e.getValue()));
+
+    System.out.println("top " + topRegion(totals));
+
+    assert totals.get("north") == 3700;
+    assert totals.get("south") == 300;
+    assert totals.get("east") == 1200;
+    assert topRegion(totals).equals("north");
+    assert topRegion(Map.of()).equals("none");
+    System.out.println("all checks passed");
+}
+```
+
+Add `import java.util.List;`, `import java.util.Map;`, and `import java.util.stream.Collectors;` at the top of `Main.java`, and run with `java -ea Main.java`.
+
+## Check
+
+<Ask
+  final
+  ask="In topRegion(totals), why does .max(...) return an Optional instead of a Map.Entry directly?"
+  options={[
+    { text: 'Because Map.Entry cannot be compared without a Comparator', why: 'Map.Entry.comparingByValue() already provides the Comparator.' },
+    { text: 'Because totals might be empty, so there may be no maximum entry', right: true, why: 'A stream of zero elements has no maximum, so max returns Optional.empty() instead of null.' },
+    { text: 'Because streams always wrap every terminal result in Optional', why: 'Terminal operations like toList() and count() return a List or long directly; only operations that may have no result return Optional.' },
+  ]}
+/>

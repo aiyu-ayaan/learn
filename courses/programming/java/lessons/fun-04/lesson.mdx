@@ -1,0 +1,92 @@
+---
+title: Streams are lazy
+question: When you chain filter and map on a stream, when does the work actually happen?
+description: "See why Java streams stay lazy until a terminal operation runs, short-circuit on findFirst, and run once."
+map:
+  - idea: Lazy pipeline
+    points: ["Intermediate operations build a recipe", "Nothing runs until a terminal operation"]
+  - idea: Short-circuiting
+    points: ["`findFirst` and `anyMatch` stop early", "Unused elements are never visited"]
+  - idea: Single-use
+    points: ["A terminal operation closes the stream", "Reusing it throws `IllegalStateException`"]
+sources:
+  - { title: "Stream (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html" }
+  - { title: "Package java.util.stream (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/package-summary.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You build a stream pipeline with a `filter` that prints each element it checks:
+
+```java
+List<String> names = List.of("ada", "bob", "claire", "dan");
+names.stream()
+    .filter(s -> {
+        System.out.println("filter " + s);
+        return s.length() > 3;
+    });
+```
+
+You run the program, and nothing is printed at all.
+
+## Predict
+
+<Ask
+  ask={'If you add .findFirst().orElse("") to the end of that pipeline, which names does filter print?'}
+  options={[
+    { text: 'ada, bob, and claire, then it stops', right: true, why: 'claire is the first name longer than 3 letters, so findFirst stops the pipeline before dan is ever reached.' },
+    { text: 'ada, bob, claire, and dan, because filter runs on the whole list before findFirst', why: 'Streams pull one element at a time through the pipeline, not one stage at a time.' },
+    { text: 'Nothing, because findFirst only checks the first element ada', why: 'findFirst takes the first element that reaches it after the filter, not the first element of the list.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose each case to see what the pipeline prints. The results come from real runs.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A **stream** is **lazy**: intermediate operations like `filter` and `map` only describe what to do. Nothing runs until a **terminal operation** like `toList()`, `count()`, or `findFirst()` asks for a result, and each stream can be consumed only once.
+</Rule>
+
+Because elements are pulled one by one from source to terminal operation, short-circuiting operations such as `findFirst` or `limit` stop as soon as they have enough.
+
+## Break it
+
+Saving a `Stream` in a variable and running two terminal operations on it compiles, then fails at runtime:
+
+```java
+Stream<String> s = List.of("a", "b").stream();
+System.out.println(s.count());
+System.out.println(s.toList());
+```
+
+```text
+2
+Exception in thread "main" java.lang.IllegalStateException: stream has already been operated upon or closed
+	at java.base/java.util.stream.AbstractPipeline.evaluateToArrayNode(AbstractPipeline.java:246)
+	at Main.main(Main.java:8)
+```
+
+Line 7 (`s.count()`) consumed and closed `s`. When line 8 calls `s.toList()`, the stream refuses to run again.
+
+## Change it
+
+Replace `s` in line 8 with `List.of("a", "b").stream().toList()`, or keep the `List` in a variable and call `.stream()` each time you need a fresh pipeline.
+
+## Check
+
+<Ask
+  final
+  ask="You have a list of 1,000 numbers and run list.stream().map(x -> x * 2).filter(x -> x > 10).findFirst(). Roughly how does Java execute it?"
+  options={[
+    { text: 'It doubles all 1,000 numbers, filters all 1,000, and then picks the first', why: 'That would be eager stage-by-stage execution. Streams are lazy and pull one element at a time.' },
+    { text: 'It pulls elements one by one through map and filter and stops as soon as one passes', right: true, why: 'Each element goes through map then filter until one satisfies x > 10, at which point findFirst ends the stream.' },
+    { text: 'It runs nothing until you call System.out.println on the Optional', why: 'findFirst is already a terminal operation, so the stream runs when findFirst is called.' },
+  ]}
+/>

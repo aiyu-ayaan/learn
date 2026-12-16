@@ -1,0 +1,86 @@
+---
+title: Optional
+question: How do you return "no result" without handing a caller null?
+description: "Use Java Optional to return absence, transform values with map and orElseGet, and avoid calling get()."
+map:
+  - idea: "`Optional<T>`"
+    points: ["A return box that holds zero or one value", "Do not store it in fields or collections"]
+  - idea: Safe unwrapping
+    points: ["`orElse(v)` always evaluates `v`", "`orElseGet(supplier)` runs only when empty", "`map` and `flatMap` transform if present"]
+  - idea: What to avoid
+    points: ["Calling `.get()` without checking throws `NoSuchElementException`", "`Optional.of(null)` throws `NullPointerException`"]
+sources:
+  - { title: "Optional (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Optional.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A search method like `findFirst()` might find a match, or it might find nothing. Returning `null` lets a caller forget to check and crash with `NullPointerException` later. `Optional<T>` makes the missing case part of the return type:
+
+```java
+static Optional<String> findLong(List<String> names) {
+    return names.stream().filter(s -> s.length() > 4).findFirst();
+}
+```
+
+Still, `Optional` has its own traps if you treat it like a plain value or call `.get()` blindly.
+
+## Predict
+
+<Ask
+  ask={'Optional<String> present = Optional.of("ready"); System.out.println(present.orElse(expensive())); Does expensive() run?'}
+  options={[
+    { text: 'No, because present already holds "ready"', why: 'orElse takes a plain value, not a lambda, so Java must evaluate the argument before calling orElse.' },
+    { text: 'Yes, Java calls expensive() before passing its result to orElse', right: true, why: 'Method arguments are always evaluated before the method is called. Use orElseGet(() -> expensive()) to run it only when empty.' },
+    { text: 'It fails to compile because expensive() returns String, not Optional', why: 'orElse takes T (here String), which matches expensive().' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to see how `Optional` behaves. The results come from real runs.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Use **Optional** as a method return type to signal that a result may be absent, not as a field, parameter, or collection element. Unwrap it with `orElse`, `orElseGet`, or `orElseThrow` instead of calling `get()`.
+</Rule>
+
+When building an `Optional` from a value that might be `null`, use `Optional.ofNullable(x)`. `Optional.of(null)` throws `NullPointerException` at once.
+
+## Break it
+
+Calling `.get()` on an empty `Optional` trades one runtime crash for another:
+
+```java
+Optional<String> empty = Optional.empty();
+System.out.println(empty.get());
+```
+
+```text
+Exception in thread "main" java.util.NoSuchElementException: No value present
+	at java.base/java.util.Optional.get(Optional.java:143)
+	at Main.main(Main.java:6)
+```
+
+There is no value inside `empty`, so `get()` throws `NoSuchElementException`.
+
+## Change it
+
+Replace `empty.get()` with `empty.orElse("none")` or `empty.orElseThrow(() -> new IllegalStateException("missing"))`. Now either a safe default is returned or a clear domain exception explains what was missing.
+
+## Check
+
+<Ask
+  final
+  ask="When should you prefer orElseGet(supplier) over orElse(value)?"
+  options={[
+    { text: 'When creating the fallback value is expensive or has side effects', right: true, why: 'orElseGet only invokes the Supplier when the Optional is empty, whereas orElse always evaluates its argument.' },
+    { text: 'Whenever the Optional might be null instead of empty', why: 'An Optional reference itself should never be null; both methods are called on an Optional instance.' },
+    { text: 'When you want to throw an exception if the value is missing', why: 'To throw an exception when empty, use orElseThrow.' },
+  ]}
+/>

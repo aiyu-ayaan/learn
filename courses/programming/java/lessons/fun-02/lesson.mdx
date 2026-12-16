@@ -1,0 +1,98 @@
+---
+title: Method references
+question: When a lambda only calls one existing method, how does Java shorten it?
+description: "Write all four forms of Java method references and see how each one maps to a lambda expression."
+map:
+  - idea: Method reference
+    points: ["Shorthand `::` for a lambda that calls one method", "Target type decides the signature"]
+  - idea: Four forms
+    points: ["Static: `Integer::parseInt`", "Bound instance: `prefix::concat`", "Unbound instance: `String::length`", "Constructor: `StringBuilder::new`"]
+sources:
+  - { title: "Method Reference Expressions (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.13" }
+---
+import MethodRefs from './MethodRefs.svelte';
+
+## Problem
+
+Many lambdas do nothing except pass their parameters straight into an existing method:
+
+```java
+Function<String, Integer> f1 = Integer::parseInt;
+String prefix = "hi ";
+Function<String, String> f2 = prefix::concat;
+Function<String, Integer> f3 = String::length;
+Supplier<StringBuilder> f4 = StringBuilder::new;
+
+System.out.println(f1.apply("42"));
+System.out.println(f2.apply("ada"));
+System.out.println(f3.apply("java"));
+System.out.println(f4.get().append("ok"));
+```
+
+```text
+42
+hi ada
+4
+ok
+```
+
+Two of these look almost identical (`prefix::concat` and `String::length`), yet one takes an argument on the right of a fixed object and the other calls the method on the argument itself.
+
+## Predict
+
+<Ask
+  ask="Which lambda matches Function<String, Integer> f3 = String::length?"
+  options={[
+    { text: '() -> String.length()', why: 'length is an instance method, not a static method on String.' },
+    { text: 's -> s.length()', right: true, why: 'String is a class name and length is an instance method, so the first parameter becomes the receiver.' },
+    { text: '(s, t) -> s.length(t)', why: 'length takes no parameters, and Function only has one parameter.' },
+  ]}
+/>
+
+## Watch it run
+
+Select each of the four forms to see what stands before `::` and what becomes the receiver.
+
+<MethodRefs client:visible />
+
+## The rule
+
+<Rule>
+A **method reference** (`::`) is shorthand for a lambda that calls one method or constructor. Java has four forms: **static** (`Class::method`), **bound instance** (`expr::method`), **unbound instance** (`Class::instanceMethod`), and **constructor** (`Class::new`).
+</Rule>
+
+In the unbound form (`Class::instanceMethod`), the first parameter of the functional interface becomes the receiver (`this`), and any remaining parameters become arguments to the method.
+
+## Break it
+
+Try using `String::concat` where Java expects a one-argument `Function<String, String>`:
+
+```java
+Function<String, String> f = String::concat;
+```
+
+```text
+Main.java:5: error: incompatible types: invalid method reference
+        Function<String, String> f = String::concat;
+                                     ^
+    unexpected instance method concat(String) found in unbound lookup
+1 error
+```
+
+`String::concat` is an unbound instance method reference. Its lambda form is `(s, t) -> s.concat(t)`, which needs two `String` inputs (`BiFunction<String, String, String>`), not one.
+
+## Change it
+
+Replace `Function<String, String>` with `BiFunction<String, String, String>` (imported from `java.util.function.BiFunction`), or bind a receiver such as `"hi "::concat`. Both give `String::concat` or the bound form the exact parameters it needs.
+
+## Check
+
+<Ask
+  final
+  ask="Which method reference has a bound receiver?"
+  options={[
+    { text: 'System.out::println', right: true, why: 'System.out is an existing PrintStream object evaluated before ::, so every call prints to that same object.' },
+    { text: 'String::toUpperCase', why: 'String is a type, not an object. The String passed in when calling the function becomes the receiver.' },
+    { text: 'ArrayList::new', why: '::new is a constructor reference; there is no existing object yet.' },
+  ]}
+/>

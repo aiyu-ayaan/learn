@@ -1,0 +1,95 @@
+---
+title: Lambdas
+question: What does a lambda capture when it uses a local variable from outside?
+description: "Write Java lambdas, see what they capture in memory, and learn why captured locals must be effectively final."
+map:
+  - idea: Lambda
+    points: ["An unnamed implementation of a functional interface", "One abstract method"]
+  - idea: Functional interface
+    points: ["An interface with one abstract method", "Examples: `Runnable`, `IntUnaryOperator`"]
+  - idea: Capturing
+    points: ["Copies the slot of a local variable", "Primitive value or object reference"]
+  - idea: Effectively final
+    points: ["A captured local variable cannot be reassigned", "An object it points to can still change"]
+sources:
+  - { title: "Lambda Expressions (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.27" }
+  - { title: "Functional Interfaces (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.8" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to pass a small piece of behaviour to another method, such as an action to run later or a rule for transforming a number, without writing a full class for it:
+
+```java
+int factor = 3;
+IntUnaryOperator times = n -> n * factor;
+System.out.println(times.applyAsInt(4));
+```
+
+```text
+12
+```
+
+The lambda `n -> n * factor` uses `factor`, a local variable from `main`. What happens if `factor` changes?
+
+## Predict
+
+<Ask
+  ask="Suppose you write int[] box = { 3 }; Runnable show = () -> System.out.println(box[0]); box[0] = 4; show.run(); What does it print?"
+  options={[
+    { text: '3, because the lambda froze the array when it was created', why: 'Java copies the slot of box, which holds a reference to the array, not the array elements.' },
+    { text: '4, because the lambda holds a copy of the reference to the array', right: true, why: 'box is effectively final because the reference in box never changes. Both box and the lambda point to the same array.' },
+    { text: 'A compile error, because box was modified after the lambda', why: 'box itself was never reassigned. Only box[0], inside the heap array, changed.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through capturing a primitive `int`, then switch to the `int[]` variant and watch the heap.
+
+<Trace traces={traces} name="Lambda captures" choose="Choose a capture" focus={1} />
+
+## The rule
+
+<Rule>
+A **lambda** implements a **functional interface** (an interface with one abstract method). Any local variable it captures must be **effectively final** — never reassigned after it is set — because the lambda copies what is in the variable's slot.
+</Rule>
+
+When the slot holds a primitive, the lambda gets a copy of that number. When the slot holds a reference, the lambda gets a copy of that reference. You can annotate a functional interface with `@FunctionalInterface` so the compiler checks that it has only one abstract method.
+
+## Break it
+
+Try reassigning `factor` after creating the lambda:
+
+```java
+int factor = 3;
+IntUnaryOperator times = n -> n * factor;
+factor = 4;
+System.out.println(times.applyAsInt(5));
+```
+
+```text
+Main.java:6: error: local variables referenced from a lambda expression must be final or effectively final
+        IntUnaryOperator times = n -> n * factor;
+                                          ^
+1 error
+```
+
+The caret points to `factor` inside the lambda, not line 7 where `factor = 4` appears. Because `factor` is reassigned later, it is not effectively final, so the lambda cannot capture it.
+
+## Change it
+
+Replace `int factor = 3;` with `int[] factor = { 3 };`, update the lambda to `n -> n * factor[0]`, and change `factor = 4;` to `factor[0] = 4;`. Now it compiles and prints `20`, because `factor` itself still points to the same array.
+
+## Check
+
+<Ask
+  final
+  ask="Which statement about a lambda capturing a local variable is true?"
+  options={[
+    { text: 'The local variable must be marked with the final keyword', why: 'Writing final is optional. As long as the variable is never reassigned, it is effectively final.' },
+    { text: 'A lambda can reassign a captured local int as long as it does not return it', why: 'Captured local variables can never be reassigned, inside or outside the lambda.' },
+    { text: 'A captured local variable cannot be reassigned, even if it is an object reference', right: true, why: 'The variable slot itself must stay unchanged. You can mutate the object it points to, but not point the variable elsewhere.' },
+  ]}
+/>

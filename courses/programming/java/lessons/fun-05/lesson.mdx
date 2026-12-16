@@ -1,0 +1,88 @@
+---
+title: Intermediate operations
+question: How do you transform, filter, and flatten elements inside a stream pipeline?
+description: "Use Java intermediate stream operations like filter, map, flatMap, distinct, and sorted to shape a stream."
+map:
+  - idea: "`filter` and `map`"
+    points: ["`filter` keeps elements matching a predicate", "`map` transforms each element 1-to-1"]
+  - idea: "`flatMap`"
+    points: ["Turns each element into a stream", "Flattens nested streams into one"]
+  - idea: Stateful steps
+    points: ["`distinct`, `sorted`, `limit`", "Custom gatherers (`Stream.gather`) arrived in Java 24"]
+sources:
+  - { title: "Stream (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html" }
+  - { title: "Stream.flatMap (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html#flatMap(java.util.function.Function)" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have a list of lines and want a single flat list of all the words in them:
+
+```java
+List<String> lines = List.of("java 21", "streams work");
+```
+
+If you split each line with `s.split(" ")` inside `.map(...)`, you get a stream of arrays or streams instead of a stream of words.
+
+## Predict
+
+<Ask
+  ask={'You have List<String> lines = List.of("java 21", "streams work"); and run lines.stream().flatMap(s -> Arrays.stream(s.split(" "))).toList(); What is the result?'}
+  options={[
+    { text: '[[java, 21], [streams, work]]', why: 'flatMap does not keep inner containers; it merges every inner stream into one flat stream.' },
+    { text: '[java, 21, streams, work]', right: true, why: 'Each line becomes a 2-element stream, and flatMap flattens them into a single list of 4 strings.' },
+    { text: '[java 21, streams work]', why: 'split(" ") splits at spaces, producing individual words.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to see how each intermediate operation transforms the stream.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Use **filter** to drop elements, **map** to turn each element into one new value, and **flatMap** to turn each element into zero, one, or many values and flatten them into one stream.
+</Rule>
+
+`distinct` and `sorted` are stateful intermediate operations: `sorted` must see all elements before it can emit the smallest one. If you need custom windowing or scanning rules that the built-in operations do not express, `Stream.gather` arrived later in Java 24.
+
+## Break it
+
+Using `map` when your function returns a `Stream` leaves you with a nested stream:
+
+```java
+List<String> lines = List.of("java 21", "streams work");
+List<String> words = lines.stream()
+    .map(s -> Arrays.stream(s.split(" ")))
+    .toList();
+```
+
+```text
+Main.java:9: error: incompatible types: List<Stream<String>> cannot be converted to List<String>
+            .toList();
+                   ^
+1 error
+```
+
+`Arrays.stream(s.split(" "))` returns a `Stream<String>`, so `.map(...)` produces a `Stream<Stream<String>>`. Calling `.toList()` on it yields `List<Stream<String>>`, which cannot be assigned to `List<String>`.
+
+## Change it
+
+Replace `.map(...)` with `.flatMap(...)` and run again. Now the compiler accepts `List<String>` and the program prints `[java, 21, streams, work]`.
+
+## Check
+
+<Ask
+  final
+  ask="Which intermediate operation can change the number of elements in the stream from 3 to 5?"
+  options={[
+    { text: 'map', why: 'map always produces one output element for each input element, so 3 elements stay 3.' },
+    { text: 'filter', why: 'filter can only keep or drop elements, so 3 elements can become at most 3.' },
+    { text: 'flatMap', right: true, why: 'flatMap can map each element to a stream of 0, 1, or more elements and flatten them together.' },
+  ]}
+/>

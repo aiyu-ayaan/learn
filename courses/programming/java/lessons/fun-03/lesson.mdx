@@ -1,0 +1,88 @@
+---
+title: Functional interfaces
+question: Which interface from java.util.function fits a lambda, and how do they combine?
+description: "Use Function, Predicate, Supplier, and Consumer in Java, and compose them with andThen, compose, and negate."
+map:
+  - idea: Core interfaces
+    points: ["`Function<T, R>`: `T -> R`", "`Predicate<T>`: `T -> boolean`", "`Supplier<T>`: `() -> T`", "`Consumer<T>`: `T -> ()`"]
+  - idea: Composing
+    points: ["`f.andThen(g)` runs `f` then `g`", "`f.compose(g)` runs `g` then `f`", "`p.and(q)`, `p.negate()`"]
+sources:
+  - { title: "Package java.util.function (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/function/package-summary.html" }
+  - { title: "Function (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/function/Function.html" }
+---
+import Interfaces from './Interfaces.svelte';
+
+## Problem
+
+You do not need to invent a new `@FunctionalInterface` for every lambda. The standard library gives you a small set of shapes in `java.util.function`, and methods to snap them together:
+
+```java
+Function<Integer, Integer> addOne = x -> x + 1;
+Function<Integer, Integer> doubleIt = x -> x * 2;
+System.out.println(addOne.andThen(doubleIt).apply(3));
+System.out.println(addOne.compose(doubleIt).apply(3));
+```
+
+Both lines combine `addOne` and `doubleIt`, yet they print different numbers.
+
+## Predict
+
+<Ask
+  ask="What do addOne.andThen(doubleIt).apply(3) and addOne.compose(doubleIt).apply(3) print?"
+  options={[
+    { text: '8 and 8', why: 'andThen and compose apply the two functions in opposite orders.' },
+    { text: '7 and 8', why: 'andThen runs the receiver (addOne) first, giving 4, then doubleIt gives 8.' },
+    { text: '8 and 7', right: true, why: 'andThen runs addOne then doubleIt: (3 + 1) * 2 = 8. compose runs doubleIt then addOne: (3 * 2) + 1 = 7.' },
+  ]}
+/>
+
+## Watch it run
+
+Explore the four core shapes, then switch to **Composing** to trace `andThen` and `compose` step by step.
+
+<Interfaces client:visible />
+
+## The rule
+
+<Rule>
+Choose from `java.util.function` by shape: **Function** transforms, **Predicate** tests, **Supplier** produces, and **Consumer** accepts. Chain functions with `andThen` (left to right) or `compose` (right to left), and combine predicates with `and`, `or`, and `negate`.
+</Rule>
+
+For primitive `int`, `long`, and `double` values, specialized versions like `IntUnaryOperator` or `IntPredicate` avoid boxing each number into an object.
+
+## Break it
+
+When composing functions with `andThen`, the output type of the first must match the input type of the second:
+
+```java
+Function<String, Integer> len = String::length;
+Function<String, String> upper = String::toUpperCase;
+len.andThen(upper);
+```
+
+```text
+Main.java:7: error: method andThen in interface Function<T,R> cannot be applied to given types;
+        len.andThen(upper);
+           ^
+  required: Function<? super Integer,? extends V>
+  found:    Function<String,String>
+```
+
+`len` returns an `Integer`, so `andThen` requires a function that takes an `Integer` (or a supertype), not a `String`.
+
+## Change it
+
+Reverse the order to `upper.andThen(len)` and call `.apply("java")`. Now `upper` outputs a `String` (`"JAVA"`), which matches the input of `len`, and the result is `4`.
+
+## Check
+
+<Ask
+  final
+  ask="You want a lambda that takes no arguments and returns a new random number each time it is called. Which interface fits?"
+  options={[
+    { text: 'Consumer<Double>', why: 'Consumer takes a value in and returns void.' },
+    { text: 'Supplier<Double>', right: true, why: 'Supplier<T> has T get(), which takes no arguments and returns a T.' },
+    { text: 'Predicate<Double>', why: 'Predicate<T> takes a T and always returns a boolean.' },
+  ]}
+/>

@@ -1,0 +1,81 @@
+---
+title: Collectors
+question: How do you turn a stream into a Map, a count per group, or a single String?
+description: "Use Java Collectors to group, partition, count, and join stream elements, and handle duplicate keys in toMap."
+map:
+  - idea: "`groupingBy`"
+    points: ["Key function makes a `Map<K, List<T>>`", "Optional downstream collector summarizes each group"]
+  - idea: "`partitioningBy`"
+    points: ["Predicate splits into `true` and `false`"]
+  - idea: "`joining`"
+    points: ["Joins `String` elements with delimiter, prefix, suffix"]
+  - idea: "`toMap`"
+    points: ["Throws on duplicate keys unless given a merge function"]
+sources:
+  - { title: "Collectors (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have a list of words `["ant", "bear", "bat", "cat"]` and want to group them by length, count how many are in each group, or join them into one string. Writing loops that check `containsKey` and create `ArrayList`s by hand repeats the same boilerplate every time.
+
+## Predict
+
+<Ask
+  ask={'You run List.of("ant", "bear", "bat", "cat").stream().collect(Collectors.partitioningBy(w -> w.length() > 3)). What keys are in the returned Map?'}
+  options={[
+    { text: '3 and 4', why: 'Integers are keys for groupingBy(String::length), not partitioningBy.' },
+    { text: 'true only, because no empty list is created for false', why: 'partitioningBy always includes both boolean keys, even if one list is empty.' },
+    { text: 'false and true', right: true, why: 'partitioningBy takes a Predicate and always returns a Map<Boolean, List<T>> with both false and true.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose each collector case to see its output. The results come from real runs.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Pass a **Collector** from `Collectors` to `.collect(...)` to fold a stream into a map or summary: `groupingBy` buckets by any key, `partitioningBy` splits by a boolean predicate, and `joining` combines strings.
+</Rule>
+
+A `groupingBy` call can also take a **downstream collector** as its second argument, such as `Collectors.counting()` or `Collectors.summingLong(...)`, to reduce each bucket to a single value instead of a `List`.
+
+## Break it
+
+`Collectors.toMap` expects each key to be unique:
+
+```java
+List<String> words = List.of("ant", "bear", "bat");
+Map<Integer, String> m = words.stream()
+    .collect(Collectors.toMap(String::length, w -> w));
+```
+
+```text
+Exception in thread "main" java.lang.IllegalStateException: Duplicate key 3 (attempted merging values ant and bat)
+	at java.base/java.util.stream.Collectors.duplicateKeyException(Collectors.java:135)
+	at Main.main(Main.java:9)
+```
+
+`"ant"` and `"bat"` both have length `3`. Because `toMap` was not told how to combine two values with the same key, it stops with `IllegalStateException`.
+
+## Change it
+
+Add a merge function as the third argument: `Collectors.toMap(String::length, w -> w, (a, b) -> a + "," + b)`. Now both words for key `3` are kept, and the map prints `{3=ant,bat, 4=bear}`.
+
+## Check
+
+<Ask
+  final
+  ask="You want a Map<String, Long> counting how many times each word appears in a stream of strings. Which collector does that directly?"
+  options={[
+    { text: 'Collectors.groupingBy(w -> w, Collectors.counting())', right: true, why: 'groupingBy buckets equal words together, and the downstream counting() collector counts each bucket.' },
+    { text: 'Collectors.partitioningBy(w -> true)', why: 'partitioningBy only splits into two keys: true and false.' },
+    { text: 'Collectors.toMap(w -> w, w -> 1L)', why: 'Without a merge function, toMap throws IllegalStateException as soon as any word appears twice.' },
+  ]}
+/>

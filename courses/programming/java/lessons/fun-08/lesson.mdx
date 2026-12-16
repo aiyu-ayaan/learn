@@ -1,0 +1,93 @@
+---
+title: Parallel streams
+question: When does adding .parallel() speed up a stream, and when does it break your result?
+description: "Learn when Java parallel streams help, why mutating shared state causes data races, and how to collect safely."
+map:
+  - idea: Parallel execution
+    points: ["Splits work across the common ForkJoinPool", "Helps for large, CPU-heavy, independent work"]
+  - idea: Ordering
+    points: ["`forEach` runs in any thread order", "`forEachOrdered` and `toList` keep encounter order"]
+  - idea: Shared state
+    points: ["Never mutate an `ArrayList` or `HashMap` inside a parallel stream", "Use `collect` or `toList` instead"]
+sources:
+  - { title: "Parallelism (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/package-summary.html#Parallelism" }
+  - { title: "Stream.parallel (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/BaseStream.html#parallel()" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Java lets you switch a sequential stream to a **parallel stream** by calling `.parallelStream()` or `.parallel()`. That splits the work across multiple threads in the common `ForkJoinPool`:
+
+```java
+List<Integer> unsafe = new ArrayList<>();
+IntStream.range(0, 1000).parallel().forEach(unsafe::add);
+System.out.println("unsafe size: " + unsafe.size());
+```
+
+Instead of `1000`, one run printed `745`.
+
+## Predict
+
+<Ask
+  ask="Why did unsafe.size() print 745 instead of 1000?"
+  options={[
+    { text: 'parallel() skips elements when the stream is larger than the thread pool', why: 'parallel() visits every element. Elements were lost inside unsafe.add, not skipped by the stream.' },
+    { text: 'Two threads called ArrayList.add at the same time and overwrote each other', right: true, why: 'ArrayList is not synchronized. Concurrent writes create a data race, losing elements or corrupting the internal array.' },
+    { text: 'forEach is lazy and stopped before finishing all 1000 items', why: 'forEach is a terminal operation and waits for all tasks to finish.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to compare parallel ordering and safe vs unsafe collection.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Use a **parallel stream** only when you have a large amount of CPU-bound, independent work and a thread-safe terminal operation like `toList()`, `sum()`, or `collect(...)`. Never mutate shared non-thread-safe objects like `ArrayList` from inside a stream operation.
+</Rule>
+
+For small collections or I/O-bound tasks, splitting and merging across threads costs more than running sequentially.
+
+## Break it
+
+Both `forEach` order and shared mutation produce unreliable output in parallel:
+
+```java
+List<Integer> unsafe = new ArrayList<>();
+IntStream.range(0, 1000).parallel().forEach(unsafe::add);
+System.out.println("unsafe size: " + unsafe.size());
+```
+
+```text
+unsafe size: 745
+```
+
+Because this program has a data race on `unsafe`, the output is not reliable: another run may print a different number or throw `ArrayIndexOutOfBoundsException`.
+
+## Change it
+
+Replace `.forEach(unsafe::add)` with `.boxed().toList()`:
+
+```java
+List<Integer> safe = IntStream.range(0, 1000).parallel().boxed().toList();
+System.out.println("safe size: " + safe.size());
+```
+
+Now every thread builds its own chunk and Java merges them safely, always printing `safe size: 1000`.
+
+## Check
+
+<Ask
+  final
+  ask="When is a parallel stream a good fit?"
+  options={[
+    { text: 'Whenever you have a list of 20 items and want to print each one in order', why: 'Thread overhead outweighs the work for 20 items, and forEach does not preserve order.' },
+    { text: 'When you are appending to a shared StringBuilder inside forEach', why: 'StringBuilder is not thread-safe, so parallel writes create a data race.' },
+    { text: 'When you have thousands of independent CPU calculations and combine them with collect or sum', right: true, why: 'Large CPU-bound, stateless work with a thread-safe reduction lets multiple cores finish faster.' },
+  ]}
+/>
