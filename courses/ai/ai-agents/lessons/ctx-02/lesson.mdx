@@ -1,0 +1,111 @@
+---
+title: Filling up
+question: Which part of a session uses up the context window fastest?
+description: A single context budget holds system rules, tools, messages and large tool outputs.
+map:
+  - idea: One shared budget
+    points: ["System, rules, tools, messages and outputs all count", "Every turn re-sends the active set"]
+  - idea: What fills it
+    points: ["Tool outputs and big files dwarf chat messages", "Pasting full logs wastes space and dilutes attention"]
+sources:
+  - { title: "How Claude Code works", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+  - { title: "How AI agents work (Antigravity)", url: "https://antigravity.google/docs/learn/how-agents-work/" }
+---
+import ContextBudget from './ContextBudget.svelte';
+
+## Problem
+
+Your agent session feels sharp on turn one, then slows down and misses a rule ten turns later. Every item in the **context window** shares one **token budget**. Here is a tiny budget of 1000 tokens:
+
+```python
+limit = 1000
+parts = {
+    "system": 120,
+    "rules": 80,
+    "tools": 150,
+    "messages": 90,
+    "test_log": 420,
+}
+used = sum(parts.values())
+print("used:", used, "left:", limit - used)
+```
+
+Notice that `test_log` alone is nearly half the budget, even though your own messages take only 90 tokens.
+
+## Predict
+
+<Ask
+  ask="If you paste a 700-token test log instead of the 420-token one, what happens to the 1000-token budget?"
+  options={[
+    { text: 'It fits with 140 tokens left', why: '140 tokens left was with the 420-token log. Adding 280 more tokens pushes the total over 1000.' },
+    { text: 'Only the test log is trimmed automatically', why: 'A raw model call cannot exceed its limit on its own. Something has to drop or fail before the call.' },
+    { text: 'It goes over the limit by 140 tokens', right: true, why: '120 + 80 + 150 + 90 + 700 = 1140 tokens, which is 140 over the 1000-token limit.' },
+  ]}
+/>
+
+## Watch it run
+
+Toggle the instruction file and test log sizes to see which piece pushes the session over the limit.
+
+<ContextBudget client:visible />
+
+With the original numbers, the program printed:
+
+```text
+used: 860 left: 140
+```
+
+## The rule
+
+<Rule>
+Every part of a session shares one finite **token budget**, and large tool outputs fill it far faster than user messages.
+</Rule>
+
+Antigravity's documentation compares the context window to RAM rather than a hard drive: dumping large, unrelated files or logs into it dilutes the model's attention, slows down replies, and burns through the budget. Keeping only the relevant lines leaves room for the agent to reason.
+
+## Break it
+
+When `test_log` grows to 700 tokens, checking the budget fails with an `AssertionError`:
+
+```python
+limit = 1000
+parts = {"system": 120, "rules": 80, "tools": 150, "messages": 90, "test_log": 700}
+used = sum(parts.values())
+assert used <= limit, f"over limit by {used - limit}"
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 4, in <module>
+    assert used <= limit, f"over limit by {used - limit}"
+           ^^^^^^^^^^^^^
+AssertionError: over limit by 140
+```
+
+Read the last line: `used` is 1140, so the session is 140 tokens past `limit`.
+
+## Change it
+
+Keep only the failing lines of `test_log` (60 tokens instead of 420):
+
+```python
+parts["test_log"] = 60
+```
+
+```text
+used: 500 left: 500
+```
+
+Cutting the log to the failing tail drops usage from 860 to 500 tokens, freeing half the window.
+
+## Check
+
+<Ask
+  final
+  ask="You want an agent to fix one failing test in a 4,000-line log. Which step saves the most context?"
+  options={[
+    { text: 'Shorten your prompt from two sentences to one', why: 'User prompts are tiny compared to a 4,000-line log, so trimming a sentence saves almost nothing.' },
+    { text: 'Pass only the failing lines and stack trace', right: true, why: 'Tool outputs dominate the token budget. Filtering to the failure saves thousands of tokens.' },
+    { text: 'Remove the system prompt', why: 'The agent needs its system prompt to follow tool rules, and it is much smaller than a full log.' },
+  ]}
+/>

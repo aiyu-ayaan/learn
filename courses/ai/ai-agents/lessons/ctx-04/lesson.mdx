@@ -1,0 +1,110 @@
+---
+title: Memory between sessions
+question: Why does an agent forget a rule you typed in chat as soon as you start a new session?
+description: Chat context resets between sessions, so only rules written to instruction files or memory survive.
+map:
+  - idea: Session memory
+    points: ["Lives only in the context window", "Cleared when you start a new session"]
+  - idea: Disk memory
+    points: ["Instruction files like AGENTS.md or CLAUDE.md", "Path-scoped rules and saved memory notes"]
+sources:
+  - { title: "How Claude Code stores memory", url: "https://code.claude.com/docs/en/memory" }
+  - { title: "How AI agents work (Antigravity)", url: "https://antigravity.google/docs/learn/how-agents-work/" }
+---
+import MemoryLayers from './MemoryLayers.svelte';
+
+## Problem
+
+In session 1, you tell the agent in chat: "Use 2-space tabs." It follows the rule all afternoon. The next morning you open a new session, and it goes back to 4 spaces. A **session** starts with an empty chat history and reads only what is saved on **disk**:
+
+```python
+disk = {"AGENTS.md": "Use pnpm."}
+
+chat = [disk["AGENTS.md"], "Use 2-space tabs."]
+print("session 1:", chat)
+
+chat = [disk["AGENTS.md"]]
+print("session 2:", chat)
+```
+
+Only `"Use pnpm."` came from `disk`. The chat-only rule lived in `chat` and vanished when session 1 ended.
+
+## Predict
+
+<Ask
+  ask="After session 2 starts, what is inside chat?"
+  options={[
+    { text: "['Use pnpm.', 'Use 2-space tabs.']", why: 'Nothing wrote the 2-space rule to disk, so session 2 has no way to load it.' },
+    { text: "['Use pnpm.']", right: true, why: 'Session 2 loads AGENTS.md from disk, while the unpersisted chat message is gone.' },
+    { text: '[]', why: 'Project instruction files on disk are loaded automatically at the start of every session.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the end of session 1 and the start of session 2 to see what disappears and what reloads from disk.
+
+<MemoryLayers client:visible />
+
+The program printed:
+
+```text
+session 1: ['Use pnpm.', 'Use 2-space tabs.']
+session 2: ['Use pnpm.']
+```
+
+## The rule
+
+<Rule>
+Chat history ends with the **session**; only **instruction files**, path-scoped rules, and saved memory on disk carry over to the next session.
+</Rule>
+
+Both Claude Code and Antigravity separate temporary session context from persistent files on disk. Put team conventions in `CLAUDE.md` or `AGENTS.md`, or let the agent write a persistent memory note when you want a preference to stick.
+
+## Break it
+
+If session 2 assumes the second item from session 1 is still in `chat`, Python raises an `IndexError`:
+
+```python
+disk = {"AGENTS.md": "Use pnpm."}
+chat = [disk["AGENTS.md"]]
+print(chat[1])
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 3, in <module>
+    print(chat[1])
+          ~~~~^^^
+IndexError: list index out of range
+```
+
+Read the last line: `chat` has only one item (`chat[0]`), loaded from `disk["AGENTS.md"]`. Index `1` does not exist.
+
+## Change it
+
+Write the tab rule into `disk["AGENTS.md"]` before session 2 starts:
+
+```python
+disk = {"AGENTS.md": "Use pnpm. Use 2-space tabs."}
+chat = [disk["AGENTS.md"]]
+print("session 2:", chat)
+```
+
+```text
+session 2: ['Use pnpm. Use 2-space tabs.']
+```
+
+Now every new session reads both rules from disk automatically.
+
+## Check
+
+<Ask
+  final
+  ask="You want the agent to always run pytest instead of unittest in every future session. Where should that rule go?"
+  options={[
+    { text: 'In your first prompt of each session', why: 'That works for one session, but you would have to repeat it every time you open a new one.' },
+    { text: 'In a comment inside one test file', why: 'The agent only sees comments in files it happens to open, not at the start of every session.' },
+    { text: 'In the project instruction file (AGENTS.md or CLAUDE.md)', right: true, why: 'Instruction files on disk are loaded into the context window at the start of every session.' },
+  ]}
+/>

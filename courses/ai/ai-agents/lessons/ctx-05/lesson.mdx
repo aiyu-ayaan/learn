@@ -1,0 +1,113 @@
+---
+title: Prompt caching
+question: Why does editing one line near the top of a prompt make the whole rest of the call slower and costlier?
+description: Prompt caching reuses an unchanged prefix from the start, so edits early in the prompt break later hits.
+map:
+  - idea: Prefix matching
+    points: ["Checked in order from the start", "Order is tools, system, then messages"]
+  - idea: Keeping hits high
+    points: ["Put stable instructions at the front", "Put changing data and new turns at the end"]
+sources:
+  - { title: "Prompt caching (Claude Platform)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-caching" }
+  - { title: "How Claude Code works", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+---
+import PrefixCache from './PrefixCache.svelte';
+
+## Problem
+
+An agent sends the same tools, system prompt, and project rules on every turn. Recomputing their internal states from scratch on each call would waste time and money. **Prompt caching** reuses the work for any unchanged **prefix** from the start of the request:
+
+```python
+prev = ["tools", "system", "rules", "turn1"]
+curr = ["tools", "system", "rules", "turn1", "turn2"]
+
+hits = 0
+for a, b in zip(prev, curr):
+    if a != b:
+        break
+    hits += 1
+print("hits:", hits, "misses:", len(curr) - hits)
+```
+
+The loop stops at the first block that differs. Everything before that point is a **cache hit**; everything from that point onward is a **cache miss**.
+
+## Predict
+
+<Ask
+  ask="If you insert the current clock time inside system (index 1), how many blocks hit the cache?"
+  options={[
+    { text: '4 hits, because rules and turn1 did not change', why: 'Prefix matching stops at the first difference. Changing index 1 invalidates everything after it.' },
+    { text: '1 hit, because only tools before system stayed identical', right: true, why: 'tools at index 0 matches, then system at index 1 differs, so the loop breaks at hits = 1.' },
+    { text: '0 hits, because any edit clears the whole request', why: 'tools comes before system in the prefix, so index 0 still matches.' },
+  ]}
+/>
+
+## Watch it run
+
+Pick different edits to the next request and watch how the prefix cache responds.
+
+<PrefixCache client:visible />
+
+With `turn2` appended at the end, the program printed:
+
+```text
+hits: 4 misses: 1
+```
+
+## The rule
+
+<Rule>
+**Prompt caching** matches blocks strictly from the start (`tools`, then `system`, then `messages`); any change breaks the cache for everything after it.
+</Rule>
+
+Anthropic's prompt caching documentation states this hierarchy: tools come first, then the system prompt, then messages. Keeping stable content at the front and appending changing values at the end preserves cache hits across turns.
+
+## Break it
+
+If you loop with `range(len(curr))` instead of `zip(prev, curr)` when `curr` is longer than `prev`, Python raises an `IndexError`:
+
+```python
+prev = ["tools", "system"]
+curr = ["tools", "system", "turn1"]
+hits = 0
+for i in range(len(curr)):
+    if prev[i] != curr[i]:
+        break
+    hits += 1
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 5, in <module>
+    if prev[i] != curr[i]:
+       ~~~~^^^
+IndexError: list index out of range
+```
+
+Read the last line: `i` reached `2`, which exists in `curr` but not in `prev`. Using `zip(prev, curr)` stops safely at the shorter list.
+
+## Change it
+
+Put a changing timestamp into `system` (index 1) instead of appending at the end:
+
+```python
+curr = ["tools", "time=12:01", "rules", "turn1", "turn2"]
+```
+
+```text
+hits: 1 misses: 4
+```
+
+One tiny edit near the front turns 4 hits into 1 hit and 4 misses.
+
+## Check
+
+<Ask
+  final
+  ask="You want your agent to know today's date without breaking prompt cache hits on your system prompt and rules. Where should the date go?"
+  options={[
+    { text: 'At the very top of the tool definitions', why: 'Tools sit at index 0, so a daily change there misses the entire cache.' },
+    { text: 'Right before the instruction file', why: 'Anything placed before the instruction file invalidates the instruction file and every message after it.' },
+    { text: 'At the end, inside the user message or latest turn', right: true, why: 'Putting changing values at the end keeps tools, system, and rules identical from the start.' },
+  ]}
+/>

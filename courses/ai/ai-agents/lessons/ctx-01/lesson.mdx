@@ -1,0 +1,116 @@
+---
+title: What the model sees
+question: When you send a message to an agent, what else is sent with it?
+description: Each turn sends the system prompt, instruction files, messages and tool results in order.
+map:
+  - idea: One list per call
+    points: ["The model does not store sessions on its own", "The harness builds the list on every turn"]
+  - idea: Fixed order
+    points: ["System prompt first", "Instruction files next", "Messages and tool results after"]
+sources:
+  - { title: "How Claude Code works", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+  - { title: "How AI agents work (Antigravity)", url: "https://antigravity.google/docs/learn/how-agents-work/" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You ask a coding agent to run the tests. On the next turn, the model needs your request, the project rules, and the test output. A language model does not keep a hidden notebook between calls. Instead, the agent harness packs everything into one **context window** before each call:
+
+```python
+context = []
+context.append(("system", "You are a coding agent."))
+context.append(("rules", "Use pnpm, never npm."))
+context.append(("user", "Run the tests."))
+context.append(("assistant", "call: run_tests()"))
+context.append(("tool", "3 passed, 0 failed"))
+for role, text in context:
+    print(f"{role}: {text}")
+print("items:", len(context))
+```
+
+The **system prompt** sets the agent's general behavior. An **instruction file** (such as `AGENTS.md` or `CLAUDE.md`) adds project rules. Your message, the model's tool call, and the **tool result** follow in sequence.
+
+## Predict
+
+<Ask
+  ask="Which item sits at the end of context when the model runs after the tool finishes?"
+  options={[
+    { text: 'The system prompt', why: 'The system prompt is placed first so it frames everything that follows.' },
+    { text: 'The tool result', right: true, why: 'The harness appends each new event in order, so the latest tool output lands at the end.' },
+    { text: 'Only the user message', why: 'The user message came before the tool call. Tool results are appended after the call that asked for them.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through how the harness fills `context` before sending the request.
+
+<Trace traces={traces} name="Building one turn" />
+
+The full program printed:
+
+```text
+system: You are a coding agent.
+rules: Use pnpm, never npm.
+user: Run the tests.
+assistant: call: run_tests()
+tool: 3 passed, 0 failed
+items: 5
+```
+
+## The rule
+
+<Rule>
+On every turn, the agent harness sends the **context window** as one ordered sequence: system prompt, instruction files, conversation messages, and tool results.
+</Rule>
+
+Both Claude Code and Antigravity describe the context window as the session's working memory. It holds system instructions, active workspace rules, tool definitions, your prompts, model replies, and every file or command output read along the way.
+
+## Break it
+
+If you assume a key exists in a prompt dictionary before checking it, Python stops with a `KeyError`:
+
+```python
+parts = {"system": "You are a coding agent.", "rules": "Use pnpm, never npm."}
+print(parts["history"])
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    print(parts["history"])
+          ~~~~~^^^^^^^^^^^
+KeyError: 'history'
+```
+
+Read the last line: `'history'` is missing from `parts`. A harness has to supply every section it expects, even when the conversation history is empty on turn one.
+
+## Change it
+
+Add a second turn at the end of `context` for a build check:
+
+```python
+context.append(("user", "Now check the build."))
+context.append(("assistant", "call: run_build()"))
+context.append(("tool", "build ok"))
+```
+
+```text
+items: 8
+last: ('tool', 'build ok')
+```
+
+Every new turn appends to the same list, so `context` grows from 5 items to 8.
+
+## Check
+
+<Ask
+  final
+  ask="You add a rule to AGENTS.md, then ask the agent to read config.json. Which order does the model see?"
+  options={[
+    { text: 'User message, file contents, system prompt, AGENTS.md', why: 'System instructions and project rules are loaded before the conversation messages.' },
+    { text: 'File contents, AGENTS.md, user message, system prompt', why: 'Tool results such as file contents are appended after the user message that triggered the read.' },
+    { text: 'System prompt, AGENTS.md, user message, file contents', right: true, why: 'System prompt and instruction files come first, followed by your message and the tool result from reading the file.' },
+  ]}
+/>

@@ -1,0 +1,114 @@
+---
+title: Compaction
+question: When a long session runs out of room, what does the agent keep and what does it drop?
+description: Compaction turns older messages into a summary, keeping rules and recent context while dropping raw details.
+map:
+  - idea: Why compact
+    points: ["Long sessions hit the token limit", "Summaries free space without starting over"]
+  - idea: What stays and what goes
+    points: ["System prompt, rules and recent turns stay", "Older raw tool outputs and exact lines are dropped"]
+sources:
+  - { title: "How Claude Code works", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+  - { title: "How AI agents work (Antigravity)", url: "https://antigravity.google/docs/learn/how-agents-work/" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Your session is near its token limit after forty tool calls. Instead of failing or forcing you to `/clear` everything, the agent runs **compaction**. It replaces older turns with a **summary** while keeping the essentials:
+
+```python
+system = ("system", "You are a coding agent.")
+rules = ("rules", "Use pnpm.")
+history = [
+    ("user", "Fix port in config.py"),
+    ("tool", "config.py: line 42 has PORT = 8000"),
+    ("user", "Change it to 8080"),
+    ("tool", "updated config.py"),
+]
+summary = ("summary", "Changed port to 8080 in config.py.")
+compacted = [system, rules, summary, history[-1]]
+for role, text in compacted:
+    print(f"{role}: {text}")
+```
+
+Notice that `line 42` and `PORT = 8000` were in `history[1]`, which is no longer in `compacted`.
+
+## Predict
+
+<Ask
+  ask="After compaction runs, can the model still quote the exact line number (line 42) from history[1]?"
+  options={[
+    { text: 'Yes, compaction compresses text losslessly like a zip file', why: 'Compaction writes a shorter text summary, not a lossless archive. Unmentioned details are gone.' },
+    { text: 'No, because line 42 was not included in the summary', right: true, why: 'Only system, rules, the summary text, and the latest turn remain in compacted.' },
+    { text: 'Yes, because every tool output is permanent', why: 'Older tool outputs are the first thing compaction replaces when freeing space.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through how `compacted` is built from `system`, `rules`, `summary`, and the last turn.
+
+<Trace traces={traces} name="Compacting older turns" />
+
+The full program printed:
+
+```text
+system: You are a coding agent.
+rules: Use pnpm.
+summary: Changed port to 8080 in config.py.
+tool: updated config.py
+```
+
+## The rule
+
+<Rule>
+**Compaction** replaces older conversation history with a short summary, keeping system instructions, project rules, and recent turns while dropping unmentioned raw details.
+</Rule>
+
+In Claude Code and Antigravity, compaction triggers automatically near the context limit, or manually with `/compact`. Project instruction files (`CLAUDE.md` or `AGENTS.md`) are reloaded fresh from disk so rules never vanish, while older raw messages are discarded.
+
+## Break it
+
+If a later step searches `history` for a raw detail that compaction dropped, Python raises `StopIteration`:
+
+```python
+history = [("summary", "Changed port to 8080 in config.py."), ("tool", "updated config.py")]
+print(next(text for role, text in history if "line 42" in text))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 2, in <module>
+    print(next(text for role, text in history if "line 42" in text))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+StopIteration
+```
+
+Read the last line: `next(...)` found no item containing `"line 42"`. Once raw history is compacted away, the agent would have to re-read `config.py` to know the exact line.
+
+## Change it
+
+Pass a focus note to compaction so the summary keeps the old port and line number:
+
+```python
+summary = ("summary", "Changed port in config.py (was 8000 on line 42).")
+```
+
+```text
+Changed port in config.py (was 8000 on line 42).
+```
+
+Adding a focus instruction (such as `/compact keep line numbers`) tells the summarizer which details must survive.
+
+## Check
+
+<Ask
+  final
+  ask="You ran 30 turns, then compacted. Which item is guaranteed to survive unchanged?"
+  options={[
+    { text: 'Project rules loaded from AGENTS.md or CLAUDE.md', right: true, why: 'Instruction files live on disk and are reloaded fresh after compaction.' },
+    { text: 'The full stdout of a test run from turn 3', why: 'Old tool outputs are replaced by the summary during compaction.' },
+    { text: 'An offhand chat preference from turn 2 that was never saved', why: 'Anything only in old chat turns can be dropped or shortened when summarized.' },
+  ]}
+/>

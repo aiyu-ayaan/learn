@@ -1,0 +1,84 @@
+---
+title: "Project: trim a bloated context"
+question: How do you shrink a 2,900-token session without losing the rules or the bug?
+description: Measure a bloated context, move repeated rules into an instruction file, and slice a large log.
+map:
+  - idea: Measure first
+    points: ["Count tokens by part before editing", "Target the biggest items first"]
+  - idea: Two trims that work
+    points: ["Move repeated chat rules into AGENTS.md", "Keep only the failing tail of a long log"]
+sources:
+  - { title: "How Claude Code works", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+  - { title: "How AI agents work (Antigravity)", url: "https://antigravity.google/docs/learn/how-agents-work/" }
+---
+
+## Problem
+
+A session has grown sluggish. Before starting over, measure what is inside the **context window**:
+
+```python
+before = {
+    "system": 120,
+    "tools": 300,
+    "repeated_chat_rules": 450,
+    "full_log_paste": 1800,
+    "messages": 230,
+}
+print("before:", sum(before.values()))
+```
+
+Two items account for more than three quarters of the 2,900 tokens: `repeated_chat_rules` (rules typed over and over in chat) and `full_log_paste` (a huge test log pasted in full).
+
+## Checkpoint 1: Move repeated rules to `AGENTS.md`
+
+Move the project conventions out of chat into a concise `AGENTS.md` file on disk. That replaces 450 tokens of repeated chat explanations with a 90-token instruction block that reloads cleanly across compaction and new sessions.
+
+## Checkpoint 2: Keep only the failing log tail
+
+Instead of pasting all 1,800 tokens of test output, pass only the failing test and its traceback (`log_tail`: 110 tokens). The agent still has the exact failure without the passing noise.
+
+## Checkpoint 3: Compare before and after
+
+Run the comparison script to verify the savings:
+
+```python
+before = {
+    "system": 120,
+    "tools": 300,
+    "repeated_chat_rules": 450,
+    "full_log_paste": 1800,
+    "messages": 230,
+}
+after = {
+    "system": 120,
+    "tools": 300,
+    "AGENTS.md": 90,
+    "log_tail": 110,
+    "messages": 230,
+}
+b_total = sum(before.values())
+a_total = sum(after.values())
+print("before:", b_total)
+print("after: ", a_total)
+print("saved: ", b_total - a_total)
+```
+
+```text
+before: 2900
+after:  850
+saved:  2050
+```
+
+You cut 2,050 tokens—over 70% of the session—while keeping every rule and the exact test failure.
+
+## Check
+
+<Ask
+  final
+  ask="After trimming the session to 850 tokens, you start a new session tomorrow. Which trim still helps you tomorrow?"
+  options={[
+    { text: 'Slicing yesterday’s test log', why: 'Yesterday’s log is gone when the session ends; it does not carry over.' },
+    { text: 'Moving the rules into AGENTS.md', right: true, why: 'AGENTS.md lives on disk, so every new session loads the short 90-token rules automatically.' },
+    { text: 'Deleting old chat messages', why: 'Chat messages already reset between sessions, so deleting them only affects the current session.' },
+  ]}
+/>
