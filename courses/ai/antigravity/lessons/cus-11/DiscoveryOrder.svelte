@@ -97,9 +97,26 @@
 </div>
 
 <style>
+  .board {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .row {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .row button {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
   .stack, .tree {
     display: grid;
     gap: 0.5rem;
+    min-width: 0;
+    max-width: 100%;
   }
   .tier, .node {
     background: var(--panel);
@@ -110,6 +127,8 @@
     gap: 0.75rem;
     align-items: baseline;
     flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
   }
   .tier.top {
     background: var(--raised);
@@ -137,10 +156,13 @@
     display: grid;
     gap: 0.15rem;
     min-width: 0;
+    max-width: 100%;
+    flex: 1 1 12rem;
   }
   .note {
     font-size: 0.86rem;
     color: var(--soft);
+    overflow-wrap: anywhere;
   }
   .cli-note {
     background: var(--panel);
@@ -149,6 +171,9 @@
     padding: 0.65rem 0.85rem;
     font-size: 0.88rem;
     color: var(--soft);
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .cli-note strong {
     color: var(--ink);
@@ -171,6 +196,8 @@
   .sub {
     font-size: 0.85rem;
     color: var(--soft);
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .tag {
     display: inline-block;
@@ -194,14 +221,15 @@
     background: var(--panel);
   }
   .indent-1 {
-    margin-left: 1rem;
+    margin-left: 0.75rem;
   }
   .indent-2 {
-    margin-left: 2rem;
+    margin-left: 1.5rem;
   }
   code {
     font-size: 0.88rem;
     color: var(--ink);
+    overflow-wrap: anywhere;
     word-break: break-word;
   }
 </style>
