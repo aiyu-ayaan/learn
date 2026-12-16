@@ -76,13 +76,11 @@ static class Broken {
 }
 ```
 
-Trying `new Broken()` twice gives two different errors:
+Trying `new Broken()` twice and catching `Throwable` prints two different errors:
 
 ```text
 java.lang.ExceptionInInitializerError
-Exception in thread "main" java.lang.NoClassDefFoundError: Could not initialize class Main$Broken
-	at Main.main(Main.java:14)
-Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.RuntimeException: boom [in thread "main"]
+java.lang.NoClassDefFoundError: Could not initialize class Main$Broken
 ```
 
 The first attempt throws `ExceptionInInitializerError` with your real cause. Every later attempt to touch `Broken` fails with `NoClassDefFoundError: Could not initialize class`.
@@ -95,7 +93,7 @@ In the problem code, remove `final` from `MAX` (or change `10` to `Integer.parse
 
 <Ask
   final
-  ask={"You call ClassLoader.getSystemClassLoader().loadClass(\"Plugin\") and never touch Plugin afterward. Does Plugin's static block run?"}
+  ask="You call ClassLoader.loadClass on Plugin and never touch Plugin afterward. Does Plugin's static block run?"
   options={[
     { text: 'No, loadClass only loads the class without initializing it', right: true, why: 'Loading reads the bytes into memory. Initialization waits until first active use or Class.forName.' },
     { text: 'Yes, loading a class always runs its static block', why: 'Loading and initialization are separate steps. Only Class.forName(name) initializes by default.' },
