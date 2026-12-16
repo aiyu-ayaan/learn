@@ -1,0 +1,78 @@
+---
+title: From Claude Code
+question: How do you bring your Claude Code setup into Antigravity without breaking your existing files?
+description: Import Claude Code MCP servers, skills, commands, subagents, CLAUDE.md, and plugins into Antigravity.
+map:
+  - idea: Non-destructive import
+    points: ["`/migrate-agent-settings` in the App", "Writes one plugin under `~/.gemini/config/plugins/`", "Leaves `~/.claude/` untouched"]
+  - idea: File conversions
+    points: ["Commands become `/<name>` skills", "Subagents map tool grants to native tools", "`CLAUDE.md` becomes `rules/claude.md`"]
+  - idea: Claude Code plugins
+    points: ["`agy plugin import claude` for `~/.claude/plugins/`", "Pass a path for project-scope plugins"]
+sources:
+  - { title: "Migrate from Claude Code (Antigravity Docs)", url: "https://antigravity.google/docs/migration/claude-code/" }
+---
+
+## Problem
+
+You already have `~/.claude/CLAUDE.md`, custom slash commands in `~/.claude/commands/`, and MCP servers in `~/.claude.json` or `.mcp.json`. You want to try Antigravity without losing or breaking your Claude Code setup.
+
+In the Antigravity App, you run `/migrate-agent-settings` (or ask the agent: "Import my setup from Claude Code into Antigravity") and confirm the summary.
+
+## Predict
+
+<Ask
+  ask="After you confirm the import, what happens to your ~/.claude/ files?"
+  options={[
+    { text: 'They are moved into ~/.gemini/config/ and removed from ~/.claude/', why: 'Migration is non-destructive: Antigravity reads ~/.claude/ and writes a new plugin without editing or deleting your original files.' },
+    { text: 'They stay untouched, and Antigravity creates a new plugin under ~/.gemini/config/plugins/', right: true, why: 'Antigravity packs imported MCP servers, skills, commands, subagents, and CLAUDE.md into a single reversible plugin at ~/.gemini/config/plugins/<plugin-name>/.' },
+    { text: 'Antigravity reads ~/.claude/ live on every turn instead of converting anything', why: 'Antigravity converts commands, subagents, and CLAUDE.md into native formats inside a plugin so they work in both the App and CLI.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Antigravity imports your Claude Code setup non-destructively into a single <strong>migrated plugin</strong> under <code>~/.gemini/config/plugins/&lt;plugin-name&gt;/</code>, leaving <code>~/.claude/</code> untouched.
+</Rule>
+
+The `/migrate-agent-settings` skill in the Antigravity App scans your Claude Code paths (and your open workspace's `.mcp.json`) without printing secret values in chat, then converts each category:
+
+| Claude Code source | Destination in plugin | Conversion details |
+| --- | --- | --- |
+| `~/.claude.json` (`mcpServers`), `<workspace>/.mcp.json` | `mcp_config.json` | Imports server definitions (prompts if workspace-only) |
+| `~/.claude/skills/*/SKILL.md` | `skills/<skill>/SKILL.md` | Copies folder whole; fills missing `name` or `description` |
+| `~/.claude/commands/*.md` | `skills/<cmd>/SKILL.md` | Keeps `/<cmd>`; rewrites `$ARGUMENTS` and `$1` |
+| `~/.claude/agents/*.md` | `agents/<agent>.md` | Sets `subagent: true`, drops `model`/`color`, maps tools |
+| `~/.claude/CLAUDE.md` | `rules/claude.md` | Sets `trigger: always_on`; strips Claude-only lines |
+
+For subagents, Antigravity maps Claude Code tool grants to native tools (`Read`, `Glob`, `Grep` to `read_file`; `Edit`, `MultiEdit` to `edit_file`; `Write` to `write_file`; `Bash` to `run_command` and `manage_task`; `WebSearch`, `WebFetch` to `search_web`). If an imported MCP server or subagent collides with an existing server or built-in agent (`self`, `browser`, `research`, `deepagent`, `review-agent`), Antigravity prefixes it with `claude-` (for example, `claude-github`).
+
+## Break it
+
+Your `.mcp.json` declares a server that uses a `${GITHUB_TOKEN}` placeholder. After `/migrate-agent-settings` finishes, you start a new chat and the MCP server is missing from your tools.
+
+When any imported MCP server declares `${VAR}` placeholders in its `variables` list, Antigravity starts the **migrated plugin** disabled so it never runs with missing credentials. Open **Customizations > Installed** in the App, select the plugin (by default `migrated-settings`), fill in the variable values, and toggle the plugin on.
+
+## Change it
+
+If you also have plugins installed under `~/.claude/plugins/`, import them from the terminal with the CLI, then verify the components:
+
+```sh
+agy plugin import claude
+agy plugin list
+```
+
+`agy plugin import claude` converts `.claude-plugin/plugin.json`, copies `skills/`, turns `commands/*.md` into skills, resolves `${CLAUDE_PLUGIN_ROOT}` in `.mcp.json`, and translates supported hooks into `hooks.json`. To revert any migration later, run `agy plugin disable <plugin-name>` or `agy plugin uninstall <plugin-name>`.
+
+## Check
+
+<Ask
+  final
+  ask="You run `agy plugin import claude`, expecting a project-scope plugin inside `my-repo/.claude/plugins/` to appear in `agy plugin list`, but it is skipped. Why, and how do you import it?"
+  options={[
+    { text: 'agy plugin import claude only imports user-scope installs and top-level folders under ~/.claude/plugins/; pass the plugin directory directly with agy plugin import <path>', right: true, why: 'Imported Antigravity plugins apply across all workspaces, so project-scope and local-scope installs are skipped unless you pass their directory path explicitly.' },
+    { text: 'Project-scope plugins must be imported with /migrate-agent-settings in the App instead of the CLI', why: '/migrate-agent-settings does not import ~/.claude/plugins/ at all; only agy plugin import handles Claude Code plugin packages.' },
+    { text: 'Project-scope plugins cannot be imported; you have to rewrite plugin.json by hand', why: 'Passing the directory path directly to agy plugin import <path> converts .claude-plugin/plugin.json and its components automatically.' },
+  ]}
+/>

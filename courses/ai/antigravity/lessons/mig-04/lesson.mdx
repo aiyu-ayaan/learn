@@ -1,0 +1,76 @@
+---
+title: "Project: one repository, two agents"
+question: How do you structure one repository so Antigravity and another agent share the same rules, skills, and MCP servers?
+description: Set up a single repository with shared AGENTS.md rules, .agents/skills/ bundles, and MCP configuration.
+map:
+  - idea: Shared rules
+    points: ["`AGENTS.md` at repo root and subfolders", "Antigravity-only rules in `.agents/rules/`"]
+  - idea: Shared skills
+    points: ["`.agents/skills/<name>/SKILL.md`", "Works in App, CLI, IDE, remote agents, and Codex"]
+  - idea: Shared MCP without secrets
+    points: ["Use `${VAR}` placeholders, never raw tokens", "Prefer Streamable HTTP over legacy `/sse`"]
+sources:
+  - { title: "Rules (Antigravity Docs)", url: "https://antigravity.google/docs/rules/" }
+  - { title: "Agent skills (Antigravity Docs)", url: "https://antigravity.google/docs/skills/" }
+  - { title: "MCP (Antigravity Docs)", url: "https://antigravity.google/docs/mcp/" }
+---
+
+## Problem
+
+Your team splits work across Antigravity (App, CLI, or IDE) and another coding agent such as Codex or Claude Code in the same repository. When each tool keeps its own duplicated rules, scripts, and MCP definitions, instructions drift out of sync. You will structure one repository so shared standards live in one place.
+
+## Checkpoint 1: Put shared rules in `AGENTS.md`
+
+Create `AGENTS.md` at the repository root (and in package subdirectories when a package needs extra constraints):
+
+```markdown
+# Repository rules
+
+- Use `pnpm`, never `npm`.
+- Run `pnpm test` before finishing any change.
+```
+
+Antigravity and Codex both discover `AGENTS.md` natively by walking from the working directory up to the repository root, and remote Antigravity agents load `AGENTS.md` from attached GitHub repositories automatically.
+
+Keep Antigravity-specific glob or model-decision rules in `.agents/rules/*.md`, and keep personal preferences in `~/.gemini/config/AGENTS.md` rather than in git. If a teammate uses Claude Code (which reads `CLAUDE.md`), keep `AGENTS.md` as the single source of truth instead of duplicating rules across two files.
+
+## Checkpoint 2: Store reusable workflows in `.agents/skills/`
+
+Create team skills under `.agents/skills/<name>/SKILL.md` with `name` and `description` YAML frontmatter:
+
+```text
+.agents/skills/release-check/
+├── SKILL.md
+├── scripts/
+│   └── check.sh
+└── references/
+    └── checklist.md
+```
+
+`.agents/skills/` follows the open Agent Skills standard (`agentskills.io`), so Antigravity (App, CLI, IDE, and remote agents) and Codex discover these skills natively.
+
+## Checkpoint 3: Share workspace MCP servers without secrets
+
+When sharing MCP server definitions in the repository, use stdio commands or Streamable HTTP URLs and reference credentials via `${VAR}` placeholders rather than committing API keys or tokens. Avoid legacy `/sse` endpoints without Streamable HTTP; use Streamable HTTP or bridge them with `npx -y mcp-remote <url>`.
+
+Keep personal or machine-local MCP servers in `~/.gemini/config/` (or a local plugin) so they do not clutter the team's repository.
+
+## Checkpoint 4: Verify discovery
+
+Open the repository in the Antigravity App or launch `agy` from a subdirectory such as `packages/web/`:
+
+- Confirm that the root `AGENTS.md` rules apply in the session.
+- Confirm that `/release-check` appears in the skill list.
+- Confirm that shared MCP tools connect using your local environment variables.
+
+## Check
+
+<Ask
+  final
+  ask="Your repository has AGENTS.md at the root, .agents/skills/db-migrate/SKILL.md, and a workspace MCP config. One teammate opens packages/web/ in Antigravity, while another opens the repo in Codex. Which statement is true?"
+  options={[
+    { text: 'Antigravity ignores the root AGENTS.md because the session started inside packages/web/', why: 'Antigravity walks up from the working directory to the repository root and loads every AGENTS.md it finds along the way.' },
+    { text: 'Both Antigravity and Codex natively discover the root AGENTS.md and .agents/skills/db-migrate/SKILL.md', right: true, why: 'AGENTS.md and .agents/skills/ follow shared conventions supported natively by both Antigravity and Codex without extra migration.' },
+    { text: 'You must run /migrate-agent-settings in every clone before AGENTS.md or .agents/skills/ take effect', why: 'Workspace AGENTS.md and .agents/skills/ are discovered natively; /migrate-agent-settings is only for importing external setups like ~/.claude/ or ~/.codex/ into a plugin.' },
+  ]}
+/>

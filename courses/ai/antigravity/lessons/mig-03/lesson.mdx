@@ -1,0 +1,84 @@
+---
+title: Workflows to skills
+question: Why are legacy Markdown workflows deprecated, and how do you convert them into Agent skills?
+description: Convert deprecated .agents/workflows/*.md files into modular Agent skills with /migrate-workflows or manually.
+map:
+  - idea: Why skills replace workflows
+    points: ["Progressive context loading avoids prompt bloat", "Directory bundle holds `scripts/` and `references/`", "No 12,000-character file limit"]
+  - idea: Automatic migration
+    points: ["`/migrate-workflows` in Antigravity App 2.12.0+", "Archives originals as `.bak` files"]
+  - idea: Manual migration
+    points: ["Move to `<name>/SKILL.md`", "Add `name` and `description` frontmatter"]
+sources:
+  - { title: "Migrate from workflows to skills (Antigravity Docs)", url: "https://antigravity.google/docs/migration/workflows-to-skills/" }
+  - { title: "Agent skills (Antigravity Docs)", url: "https://antigravity.google/docs/skills/" }
+---
+
+## Problem
+
+Your repository has a single-file workflow at `.agents/workflows/deploy-staging.md` (or a global one at `~/.gemini/config/global_workflows/`). Legacy workflows are deprecated, capped at 12,000 characters, and cannot bundle helper scripts or reference schemas:
+
+```markdown
+---
+description: Deploy the current build to staging
+---
+1. Run `pnpm build`.
+2. Run `./scripts/deploy.sh staging`.
+```
+
+## Predict
+
+<Ask
+  ask="You run /migrate-workflows in the Antigravity App (v2.12.0 or later). What happens to .agents/workflows/deploy-staging.md?"
+  options={[
+    { text: 'Antigravity creates .agents/skills/deploy-staging/SKILL.md and renames the old file to deploy-staging.md.bak', right: true, why: '/migrate-workflows scaffolds .agents/skills/<name>/SKILL.md (or ~/.gemini/config/skills/<name>/SKILL.md for global workflows) and archives the original with a .bak suffix.' },
+    { text: 'Antigravity deletes deploy-staging.md and turns it into a Python Dynamic Workflow script', why: 'Dynamic Workflows are a separate system where the agent writes Python to orchestrate multiple agents. Step-by-step instructions migrate to Agent skills, and originals are kept as .bak.' },
+    { text: 'Antigravity leaves deploy-staging.md in .agents/workflows/ and adds a skill: true header', why: 'Skills live in their own directory (<skill-name>/SKILL.md) under .agents/skills/ or ~/.gemini/config/skills/ so scripts and references can live beside them.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Convert legacy single-file <strong>workflows</strong> into <strong>Agent skills</strong>—directory bundles with <code>&lt;name&gt;/SKILL.md</code> plus optional <code>scripts/</code> and <code>references/</code>—using <code>/migrate-workflows</code> in the App or by moving and standardising the frontmatter.
+</Rule>
+
+Agent skills follow the open Agent Skills standard (`agentskills.io`) and work across the Antigravity App, CLI, IDE, and other compliant tools:
+
+| Feature | Legacy Workflows (`.md`) | Agent Skills (`SKILL.md`) |
+| --- | --- | --- |
+| Workspace path | `.agents/workflows/<name>.md` | `.agents/skills/<name>/SKILL.md` |
+| Global path | `~/.gemini/config/global_workflows/<name>.md` | `~/.gemini/config/skills/<name>/SKILL.md` |
+| Context loading | Entire file loaded into prompt | **Progressive loading**: metadata first, body on demand |
+| Bundled assets | Not supported | `scripts/`, `references/`, `examples/` |
+| Slash command | `/<workflow-name>` | `/<skill-name>` |
+| Size limit | 12,000 characters | Unrestricted modular bundle |
+
+## Break it
+
+You migrate manually in the terminal by moving the file to `.agents/skills/deploy-staging/SKILL.md`, keeping only the old `description:` frontmatter without adding `name:`.
+
+Antigravity expects `SKILL.md` frontmatter to include both `name` and `description` so it can index the skill upfront for autonomous discovery and `/deploy-staging` invocation. Add `name: deploy-staging` and a `description` stating both what the skill does and when to use it:
+
+```yaml
+---
+name: deploy-staging
+description: Deploys the current project build to staging. Use when testing staging releases or verifying PR previews.
+---
+```
+
+## Change it
+
+Move bulky reference tables or inline shell scripts out of `SKILL.md` into `.agents/skills/deploy-staging/references/staging-endpoints.json` and `scripts/deploy.sh`, and tell the agent in `SKILL.md` to run or read those files when needed. Then type `/deploy-staging` in chat to verify that the skill loads and runs.
+
+## Check
+
+<Ask
+  final
+  ask="You are working in the agy CLI (with no Antigravity App open) and have a 15,000-character legacy workflow at .agents/workflows/release.md. How do you migrate it?"
+  options={[
+    { text: 'Run /migrate-workflows inside agy', why: '/migrate-workflows is available only in the Antigravity App (2.12.0+), not in the Antigravity CLI or IDE.' },
+    { text: 'Run agy plugin import release.md in the terminal', why: 'agy plugin import imports plugins from Claude Code or Gemini CLI, not single .agents/workflows/*.md files.' },
+    { text: 'Create .agents/skills/release/SKILL.md with name and description frontmatter, and move bulky tables or scripts into references/ and scripts/', right: true, why: 'Outside the App, create <skill-name>/SKILL.md manually, add name and description, and split large reference material into references/ or scripts/.' },
+  ]}
+/>

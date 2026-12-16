@@ -1,0 +1,89 @@
+---
+title: From Cursor and Codex
+question: How does Antigravity convert Cursor .mdc rules and Codex config.toml files into a plugin?
+description: Migrate Cursor .mdc rules and mcp.json or Codex config.toml, prompts, skills, and AGENTS.md to Antigravity.
+map:
+  - idea: Cursor migration
+    points: ["`.cursor/rules/*.mdc` maps to `trigger:` frontmatter", "`.cursor/mcp.json` `${env:VAR}` becomes `${VAR}`"]
+  - idea: Codex migration
+    points: ["`~/.codex/config.toml` maps to `mcp_config.json`", "`bearer_token_env_var` creates `variables`", "`~/.codex/AGENTS.md` becomes `rules/codex.md`"]
+  - idea: Manual limits
+    points: ["Legacy `/sse` MCP needs Streamable HTTP or `mcp-remote`", "Rule files cap at 24 KB"]
+sources:
+  - { title: "Migrate from Cursor (Antigravity Docs)", url: "https://antigravity.google/docs/migration/cursor/" }
+  - { title: "Migrate from Codex (Antigravity Docs)", url: "https://antigravity.google/docs/migration/codex/" }
+---
+
+## Problem
+
+Your project uses Cursor rules in `.cursor/rules/api.mdc`, or your machine uses Codex settings in `~/.codex/config.toml`. You want to bring those rules and MCP servers into Antigravity without rewriting every file by hand:
+
+```yaml
+---
+description: TypeScript API route conventions
+globs:
+  - src/api/**/*.{ts,tsx}
+alwaysApply: false
+---
+Always validate request payloads with Zod before calling service handlers.
+```
+
+## Predict
+
+<Ask
+  ask="When /migrate-agent-settings converts that .mdc file into rules/api.md, what trigger does it assign?"
+  options={[
+    { text: 'trigger: always_on, because every migrated rule loads in every conversation', why: 'trigger: always_on is used only when alwaysApply is true. Non-empty globs map to a glob trigger.' },
+    { text: 'trigger: model_decision, because description is non-empty', why: 'description maps to model_decision only when globs is empty and alwaysApply is false. Here globs takes precedence.' },
+    { text: 'trigger: glob, with globs flattened and expanded into "**/src/api/**/*.ts, **/src/api/**/*.tsx"', right: true, why: 'Non-empty globs map to trigger: glob: YAML lists become a comma-separated string, brace globs expand, and relative paths get a **/ prefix.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Both Cursor and Codex migrations run through <code>/migrate-agent-settings</code> and write a non-destructive plugin under <code>~/.gemini/config/plugins/&lt;plugin-name&gt;/</code>, translating triggers and MCP environment variables into Antigravity's format.
+</Rule>
+
+For **Cursor**, Antigravity leaves `.cursor/` untouched and converts `.cursor/rules/*.mdc` into `rules/<rule>.md`:
+
+| Cursor `.mdc` frontmatter | Antigravity rule trigger | Notes |
+| --- | --- | --- |
+| `alwaysApply: true` | `trigger: always_on` | Loaded in every conversation |
+| Non-empty `globs` | `trigger: glob` | List flattened; braces expanded; `**/` added |
+| Non-empty `description` (no `globs`) | `trigger: model_decision` | Loaded automatically when relevant |
+| None of the above | `trigger: manual` | Loaded only when explicitly referenced |
+
+In `~/.cursor/mcp.json` and `<workspace>/.cursor/mcp.json`, `${env:VAR}` placeholders become `${VAR}` with a `variables` entry (redundant pass-throughs like `"TOKEN": "${env:TOKEN}"` are dropped so stdio servers inherit from your environment). If you prefer to keep Cursor as your editor, you can install the Antigravity VS Code extension directly inside Cursor and share `~/.gemini/config/`.
+
+For **Codex**, Antigravity leaves `~/.codex/` untouched and converts:
+
+- **`~/.codex/config.toml`**: `[mcp_servers.<name>]` becomes `mcp_config.json`. Relative or `~`/`$HOME` `cwd` paths resolve to absolute paths, `bearer_token_env_var = "API_TOKEN"` becomes `"Authorization": "Bearer ${API_TOKEN}"` with an `API_TOKEN` entry in `variables`, and `env_http_headers` maps to `headers` plus `variables`.
+- **`~/.codex/skills/*/SKILL.md` and `prompts/*.md`**: Copied to `skills/` (prompts convert to `/<name>` skills with `$ARGUMENTS` and `$1` rewritten).
+- **`~/.codex/AGENTS.md`**: Copied to `rules/codex.md` with `trigger: always_on`. Workspace `AGENTS.md` files work natively without migration.
+
+## Break it
+
+During discovery, `/migrate-agent-settings` flags three items that do not migrate automatically:
+
+- **Legacy SSE MCP servers**: Servers with `"type": "sse"` or a `/sse` URL without Streamable HTTP are flagged. Switch to Streamable HTTP or bridge them with `npx -y mcp-remote <url>`.
+- **Rule files over 24 KB**: Antigravity caps each rule file at 24 KB. Oversized `.mdc` or `~/.codex/AGENTS.md` files are flagged instead of truncated so you can split them into smaller rules or skills.
+- **Cursor UI-only user rules**: Global rules stored only in Cursor's app database are not in `.cursor/` files and must be copied into Rules manually.
+
+If a migrated Codex MCP server shares a name with an existing Antigravity server, it is prefixed (for example, `codex-github`) rather than overwriting your existing server.
+
+## Change it
+
+When a workspace is open, `/migrate-agent-settings` warns if it finds `<workspace>/.cursor/mcp.json` or `<workspace>/.cursor/rules/`, because placing them in your global plugin applies them to every workspace. Exclude those project-only files during confirmation and keep workspace rules in `.agents/rules/` instead.
+
+## Check
+
+<Ask
+  final
+  ask="In ~/.codex/config.toml, you have bearer_token_env_var = &quot;GITHUB_MCP_TOKEN&quot; on [mcp_servers.github]. After /migrate-agent-settings finishes, the github MCP server is not active in chat. Why?"
+  options={[
+    { text: 'Codex TOML files are not supported by /migrate-agent-settings', why: 'Antigravity converts [mcp_servers.<name>] tables from ~/.codex/config.toml into mcp_config.json automatically.' },
+    { text: 'Antigravity turned bearer_token_env_var into a ${GITHUB_MCP_TOKEN} variable, so the plugin starts disabled until you enter the value in Customizations and toggle it on', right: true, why: 'Plugin MCP configs substitute ${VAR} from declared variables rather than arbitrary OS env vars, so plugins with variables start disabled until you supply the values.' },
+    { text: 'Antigravity prefixed the server to codex-github, which disables it by default', why: 'Name-collision prefixing only renames a clashing server; declared variables are what cause a migrated plugin to start disabled.' },
+  ]}
+/>
