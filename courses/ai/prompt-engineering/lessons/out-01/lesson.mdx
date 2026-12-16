@@ -1,0 +1,87 @@
+---
+title: Format
+question: How do you get prose, a list, a table, or code without extra wrapper text?
+description: Choose prose, lists, tables, or code in your prompt so the model returns the exact shape you need.
+map:
+  - idea: Four common shapes
+    points: ["Prose for narrative explanations", "Lists for steps or items; tables for comparisons", "Code blocks for runnable snippets"]
+  - idea: Positive guidance
+    points: ["State the exact format you want", "Show the column names or structure", "Avoid vague negative rules alone"]
+  - idea: Style matching
+    points: ["The prompt's formatting shapes the reply", "Remove Markdown from your prompt to get plain prose"]
+sources:
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Prompt engineering overview", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview" }
+---
+
+## Problem
+
+You ask a model to compare Postgres, SQLite, and DuckDB for a design doc. Instead of a compact comparison you can paste into your doc, it replies with nested bullet lists, bold subheadings, and a closing summary.
+
+```text
+Compare Postgres, SQLite, and DuckDB for an analytics prototype.
+```
+
+Because you did not name a format, the model picked its own layout.
+
+## Predict
+
+<Ask
+  ask="You want the reply in plain prose paragraphs with no headings or bullet lists. Which prompt change works best?"
+  options={[
+    { text: "Add `# Rules` and a bulleted list saying `- Do not use markdown`", why: "Using headings and bullets in your own prompt teaches the model to mirror that Markdown style, even while telling it not to." },
+    { text: "Write your prompt in plain paragraphs and ask for flowing prose paragraphs with no headings or lists", right: true, why: "Positive formatting guidance paired with a plain-text prompt steers the model's layout directly." },
+    { text: "Send the same prompt twice and pick the shorter reply", why: "Re-running an unformatted prompt still leaves the layout up to chance." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Name the exact **output format**—prose, list, table, or code—using positive instructions, and match your prompt's own formatting to the style you want back.
+</Rule>
+
+Different tasks call for different shapes:
+
+- **Prose**: continuous paragraphs for explanations, memos, or emails.
+- **Lists**: numbered steps when order matters, or bullets for unordered items.
+- **Tables**: side-by-side comparisons with named columns (such as `Engine | Best for | Tradeoff`).
+- **Code**: a single fenced block when you want a snippet ready to copy.
+
+## Break it
+
+Negative-only instructions paired with heavy Markdown in your own prompt often produce the opposite of what you wanted:
+
+```text
+## Instructions
+- **Never** use bullet points.
+- **Do not** use Markdown headings.
+
+Compare Postgres, SQLite, and DuckDB.
+```
+
+The prompt itself uses a heading, bold text, and a bullet list. Models mirror the formatting style of the prompt, so negative rules fighting the prompt's own layout frequently leak headings or bullets into the reply.
+
+## Change it
+
+Remove the Markdown from your prompt and state the positive shape you want:
+
+```text
+Compare Postgres, SQLite, and DuckDB for an analytics prototype.
+Return a Markdown table with columns: Engine, Best for, Main tradeoff.
+Include no intro or summary outside the table.
+```
+
+If you want plain prose instead of a table, write the prompt in plain sentences and ask for two prose paragraphs with standard paragraph breaks.
+
+## Check
+
+<Ask
+  final
+  ask="You are writing a prompt that asks for a three-paragraph executive summary in plain text for an email. How should you format the prompt itself?"
+  options={[
+    { text: "Use bold headings and nested bullet points to highlight every constraint", why: "Markdown-heavy prompts encourage the model to reply with Markdown headings and bullets too." },
+    { text: "Only write 'No markdown!' at the bottom of a bulleted prompt", why: "Negative instructions are less reliable than positive formatting guidance, especially when the prompt contradicts them." },
+    { text: "Write the prompt in plain paragraphs and positively specify three plain prose paragraphs", right: true, why: "Matching the prompt's plain style and stating the exact prose format gives you clean paragraphs ready for email." },
+  ]}
+/>

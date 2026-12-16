@@ -1,0 +1,80 @@
+---
+title: Length and style
+question: How do you control verbosity and tone without losing key details?
+description: Control response length, tone, and markdown density using prompt style matching and clear rules.
+map:
+  - idea: Verbosity
+    points: ["Modern models default to concise replies", "Some tasks need explicit length limits"]
+  - idea: Tone and density
+    points: ["State the reader and register", "Reserve markdown for code and simple headings"]
+  - idea: Positive constraints
+    points: ["Say what to include and how long", "Avoid vague 'be brief' alone when exact length matters"]
+sources:
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Prompt engineering overview", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview" }
+---
+
+## Problem
+
+You ask for a release note explaining a database migration fix. The reply opens with praise for your architecture, repeats the problem twice, and stretches to five paragraphs when your changelog allows two sentences.
+
+```text
+Write a release note for fixing the connection pool timeout on Postgres 16.
+```
+
+Without bounds on **verbosity** (how much text the model writes) and **tone** (how formal or direct it sounds), the model guesses who is reading and how much space you have.
+
+## Predict
+
+<Ask
+  ask="You want a technical explanation with light formatting—only inline code, fenced code blocks, and standard paragraph breaks—instead of bolded bullet lists everywhere. What should you write?"
+  options={[
+    { text: "Reserve markdown for inline code, code blocks, and simple headings; use standard paragraph breaks", right: true, why: "Positive, specific formatting rules tell the model exactly which Markdown elements are welcome and how to structure the text." },
+    { text: "Write 'Keep it nice and clean' at the end of your prompt", why: "Vague phrases like 'clean' mean different things for different tasks and do not control Markdown density." },
+    { text: "Lower the model's thinking effort to minimum", why: "Lowering thinking effort changes reasoning depth, not necessarily the length or Markdown style of the user-facing reply." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Control **verbosity** with an explicit size target (sentence count, word cap, or section budget), and set **tone** by naming the reader and specifying positive style rules.
+</Rule>
+
+Recent Claude models already aim for a direct, fact-based style without self-celebratory filler. When you need a stricter budget—such as a one-sentence commit summary or a 100-word incident update—state the budget explicitly in the prompt.
+
+## Break it
+
+Asking only to "be concise" leaves the length target undefined, and adding fluff-heavy examples in your prompt pulls the tone toward filler:
+
+```text
+Be concise! Explain why our API returned HTTP 429 yesterday in a super
+helpful, friendly, upbeat update for our awesome engineering team!
+```
+
+The prompt's own exclamation marks and adjectives invite an upbeat, chatty opening instead of a crisp incident note.
+
+## Change it
+
+Set the audience, tone, and exact length budget in neutral language:
+
+```text
+Write an incident update for backend engineers explaining why the API
+returned HTTP 429 yesterday.
+Use a neutral, direct tone. Limit the answer to three sentences:
+one for cause, one for impact, and one for the fix.
+```
+
+Now every sentence has a job, and the tone matches an engineering changelog.
+
+## Check
+
+<Ask
+  final
+  ask="You want a 60-word product summary for a technical buyer, with no hype or exclamation marks. Which instruction works best?"
+  options={[
+    { text: "Write a punchy, exciting summary! Make it short!", why: "Exclamation marks and 'exciting' push the tone toward marketing hype rather than neutral technical prose." },
+    { text: "Write a 50-to-60-word summary for a technical buyer using a neutral, matter-of-fact tone and plain sentences", right: true, why: "It names the reader, sets a concrete word budget, and uses positive tone guidance." },
+    { text: "Do not be verbose and do not sound like a salesperson", why: "Negative-only instructions leave the target word count and desired voice unstated." },
+  ]}
+/>

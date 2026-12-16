@@ -1,0 +1,133 @@
+---
+title: Structured outputs
+question: How do you guarantee that a model's response is valid JSON matching your schema?
+description: Guarantee valid JSON matching your schema using Structured Outputs instead of prompt-only wishes.
+map:
+  - idea: Constrained decoding
+    points: ["Schema compiled into token-level grammar", "No markdown fences or extra prose"]
+  - idea: API configuration
+    points: ["Use output_config.format with json_schema", "Or strict: true on tool definitions"]
+  - idea: Schema rules
+    points: ["Set additionalProperties: false on every object", "Use SDK helpers like messages.parse()"]
+sources:
+  - { title: "Structured outputs", url: "https://platform.claude.com/docs/en/build-with-claude/structured-outputs" }
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+---
+
+## Problem
+
+You ask a model to "return only JSON" so your Python service can parse it with `json.loads()`. One day the model wraps the JSON in a ```` ```json ```` fence, and your parser crashes:
+
+```python
+import json
+
+raw = '```json\n{"name": "Jane Doe"}\n```'
+data = json.loads(raw)
+```
+
+```text
+JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+```
+
+Prompting alone cannot mathematically prevent extra characters or a missing field.
+
+## Predict
+
+<Ask
+  ask="How does Claude's Structured Outputs feature (`output_config.format`) guarantee valid JSON that matches your schema?"
+  options={[
+    { text: "It runs a regex cleanup pass after the model finishes generating text", why: "Post-processing cannot reliably repair missing required fields or wrong value types." },
+    { text: "It retries the API call in a loop until `json.loads()` succeeds", why: "Retries cost extra tokens and latency and still do not guarantee schema compliance on every call." },
+    { text: "It uses constrained decoding to restrict token generation to your JSON Schema", right: true, why: "Structured Outputs compiles your JSON Schema into a grammar at the token level, preventing syntax errors and extra prose." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+When downstream code parses the reply, use **Structured Outputs** (`output_config.format` with `type: "json_schema"`, or `strict: true` for tools) so **constrained decoding** enforces your schema at generation time.
+</Rule>
+
+You define the shape once—with raw JSON Schema or a library like Pydantic or Zod—and pass it in the request:
+
+```python
+import anthropic
+from pydantic import BaseModel
+
+class ContactInfo(BaseModel):
+    name: str
+    email: str
+    demo_requested: bool
+
+client = anthropic.Anthropic()
+response = client.messages.create(
+    model="claude-sonnet-4-5",
+    max_tokens=1024,
+    output_config={
+        "format": {
+            "type": "json_schema",
+            "schema": ContactInfo.model_json_schema(),
+        }
+    },
+    messages=[{"role": "user", "content": "Extract: Jane Doe, jane@example.com, wants a demo."}],
+)
+```
+
+## Break it
+
+Claude's structured outputs require `"additionalProperties": false` on every object in your schema and reject unsupported JSON Schema keywords (such as `minimum`, `maximum`, `minLength`, `maxLength`, or `$ref`).
+
+If an unexpected key slips into a payload checked against a strict schema (`"additionalProperties": false`), validation fails:
+
+```python
+import jsonschema
+
+schema = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "email": {"type": "string"},
+        "demo_requested": {"type": "boolean"},
+    },
+    "required": ["name", "email", "demo_requested"],
+    "additionalProperties": False,
+}
+
+bad = {"name": "Jane Doe", "email": "jane@example.com", "demo_requested": "yes", "extra": 1}
+jsonschema.validate(instance=bad, schema=schema)
+```
+
+```text
+ValidationError: Additional properties are not allowed ('extra' was unexpected)
+```
+
+Read the message: `'extra'` is not listed in `properties`, and `additionalProperties` is `False`. If you omit `"additionalProperties": false` when sending a raw schema to the Claude API, the API itself rejects the schema with a `400 Bad Request`.
+
+## Change it
+
+Use `"additionalProperties": false` on every object (or use `client.messages.parse()` in the SDK, which transforms Pydantic/Zod schemas automatically) and validate a matching payload:
+
+```python
+import json
+import jsonschema
+
+good = {"name": "Jane Doe", "email": "jane@example.com", "demo_requested": True}
+jsonschema.validate(instance=good, schema=schema)
+print("Valid:", json.dumps(good))
+```
+
+```text
+Valid: {"name": "Jane Doe", "email": "jane@example.com", "demo_requested": true}
+```
+
+## Check
+
+<Ask
+  final
+  ask="You send a raw JSON Schema in `output_config.format` to the Claude API and get a 400 error. Which mistake is a common cause?"
+  options={[
+    { text: "Omitting `additionalProperties: false` on an object in the schema", right: true, why: "Claude's Structured Outputs require `additionalProperties: false` on every object definition, unlike standard JSON Schema where it defaults to true." },
+    { text: "Including `required` fields in the schema", why: "Listing `required` fields is standard and supported in Structured Outputs." },
+    { text: "Using `boolean` and `string` property types", why: "Basic JSON Schema types like `string` and `boolean` are fully supported." },
+  ]}
+/>

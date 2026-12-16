@@ -1,0 +1,86 @@
+---
+title: Leaving prefill behind
+question: What should you use instead of prefilling the start of the assistant's reply?
+description: Replace legacy assistant prefills with structured outputs, tool enums, and user-turn continuations.
+map:
+  - idea: What prefill was
+    points: ["Pre-populating the assistant turn with `{` or text", "No longer needed on modern models"]
+  - idea: Modern replacements
+    points: ["Structured Outputs for guaranteed JSON", "Tool enum fields for classification", "User-turn prompts for continuations and reminders"]
+sources:
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Structured outputs", url: "https://platform.claude.com/docs/en/build-with-claude/structured-outputs" }
+---
+
+## Problem
+
+Older prompt guides told you to **prefill** the assistant turn—for example, starting the assistant message with `{` or ```` ```json ````—to force Claude to output JSON or pick a category. Modern Claude models handle structure directly through native API features and clear user-turn instructions, and legacy prefill patterns are being replaced.
+
+## Predict
+
+<Ask
+  ask="You used to prefill the assistant turn with `{` to force a JSON response. What should you use instead on modern Claude models?"
+  options={[
+    { text: "Put `{` at the end of the system prompt", why: "Ending the system prompt with `{` is still an informal hint, not a schema guarantee." },
+    { text: "Use Structured Outputs (`output_config.format`) with a JSON Schema", right: true, why: "Structured Outputs guarantees valid JSON matching your schema without relying on assistant prefills." },
+    { text: "Send an empty assistant message before every user message", why: "An empty assistant turn does not enforce JSON syntax or schema fields." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Replace **assistant prefills** with native features: **Structured Outputs** for JSON, tool definitions with `enum` fields for classification, and explicit **user-turn** messages for continuations or context reminders.
+</Rule>
+
+Each legacy prefill use case has a cleaner replacement:
+
+| Legacy prefill | Modern replacement |
+| --- | --- |
+| Prefilling `{` or ```` ```json ```` | `output_config.format` (`json_schema`) |
+| Prefilling a label prefix for classification | A tool definition with an `enum` field |
+| Prefilling text to resume an interrupted reply | Put the previous text in the user turn and ask to continue |
+| Periodic prefilled assistant reminders | Inject reminders into the user turn or compact context |
+
+## Break it
+
+Code that assumes a `{` prefill expects the model's reply to be missing its opening brace, so it prepends `{` before parsing. If the model already returns a complete JSON object (as with Structured Outputs), prepending `{` produces invalid JSON:
+
+```python
+import json
+
+model_reply = '{"status": "ok"}'
+broken = "{" + model_reply
+json.loads(broken)
+```
+
+```text
+JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+```
+
+Read the error: `line 1 column 2 (char 1)` is the second `{` in `{{"status": "ok"}`. When you migrate off prefill, remove the string-concatenation hack in your parser too.
+
+## Change it
+
+For resuming an interrupted response without prefilling the assistant turn, place the partial output in the user turn instead:
+
+```text
+Your previous response was interrupted and ended with:
+[previous_response]
+
+Continue from where you left off without repeating earlier text.
+```
+
+And for JSON responses, parse `response.content[0].text` directly with `json.loads()` when using `output_config.format`.
+
+## Check
+
+<Ask
+  final
+  ask="You have a legacy classifier that prefills `Category: ` in the assistant turn so the model outputs one of three labels (`billing`, `bug`, `feature`). How should you migrate it?"
+  options={[
+    { text: "Move `Category: ` to the end of the system prompt", why: "Moving the prefix to the system prompt still relies on free-text completion rather than schema enforcement." },
+    { text: "Add three assistant turns before the user message", why: "Extra assistant turns do not enforce an exact set of allowed values." },
+    { text: "Define a tool (or JSON Schema) with an `enum` listing `billing`, `bug`, and `feature`", right: true, why: "An `enum` field constrains the choice to the exact allowed labels cleanly without prefill." },
+  ]}
+/>

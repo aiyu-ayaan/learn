@@ -1,0 +1,110 @@
+---
+title: "Project: a reliable JSON extractor"
+question: How do you combine a schema, examples, and automated tests to build a JSON extractor you can trust?
+description: Build a reliable JSON extractor by combining a strict schema, edge-case examples, and validation.
+map:
+  - idea: Strict schema
+    points: ["Define types and required fields", "Set additionalProperties: false on every object"]
+  - idea: Edge-case examples
+    points: ["Show how missing values become null", "Cover messy real-world inputs"]
+  - idea: Automated validation
+    points: ["Test valid and invalid payloads with jsonschema", "Catch wrapper text and extra keys early"]
+sources:
+  - { title: "Structured outputs", url: "https://platform.claude.com/docs/en/build-with-claude/structured-outputs" }
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Define success and build tests", url: "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests" }
+---
+
+## Problem
+
+You need to extract contact records (`name`, `email`, `company`, `demo_requested`) from messy support emails into a database. A single malformed record, missing field, or markdown fence breaks your pipeline. In this project, you will combine a strict **JSON Schema**, edge-case examples, and an automated Python test suite.
+
+## Define the schema
+
+Start by locking down the exact fields, types, and `additionalProperties: false` so no unexpected keys can sneak in:
+
+```python
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "email": {"type": "string"},
+        "company": {"type": ["string", "null"]},
+        "demo_requested": {"type": "boolean"},
+    },
+    "required": ["name", "email", "company", "demo_requested"],
+    "additionalProperties": False,
+}
+```
+
+Pass this schema in `output_config.format` (`type: "json_schema"`) when calling the Claude API. Allowing `["string", "null"]` for `company` gives the model a clean way to represent a missing company without inventing `"N/A"` or `"Unknown"`.
+
+## Add edge-case examples
+
+Even with a schema enforcing syntax, examples teach the model your data rules—especially what to do when a field is absent in the email:
+
+```text
+Extract contact details into the JSON schema. If a company is not
+mentioned, set "company" to null.
+
+<example>
+Email: "Hi, I'm Alex Chen (alex@example.org). Can you send pricing?"
+Output: {"name": "Alex Chen", "email": "alex@example.org", "company": null, "demo_requested": false}
+</example>
+```
+
+## Run the validation suite
+
+Test your validator against both clean records and failure modes (`markdown_fenced`, `extra_field`) before wiring it into production:
+
+```python
+import json
+import jsonschema
+
+cases = [
+    ("full_record", '{"name": "Jane Doe", "email": "jane@example.com", "company": "Acme", "demo_requested": true}', True),
+    ("missing_company", '{"name": "Alex Chen", "email": "alex@example.org", "company": null, "demo_requested": false}', True),
+    ("markdown_fenced", '```json\n{"name": "Jane Doe", "email": "jane@example.com", "company": null, "demo_requested": true}\n```', False),
+    ("extra_field", '{"name": "Jane Doe", "email": "jane@example.com", "company": null, "demo_requested": true, "notes": "vip"}', False),
+]
+
+passed = 0
+for label, raw, expect_ok in cases:
+    try:
+        data = json.loads(raw)
+        jsonschema.validate(instance=data, schema=SCHEMA)
+        ok = True
+        detail = "valid"
+    except (json.JSONDecodeError, jsonschema.ValidationError) as err:
+        ok = False
+        detail = err.msg if isinstance(err, json.JSONDecodeError) else err.message
+
+    match = ok == expect_ok
+    passed += int(match)
+    status = "PASS" if match else "FAIL"
+    print(f"[{status}] {label}: ok={ok} ({detail})")
+
+print(f"Summary: {passed}/{len(cases)} checks matched expectations")
+```
+
+```text
+[PASS] full_record: ok=True (valid)
+[PASS] missing_company: ok=True (valid)
+[PASS] markdown_fenced: ok=False (Expecting value)
+[PASS] extra_field: ok=False (Additional properties are not allowed ('notes' was unexpected))
+Summary: 4/4 checks matched expectations
+```
+
+Each check verifies one part of the contract: valid JSON parsing, nullable fields, no markdown fences, and strict rejection of extra keys.
+
+## Check
+
+<Ask
+  final
+  ask="Why does the extractor schema set `company` to `['string', 'null']` and include an example where `company` is `null`?"
+  options={[
+    { text: "Because JSON Schema does not allow string properties to be empty", why: "JSON Schema allows empty strings, though `null` is a clearer signal that a field was absent." },
+    { text: "So the model outputs `null` instead of inventing placeholder text like 'N/A' or omitting a required field", right: true, why: "The schema permits `null`, and the example shows the model to use `null` rather than guessing or inventing a string." },
+    { text: "Because `additionalProperties: false` forbids nullable fields unless they are in an example", why: "`additionalProperties: false` controls extra keys on objects, not whether a known property can be `null`." },
+  ]}
+/>
