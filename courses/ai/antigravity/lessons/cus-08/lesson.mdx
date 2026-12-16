@@ -1,0 +1,102 @@
+---
+title: MCP
+question: How do you connect MCP servers, balance lazy vs eager tool loading, and configure authentication?
+description: Configure stdio and Streamable HTTP MCP servers in mcp_config.json with lazy/eager tools and OAuth.
+map:
+  - idea: Configuration
+    points: ["Workspace: .agents/mcp_config.json", "Global: ~/.gemini/config/mcp_config.json", "Transports: command (stdio) or serverUrl (Streamable HTTP)"]
+  - idea: Lazy vs eager loading
+    points: ["Default lazy: schema cached on disk, invoked via call_mcp_tool", "Eager: \"eager\": true registers mcp_<server>_<tool> upfront"]
+  - idea: Authentication
+    points: ["headers, google_credentials (ADC), or OAuth 2.0 PKCE (CIMD / DCR)"]
+sources:
+  - { title: "MCP (Antigravity)", url: "https://antigravity.google/docs/mcp/" }
+---
+
+## Problem
+
+You want the agent to query a local SQLite database without pasting schemas into chat. If an MCP server exposes dozens of tools, loading every JSON schema on every turn wastes context tokens; yet for one or two core tools like `read_query`, you want single-turn calls without an extra schema-lookup step.
+
+```json
+{
+  "mcpServers": {
+    "sqlite-explorer": {
+      "command": "node",
+      "args": ["/usr/local/bin/sqlite-mcp-server.js"],
+      "env": {
+        "SQLITE_DB_PATH": "/var/data/app.db"
+      },
+      "tools": {
+        "read_query": { "eager": true },
+        "list_tables": { "eager": true }
+      }
+    }
+  }
+}
+```
+
+## Predict
+
+<Ask
+  ask="With sqlite-explorer configured as above, how does the agent call another enabled tool on the same server, describe_schema, which has no eager setting?"
+  options={[
+    { text: "Directly as mcp_sqlite-explorer_describe_schema on the first turn", why: "Only tools marked \"eager\": true are registered upfront as mcp_<serverName>_<toolName>." },
+    { text: "It reads the cached schema file from disk and calls it through call_mcp_tool", right: true, why: "Enabled MCP tools are lazy-loaded by default: Antigravity caches their schemas on disk and invokes them via call_mcp_tool." },
+    { text: "It cannot call describe_schema unless eager: true is set", why: "Lazy loading is the default for all enabled tools; eager loading is an opt-in optimization." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+**MCP** servers are configured in `.agents/mcp_config.json`, `~/.gemini/config/mcp_config.json`, or a plugin's `mcp_config.json` using `command` (`stdio`) or `serverUrl` (Streamable HTTP). Tools are **lazy-loaded** by default via `call_mcp_tool`, and can be marked `"eager": true` for direct invocation as `mcp_<serverName>_<toolName>`.
+</Rule>
+
+You can manage global servers from the terminal with `agy mcp` (`add`, `remove`, `list`, `enable`, `disable`) or interactively inside the CLI with `/mcp`:
+
+```text
+Usage: agy mcp <subcommand> [flags] [args]
+
+Available subcommands:
+  add      Add or update an MCP server configuration
+  remove   Remove an MCP server configuration
+  list     List all configured MCP servers
+  enable   Enable an MCP server
+  disable  Disable an MCP server
+```
+
+For remote servers, Antigravity supports three authentication paths:
+
+- **Custom headers:** attach API keys or bearer tokens in `headers`.
+- **Google credentials:** set `"authProviderType": "google_credentials"` to attach Application Default Credentials (sent only to trusted Google domains such as `*.googleapis.com` or `*.google.com`, `localhost`, or a local `unix://` socket).
+- **OAuth 2.0 (PKCE):** automatic via **CIMD** (`https://antigravity.google/oauth/client-metadata.json` on local surfaces) or **DCR**, or manual `oauth.clientId` / `oauth.clientSecret`. Local surfaces use `https://antigravity.google/oauth-callback`; Remote Agents use `https://antigravity.google.com/oauth/callback`.
+
+## Break it
+
+Three configuration mistakes commonly break an MCP setup:
+
+- **Legacy SSE fields:** remote servers must use Streamable HTTP via `serverUrl` (or `url`). Legacy HTTP+SSE (`httpUrl`, `sseUrl`) is not supported.
+- **Hidden eager tools:** `"eager": true` is evaluated after `enabledTools` and `disabledTools`. A tool in `disabledTools` (or missing from a non-empty `enabledTools` allowlist) stays hidden even if `"eager": true` is set.
+- **Short timeouts on slow servers:** `timeoutSeconds` (defaults: `300` seconds to connect, `180` seconds per tool call) replaces *both* limits, so a small value can prevent a slow server from connecting.
+
+## Change it
+
+Use `--` before `stdio` server flags that start with `-` when registering from the CLI so `agy mcp add` does not parse them as its own flags:
+
+```sh
+agy mcp add -e GITHUB_PERSONAL_ACCESS_TOKEN=ghp_xxx github -- npx -y @modelcontextprotocol/server-github
+```
+
+To allowlist only `read_query` and `list_tables` on `sqlite-explorer`, add `"enabledTools": ["read_query", "list_tables"]` to that server's entry in `mcp_config.json`.
+
+## Check
+
+<Ask
+  final
+  ask={'You configure a remote MCP server at https://api.example.com/mcp/ with "authProviderType": "google_credentials". What happens to your Google Application Default Credentials?'}
+  options={[
+    { text: "Antigravity refuses to attach them because api.example.com is not a trusted Google domain, localhost, or a local unix:// socket", right: true, why: "To protect credentials, Antigravity only attaches Application Default Credentials for trusted Google domains, localhost, or unix:// sockets." },
+    { text: "Antigravity attaches them to every request sent to api.example.com", why: "Antigravity restricts google_credentials to trusted domains to protect your credentials." },
+    { text: "Antigravity automatically converts the request to OAuth CIMD", why: "OAuth CIMD is used for OAuth-protected servers, not as a fallback for google_credentials." },
+  ]}
+/>

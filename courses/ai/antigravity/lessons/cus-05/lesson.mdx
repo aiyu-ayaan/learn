@@ -1,0 +1,108 @@
+---
+title: Hooks
+question: How do you run deterministic scripts at fixed points in the agent loop?
+description: Configure SessionStart, PreToolUse, PostToolUse, PreInvocation, PostInvocation and Stop hooks in hooks.json.
+map:
+  - idea: Six lifecycle events
+    points: ["SessionStart (once), Stop (on exit)", "PreInvocation / PostInvocation (model calls)", "PreToolUse / PostToolUse (tool calls)"]
+  - idea: Where hooks live
+    points: ["Workspace: .agents/hooks.json", "Global: ~/.gemini/config/hooks.json", "Plugins: plugin hooks.json"]
+  - idea: Inspecting hooks
+    points: ["CLI: /hooks", "Disable without deleting: enabled: false"]
+sources:
+  - { title: "Hooks (Antigravity)", url: "https://antigravity.google/docs/hooks/" }
+---
+import HookLifecycle from './HookLifecycle.svelte';
+
+## Problem
+
+Instructions in a prompt or rule are advice—the model can forget to run your formatter or choose a different command. When you need a script to run every single time a file changes or before a shell command executes, you configure a hook in `.agents/hooks.json`.
+
+```json
+{
+  "my-linter-hook": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/lint.js",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+## Predict
+
+<Ask
+  ask="Your hooks.json defines both a SessionStart hook and a PreInvocation hook. The agent takes three model turns to finish your task. How many times does SessionStart run?"
+  options={[
+    { text: "Three times, once before each model call", why: "PreInvocation fires before each model call. SessionStart only fires when the conversation begins." },
+    { text: "Once, before the first model call", right: true, why: "SessionStart runs once when a new conversation session starts, before the first model invocation." },
+    { text: "Only when the agent calls a tool", why: "Tool calls trigger PreToolUse and PostToolUse, not SessionStart." },
+  ]}
+/>
+
+## Watch it run
+
+Select each event to see where it fires in the execution loop and whether a tool matcher applies.
+
+<HookLifecycle client:visible />
+
+## The rule
+
+<Rule>
+**Hooks** are shell commands defined in `hooks.json` that run deterministically at six points in the agent loop: `SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse`, `PostToolUse`, and `Stop`.
+</Rule>
+
+Antigravity loads hooks from three places:
+
+- **Workspace:** `.agents/hooks.json` at your project root (blocked in the Antigravity App's Restricted Mode until you trust every folder in the project).
+- **Global:** `~/.gemini/config/hooks.json` across all projects.
+- **Plugins:** a `hooks.json` file packaged inside an installed plugin.
+
+In the Antigravity CLI, type `/hooks` to list all loaded and active hooks. In the Antigravity IDE, open **…** > **Customizations** > **Hooks**.
+
+## Break it
+
+A hook that uses a retired tool name in its `matcher` never fires:
+
+```json
+{
+  "block-edits": {
+    "PreToolUse": [
+      {
+        "matcher": "replace_file_content",
+        "hooks": [
+          {
+            "command": "node ./scripts/check-edit.js"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Antigravity compares `matcher` verbatim against the active tool names (`read_file`, `write_file`, `edit_file`, `run_command`, `call_mcp_tool`, and so on) and does not rewrite retired legacy names like `replace_file_content`, `view_file`, or `write_to_file`. Putting hooks inside `~/.gemini/antigravity-cli/settings.json` also fails silently—the CLI only loads hooks from `hooks.json`.
+
+## Change it
+
+Update the `matcher` to `"edit_file|write_file"` so it matches the active file-editing tools. If you want to pause a hook temporarily without deleting its entry from `hooks.json`, add `"enabled": false` inside that hook's object.
+
+## Check
+
+<Ask
+  final
+  ask="You want a script to check whether background tasks have finished and keep the agent loop running if work remains, right as the agent is about to exit. Which event do you use?"
+  options={[
+    { text: "PostInvocation", why: "PostInvocation runs after every individual model call, not specifically when the execution loop terminates." },
+    { text: "PostToolUse", why: "PostToolUse runs after a single tool completes, not when the agent loop exits." },
+    { text: "Stop", right: true, why: "Stop fires when the execution loop terminates and can return decision: \"continue\" to re-enter the loop." },
+  ]}
+/>

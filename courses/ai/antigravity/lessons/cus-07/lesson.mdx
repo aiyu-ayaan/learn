@@ -1,0 +1,86 @@
+---
+title: Custom subagents
+question: How do you define specialized background agents with their own tools and instructions?
+description: Create custom subagents in .agents/agents/, scope their tools and model, and manage their lifecycle.
+map:
+  - idea: Where subagents live
+    points: ["Workspace: .agents/agents/<name>.md", "Global: ~/.gemini/config/agents/<name>.md", "Manifests: agents.json for deeper paths"]
+  - idea: Frontmatter and isolation
+    points: ["Sets name, description, tools, model, commandExecutionPolicy", "Starts with a clean context window", "Inherits parent sandbox and permission scopes"]
+  - idea: Lifecycle
+    points: ["Running → Idle (re-wakes on message) → Killed", "CLI: /agents panel, Alt+J to jump, Ctrl+K to approve"]
+sources:
+  - { title: "Custom subagents (Antigravity)", url: "https://antigravity.google/docs/subagents/" }
+---
+
+## Problem
+
+You want a security auditor agent that inspects code with `read_file` and static-analysis commands, never edits source files, and runs in the background without filling your main conversation's context window. You define it in `.agents/agents/code-auditor.md`:
+
+```markdown
+---
+name: code-auditor
+description: Specialized subagent for security audits, static analysis, and code quality reviews.
+tools:
+  - read_file
+  - run_command
+  - send_message
+subagent: true
+mainAgent: false
+model: pro
+commandExecutionPolicy: sandbox
+---
+
+# System Prompt
+You are an expert security auditor and code reviewer. Inspect source code for vulnerabilities without altering files.
+```
+
+## Predict
+
+<Ask
+  ask="Your main agent has read 12 files in the current chat and calls invoke_subagent to launch code-auditor. What does code-auditor see in its context window when it starts?"
+  options={[
+    { text: "All 12 files and the parent agent's full chat history", why: "Subagents do not inherit the parent's conversation history." },
+    { text: "A clean slate: only its own instructions, config, and the prompt from invoke_subagent", right: true, why: "Each subagent starts with an isolated context window while inheriting the parent's sandbox and permission boundaries." },
+    { text: "Only the files modified in the parent's most recent turn", why: "The parent must pass whatever context the subagent needs in its invocation prompt, or let the subagent read files itself." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+**Custom subagents** are Markdown files with YAML frontmatter in `.agents/agents/` or `~/.gemini/config/agents/` that give an agent its own `tools`, `model`, `commandExecutionPolicy`, and system prompt. Each subagent starts with a clean context window and inherits the parent's sandbox and permission scopes.
+</Rule>
+
+Alongside built-in subagents (`research`, `browser`, `image-generator`, and `self`), Antigravity discovers custom `.md` agents one level deep (`agents/<name>.md` or `agents/<name>/agent.md`), or through `.agents/agents.json` / `~/.gemini/config/agents.json` manifests. You can also create transient subagents mid-session with `define_subagent`.
+
+A subagent moves through three states:
+
+- **Running:** actively calling tools and reasoning (nesting is capped at **10 levels**).
+- **Idle:** finished its task and sent a result to its parent; keeps its context and re-awakens if messaged.
+- **Killed:** permanently terminated; any temporary Git worktree (`branch` workspace) is cleaned up.
+
+In the CLI, `/agents` opens the Agent Manager panel, `Alt+J` jumps straight to a subagent waiting for approval, and `Ctrl+K` fast-approves a pending action from the prompt bar.
+
+## Break it
+
+Two configuration mistakes commonly stall a custom subagent:
+
+1. **Misspelled or legacy tool names in `tools`:** listing an unmapped name such as `view_file` instead of `read_file` can cause the subagent process to hang during execution.
+2. **Omitting `send_message` with `excludeDefaultComponents: true`:** setting `excludeDefaultComponents: true` strips Antigravity's default system prompt sections and default tools—including the auto-provisioned `send_message` tool—so the subagent cannot reply to its parent unless `send_message` is explicitly listed in `tools`.
+
+## Change it
+
+Verify every entry in `tools` against the exact active tool names (`read_file`, `edit_file`, `write_file`, `run_command`, `send_message`). If you also want to pick `code-auditor` directly as your primary chat agent in `/agents`, change `mainAgent: false` to `mainAgent: true`.
+
+## Check
+
+<Ask
+  final
+  ask="Your code-auditor subagent finishes its review, reports back, and enters the Idle state. You type @code-auditor Check the auth middleware too. in the prompt. What happens?"
+  options={[
+    { text: "Antigravity spawns a brand-new subagent with no memory of the earlier review", why: "Idle subagents retain their prior context; only a new invoke_subagent call starts from a clean slate." },
+    { text: "The message fails because subagents cannot be messaged after they finish", why: "Killed subagents cannot be messaged, but Idle subagents can be messaged directly." },
+    { text: "The idle subagent re-awakens with its prior context and configuration", right: true, why: "Sending a direct @mention message to an Idle subagent wakes it up with its existing context and invoked settings." },
+  ]}
+/>
