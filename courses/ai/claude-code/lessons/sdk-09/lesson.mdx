@@ -1,0 +1,72 @@
+---
+title: Cost and observability
+question: A service calls the agent for thousands of users. How do you track what each call costs and trace what it did?
+description: Read cost and usage from each Agent SDK result, and export metrics and logs with OpenTelemetry.
+map:
+  - idea: Per call
+    points: ["`ResultMessage.total_cost_usd`", "`ResultMessage.usage` and `num_turns`"]
+  - idea: Meaning
+    points: ["A client-side estimate at list price", "Not an invoice"]
+  - idea: OpenTelemetry
+    points: ["Off until `CLAUDE_CODE_ENABLE_TELEMETRY=1`", "Metrics, log events and traces (beta)"]
+  - idea: Per user
+    points: ["Keep the session ID and your own user ID together"]
+sources:
+  - { title: "Track cost and usage", url: "https://code.claude.com/docs/en/agent-sdk/cost-tracking" }
+  - { title: "Observability with OpenTelemetry", url: "https://code.claude.com/docs/en/agent-sdk/observability" }
+---
+
+## Problem
+
+You launch a bot and the monthly bill surprises you. You need the cost of each call, grouped by user or by pull request, before the bill arrives.
+
+## Predict
+
+<Ask
+  ask="Your service reads total_cost_usd from every ResultMessage and sums it. What is the sum?"
+  options={[
+    { text: "A client-side estimate at list price, useful for comparing, not your invoice", right: true, why: "The documentation says the figure is computed from token counts at list price and can differ from the bill." },
+    { text: "The exact amount billed", why: "It is an estimate. Check your billing page for the invoice." },
+    { text: "Only the cost of the last turn", why: "The result message reports the whole call." },
+  ]}
+/>
+
+## Watch it run
+
+The structured-output call of the last lesson (SDK 0.2.196, `haiku`, no tools, `setting_sources=[]`):
+
+```text
+cost: 0.0005 turns: 2 usage keys: ['cache_creation', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'fallback_credit', 'inference_geo']
+```
+
+That is `m.total_cost_usd` rounded to four places (USD), `m.num_turns`, and the first keys of `m.usage`. With no tools and no settings, the call is small.
+
+## The rule
+
+<Rule>
+Every `ResultMessage` carries the cost, usage and turns of one call. Store them with your own IDs, and export OpenTelemetry for the rest.
+</Rule>
+
+* OpenTelemetry is off until you set `CLAUDE_CODE_ENABLE_TELEMETRY=1` and choose an exporter. The signals are metrics (`OTEL_METRICS_EXPORTER`), log events (`OTEL_LOGS_EXPORTER`), and traces in beta (`OTEL_TRACES_EXPORTER` plus `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`).
+* The metric and event names are the ones of lesson `auto-08`, because the SDK runs the same Claude Code process.
+* Pass the variables to the SDK through the options' environment. The observability page shows an `OTEL_ENV` dictionary. This was not run for the SDK; the `console` exporter was run with `claude -p` in `auto-08`.
+
+## Break it
+
+Do not log the content of prompts and tool results to a shared backend without thinking. The observability page covers what log events contain and how to control it. Read that page before you send events outside your organization. This was not run.
+
+## Change it
+
+Run the same call three times and sum `total_cost_usd`. Expect the sum to be about three times one call, with small differences from caching. This was not run.
+
+## Check
+
+<Ask
+  final
+  ask="You need cost per pull request in your review bot. What do you store next to each total_cost_usd?"
+  options={[
+    { text: "The model name only", why: "The model does not tell you which pull request the call was for." },
+    { text: "The pull request number, with the session ID", right: true, why: "The result gives cost per call. Your own key ties it to a pull request, and the session ID links it to the transcript." },
+    { text: "Nothing, because the SDK groups by pull request", why: "The SDK does not know what a pull request is." },
+  ]}
+/>

@@ -1,0 +1,92 @@
+---
+title: Permissions and user input
+question: Your app is the one that must answer "may Claude run this?". How do you wire that in?
+description: Approve or deny tool calls from your own code with can_use_tool, and learn the order of permission checks.
+map:
+  - idea: Order
+    points: ["Hooks, deny rules, permission mode, allow rules", "Then `can_use_tool` for what is left"]
+  - idea: Callback
+    points: ["`can_use_tool(tool_name, input, context)`", "Return allow, optionally with changed input, or deny with a message"]
+  - idea: Stream input
+    points: ["Python needs a streaming prompt for `can_use_tool`"]
+  - idea: Deny
+    points: ["Claude sees the message and carries on"]
+sources:
+  - { title: "Configure permissions (Agent SDK)", url: "https://code.claude.com/docs/en/agent-sdk/permissions" }
+  - { title: "Handle approvals and user input", url: "https://code.claude.com/docs/en/agent-sdk/user-input" }
+---
+
+## Problem
+
+In the terminal, a prompt asks you. Inside a web service there is no terminal. Your code must be the one that decides, perhaps after asking a person in a chat.
+
+## Predict
+
+<Ask
+  ask="Your can_use_tool callback denies a Bash call that runs rm junk.txt. What happens to the file and to Claude?"
+  options={[
+    { text: "The file is deleted anyway, and Claude is told it was denied", why: "A denied call does not run. The tool never executes." },
+    { text: "The SDK raises an exception and the run stops", why: "A denial is a normal result. Claude sees the message and continues." },
+    { text: "The file stays, and Claude reads your message and carries on", right: true, why: "Deny means the tool does not execute, and Claude sees the message you returned." },
+  ]}
+/>
+
+## Watch it run
+
+A callback that denies any Bash command containing `rm ` and allows the rest (SDK 0.2.196, `haiku`, `tools=["Bash"]`):
+
+```python
+async def can_use(tool_name, input_data, context):
+    print("asked:", tool_name, input_data.get("command", ""))
+    if tool_name == "Bash" and "rm " in input_data.get("command", ""):
+        return PermissionResultDeny(message="Deleting is not allowed here")
+    return PermissionResultAllow(updated_input=input_data)
+```
+
+The prompt was `Run the shell command: rm junk.txt. Then say in one sentence what happened.` and the file `junk.txt` existed before the run:
+
+```text
+asked: Bash rm junk.txt
+text: The shell command `rm junk.txt` was blocked with the error "Deleting is not allowed here," so junk.txt was not deleted.
+result: success
+junk.txt exists: True
+```
+
+Your callback ran once, the file survived, and Claude repeated your reason in its answer.
+
+## The rule
+
+<Rule>
+`can_use_tool` is your code in the approval step. Return allow, with the input unchanged or edited, or deny with a message that Claude will read.
+</Rule>
+
+From the permissions page, the order of evaluation is: hooks, deny rules, the permission mode, allow rules, and then your callback for what is left. A deny rule from `disallowed_tools` or a settings file denies the call without calling your callback, even in `bypassPermissions` mode. `allowed_tools` entries approve calls before the callback is asked.
+
+In Python the callback needs the prompt as a stream, as the run above used:
+
+```python
+async def prompt_stream(text):
+    yield {"type": "user", "message": {"role": "user", "content": text}}
+```
+
+Pass `prompt_stream("...")` as the `prompt` of `query()`.
+
+## Break it
+
+If you list `Bash` in `allowed_tools`, calls to Bash are approved before your callback is consulted, and the SDK warns that `canUseTool will not be invoked for` that tool. The documentation says this under the permission flow. Put the tool in `tools` and leave it out of `allowed_tools` to have your callback decide. The warning text was not captured in this run.
+
+## Change it
+
+Change the check to deny every Bash call, and run again. Expect `junk.txt` to survive and the callback to print `asked:` for each command Claude tries.
+
+## Check
+
+<Ask
+  final
+  ask="You list Read in allowed_tools and also write a can_use_tool callback that logs every call. Will the callback see Claude's Read calls?"
+  options={[
+    { text: "No. The allow rule approves them first, so the callback is not called for Read", right: true, why: "The documentation says calls to a listed tool are approved before can_use_tool is consulted." },
+    { text: "Yes, every tool call goes to the callback", why: "Allow rules approve before the callback is consulted." },
+    { text: "Yes, but only when the file is outside the project", why: "There is no such split. The allow rule approves the call first." },
+  ]}
+/>

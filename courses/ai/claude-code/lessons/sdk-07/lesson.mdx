@@ -1,0 +1,86 @@
+---
+title: Subagents, skills and MCP
+question: The features of the terminal are also in the SDK. How do you define a subagent, load skills and connect a server?
+description: Use subagents, skills and MCP servers from the Agent SDK, and see a subagent run from a program.
+map:
+  - idea: Subagents
+    points: ["`agents={name: AgentDefinition(...)}`", "The `Agent` tool must be available", "Messages from a subagent carry a parent tool ID"]
+  - idea: Skills
+    points: ["Loaded from settings sources", "Need `setting_sources` and the Skill tool"]
+  - idea: MCP
+    points: ["`mcp_servers={...}` with a command, a URL or an in-process server"]
+  - idea: Pre-approve
+    points: ["`mcp__<server>__<tool>` in `allowed_tools`"]
+sources:
+  - { title: "Subagents in the SDK", url: "https://code.claude.com/docs/en/agent-sdk/subagents" }
+  - { title: "Agent Skills in the SDK", url: "https://code.claude.com/docs/en/agent-sdk/skills" }
+  - { title: "Connect to external tools with MCP", url: "https://code.claude.com/docs/en/agent-sdk/mcp" }
+---
+
+## Problem
+
+You built subagents, skills and MCP servers for the terminal. Your program should be able to use the same ideas, with definitions you write in code and no files to ship.
+
+## Predict
+
+<Ask
+  ask="You define a subagent in agents=..., but your tools list does not include Agent. What happens when you ask Claude to use the subagent?"
+  options={[
+    { text: "Claude calls it anyway, because the definition is enough", why: "Subagents are started with the Agent tool. Without it in the available tools, there is nothing to start them with." },
+    { text: "Claude cannot start it, because the Agent tool is how a subagent is called", right: true, why: "The SDK example adds Agent to allowed_tools. The tool is the way Claude starts a subagent." },
+    { text: "The SDK starts every defined subagent at the beginning", why: "Subagents start when Claude decides to call one." },
+  ]}
+/>
+
+## Watch it run
+
+A subagent that counts lines, with `tools=["Read", "Agent"]` (SDK 0.2.196, `haiku`). `data.txt` has three lines:
+
+```python
+agents={"counter": AgentDefinition(
+    description="Counts lines in a file. Use when asked how many lines a file has.",
+    prompt="Read the file you are given and reply with the line count only.",
+    tools=["Read"], model="haiku")}
+```
+
+The prompt: `Use the counter subagent to count the lines in data.txt. Reply with the number.` The loop printed each tool call, with whether it came from inside a subagent:
+
+```text
+tool: Agent {'description': 'Count lines in data.txt', 'subagent_type': 'counter', ...} | from subagent: False
+tool: Read {'file_path': '/.../data.txt'} | from subagent: True
+result: The counter subagent is still running, so I don't have the line count yet. I'll reply with the number when its result comes back.
+result: The counter subagent reports that data.txt has **4** lines.
+```
+
+Three things happened. The main agent called `Agent`. The subagent called `Read`, and its message carried a parent tool ID. And there were two results.
+
+## The rule
+
+<Rule>
+In the SDK a subagent is an `AgentDefinition` with a description, a prompt, tools and an optional model. Claude starts it through the `Agent` tool.
+</Rule>
+
+* The description tells Claude when to use the subagent. The prompt is its system instructions.
+* A message with a `parent_tool_use_id` came from inside a subagent. This is how you tell the streams apart.
+* Skills load from settings sources, the same files as in the terminal. Set `setting_sources` to include them, and make sure the Skill tool is available. Check the skills page for the exact setting before you rely on it.
+* MCP servers go in `mcp_servers`, as a command to run, a URL, or an in-process server from lesson `sdk-03`.
+
+## Break it
+
+Look at the output again. The file has three lines, and the answer says `4`. I checked with `wc -l`: 3. The small model of the subagent miscounted, and the main agent trusted it. A subagent's answer is data to check, not a fact. The stream also held two `ResultMessage` objects. The first arrived before the subagent had finished, and the second carried the final answer. A loop that stops at the first result would have reported the wrong thing. This is a real output, not an invented error.
+
+## Change it
+
+Replace `model="haiku"` in the definition with `model="sonnet"` and run again. Expect a subagent that counts correctly more often, at higher cost. This was not run, so no claim is made about the result.
+
+## Check
+
+<Ask
+  final
+  ask="Your loop prints every AssistantMessage. How do you tell a message written by a subagent from one written by the main agent?"
+  options={[
+    { text: "By parent_tool_use_id, which is set on messages from inside a subagent", right: true, why: "In the run above, the Read call from the subagent had a parent tool ID, and the Agent call did not." },
+    { text: "By the model name", why: "Both can use the same model. The model is not the marker." },
+    { text: "By the order, because subagent messages always come last", why: "Messages are interleaved as the work happens." },
+  ]}
+/>

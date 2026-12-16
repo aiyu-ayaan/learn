@@ -1,0 +1,82 @@
+---
+title: Sessions
+question: Your service handles many users. How do you keep one conversation for each, and branch one safely?
+description: Resume a Claude Agent SDK conversation by session ID, fork it, and learn that sessions are local files.
+map:
+  - idea: Session ID
+    points: ["The result message carries `session_id`", "Pass it as `resume` to continue"]
+  - idea: Fork
+    points: ["`resume` with `fork_session=True`", "A new session ID; the original is unchanged"]
+  - idea: Storage
+    points: ["Transcripts are local files by default", "A `SessionStore` adapter mirrors them elsewhere"]
+  - idea: Without resume
+    points: ["A new query starts fresh, with no memory"]
+sources:
+  - { title: "Work with sessions", url: "https://code.claude.com/docs/en/agent-sdk/sessions" }
+---
+
+## Problem
+
+A user writes to your bot, and an hour later writes again. The second call must remember the first. A second user must not see the first user's context. The session ID is the handle.
+
+## Predict
+
+<Ask
+  ask="You call query() a second time with resume set to the first session ID and fork_session set to True. What is the session ID of the second run?"
+  options={[
+    { text: "The same as the first, because it resumed", why: "That is plain resume. Forking creates a new session." },
+    { text: "A new ID, and the original session is unchanged", right: true, why: "Forking copies the history into a new session. The original can be resumed on its own." },
+    { text: "None, because forking needs a client object", why: "query() takes resume and fork_session options." },
+  ]}
+/>
+
+## Watch it run
+
+Four calls (SDK 0.2.196, `haiku`, no tools, `setting_sources=[]`). The first says a code word. The others ask for it:
+
+```text
+first : 18a532de ok
+resume: 18a532de PELICAN | same id: True
+fork  : 088f18ec PELICAN | new id: True
+fresh : f0f0fbfe I don't have a code word in this conversation. Could you tell me what you're referring to, or share the context where it was set?
+```
+
+Resume kept the ID and the memory. The fork got a new ID and still knew the word. The fresh call knew nothing.
+
+## The rule
+
+<Rule>
+Keep the `session_id` from each result. Pass it as `resume` to continue, and add `fork_session=True` to branch.
+</Rule>
+
+* Sessions are saved as local files by the subprocess. Resume works on the machine that holds them.
+* For a service that scales or restarts, the hosting page says to mirror transcripts to durable storage with a `SessionStore` adapter. The transcript only: `CLAUDE.md` files and the working folder are not mirrored.
+* One user, one session ID, stored by you. Do not share an ID between users.
+* `ClaudeSDKClient` keeps a session for several `query` calls on one client.
+
+## Break it
+
+My first version of the script returned from inside the `async for` loop, before the generator ended. The run still worked, but the output began with:
+
+```text
+an error occurred during closing of asynchronous generator <async_generator object InternalClient._process_query_inner at 0x5d117a6698d0>
+RuntimeError: aclose(): asynchronous generator is already running
+```
+
+Read it as a clean-up error: the loop was left early. Let the loop finish, and keep the value in a variable to return afterward.
+
+## Change it
+
+Ask the fresh call `What was the code word?` with `resume=s1` but a different `cwd`. Expect Claude Code to look for the session in the new project's storage, and to fail to find it. The documentation says sessions are stored per project folder, as in the terminal. This was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Your bot runs on three servers behind a load balancer. User A's second message lands on another server. What do you need?"
+  options={[
+    { text: "Nothing. Session IDs work on every server", why: "By default the transcript is a file on one machine." },
+    { text: "Use fork_session on every message", why: "Forking makes a new session from one that must still be found." },
+    { text: "Mirror transcripts to shared storage with a SessionStore adapter", right: true, why: "The hosting page names this for sessions a user expects to resume after a move to another node." },
+  ]}
+/>

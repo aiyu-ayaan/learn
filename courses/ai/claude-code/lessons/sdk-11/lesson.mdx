@@ -1,0 +1,89 @@
+---
+title: "Project: a review bot with the SDK"
+question: "How do you combine a custom tool, a tool limit and one session per pull request into a review bot?"
+description: Build a pull request review bot with the Claude Agent SDK, a custom comment tool and one session per PR.
+map:
+  - idea: Tools
+    points: ["`tools=[\"Read\"]` limits the built-ins", "A `post_comment` tool is the only way to write"]
+  - idea: Sessions
+    points: ["One session ID for each pull request", "A follow-up question reuses it"]
+  - idea: Test
+    points: ["Two diffs with real defects", "A follow-up that must add no comments"]
+sources:
+  - { title: "Give Claude custom tools", url: "https://code.claude.com/docs/en/agent-sdk/custom-tools" }
+  - { title: "Work with sessions", url: "https://code.claude.com/docs/en/agent-sdk/sessions" }
+---
+
+## Problem
+
+You want a bot that reads a diff and leaves at most two comments, one per real defect, and that can answer a follow-up about the same pull request. It must not be able to edit files or run commands.
+
+## The bot
+
+SDK `claude-agent-sdk` 0.2.196, Python 3.14.6, model `haiku`. The tool collects comments in a list. A real bot would post them to the host.
+
+```python
+comments = []   # (pr, line, text)
+sessions = {}   # one session per pull request
+current = {"pr": ""}
+
+@tool("post_comment", "Post one review comment on a line of the diff", {"line": int, "text": str})
+async def post_comment(args):
+    comments.append((current["pr"], args["line"], args["text"]))
+    return {"content": [{"type": "text", "text": "posted"}]}
+
+server = create_sdk_mcp_server(name="review", version="1.0.0", tools=[post_comment])
+
+async def review(pr, prompt):
+    current["pr"] = pr
+    opts = ClaudeAgentOptions(model="haiku", setting_sources=[], tools=["Read"],
+        mcp_servers={"review": server}, allowed_tools=["Read", "mcp__review__post_comment"],
+        max_turns=8, resume=sessions.get(pr))
+    async for m in query(prompt=prompt, options=opts):
+        if isinstance(m, ResultMessage):
+            sessions[pr] = m.session_id
+            return m.result
+```
+
+## Checkpoint 1: the limits
+
+`tools=["Read"]` means Claude has no `Bash` and no `Edit`. The only write is the comment tool, which only appends to a list. This is lesson `sdk-02`'s rule: `tools` limits, `allowed_tools` pre-approves.
+
+## Checkpoint 2: two pull requests
+
+`pr/1.diff` changes a sum into a loop that skips the first item. `pr/2.diff` adds a line that prints the user's password. The prompt for each was `Review the diff in pr/N.diff. Post at most 2 comments with post_comment, only for real defects. Then reply 'done'.`
+
+```text
+comments:
+  ('1', 7, 'This skips the first element. `prices[1:]` starts at index 1, so `total([10, 20])` returns 20 instead of 30. ...')
+  ('2', 6, 'This logs the user's plaintext password on every login attempt (`print("login", user, pw)`). ... Remove the print. ...')
+sessions: {'1': '57a845eb', '2': '0cd7e27d'}
+```
+
+Each pull request has one comment and its own session ID. The comments were cut after the first sentences. The line numbers (7 and 6) are the model's own and do not match the short diffs: a real bot must map them to the host's diff lines.
+
+## Checkpoint 3: the follow-up
+
+Same session as PR 1, with `Which PR number and file were you reviewing? One line, no new comments.`:
+
+```text
+follow-up on PR 1: PR 1 (inferred from `pr/1.diff`; the diff doesn't state the number), file `pay.py`. | new comments: 0
+```
+
+The session remembered the pull request, and no comment was added.
+
+## What this bot does not do
+
+It does not post to a real host, it does not map line numbers, and the code that collects comments in a global list is not safe for concurrent reviews: two requests at once would mix `current["pr"]`. Use a value that belongs to the call, such as a closure, for a real service. It is also not isolated from the machine (lesson `sdk-10`).
+
+## Check
+
+<Ask
+  final
+  ask="Two pull requests are reviewed at the same moment by the bot above. What can go wrong?"
+  options={[
+    { text: "The sessions merge, because the SDK has one session", why: "Each query() call with its own resume has its own session." },
+    { text: "Comments can be filed under the wrong pull request, because current[\"pr\"] is shared", right: true, why: "The tool reads a global that the other review overwrites. Pass the PR through something per call." },
+    { text: "The Read tool fails when used twice at once", why: "Read has no such limit." },
+  ]}
+/>

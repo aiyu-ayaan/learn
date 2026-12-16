@@ -1,0 +1,84 @@
+---
+title: Custom tools
+question: How do you give the agent a function of your own, such as a database lookup?
+description: Define a tool with the Agent SDK decorator, serve it from an in-process MCP server, and watch Claude call it.
+map:
+  - idea: A tool has four parts
+    points: ["A name", "A description", "An input schema", "A handler that returns content"]
+  - idea: Serve it
+    points: ["`create_sdk_mcp_server` wraps tools", "It runs inside your program", "Pass it in `mcp_servers`"]
+  - idea: Name
+    points: ["Claude sees `mcp__<server>__<tool>`", "List that name in `allowed_tools` to pre-approve it"]
+sources:
+  - { title: "Give Claude custom tools", url: "https://code.claude.com/docs/en/agent-sdk/custom-tools" }
+---
+
+## Problem
+
+Claude can read files and run commands, but it cannot see your inventory system or your pricing function. You write the function once, and tell Claude it exists. A **custom tool** is that bridge.
+
+## Predict
+
+<Ask
+  ask="You define a tool named add on a server named calc. What name does Claude use when it calls it?"
+  options={[
+    { text: "add", why: "Claude sees tools from MCP servers with the server name in the full name." },
+    { text: "calc.add", why: "The documented form uses double underscores, not a dot." },
+    { text: "mcp__calc__add", right: true, why: "The fully qualified name is mcp__<server>__<tool>. That is also what you put in allowed_tools." },
+  ]}
+/>
+
+## Watch it run
+
+A tool that adds two numbers, with `tools=[]` so no built-in tool is available (SDK 0.2.196, `haiku`):
+
+```python
+@tool("add", "Add two numbers", {"a": float, "b": float})
+async def add(args: dict[str, Any]) -> dict[str, Any]:
+    return {"content": [{"type": "text", "text": str(args["a"] + args["b"])}]}
+
+server = create_sdk_mcp_server(name="calc", version="1.0.0", tools=[add])
+opts = ClaudeAgentOptions(model="haiku", setting_sources=[], tools=[],
+    mcp_servers={"calc": server}, allowed_tools=["mcp__calc__add"], max_turns=4)
+```
+
+The prompt was `Use the add tool to add 19.5 and 22.5. Reply with the number only.` The loop printed:
+
+```text
+tool: mcp__calc__add {'a': 19.5, 'b': 22.5}
+text: 42
+result: success 2
+```
+
+Claude chose the tool, built the arguments from the schema, and used the handler's text in its answer. Two turns: the call, then the answer.
+
+## The rule
+
+<Rule>
+A custom tool is a function plus a name, a description and an input schema. You serve it in-process and list its `mcp__` name in `allowed_tools`.
+</Rule>
+
+* The handler returns a `content` array. Claude sees it as the tool result.
+* The server runs inside your application, not as a separate process.
+* The description is what Claude reads to decide when to call the tool. Write it for Claude.
+* Errors: the documentation describes how to report a failure from a handler. Check that page before you rely on a behavior.
+
+## Break it
+
+Leave `allowed_tools` empty. The tool is then not pre-approved, so each call goes through the permission flow of the next lesson. With no one to answer, a call that needs approval is denied. This was not run.
+
+## Change it
+
+Change the schema to `{"a": float}` only and keep the prompt. Expect Claude to fail to fill `b`, and the handler to raise a `KeyError`. This edit was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Your handler returns a plain string, not a content array. What does the documentation tell you to return?"
+  options={[
+    { text: "A dict with a content array of text items", right: true, why: "The handler returns {\"content\": [{\"type\": \"text\", \"text\": ...}]}. Claude sees that as the tool result." },
+    { text: "Any value. The SDK wraps it", why: "The documented return value is a content array." },
+    { text: "An exception, to signal success", why: "An exception reports a failure, not a result." },
+  ]}
+/>

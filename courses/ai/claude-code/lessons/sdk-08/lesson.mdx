@@ -1,0 +1,87 @@
+---
+title: Structured output and streaming
+question: Your program needs data it can parse, and your screen needs text as it appears. How do you get both?
+description: Return validated JSON from the Agent SDK with a JSON schema, and stream partial messages as they arrive.
+map:
+  - idea: Structured output
+    points: ["`output_format={\"type\": \"json_schema\", \"schema\": ...}`", "Read `ResultMessage.structured_output`"]
+  - idea: Errors
+    points: ["A run can end with an error subtype", "Check `is_error` before you use the data"]
+  - idea: Streaming
+    points: ["`include_partial_messages=True`", "`StreamEvent` objects arrive while Claude writes"]
+sources:
+  - { title: "Get structured output from agents", url: "https://code.claude.com/docs/en/agent-sdk/structured-outputs" }
+  - { title: "Stream responses in real time", url: "https://code.claude.com/docs/en/agent-sdk/streaming-output" }
+---
+
+## Problem
+
+A web form needs a language name, a year and a yes or no. Parsing a sentence with a regular expression is fragile. A schema makes Claude return exactly those fields.
+
+## Predict
+
+<Ask
+  ask="You pass a JSON schema with three required fields. Where do you read the validated data in a successful run?"
+  options={[
+    { text: "In the text of the last AssistantMessage", why: "That text is prose. The validated data has its own field." },
+    { text: "In a file the SDK writes next to your script", why: "The SDK returns the data in the result message." },
+    { text: "In ResultMessage.structured_output", right: true, why: "The documentation shows structured_output on the result message when the run succeeds." },
+  ]}
+/>
+
+## Watch it run
+
+```python
+schema = {"type": "object",
+  "properties": {"language": {"type": "string"}, "year": {"type": "number"}, "typed": {"type": "boolean"}},
+  "required": ["language", "year", "typed"]}
+opts = ClaudeAgentOptions(model="haiku", setting_sources=[], tools=[], max_turns=3,
+    output_format={"type": "json_schema", "schema": schema})
+```
+
+The prompt: `Give facts about the Rust language: first stable release year, and whether it is statically typed.` (SDK 0.2.196):
+
+```text
+subtype: success | structured_output: {"language": "Rust", "year": 2015, "typed": true}
+cost: 0.0005 turns: 2 usage keys: ['cache_creation', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'fallback_credit', 'inference_geo']
+```
+
+The data matches the schema, and the result also carries the cost and usage.
+
+Streaming, with `include_partial_messages=True` and the prompt `Count from 1 to 5 in words.` The count of each event type seen:
+
+```text
+{'message_start': 1, 'content_block_start': 1, 'content_block_delta': 2, 'content_block_stop': 1, 'message_delta': 1, 'message_stop': 1}
+```
+
+The text arrives in `content_block_delta` events. Here it came in two pieces. A longer answer gives more of them.
+
+## The rule
+
+<Rule>
+Pass a JSON schema as `output_format` to get validated data in `structured_output`. Turn on partial messages to see text as it is written.
+</Rule>
+
+* A run can end in an error. The documentation names `error_max_structured_output_retries` and says a single-shot `query()` raises after yielding an error result. Check `is_error` and catch the exception.
+* In Python, a Pydantic model can produce the schema for you.
+* A `StreamEvent` wraps a raw API event in `.event`. Use `content_block_delta` events to update a screen.
+
+## Break it
+
+A schema the model cannot satisfy ends the run with an error result, not a partial answer. The retry limit is documented, but I could not trigger it with a simple schema, so no output is shown. Do not use `structured_output` without checking `is_error`.
+
+## Change it
+
+Add a fourth required field, `"creator": {"type": "string"}`, and run again. Expect a `creator` key in the data. This was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Your UI must show Claude's text word by word as it arrives. Which option turns that on?"
+  options={[
+    { text: "include_partial_messages=True", right: true, why: "It makes the SDK yield StreamEvent objects, including content_block_delta events, while Claude writes." },
+    { text: "output_format with a schema", why: "That is for validated data, not for streaming text." },
+    { text: "max_turns=1", why: "That limits turns. It does not stream." },
+  ]}
+/>

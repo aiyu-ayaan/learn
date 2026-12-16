@@ -1,0 +1,70 @@
+---
+title: Hosting and secure deployment
+question: Your agent runs commands for strangers. Where does it run, and what must it not be able to reach?
+description: Host Claude Agent SDK agents in containers, keep sessions durable, and limit what the agent can reach.
+map:
+  - idea: Subprocess model
+    points: ["`query()` spawns a `claude` process over stdio", "One session, one process"]
+  - idea: Hosting
+    points: ["A container per session or shared", "A distinct `cwd` for each session"]
+  - idea: State
+    points: ["Local disk is lost on restart", "Mirror transcripts with a `SessionStore`"]
+  - idea: Least privilege
+    points: ["Read-only mounts, restricted network", "Credentials by proxy, not in the agent"]
+sources:
+  - { title: "Host the Agent SDK", url: "https://code.claude.com/docs/en/agent-sdk/hosting" }
+  - { title: "Securely deploying AI agents", url: "https://code.claude.com/docs/en/agent-sdk/secure-deployment" }
+---
+
+## Problem
+
+In the terminal, you are the user and the owner of the machine. In a service, the user is someone else, and the agent can run shell commands. If the agent can read your API key or your other customers' files, a prompt from a stranger may reach them.
+
+## Predict
+
+<Ask
+  ask="Your service handles 50 chat sessions at once with the SDK. How many claude subprocesses run?"
+  options={[
+    { text: "One, shared by all sessions", why: "The documentation maps one agent session to one subprocess." },
+    { text: "One for each session, so 50", right: true, why: "Each concurrent session takes a subprocess with its own process tree and transcript file." },
+    { text: "One for each tool call", why: "A subprocess lives for a session, not for a call." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Treat each session as a process that runs commands. Give it only the files, network and credentials that its task needs.
+</Rule>
+
+From the hosting page:
+
+* `query()` spawns a separate `claude` CLI process and talks to it over stdio. That process owns the shell, the working directory and the transcript files.
+* Pass a distinct `cwd` for each session that needs its own working folder.
+* Local disk is lost on a restart, scale-down or a move to another node. Mirror transcripts to durable storage with a `SessionStore` adapter. It mirrors transcripts only, not `CLAUDE.md` files or the working folder. If a batch cannot be delivered, the SDK emits a `mirror_error` system message: alert on it.
+
+From the secure deployment page:
+
+* **Security boundary.** Keep sensitive resources outside the environment of the agent. Instead of giving the agent an API key, run a proxy outside it that injects the key.
+* **Least privilege.** Filesystem: mount only what is needed, read-only when you can. Network: restrict to specific endpoints through a proxy. Credentials: inject through a proxy. Capabilities: drop Linux capabilities in containers.
+* **Defense in depth.** Combine layers, such as the permission rules of lesson `perm-04`, the sandbox of lesson `perm-08`, and a container.
+
+## Break it
+
+A permission rule is not a boundary. The permissions page of this course shows that a Bash rule matches text, and a script can step around it. For code from strangers, run the agent in a container with no secrets inside, and treat the rules as a second layer. This follows the documentation and was not run.
+
+## Change it
+
+List what your agent could reach if it ran as you: your home folder, your cloud credentials, your SSH keys. Write down which of those the task really needs. Expect the answer to be none or almost none. This is a thinking exercise, not a run.
+
+## Check
+
+<Ask
+  final
+  ask="Your bot needs to call an internal API with a secret key. Following the documentation, where should the key live?"
+  options={[
+    { text: "In an environment variable inside the agent's container", why: "The agent could read it through a shell command. The documentation prefers keeping it outside." },
+    { text: "In CLAUDE.md, so Claude remembers it", why: "That puts the secret in the model's context." },
+    { text: "In a proxy outside the agent's environment that adds the key to requests", right: true, why: "The agent can make API calls, but it never sees the credential." },
+  ]}
+/>

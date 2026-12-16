@@ -1,0 +1,96 @@
+---
+title: Quickstart
+question: How do you start Claude Code from your own program, and get back every message it produces?
+description: Install the Claude Agent SDK, call query from Python, and read the tool calls of a bug-fixing run.
+map:
+  - idea: Install
+    points: ["Python: `pip install claude-agent-sdk`", "TypeScript: `npm install @anthropic-ai/claude-agent-sdk`", "A Claude Code binary is bundled"]
+  - idea: query
+    points: ["Takes a prompt and options", "Yields messages as the agent works"]
+  - idea: Options
+    points: ["`allowed_tools` pre-approves tools", "`tools` limits which tools exist", "`permission_mode` sets the mode"]
+  - idea: Login
+    points: ["An API key, or the Claude login on this machine"]
+sources:
+  - { title: "Agent SDK quickstart", url: "https://code.claude.com/docs/en/agent-sdk/quickstart" }
+  - { title: "Agent SDK overview", url: "https://code.claude.com/docs/en/agent-sdk/overview" }
+---
+
+## Problem
+
+The loop you use in the terminal (read, edit, run) is useful inside your own programs: a bot, a build step, a web service. The **Agent SDK** gives you that same loop as a library.
+
+## Predict
+
+<Ask
+  ask="You call query() with a prompt and allowed_tools set to Read and Edit. What does the call give you back?"
+  options={[
+    { text: "One string with the final answer", why: "A string alone would hide the work. The SDK yields messages for each step, ending with a result." },
+    { text: "A stream of messages you loop over, one per step of the agent's work", right: true, why: "query yields assistant messages with tool calls and text, then a result message. You read them with async for." },
+    { text: "A diff of the files that changed", why: "The SDK reports messages. The files change on disk, and you read them yourself." },
+  ]}
+/>
+
+## Watch it run
+
+The Python SDK `claude-agent-sdk` 0.2.196, Python 3.14.6, model `haiku`, in a scratch folder with a buggy `calc.py`:
+
+```python
+import asyncio
+from claude_agent_sdk import query, ClaudeAgentOptions, AssistantMessage, ResultMessage, TextBlock, ToolUseBlock
+
+async def main():
+    open("calc.py", "w").write("def add(a, b):\n    return a - b\n")
+    opts = ClaudeAgentOptions(model="haiku", allowed_tools=["Read", "Edit"], permission_mode="acceptEdits", setting_sources=[], max_turns=6)
+    async for m in query(prompt="Fix the bug in calc.py. Reply in one sentence.", options=opts):
+        if isinstance(m, AssistantMessage):
+            for b in m.content:
+                if isinstance(b, ToolUseBlock): print("tool:", b.name, list(b.input))
+                elif isinstance(b, TextBlock): print("text:", b.text[:100])
+        elif isinstance(m, ResultMessage):
+            print("result:", m.subtype, "turns", m.num_turns)
+    print(open("calc.py").read())
+asyncio.run(main())
+```
+
+```text
+tool: Bash ['command', 'description']
+tool: Bash ['command', 'description']
+text: I fixed the bug in `calc.py` by changing `add()` from `return a - b` to `return a + b`.
+result: success turns 3
+def add(a, b):
+    return a + b
+```
+
+The file is fixed. Read the tool lines: Claude called `Bash`, not `Read` or `Edit`.
+
+## The rule
+
+<Rule>
+`query()` runs the agent loop and yields messages. Options choose the model, the tools and the permission mode.
+</Rule>
+
+* Both SDKs bundle a native Claude Code binary, so most installs need no separate Claude Code install. The TypeScript quickstart uses `npm install @anthropic-ai/claude-agent-sdk` and `tsx`. The TypeScript form was not run for this lesson.
+* The quickstart says to set `ANTHROPIC_API_KEY`. These runs used the Claude login already on this computer.
+* `setting_sources=[]` keeps the run from loading your user and project settings, so the result does not depend on this computer's configuration.
+* `max_turns` caps the loop.
+
+## Break it
+
+The run above lists `Read` and `Edit` in `allowed_tools`, yet Claude called `Bash`. The permissions page of the documentation explains: `allowed_tools` pre-approves the tools you list. Other tools still exist, and Claude can call them. To limit which built-in tools exist, pass `tools`. The next lessons use `tools=[...]` for that reason.
+
+## Change it
+
+Change `allowed_tools=["Read", "Edit"]` to `tools=["Read", "Edit"]`, and run again. Expect the tool lines to name `Read` and `Edit`, not `Bash`. This edit was not run.
+
+## Check
+
+<Ask
+  final
+  ask="You want an agent that can only read files, so that Bash and Edit do not exist for it. Which option do you set?"
+  options={[
+    { text: "allowed_tools=[\"Read\"]", why: "That pre-approves Read. Other tools still exist and Claude can call them." },
+    { text: "permission_mode=\"plan\"", why: "Plan mode changes how calls are approved. It does not remove tools." },
+    { text: "tools=[\"Read\"]", right: true, why: "The quickstart says to pass tools to limit the built-in tools. allowedTools only pre-approves." },
+  ]}
+/>

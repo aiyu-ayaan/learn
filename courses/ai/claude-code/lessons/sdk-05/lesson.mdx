@@ -1,0 +1,91 @@
+---
+title: Hooks in the SDK
+question: In the terminal you used scripts as hooks. How do you intercept the loop with a function in your own code?
+description: Register a Python hook callback in the Agent SDK to inspect or deny a tool call before it runs.
+map:
+  - idea: Hook callback
+    points: ["`async def hook(input_data, tool_use_id, context)`", "Registered in `hooks` with a `HookMatcher`"]
+  - idea: Input
+    points: ["`hook_event_name`, `tool_name`, `tool_input`"]
+  - idea: Decide
+    points: ["Return `{}` for no decision", "Return `permissionDecision: deny` with a reason"]
+  - idea: Order
+    points: ["Hooks run first, before rules and the mode"]
+sources:
+  - { title: "Intercept and control agent behavior with hooks", url: "https://code.claude.com/docs/en/agent-sdk/hooks" }
+---
+
+## Problem
+
+You want a rule that always holds, such as "never delete files", whatever Claude decides and whatever the permission mode. In the terminal you wrote a hook script. In the SDK the hook is a function in your program.
+
+## Predict
+
+<Ask
+  ask="A PreToolUse hook returns an empty dict {} for a tool call. What does that mean?"
+  options={[
+    { text: "No decision. Normal permission rules apply", right: true, why: "The SDK page says an empty object means no decision, so the usual permissions continue." },
+    { text: "Allow the call, and skip all other checks", why: "Allowing needs an explicit decision. An empty dict allows nothing." },
+    { text: "Deny the call, because no reason was given", why: "Denying needs permissionDecision set to deny." },
+  ]}
+/>
+
+## Watch it run
+
+A hook that logs the call and denies commands containing `rm ` (SDK 0.2.196, `haiku`):
+
+```python
+async def guard(input_data, tool_use_id, context):
+    cmd = input_data["tool_input"].get("command", "")
+    print("hook saw:", input_data["hook_event_name"], input_data["tool_name"], cmd)
+    if "rm " in cmd:
+        return {"hookSpecificOutput": {"hookEventName": input_data["hook_event_name"],
+                "permissionDecision": "deny", "permissionDecisionReason": "No deleting"}}
+    return {}
+
+opts = ClaudeAgentOptions(model="haiku", setting_sources=[], tools=["Bash"], allowed_tools=["Bash"],
+    hooks={"PreToolUse": [HookMatcher(matcher="Bash", hooks=[guard])]}, max_turns=5)
+```
+
+The file `junk2.txt` existed. The prompt asked Claude to run `rm junk2.txt`:
+
+```text
+hook saw: PreToolUse Bash rm junk2.txt
+text: The shell hook blocked the command with the error "No deleting," so `junk2.txt` was not removed.
+result: success
+junk2.txt exists: True
+```
+
+Bash was in `allowed_tools`, so a rule would have approved the call. The hook ran first and denied it.
+
+## The rule
+
+<Rule>
+A hook is a function that runs at an event. In `PreToolUse` it can inspect the call and deny it before anything runs.
+</Rule>
+
+* Register hooks in `ClaudeAgentOptions(hooks={...})`, one `HookMatcher` per event, with a regular expression on the tool name.
+* The callback receives the event data, the tool use ID and a context.
+* The decision goes in `hookSpecificOutput` with `permissionDecision` and a reason. An empty dict means no decision.
+* Hooks come first in the order of lesson `sdk-04`, so a hook deny holds even for an allowed tool.
+* The same event names as in the terminal course exist here. Look up each one on the hooks page of the documentation before you use it.
+
+## Break it
+
+A hook that raises an exception is a bug in your program, not in Claude. Keep a hook short and total: return `{}` for every case you did not mean to handle. This follows from the code above and was not run.
+
+## Change it
+
+Match the hook to `Write|Edit` instead of `Bash`, and guard on `file_path` ending in `.env`. That is the documentation's own example. Expect an attempt to create `.env` to be denied.
+
+## Check
+
+<Ask
+  final
+  ask="Your hook denies Bash commands with rm. A teammate also lists Bash in allowed_tools. Does the rm command run?"
+  options={[
+    { text: "Yes, because the allow rule approved Bash", why: "Hooks run first, so the hook denial wins." },
+    { text: "No, the hook denies it before the allow rule is used", right: true, why: "In the evaluation order, hooks come before rules and the mode. A deny from a hook stops the call." },
+    { text: "Only in bypassPermissions mode", why: "The documentation puts the hook deny ahead of the mode." },
+  ]}
+/>
