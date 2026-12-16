@@ -1,0 +1,100 @@
+---
+title: "Project: word counter"
+question: "Can you count words in text and return the top N without losing tie-break order?"
+description: "Build a word counter in Java using HashMap.merge, Map.Entry comparators, and unmodifiable snapshots."
+map:
+  - idea: Counting
+    points: ["Normalize with `toLowerCase()`", "`counts.merge(word, 1, Integer::sum)`"]
+  - idea: Ranking
+    points: ["Copy `counts.entrySet()` into an `ArrayList`", "Sort by value descending, then key ascending"]
+  - idea: Returning
+    points: ["Clamp slice with `Math.min(limit, entries.size())`", "Return `List.copyOf(...)`"]
+sources:
+  - { title: "Map.merge (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Map.html#merge(K,V,java.util.function.BiFunction)" }
+  - { title: "Map.Entry (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Map.Entry.html" }
+  - { title: "List.copyOf (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#copyOf(java.util.Collection)" }
+---
+
+## Problem
+
+Write a word counter that reads a block of text, counts how many times each word appears (ignoring case and punctuation), and returns the top `N` words sorted by count descending—with ties broken alphabetically.
+
+```text
+$ java -ea WordCounter.java
+be: 3
+to: 3
+is: 1
+all checks passed
+```
+
+Keep everything in one file, `WordCounter.java`, with `import java.util.*;` at the top.
+
+## Step 1: count the words
+
+Split on non-word characters (`\\W+`), skip empty pieces (such as trailing punctuation), and accumulate counts with `HashMap.merge`:
+
+```java
+static Map<String, Integer> countWords(String text) {
+    var counts = new HashMap<String, Integer>();
+    for (String raw : text.toLowerCase().split("\\W+")) {
+        if (!raw.isEmpty()) counts.merge(raw, 1, Integer::sum);
+    }
+    return counts;
+}
+```
+
+`merge` avoids the `get` + `null` check + `put` dance: when `raw` is absent it inserts `1`, and when present it adds `1` to the old count.
+
+## Step 2: sort the entries
+
+A `HashMap` has no order, so copy `counts.entrySet()` into an `ArrayList` and sort it with a chained `Comparator`:
+
+```java
+static List<Map.Entry<String, Integer>> topWords(Map<String, Integer> counts, int limit) {
+    var entries = new ArrayList<>(counts.entrySet());
+    entries.sort(
+        Map.Entry.<String, Integer>comparingByValue().reversed()
+            .thenComparing(Map.Entry.comparingByKey())
+    );
+    return List.copyOf(entries.subList(0, Math.min(limit, entries.size())));
+}
+```
+
+`Math.min(limit, entries.size())` prevents `IndexOutOfBoundsException` when the text has fewer distinct words than `limit`. `List.copyOf` returns an unmodifiable snapshot so callers cannot mutate your slice.
+
+## Step 3: run and verify
+
+Add `main` inside `public class WordCounter` and run with `-ea` so `assert` checks execute:
+
+```java
+public static void main(String[] args) {
+    String sample = "To be, or not to be: that is the question. To be!";
+    var counts = countWords(sample);
+    var top = topWords(counts, 3);
+    for (var e : top) {
+        System.out.println(e.getKey() + ": " + e.getValue());
+    }
+
+    assert counts.get("be") == 3;
+    assert counts.get("to") == 3;
+    assert counts.get("is") == 1;
+    assert top.get(0).getKey().equals("be");
+    assert top.get(1).getKey().equals("to");
+    assert topWords(Map.of(), 5).isEmpty();
+    System.out.println("all checks passed");
+}
+```
+
+Notice `"be"` comes before `"to"` even though both have count 3, because `.thenComparing(Map.Entry.comparingByKey())` breaks ties alphabetically.
+
+## Check
+
+<Ask
+  final
+  ask="Why does topWords copy counts.entrySet() into a new ArrayList before calling sort?"
+  options={[
+    { text: "Because entrySet() is a Set and has no sort method", right: true, why: "A Set has no positional order to sort in place. Copying into an ArrayList gives a mutable List that you can sort." },
+    { text: "Because HashMap.merge refuses to run after entrySet() is called", why: "entrySet() is a view of the map; it does not lock merge." },
+    { text: "Because List.copyOf requires an ArrayList as input", why: "List.copyOf accepts any Collection, not only ArrayList." },
+  ]}
+/>

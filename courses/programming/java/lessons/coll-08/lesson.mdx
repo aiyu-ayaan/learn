@@ -1,0 +1,82 @@
+---
+title: Sorting
+question: "How do you sort objects by one field, break ties with another, and avoid reversing the tie-breaker?"
+description: "Sort lists in Java with Comparable and Comparator, chain tie-breakers, and avoid unmodifiable lists."
+map:
+  - idea: Comparable
+    points: ["Natural order inside the class", "`compareTo(T other)` returns negative, 0, or positive"]
+  - idea: Comparator
+    points: ["External rule: `Comparator.comparing(...)`", "Tie-breaker: `.thenComparing(...)`"]
+  - idea: In-place sort
+    points: ["`list.sort(comp)` mutates the list", "Fails on `List.of(...)`"]
+sources:
+  - { title: "Comparator (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Comparator.html" }
+  - { title: "Comparable (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Comparable.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Strings and integers know how to sort themselves because they implement `Comparable`. Custom records like `Task(String name, int priority)` have no single natural order—you may want priority first, and name second:
+
+```java
+tasks.sort(Comparator.comparingInt(Task::priority).thenComparing(Task::name));
+```
+
+## Predict
+
+<Ask
+  ask={"You write Comparator.comparingInt(Task::priority).reversed().thenComparing(Task::name). For two tasks with priority 1 named \"deploy\" and \"audit\", which comes first?"}
+  options={[
+    { text: "deploy, because reversed() flips the whole chain", why: "reversed() wraps only the comparator before it (priority). thenComparing(Task::name) is added afterward in ascending order." },
+    { text: "audit, because reversed() only flipped priority", right: true, why: "Priority is compared in descending order, and ties are broken by name in ascending alphabetical order." },
+    { text: "Whichever was earlier in the list", why: "thenComparing(Task::name) compares \"audit\" and \"deploy\", so order does not stay arbitrary." },
+  ]}
+/>
+
+## Watch it run
+
+Compare chained comparators, `.reversed()`, and what happens when you sort an unmodifiable list.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Implement **Comparable** (`compareTo`) when a type has one obvious natural order; pass a **Comparator** (`Comparator.comparing(...)`) when you want a custom or multi-key order. Chain tie-breakers with `.thenComparing(...)`.
+</Rule>
+
+Use `comparingInt`, `comparingLong`, or `comparingDouble` for primitive fields to avoid boxing every comparison.
+
+## Break it
+
+`Collections.sort` and `list.sort` reorder the list in place, so passing an unmodifiable list throws:
+
+```java
+var fixed = List.of(3, 1, 2);
+Collections.sort(fixed);
+```
+
+```text
+java.lang.UnsupportedOperationException
+	at java.base/java.util.ImmutableCollections$AbstractImmutableList.sort(ImmutableCollections.java:263)
+	at java.base/java.util.Collections.sort(Collections.java:145)
+	at Main.main(Main.java:22)
+```
+
+## Change it
+
+Wrap `fixed` first: `var copy = new ArrayList<>(fixed); copy.sort(Comparator.naturalOrder());`. Now `copy` is mutable and sorts to `[1, 2, 3]`.
+
+## Check
+
+<Ask
+  final
+  ask="You want to sort scores highest-first, and break ties alphabetically by player name. Which comparator is right?"
+  options={[
+    { text: "Comparator.comparingInt(Score::points).thenComparing(Score::name).reversed()", code: true, why: "Calling reversed() at the end reverses the name tie-breaker too (Z to A)." },
+    { text: "Comparator.comparing(Score::name).thenComparingInt(Score::points)", code: true, why: "This sorts by name first instead of points." },
+    { text: "Comparator.comparingInt(Score::points).reversed().thenComparing(Score::name)", code: true, right: true, why: "reversed() flips only points (highest first), then thenComparing sorts names A to Z." },
+  ]}
+/>

@@ -1,0 +1,88 @@
+---
+title: Immutable and unmodifiable
+question: "If a list is unmodifiable, can its elements still change?"
+description: "Tell apart unmodifiable views like unmodifiableList from immutable copies like List.of and List.copyOf."
+map:
+  - idea: Unmodifiable view
+    points: ["`Collections.unmodifiableList(raw)`", "Blocks writes on the view, still sees edits to `raw`"]
+  - idea: Immutable copy
+    points: ["`List.of(...)` and `List.copyOf(raw)`", "Isolated from `raw`, forbids `null`"]
+  - idea: Shallow rule
+    points: ["Structure is frozen, not mutable objects inside"]
+sources:
+  - { title: "Unmodifiable Lists (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#unmodifiable" }
+  - { title: "Collections.unmodifiableList (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Collections.html#unmodifiableList(java.util.List)" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You want to hand a list to a caller without letting them add or remove items:
+
+```java
+var raw = new ArrayList<>(List.of("a", "b"));
+var view = Collections.unmodifiableList(raw);
+var copy = List.copyOf(raw);
+raw.add("c");
+```
+
+`view` and `copy` both throw if someone calls `add`. Yet after `raw.add("c")`, they do not print the same elements.
+
+## Predict
+
+<Ask
+  ask={"After raw.add(\"c\"), what does System.out.println(view) print?"}
+  options={[
+    { text: "[a, b]", why: "That is what List.copyOf prints. unmodifiableList does not copy raw." },
+    { text: "A ConcurrentModificationException", why: "Printing calls toString, and no iterator from before raw.add is active." },
+    { text: "[a, b, c]", right: true, why: "Collections.unmodifiableList returns a read-only view backed by raw, so edits to raw show through." },
+  ]}
+/>
+
+## Watch it run
+
+Step through the `unmodifiableList` view first, then switch to `List.copyOf`.
+
+<Trace traces={traces} name="View vs copy" choose="Choose the wrapper" focus={0} />
+
+## The rule
+
+<Rule>
+`Collections.unmodifiableList` returns an **unmodifiable view** over the original list: callers cannot write through the view, but changes to the original still appear. `List.of` and `List.copyOf` create independent **unmodifiable collections** that forbid `null` and never reflect later edits to the source.
+</Rule>
+
+Note that neither protects mutable elements inside the list: if a list holds `StringBuilder` objects, anyone can still call `append` on an element they read out.
+
+## Break it
+
+Calling `add` on `List.of` or `List.copyOf` fails at run time with `UnsupportedOperationException`, and `List.of` also rejects `null`:
+
+```java
+var fixed = List.of("a", "b");
+fixed.add("c");
+```
+
+```text
+java.lang.UnsupportedOperationException
+	at java.base/java.util.ImmutableCollections.uoe(ImmutableCollections.java:142)
+	at java.base/java.util.ImmutableCollections$AbstractImmutableCollection.add(ImmutableCollections.java:147)
+	at Main.main(Main.java:15)
+```
+
+`List.of` and `List.copyOf` share the `List` interface with `ArrayList`, so the compiler allows `.add(...)`, and the collection rejects it at run time.
+
+## Change it
+
+Replace `List.of("a", "b")` with `new ArrayList<>(List.of("a", "b"))` and call `fixed.add("c")`. Copying into a new `ArrayList` makes it mutable again.
+
+## Check
+
+<Ask
+  final
+  ask="Your method stores a private list and returns it to callers. Which return keeps callers from seeing future internal adds?"
+  options={[
+    { text: "return Collections.unmodifiableList(items);", code: true, why: "A view still changes whenever your class adds to items." },
+    { text: "return List.copyOf(items);", code: true, right: true, why: "List.copyOf makes a snapshot copy that callers cannot mutate and that ignores later changes to items." },
+    { text: "return items;", code: true, why: "Callers could mutate items directly and also see future internal edits." },
+  ]}
+/>

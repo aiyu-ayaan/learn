@@ -1,0 +1,90 @@
+---
+title: LinkedList and ArrayDeque
+question: "When should you reach for nodes instead of a circular array?"
+description: "Compare LinkedList nodes with ArrayDeque circular arrays for queues and stacks, and see null rules."
+map:
+  - idea: ArrayDeque
+    points: ["Circular backing array", "Fast at both ends, no node objects", "Forbids `null`"]
+  - idea: LinkedList
+    points: ["Doubly linked node objects", "Allows `null`", "Slow random `get(i)`"]
+  - idea: Deque methods
+    points: ["Queue: `offerLast`, `pollFirst`", "Stack: `push`, `pop`"]
+sources:
+  - { title: "ArrayDeque (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ArrayDeque.html" }
+  - { title: "LinkedList (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/LinkedList.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In `ArrayList`, removing from the front shifts every remaining element left by one slot. For a queue or a stack, you add and remove at the ends:
+
+```java
+Deque<String> q = new ArrayDeque<>();
+q.offerLast("first");
+q.offerLast("second");
+System.out.println(q.pollFirst());
+```
+
+Java gives you two `Deque` implementations: `ArrayDeque` (a **circular array** with head and tail indexes) and `LinkedList` (a chain of **node** objects, each pointing to the previous and next node).
+
+## Predict
+
+<Ask
+  ask="You need a fast queue in Java and never store null. Which implementation does the Java API recommend?"
+  options={[
+    { text: "LinkedList, because inserting at the front needs no array", why: "LinkedList allocates a new node object for every add and scatters them in memory. ArrayDeque avoids both." },
+    { text: "ArrayList, because arrays are always fastest", why: "ArrayList shifts every element when you remove index 0. ArrayDeque moves the head index instead." },
+    { text: "ArrayDeque, because a circular array avoids node allocations", right: true, why: "The ArrayDeque docs state it is likely to be faster than LinkedList when used as a queue and faster than Stack when used as a stack." },
+  ]}
+/>
+
+## Watch it run
+
+Compare queue operations, stack operations, and `null` handling across `ArrayDeque` and `LinkedList`.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Use `ArrayDeque` for queues and stacks: its circular array moves head and tail indexes without shifting elements or allocating nodes. Use `LinkedList` only when you need `null` elements or already hold a list iterator.
+</Rule>
+
+Because `LinkedList` stores items in separate nodes, `get(i)` must walk from the nearest end one node at a time. `ArrayDeque` has no `get(int)` at all.
+
+## Break it
+
+`ArrayDeque` uses `null` in its internal array to mark empty slots, so adding `null` fails at once:
+
+```java
+Deque<String> q = new ArrayDeque<>();
+q.offer(null);
+```
+
+```text
+java.lang.NullPointerException
+	at java.base/java.util.ArrayDeque.addLast(ArrayDeque.java:302)
+	at java.base/java.util.ArrayDeque.offerLast(ArrayDeque.java:351)
+	at java.base/java.util.ArrayDeque.offer(ArrayDeque.java:507)
+	at Main.main(Main.java:24)
+```
+
+Notice there is no message string after `NullPointerException`: `ArrayDeque` checks `if (e == null) throw new NullPointerException();`.
+
+## Change it
+
+Replace `new ArrayDeque<>()` with `new LinkedList<>()` and run `q.offer(null); System.out.println(q);`. It prints `[null]`, because `LinkedList` wraps each element in a node object.
+
+## Check
+
+<Ask
+  final
+  ask={"You call stack.push(\"a\"); stack.push(\"b\"); on an ArrayDeque. What does stack.pop() return?"}
+  options={[
+    { text: "\"b\"", right: true, why: "push adds at the front of the deque and pop removes from the front, so the last item pushed comes out first." },
+    { text: "\"a\"", why: "That would be a queue (FIFO). push and pop work as a stack (LIFO)." },
+    { text: "null", why: "The stack has two items, so pop returns the top one rather than null." },
+  ]}
+/>

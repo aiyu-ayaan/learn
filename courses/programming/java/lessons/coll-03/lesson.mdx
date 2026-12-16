@@ -1,0 +1,86 @@
+---
+title: How HashMap works
+question: "How does HashMap find a key without scanning every entry?"
+description: "See how HashMap maps keys to buckets, handles collisions with lists or trees, and resizes when load grows."
+map:
+  - idea: Buckets
+    points: ["Key `hashCode` picks an array slot", "`equals` matches the key inside"]
+  - idea: Collisions and trees
+    points: ["Same bucket forms a chain", "Long chains turn into balanced trees"]
+  - idea: Resizing
+    points: ["Doubles table when load exceeds 0.75", "Rehashes keys into new buckets"]
+sources:
+  - { title: "HashMap (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html" }
+  - { title: "The Map Interface (Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/collections/interfaces/map.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Searching a list of a million names takes up to a million comparisons. Yet `HashMap.get(key)` finds an entry almost immediately:
+
+```java
+var counts = new HashMap<String, Integer>();
+counts.put("apple", 2);
+counts.put("banana", 1);
+System.out.println(counts.get("apple"));
+```
+
+`HashMap` keeps an array of **buckets**. It turns `key.hashCode()` into an index in that array, jumps straight to that bucket, and checks `equals` on the entries there.
+
+## Predict
+
+<Ask
+  ask={"Two different strings, \"Aa\" and \"BB\", both have hashCode() == 2112. What happens when you put both into one HashMap?"}
+  options={[
+    { text: "The second put overwrites the first", why: "Overwriting happens only when equals returns true. HashMap checks equals inside the bucket." },
+    { text: "Both stay in the map, stored in the same bucket", right: true, why: "Same hash code means a collision. Both entries sit in that bucket, and equals keeps them separate." },
+    { text: "HashMap throws an exception on collision", why: "Collisions are normal because infinitely many keys map to finite int hash codes." },
+  ]}
+/>
+
+## Watch it run
+
+Explore `getOrDefault`, `merge`, hash collisions, and the unboxing trap.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+`HashMap` uses `hashCode` to pick a bucket and `equals` to match the key inside it. When too many keys collide in one bucket, Java converts that bucket from a linked list into a balanced tree; when the table passes its load factor (0.75 by default), it resizes to double capacity.
+</Rule>
+
+Because buckets are ordered by hash code and table size, `HashMap` makes no promise about iteration order. If you need insertion order, use `LinkedHashMap`.
+
+## Break it
+
+Assigning `HashMap.get` directly to a primitive `int` crashes when the key is missing:
+
+```java
+int missing = counts.get("mango");
+```
+
+```text
+java.lang.NullPointerException: Cannot invoke "java.lang.Integer.intValue()" because the return value of "java.util.HashMap.get(Object)" is null
+	at Main.main(Main.java:23)
+```
+
+Read the message: `HashMap.get` returned `null`, and Java tried to unbox that `null` into an `int` by calling `intValue()`.
+
+## Change it
+
+Replace `counts.get("mango")` with `counts.getOrDefault("mango", 0)`. Now `missing` receives `0` and no unboxing happens on `null`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does HashMap resize its bucket array when the number of entries passes 75% of capacity?"
+  options={[
+    { text: "To keep buckets short so lookups stay near constant time", right: true, why: "More buckets spread keys out again, keeping chains short and lookups fast." },
+    { text: "Because Java arrays throw an error at 75% full", why: "Java arrays have no 75% limit. 0.75 is the default load factor chosen by HashMap." },
+    { text: "So keys stay sorted from smallest to largest", why: "HashMap never sorts keys. TreeMap keeps keys sorted." },
+  ]}
+/>

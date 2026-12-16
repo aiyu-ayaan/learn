@@ -1,0 +1,86 @@
+---
+title: Sets
+question: "How does a Set decide whether two objects are duplicates?"
+description: "Choose between HashSet, LinkedHashSet, and TreeSet, and see how equals and compareTo define uniqueness."
+map:
+  - idea: Implementations
+    points: ["`HashSet`: fast, no order", "`LinkedHashSet`: insertion order", "`TreeSet`: sorted order"]
+  - idea: Uniqueness
+    points: ["`HashSet` uses `hashCode` and `equals`", "`TreeSet` uses `compareTo`"]
+  - idea: Operations
+    points: ["`addAll` (union), `retainAll` (intersection)", "`removeAll` (difference)"]
+sources:
+  - { title: "Set (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Set.html" }
+  - { title: "The Set Interface (Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/collections/interfaces/set.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want a collection with no duplicates:
+
+```java
+var words = List.of("pear", "apple", "pear", "banana");
+System.out.println(new HashSet<>(words));
+```
+
+A `Set` refuses to hold two equal elements, but Java has three main `Set` classes, and they disagree on order—and sometimes even on equality.
+
+## Predict
+
+<Ask
+  ask={"You add \"pear\", \"apple\", \"pear\", \"banana\" in that order to a LinkedHashSet. What order does it print?"}
+  options={[
+    { text: "[apple, banana, pear]", why: "That is sorted order, which TreeSet gives. LinkedHashSet remembers insertion order." },
+    { text: "[apple, pear, banana]", why: "The second \"pear\" is ignored, so \"pear\" stays at its first position." },
+    { text: "[pear, apple, banana]", right: true, why: "LinkedHashSet keeps the order in which each unique element was first added." },
+  ]}
+/>
+
+## Watch it run
+
+Compare the three `Set` implementations, in-place set math, and `equals` vs `compareTo`.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A `Set` stores each distinct element once: `HashSet` and `LinkedHashSet` test uniqueness with `hashCode` and `equals`, while `TreeSet` tests uniqueness with `compareTo` (or its `Comparator`).
+</Rule>
+
+For `Enum` values, `EnumSet.of(...)` stores bits in a single `long` (or `long[]`) instead of hash buckets, making it much smaller and faster than `HashSet`.
+
+## Break it
+
+Unlike `new HashSet<>(...)`, the factory `Set.of(...)` refuses duplicate arguments:
+
+```java
+var s = Set.of("a", "a");
+```
+
+```text
+java.lang.IllegalArgumentException: duplicate element: a
+	at java.base/java.util.ImmutableCollections$Set12.<init>(ImmutableCollections.java:798)
+	at java.base/java.util.Set.of(Set.java:487)
+	at Main.main(Main.java:28)
+```
+
+`Set.of` assumes you wrote a literal set of distinct constants and flags a repeated literal as an error.
+
+## Change it
+
+Replace `Set.of("a", "a")` with `new HashSet<>(List.of("a", "a"))`. It succeeds and prints `[a]`.
+
+## Check
+
+<Ask
+  final
+  ask="You want fast membership checks and need to iterate in the order items were first inserted. Which Set fits?"
+  options={[
+    { text: "LinkedHashSet", right: true, why: "LinkedHashSet combines a hash table for O(1) lookup with a linked list that keeps insertion order." },
+    { text: "HashSet", why: "HashSet gives O(1) lookup, but its iteration order is hash-dependent and not insertion order." },
+    { text: "TreeSet", why: "TreeSet iterates in sorted order, not insertion order." },
+  ]}
+/>

@@ -1,0 +1,88 @@
+---
+title: Iterating safely
+question: "Why does removing an item inside a for-each loop throw ConcurrentModificationException?"
+description: "See how modCount catches edits during iteration, and remove safely with Iterator.remove or removeIf."
+map:
+  - idea: Fail-fast iterators
+    points: ["Collection tracks structural edits in `modCount`", "Iterator checks `expectedModCount` on each step"]
+  - idea: Safe removal
+    points: ["`it.remove()` updates `expectedModCount`", "`list.removeIf(...)` compacts in one pass"]
+sources:
+  - { title: "ConcurrentModificationException (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ConcurrentModificationException.html" }
+  - { title: "Collection.removeIf (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Collection.html#removeIf(java.util.function.Predicate)" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You loop over a list to drop matching items:
+
+```java
+var items = new ArrayList<>(List.of("a", "b", "c"));
+for (var s : items) {
+    if (s.equals("a")) items.remove(s);
+}
+```
+
+A `for-each` loop uses an `Iterator` behind the scenes. Calling `items.remove(s)` changes the list behind the iterator's back, so the next step throws `ConcurrentModificationException`—even on a single thread.
+
+## Predict
+
+<Ask
+  ask="Why does Java throw ConcurrentModificationException when only one thread is running?"
+  options={[
+    { text: "for-each loops always start a background thread", why: "for-each runs on the current thread. There is no background thread." },
+    { text: "The iterator detects that the list changed outside the iterator", right: true, why: "Each structural change increments modCount on the list. When the iterator sees modCount != expectedModCount, it fails fast." },
+    { text: "ArrayList forbids remove while any reference to it exists", why: "You can remove items whenever you want, as long as you do not use an active iterator after an external edit." },
+  ]}
+/>
+
+## Watch it run
+
+Step through `Iterator.remove`, then switch to `removeIf` to see how `modCount` stays in sync.
+
+<Trace traces={traces} name="Safe removal" choose="Choose the method" focus={0} />
+
+## The rule
+
+<Rule>
+Do not add or remove elements on a collection directly while a `for-each` loop is iterating over it. Use `it.remove()` on an explicit `Iterator`, or call `removeIf(...)` instead.
+</Rule>
+
+`removeIf` is also faster on `ArrayList` when many items match: it shifts survivors once instead of shifting the tail on every removal.
+
+## Break it
+
+Removing `"a"` from `["a", "b", "c"]` inside `for-each` fails on the next `next()` call:
+
+```java
+var items = new ArrayList<>(List.of("a", "b", "c"));
+for (var s : items) {
+    if (s.equals("a")) items.remove(s);
+}
+```
+
+```text
+Exception in thread "main" java.util.ConcurrentModificationException
+	at java.base/java.util.ArrayList$Itr.checkForComodification(ArrayList.java:1095)
+	at java.base/java.util.ArrayList$Itr.next(ArrayList.java:1049)
+	at Main.main(Main.java:6)
+```
+
+Read the stack trace from the top: `next` called `checkForComodification`, which saw `modCount` changed outside the iterator.
+
+## Change it
+
+Replace `"a"` with `"b"` in the `Break it` snippet and run it. Surprisingly, it does not throw—because after removing `"b"` at index 1, `cursor` is 2 and `size` is 2, so `hasNext()` returns `false` before `next()` checks `modCount`. Never rely on that accident: use `removeIf` or `it.remove()`.
+
+## Check
+
+<Ask
+  final
+  ask="You want to remove all negative numbers from an ArrayList<Integer> nums. Which approach is safe and concise?"
+  options={[
+    { text: "nums.removeIf(n -> n < 0);", code: true, right: true, why: "removeIf iterates and compacts the ArrayList internally without invalidating an external iterator." },
+    { text: "for (int n : nums) { if (n < 0) nums.remove(Integer.valueOf(n)); }", code: true, why: "Modifying nums directly during a for-each loop triggers ConcurrentModificationException." },
+    { text: "for (int i = 0; i < nums.size(); i++) { if (nums.get(i) < 0) nums.remove(i); }", code: true, why: "Removing at index i shifts the next element into i, so i++ skips checking it." },
+  ]}
+/>

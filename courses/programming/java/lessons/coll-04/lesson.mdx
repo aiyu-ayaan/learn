@@ -1,0 +1,90 @@
+---
+title: TreeMap and sorted collections
+question: "How do you keep keys sorted and query ranges without re-sorting on every insert?"
+description: "Use TreeMap and TreeSet to keep keys sorted in a red-black tree and query nearest keys and range views."
+map:
+  - idea: Red-black tree
+    points: ["Keeps keys sorted on every insert", "Lookup, insert, remove in O(log n)"]
+  - idea: Nearest and range
+    points: ["`firstKey`, `lastKey`, `floorKey`, `ceilingKey`", "`subMap(from, to)` is a live view"]
+  - idea: Key requirement
+    points: ["Keys must be `Comparable` or have a `Comparator`", "Natural order rejects `null`"]
+sources:
+  - { title: "TreeMap (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TreeMap.html" }
+  - { title: "NavigableMap (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/NavigableMap.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+`HashMap` puts keys in buckets by hash code, so it cannot tell you the smallest key or all keys between `"ada"` and `"zoe"`:
+
+```java
+var scores = new TreeMap<String, Integer>();
+scores.put("zoe", 90);
+scores.put("ada", 95);
+scores.put("bob", 80);
+System.out.println(scores);
+```
+
+`TreeMap` keeps entries in a **red-black tree** (a self-balancing binary search tree). Every insert places the new key in sorted order.
+
+## Predict
+
+<Ask
+  ask={"With keys \"ada\", \"bob\", and \"zoe\" in scores, what does scores.subMap(\"ada\", \"zoe\") contain?"}
+  options={[
+    { text: "{ada=95, bob=80}", right: true, why: "subMap(fromKey, toKey) is half-open: it includes \"ada\" and stops before \"zoe\"." },
+    { text: "{ada=95, bob=80, zoe=90}", why: "The upper bound is exclusive by default, matching substring(0, n) and subList(0, n)." },
+    { text: "{bob=80}", why: "The lower bound \"ada\" is inclusive." },
+  ]}
+/>
+
+## Watch it run
+
+Explore sorted order, nearest-key lookups, and range views on `TreeMap` and `TreeSet`.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+`TreeMap` and `TreeSet` keep elements sorted in a balanced tree, giving O(log n) lookup plus range and neighbour queries (`floorKey`, `ceilingKey`, `subMap`). Elements must have a natural order (`Comparable`) or a `Comparator`.
+</Rule>
+
+`subMap`, `headMap`, and `tailMap` return **views** backed by the original map, not copies. Removing an entry from the view removes it from the `TreeMap` too.
+
+## Break it
+
+Natural ordering compares keys with `compareTo`, so `TreeMap` rejects a `null` key:
+
+```java
+scores.put(null, 50);
+```
+
+```text
+java.lang.NullPointerException
+	at java.base/java.util.Objects.requireNonNull(Objects.java:233)
+	at java.base/java.util.TreeMap.put(TreeMap.java:844)
+	at java.base/java.util.TreeMap.put(TreeMap.java:569)
+	at Main.main(Main.java:20)
+```
+
+`HashMap` allows one `null` key because it handles `null` as hash 0. `TreeMap` calls `compareTo` on keys, which cannot compare `null` unless you supply a null-safe `Comparator`.
+
+## Change it
+
+Replace `scores.subMap("ada", "zoe")` with `scores.subMap("ada", true, "zoe", true)`. The extra booleans make both ends inclusive, so `zoe=90` appears in the output.
+
+## Check
+
+<Ask
+  final
+  ask="You have ages = new TreeSet<>(List.of(10, 25, 40, 55)). What does ages.floor(25) return?"
+  options={[
+    { text: "10", why: "lower(25) is strictly less than 25 and returns 10. floor(25) allows equality." },
+    { text: "25", right: true, why: "floor(e) returns the greatest element less than or equal to e, and 25 is in the set." },
+    { text: "null", why: "floor returns null only when no element is <= the target." },
+  ]}
+/>

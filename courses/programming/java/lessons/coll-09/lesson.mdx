@@ -1,0 +1,89 @@
+---
+title: Choosing a collection
+question: "How do you pick the right collection from the cost of its operations?"
+description: "Match operations like lookup, queues, or ranges to ArrayList, ArrayDeque, HashMap, and TreeMap."
+map:
+  - idea: Lists and queues
+    points: ["`ArrayList`: O(1) `get(i)`, append", "`ArrayDeque`: O(1) both ends"]
+  - idea: Hash-based
+    points: ["`HashMap` / `HashSet`: O(1) average lookup", "`LinkedHash*`: adds insertion order"]
+  - idea: Tree-based
+    points: ["`TreeMap` / `TreeSet`: O(log n) lookup, sorted, ranges"]
+sources:
+  - { title: "Collections Framework Overview (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/doc-files/coll-overview.html" }
+  - { title: "Implementations (Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/collections/implementations/index.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Almost every collection can hold strings, yet picking the wrong one turns a fast loop into a slow one: calling `list.contains(x)` inside a loop over a million items scans up to a million slots per check, while `HashMap` cannot answer "give me all keys between 60 and 80".
+
+| Collection | `get(i)` | `contains` / `get(key)` | Order |
+| --- | --- | --- | --- |
+| `ArrayList` | O(1) | O(n) | Insertion |
+| `ArrayDeque` | — | O(n) | Ends only |
+| `HashSet` / `HashMap` | — | O(1) average | None |
+| `LinkedHashSet` / `LinkedHashMap` | — | O(1) average | Insertion |
+| `TreeSet` / `TreeMap` | — | O(log n) | Sorted |
+
+## Predict
+
+<Ask
+  ask="You have 100,000 user IDs and check thousands of times whether an incoming ID is in the set. Order does not matter. Which collection fits best?"
+  options={[
+    { text: "ArrayList, because arrays are fast", why: "ArrayList.contains scans from index 0 to the end on every check: O(n)." },
+    { text: "HashSet, because contains checks one hash bucket", right: true, why: "HashSet.contains jumps straight to the key's bucket in O(1) average time." },
+    { text: "TreeSet, because binary search is always fastest", why: "TreeSet takes O(log n) steps and allocates tree nodes. Use it when you need sorted order or range queries." },
+  ]}
+/>
+
+## Watch it run
+
+See the four everyday defaults in action.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Start with `ArrayList` for sequences, `ArrayDeque` for queues or stacks, `HashMap`/`HashSet` for fast lookup by key, `LinkedHashMap`/`LinkedHashSet` when insertion order matters, and `TreeMap`/`TreeSet` when you need sorted keys or range queries.
+</Rule>
+
+## Break it
+
+Choosing `TreeMap` for a key type that does not implement `Comparable` fails as soon as you insert the first entry:
+
+```java
+record Box(int n) {}
+var m = new TreeMap<Box, String>();
+m.put(new Box(1), "x");
+```
+
+```text
+Exception in thread "main" java.lang.ClassCastException: class Main$Box cannot be cast to class java.lang.Comparable (Main$Box is in unnamed module of loader 'app'; java.lang.Comparable is in module java.base of loader 'bootstrap')
+	at java.base/java.util.TreeMap.compare(TreeMap.java:1604)
+	at java.base/java.util.TreeMap.addEntryToEmptyMap(TreeMap.java:811)
+	at java.base/java.util.TreeMap.put(TreeMap.java:820)
+	at java.base/java.util.TreeMap.put(TreeMap.java:569)
+	at Main.main(Main.java:7)
+```
+
+Read the `ClassCastException`: `TreeMap` tried to cast `Box` to `Comparable` to compare keys.
+
+## Change it
+
+Pass a comparator to the constructor: `new TreeMap<Box, String>(Comparator.comparingInt(Box::n))`. Now `TreeMap` knows how to order `Box` keys without `Comparable`.
+
+## Check
+
+<Ask
+  final
+  ask="You need to look up a grade boundary using floorEntry(score) (largest threshold <= score). Which Map must you choose?"
+  options={[
+    { text: "TreeMap", right: true, why: "TreeMap implements NavigableMap and provides floorEntry, ceilingEntry, and subMap in O(log n)." },
+    { text: "HashMap", why: "HashMap hashes keys into buckets and has no order or floorEntry method." },
+    { text: "LinkedHashMap", why: "LinkedHashMap keeps insertion order, not sorted order, and has no range methods." },
+  ]}
+/>
