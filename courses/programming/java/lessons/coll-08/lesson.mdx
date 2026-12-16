@@ -21,7 +21,10 @@ import { cases } from './cases.ts';
 Strings and integers know how to sort themselves because they implement `Comparable`. Custom records like `Task(String name, int priority)` have no single natural order—you may want priority first, and name second:
 
 ```java
-tasks.sort(Comparator.comparingInt(Task::priority).thenComparing(Task::name));
+tasks.sort(
+    Comparator.comparingInt(Task::priority)
+        .thenComparing(Task::name)
+);
 ```
 
 ## Predict
