@@ -66,9 +66,11 @@ When two accounts `from` and `to` each have their own lock, order them by a uniq
 You can detect a deadlock in code with `ThreadMXBean` (or from the terminal with `jstack <pid>`):
 
 ```java
-ThreadMXBean mx = ManagementFactory.getThreadMXBean();
+ThreadMXBean mx =
+    ManagementFactory.getThreadMXBean();
 long[] ids = mx.findDeadlockedThreads();
-System.out.println("deadlocked: " + (ids == null ? 0 : ids.length));
+System.out.println(
+    "deadlocked: " + (ids == null ? 0 : ids.length));
 ```
 
 ```text
