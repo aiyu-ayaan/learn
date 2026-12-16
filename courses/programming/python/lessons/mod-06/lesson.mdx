@@ -1,0 +1,127 @@
+---
+title: Publishing a package
+question: How do your local Python files become an installable package on PyPI?
+description: "Build a source distribution and wheel from pyproject.toml, follow Python version rules, and publish to PyPI."
+map:
+  - idea: Build artifacts
+    points: ["Source distribution (`.tar.gz`)", "Wheel (`.whl`), ready to unpack and install"]
+  - idea: Versions
+    points: ["Must follow Python version rules (`0.2.0rc1 < 0.2.0`)", "Each release needs a new version number"]
+  - idea: Publishing
+    points: ["Test on TestPyPI first", "Upload with `twine upload dist/*`"]
+sources:
+  - { title: "Packaging Python Projects (Python Packaging User Guide)", url: "https://packaging.python.org/en/latest/tutorials/packaging-projects/" }
+  - { title: "Version specifiers and format (Python Packaging User Guide)", url: "https://packaging.python.org/en/latest/specifications/version-specifiers/" }
+  - { title: "Binary distribution format / Wheel (Python Packaging User Guide)", url: "https://packaging.python.org/en/latest/specifications/binary-distribution-format/" }
+---
+
+## Problem
+
+Your `greeter` package works locally, and now you want anyone to run `pip install greeter`. You cannot upload a raw folder of `.py` files directly: installers expect a valid `pyproject.toml`, a valid version number, and built distribution files.
+
+```toml
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "greeter"
+version = "0.2.0"
+```
+
+## Predict
+
+<Ask
+  ask="You sort these three Python package versions from oldest to newest: 0.2.0, 0.2.0rc1, 0.2.0.post1. Which order does pip use?"
+  options={[
+    { text: "0.2.0, 0.2.0.post1, 0.2.0rc1", why: "rc1 means release candidate 1, which comes before the final 0.2.0 release, not after." },
+    { text: "0.2.0rc1, 0.2.0, 0.2.0.post1", right: true, why: "Pre-releases (a, b, rc) sort before the final release, and post-releases (.postN) sort after it." },
+    { text: "0.2.0rc1, 0.2.0.post1, 0.2.0", why: ".post1 is a post-release (for example fixing packaging metadata after 0.2.0), so it sorts after 0.2.0." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Building a package turns `pyproject.toml` and `src/` into a **source distribution** (`.tar.gz`) and a **wheel** (`.whl`). Every release must have a unique, valid Python **version**, and you upload the built files in `dist/` to PyPI.
+</Rule>
+
+## From source to PyPI
+
+1. **Check metadata:** Python's standard-library `tomllib` can read `pyproject.toml` to verify its syntax:
+
+```python
+import tomllib
+print(tomllib.loads('[project]\nname = "greeter"\nversion = "0.1.0"'))
+```
+
+```text
+{'project': {'name': 'greeter', 'version': '0.1.0'}}
+```
+
+2. **Build `dist/`:** Running `python3 -m build` creates two files in `dist/`:
+   - `greeter-0.2.0.tar.gz` — the **source distribution** (sdist), containing source files and `pyproject.toml`.
+   - `greeter-0.2.0-py3-none-any.whl` — the **wheel**, a zip archive that `pip` can unpack directly without running a build step.
+3. **Upload:** Test first on TestPyPI, then upload to PyPI with `twine upload dist/*` using an API token. PyPI does not let you overwrite an existing file for the same version; bump `version` for every new upload.
+
+## Break it
+
+Forget quotes around a string in `pyproject.toml`, or use an invalid version string like `v1.0-final-2`:
+
+```python
+import tomllib
+tomllib.loads('[project]\nname = greeter')
+```
+
+```text
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import tomllib; tomllib.loads('[project]\nname = greeter')
+                    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "_parser.py", line 740, in parse_value
+    raise TOMLDecodeError("Invalid value", src, pos)
+tomllib.TOMLDecodeError: Invalid value (at line 2, column 8)
+```
+
+```python
+from packaging.version import Version
+Version('v1.0-final-2')
+```
+
+```text
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    from packaging.version import Version; Version('v1.0-final-2')
+                                           ~~~~~~~^^^^^^^^^^^^^^^^
+  File "version.py", line 361, in __init__
+    raise InvalidVersion(f"Invalid version: {version!r}")
+packaging.version.InvalidVersion: Invalid version: 'v1.0-final-2'
+```
+
+Both tools point to the exact offending value: TOML strings need quotes, and Python package versions must follow the standard version format (like `1.0.0`, `1.0.0rc1`, or `1.0.0.post1`).
+
+## Change it
+
+Test version ordering yourself with `packaging.version.Version`:
+
+```python
+from packaging.version import Version
+vs = [Version('0.2.0'), Version('0.2.0rc1'), Version('0.2.0.post1')]
+print([str(v) for v in sorted(vs)])
+```
+
+```text
+['0.2.0rc1', '0.2.0', '0.2.0.post1']
+```
+
+## Check
+
+<Ask
+  final
+  ask="You uploaded greeter 0.2.0 to PyPI and then noticed a typo in a docstring. What must you do to publish the fix?"
+  options={[
+    { text: "Delete the .whl file locally and upload 0.2.0 again", why: "PyPI rejects re-uploading a file with a filename and version that already existed." },
+    { text: "Edit pyproject.toml on PyPI without rebuilding", why: "PyPI serves the built .whl and .tar.gz files from dist/; you always bump the version, rebuild, and upload." },
+    { text: "Bump the version (for example to 0.2.1), rebuild dist/, and upload the new release", right: true, why: "PyPI treats each released version as immutable, so any change requires a new version number and a fresh build." },
+  ]}
+/>

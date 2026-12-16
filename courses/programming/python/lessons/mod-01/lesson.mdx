@@ -1,0 +1,120 @@
+---
+title: Import runs a file once
+question: Two files import the same module. Does its code run twice?
+description: "See how sys.modules caches imported modules, why top-level code runs once, and how shadowing breaks it."
+map:
+  - idea: "`sys.modules`"
+    points: ["Dict of loaded modules", "First `import` runs the file and stores it", "Later `import`s reuse the cached object"]
+  - idea: Side effects
+    points: ["Top-level `print` or setup runs once", "Guard script code with `if __name__ == '__main__':`"]
+  - idea: Name shadowing
+    points: ["A local file like `random.py` hides the standard library"]
+sources:
+  - { title: "The import system (Python Language Reference)", url: "https://docs.python.org/3/reference/import.html" }
+  - { title: "Modules (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/modules.html" }
+  - { title: "sys.modules (Python Standard Library)", url: "https://docs.python.org/3/library/sys.html#sys.modules" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You put shared settings in `config.py`, and two files import it:
+
+```python
+# config.py
+print('loading config')
+port = 8080
+```
+
+```python
+# helper.py
+import config
+def get_port():
+    return config.port
+```
+
+```python
+# main.py
+import sys
+import config
+import helper
+
+print('in sys.modules:', 'config' in sys.modules)
+print(config is helper.config)
+print(helper.get_port())
+```
+
+## Predict
+
+<Ask
+  ask="When you run main.py, how many times does loading config print?"
+  options={[
+    { text: "Twice, once for main.py and once for helper.py", why: "Python does not re-read and re-run a file on every import. It keeps the loaded module in a cache." },
+    { text: "Once, when main.py imports config", right: true, why: "The first import runs config.py and stores the module object in sys.modules. When helper.py imports config, Python returns that cached object." },
+    { text: "Zero times, because import only reads definitions", why: "import executes every top-level statement in the file when it loads the module for the first time." },
+  ]}
+/>
+
+## Watch it run
+
+Step through how `sys.modules` caches the module object. Then switch to the reload variant to see what happens when you force a second run.
+
+<Trace traces={traces} name="Module cache" choose="Choose a run" focus={1} />
+
+## The rule
+
+<Rule>
+The first `import` of a module runs its top-level code once and stores the resulting module object in `sys.modules`. Every later `import` of that name reuses the cached object.
+</Rule>
+
+## Top-level code and `__name__`
+
+Because `import` runs top-level code, avoid slow work or prints at the top level of a module. When a file can be both imported and run as a script, put the script code behind `if __name__ == '__main__':`:
+
+```python
+if __name__ == '__main__':
+    print('running directly')
+```
+
+When Python runs the file directly, `__name__` is `'__main__'`. When another file imports it, `__name__` is the module name, so the block stays quiet.
+
+## Break it
+
+Save a file in the same folder with the same name as a standard library module, such as `random.py`:
+
+```python
+# random.py
+x = 1
+```
+
+```python
+# bad.py
+import random
+print(random.randint(1, 6))
+```
+
+```text
+Traceback (most recent call last):
+  File "bad.py", line 2, in <module>
+    print(random.randint(1, 6))
+          ^^^^^^^^^^^^^^
+AttributeError: module 'random' has no attribute 'randint' (consider renaming 'random.py' since it has the same name as the standard library module named 'random' and prevents importing that standard library module)
+```
+
+Python looks in the script's folder before the standard library, loads your `random.py`, and caches it under `'random'` in `sys.modules`. Rename your file so it does not shadow the library module.
+
+## Change it
+
+In `main.py`, swap the order of `import config` and `import helper`. `loading config` still prints once, because whichever file reaches `import config` first fills `sys.modules['config']`.
+
+## Check
+
+<Ask
+  final
+  ask="a.py runs import settings and sets settings.debug = True. Then b.py runs import settings. What is settings.debug in b.py?"
+  options={[
+    { text: "False or missing, because b.py gets a fresh copy of settings", why: "import does not reload or copy the module. b.py receives the same module object from sys.modules." },
+    { text: "An error, because modules cannot be changed after import", why: "A module is a normal Python object. Its attributes can be read and updated." },
+    { text: "True, because both files share the one module object in sys.modules", right: true, why: "sys.modules holds one settings object for the whole program, so changes made in a.py are visible in b.py." },
+  ]}
+/>

@@ -1,0 +1,108 @@
+---
+title: Packages and paths
+question: You put files in a folder, and now imports fail. Where does Python look?
+description: "Organize modules into packages with __init__.py, use absolute or relative imports, and read sys.path."
+map:
+  - idea: Packages
+    points: ["A folder with `__init__.py` is a regular package", "`__init__.py` runs when the package is first imported"]
+  - idea: "`sys.path`"
+    points: ["List of folders Python searches for top-level names", "`-m` puts the current folder at `sys.path[0]`"]
+  - idea: Absolute vs relative
+    points: ["`from shop import tax` starts from `sys.path`", "`from . import tax` needs `__package__` set"]
+sources:
+  - { title: "Packages (The Python Tutorial)", url: "https://docs.python.org/3/tutorial/modules.html#packages" }
+  - { title: "The import system: Packages (Python Language Reference)", url: "https://docs.python.org/3/reference/import.html#packages" }
+  - { title: "sys.path (Python Standard Library)", url: "https://docs.python.org/3/library/sys.html#sys.path" }
+---
+import PackageTree from './PackageTree.svelte';
+
+## Problem
+
+You split a growing program into a `shop` folder:
+
+```text
+project/
+  main.py
+  shop/
+    __init__.py
+    tax.py
+    cart.py
+```
+
+Inside `shop/cart.py`, you import `tax.py` from the same folder:
+
+```python
+# shop/cart.py
+from . import tax
+print(tax.add_tax(10))
+```
+
+Now you run `python3 shop/cart.py` from `project/`.
+
+## Predict
+
+<Ask
+  ask="What happens when you run python3 shop/cart.py?"
+  options={[
+    { text: "It prints 12.0, because tax.py sits right next to cart.py", why: "Relative imports do not search the folder on disk directly. They use the module's __package__ name, which is None when you run a file by path." },
+    { text: "It raises ImportError because Python has no parent package for cart.py", right: true, why: "Running shop/cart.py directly sets __name__ to '__main__' and __package__ to None, so from . import tax fails." },
+    { text: "It prints 12.0 only if __init__.py imports tax first", why: "__init__.py marks shop as a package, but it does not set __package__ when you run shop/cart.py by file path." },
+  ]}
+/>
+
+## Watch it run
+
+Switch between running `main.py`, running with `-m`, and running `shop/cart.py` directly. Watch `sys.path[0]` and `__package__`.
+
+<PackageTree client:visible />
+
+## The rule
+
+<Rule>
+A folder with `__init__.py` is a **package**. Python searches the folders in `sys.path` for top-level names, and relative imports (`from . import ...`) work only when Python knows the module's `__package__`, such as via `python3 -m`.
+</Rule>
+
+## Absolute and relative imports
+
+- **Absolute import:** `from shop import tax` or `import shop.tax`. Starts from a folder on `sys.path`. Works from anywhere as long as `project/` is on `sys.path`.
+- **Relative import:** `from . import tax` (same package) or `from .. import config` (parent package). Short inside a package, and stays valid if you rename `shop`, but requires `__package__` to be set.
+
+## Break it
+
+Run `python3 shop/cart.py` directly from `project/`:
+
+```text
+Traceback (most recent call last):
+  File "shop/cart.py", line 2, in <module>
+    from . import tax
+ImportError: attempted relative import with no known parent package
+```
+
+Python put `project/shop/` at `sys.path[0]` and loaded `cart.py` as a top-level script with `__package__ = None`. The dot `.` has no package to start from.
+
+## Change it
+
+Run the same file as a module from `project/`:
+
+```text
+python3 -m shop.cart
+```
+
+```text
+package: 'shop' path[0]: ...
+12.0
+```
+
+With `-m`, `sys.path[0]` stays `project/`, `__package__` becomes `'shop'`, and `from . import tax` finds `shop.tax`.
+
+## Check
+
+<Ask
+  final
+  ask="You are in project/ and want to run shop/cart.py, which uses from . import tax. Which command works?"
+  options={[
+    { text: "python3 -m shop.cart", right: true, why: "-m tells Python to load shop.cart as part of the shop package, with project/ on sys.path[0] and __package__ set to 'shop'." },
+    { text: "cd shop && python3 cart.py", why: "Running cart.py by file path inside shop/ still leaves __package__ as None, so the relative import fails." },
+    { text: "python3 shop/__init__.py", why: "__init__.py is the package initializer, not a way to run shop.cart with __package__ set." },
+  ]}
+/>

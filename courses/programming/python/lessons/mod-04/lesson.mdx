@@ -1,0 +1,121 @@
+---
+title: A project layout
+question: How do you structure a Python project so tests, packaging, and CLI commands all work?
+description: "Structure Python projects with a src/ layout, separate tests/, and entry points in pyproject.toml."
+map:
+  - idea: "`src/` layout"
+    points: ["Keeps importable code out of the repo root", "Prevents importing an uninstalled local folder"]
+  - idea: "`tests/`"
+    points: ["Sits beside `src/`, not inside it", "Tests the installed package"]
+  - idea: "`pyproject.toml`"
+    points: ["Declares `[project]` metadata", "`[project.scripts]` defines CLI entry points"]
+sources:
+  - { title: "Writing your pyproject.toml (Python Packaging User Guide)", url: "https://packaging.python.org/en/latest/guides/writing-pyproject-toml/" }
+  - { title: "src layout vs flat layout (Python Packaging User Guide)", url: "https://packaging.python.org/en/latest/discussions/src-layout-vs-flat-layout/" }
+  - { title: "Entry points (Python Packaging User Guide)", url: "https://packaging.python.org/en/latest/specifications/entry-points/" }
+---
+import ProjectLayout from './ProjectLayout.svelte';
+
+## Problem
+
+You have a small package `greeter`, a test file, and a command you want users to run from their terminal. Putting everything in the repository root mixes source files, tests, and config files together, and lets tests pass against local files even when your package is broken.
+
+```text
+myproj/
+  pyproject.toml
+  src/
+    greeter/
+      __init__.py
+      cli.py
+  tests/
+    test_cli.py
+```
+
+## Predict
+
+<Ask
+  ask="You run python3 -c 'import greeter' from myproj/ before installing the package. What happens with the src/ layout?"
+  options={[
+    { text: "It imports src/greeter/__init__.py automatically", why: "Python searches sys.path[0] (myproj/), not myproj/src/, so it does not look inside src/ on its own." },
+    { text: "It raises ModuleNotFoundError because src/ is not on sys.path", right: true, why: "With src/, Python does not see greeter in myproj/ until you install it (for example with pip install -e .) or add src to PYTHONPATH." },
+    { text: "It reads pyproject.toml and finds src/greeter", why: "python3 does not read pyproject.toml when importing modules; only build and install tools read it." },
+  ]}
+/>
+
+## Watch it run
+
+Select each part of the layout to see what lives there and why it is separated.
+
+<ProjectLayout client:visible />
+
+## The rule
+
+<Rule>
+A **`src/` layout** places your package under `src/` so Python only imports it once installed, keeps `tests/` outside the shipped package, and uses `pyproject.toml` for metadata and `[project.scripts]` **entry points**.
+</Rule>
+
+## Entry points in `pyproject.toml`
+
+An entry point turns a Python function into a terminal command when the package is installed:
+
+```toml
+[project]
+name = "greeter"
+version = "0.1.0"
+
+[project.scripts]
+greeter = "greeter.cli:main"
+```
+
+The string `"greeter.cli:main"` means: import `greeter.cli` and call `main()` with no arguments.
+
+## Break it
+
+Run `import greeter` from `myproj/` without installing the package or setting `PYTHONPATH`:
+
+```text
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import greeter
+ModuleNotFoundError: No module named 'greeter'
+```
+
+This failure is helpful: it catches packaging mistakes early instead of letting local files mask a broken install.
+
+## Change it
+
+Pass `PYTHONPATH=src` when running from `myproj/`, or install the package in editable mode (`pip install -e .`):
+
+```text
+PYTHONPATH=src python3 -m greeter.cli
+```
+
+```text
+Hello, Ada
+```
+
+And the test suite runs cleanly against `src/`:
+
+```text
+PYTHONPATH=src python3 -m unittest discover -s tests
+```
+
+```text
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+OK
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why do Python packaging guides recommend putting tests/ next to src/ instead of inside src/greeter/?"
+  options={[
+    { text: "Python cannot import test files from inside a package", why: "Python can import files from inside a package; the issue is what gets packaged and how tests run." },
+    { text: "unittest only searches a folder named tests/ at the repository root", why: "unittest discover can search any folder you pass with -s." },
+    { text: "Keeping tests/ outside src/ avoids shipping tests to users and lets you test the installed package", right: true, why: "Files under src/greeter/ are bundled into the wheel; keeping tests/ separate keeps distributions clean and tests the real install." },
+  ]}
+/>

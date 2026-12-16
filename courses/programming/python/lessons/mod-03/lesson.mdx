@@ -1,0 +1,109 @@
+---
+title: Circular imports
+question: Two modules import each other. Why does one fail before it finishes?
+description: "See why circular imports expose half-finished modules in sys.modules, and learn three ways to break the cycle."
+map:
+  - idea: Half-finished modules
+    points: ["Python adds the module to `sys.modules` before running its body", "A cycle reads the module before later lines run"]
+  - idea: Three fixes
+    points: ["Move shared code to a third module", "Import inside the function that needs it", "Use `import mod` instead of `from mod import name`"]
+sources:
+  - { title: "The import system (Python Language Reference)", url: "https://docs.python.org/3/reference/import.html" }
+  - { title: "Circular imports (Python FAQ)", url: "https://docs.python.org/3/faq/programming.html#what-are-the-rules-for-local-and-global-variables-in-python" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+`users.py` needs a helper from `orders.py`, and `orders.py` needs a helper from `users.py`:
+
+```python
+# users.py
+from orders import format_order
+
+def user_name():
+    return 'Ada'
+
+print(format_order(1))
+```
+
+```python
+# orders.py
+from users import user_name
+
+def format_order(n):
+    return f'{user_name()}: #{n}'
+```
+
+Now run `import users`.
+
+## Predict
+
+<Ask
+  ask="What happens when Python runs import users?"
+  options={[
+    { text: "Python loops forever between users.py and orders.py", why: "Python puts users in sys.modules before running its body, so orders.py does not re-run users.py from the top." },
+    { text: "It prints Ada: #1, because Python reads all def lines first", why: "Python runs a module top to bottom. Line 1 of users.py runs before def user_name is ever reached." },
+    { text: "It raises ImportError because user_name does not exist yet on users", right: true, why: "users is already in sys.modules, but Python paused at line 1 to load orders.py, so def user_name has not run yet." },
+  ]}
+/>
+
+## Watch it run
+
+Watch how `sys.modules` holds a half-finished module when `orders` asks for `users` mid-import. Then switch to the second run to see the cycle removed.
+
+<Trace traces={traces} name="Circular import" choose="Choose a run" focus={1} />
+
+## The rule
+
+<Rule>
+Python registers a module in `sys.modules` before executing its body. When two modules import each other at the top level, the second one sees a half-finished module missing everything below the import line.
+</Rule>
+
+## Three fixes
+
+1. **Move the shared piece to a third module.** Put `user_name` or shared types in `common.py` so both `users.py` and `orders.py` import `common.py` with no cycle. This is the cleanest long-term fix.
+2. **Import inside the function.** Move `from users import user_name` inside `format_order`. Both modules finish loading before `format_order` is ever called.
+3. **Import the module, not the name.** Write `import users` at the top of `orders.py` and call `users.user_name()` inside `format_order`. The `users` object already exists in `sys.modules`, and its `user_name` attribute is only looked up later when `format_order` runs.
+
+## Break it
+
+Run `import users` with the original two files:
+
+```text
+Traceback (most recent call last):
+  File "run.py", line 1, in <module>
+    import users
+  File "users.py", line 1, in <module>
+    from orders import format_order
+  File "orders.py", line 1, in <module>
+    from users import user_name
+ImportError: cannot import name 'user_name' from 'users' (consider renaming 'users.py' if it has the same name as a library you intended to import)
+```
+
+Read the traceback from top to bottom to see the loop: `run.py` -> `users.py` line 1 -> `orders.py` line 1 -> back to `users`, which has not reached `def user_name` yet.
+
+## Change it
+
+Move `from users import user_name` inside `format_order` in `orders.py`:
+
+```python
+# orders.py
+def format_order(n):
+    from users import user_name
+    return f'{user_name()}: #{n}'
+```
+
+Running `import users` now prints `Ada: #1` with no error, because `users.py` finishes defining `user_name` before `format_order(1)` is called.
+
+## Check
+
+<Ask
+  final
+  ask="Why does import a in b.py (with a.b_fn() used inside a function) succeed when from a import b_fn at the top of b.py fails?"
+  options={[
+    { text: "import a puts a in sys.modules without checking its attributes yet; a.b_fn is looked up only when the function runs", right: true, why: "The module object a already exists in sys.modules as soon as a starts loading, so binding the name a succeeds and attribute lookup waits until the call." },
+    { text: "import a loads a.py in a background thread", why: "Imports run synchronously on the same thread; only the attribute lookup is delayed." },
+    { text: "from a import b_fn does not use sys.modules", why: "Both forms use sys.modules. The difference is when Python looks up the attribute b_fn on the module." },
+  ]}
+/>
