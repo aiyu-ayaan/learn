@@ -1,0 +1,101 @@
+---
+title: Overriding and dynamic dispatch
+question: A Ticket variable holds a ChildTicket object. Which price method runs?
+description: "See how Java chooses an overridden method at run time from the object on the heap, not the variable type."
+map:
+  - idea: Variable type vs object class
+    points: ["Variable type limits what you can call", "Object class on the heap picks the override"]
+  - idea: Dynamic dispatch
+    points: ["Happens for instance methods at run time", "Static methods use the variable type"]
+  - idea: "`@Override`"
+    points: ["Compiler checks the signature matches", "Prevents accidental overloading"]
+sources:
+  - { title: "Polymorphism (Dev.java)", url: "https://dev.java/learn/inheritance/polymorphism/" }
+  - { title: "Method Invocation Expressions (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.12" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You write a loop over `Ticket[]`, and some entries are `ChildTicket` objects that **override** `price()` to charge half:
+
+```java
+Ticket t = new ChildTicket();
+System.out.println(t.price());
+```
+
+The variable `t` is declared as `Ticket`, yet the object in memory is a `ChildTicket`.
+
+## Predict
+
+<Ask
+  ask="Ticket.price() returns 20 and ChildTicket.price() returns 10. What does t.price() print?"
+  options={[
+    { text: '20, because the variable t has type Ticket', why: 'The variable type only tells the compiler which methods exist. At run time Java looks at the object itself.' },
+    { text: '10, because the object on the heap is a ChildTicket', right: true, why: 'Java looks up price() on the real class of the object on the heap, which is ChildTicket.' },
+    { text: 'A compile error, because Ticket and ChildTicket are different types', why: 'A ChildTicket is a Ticket, so assigning it to a Ticket variable is valid.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the first trace, then switch to `Ticket via Ticket` to compare what the object carries on the heap.
+
+<Trace traces={traces} name="Dynamic dispatch" choose="Choose the object" focus={0} />
+
+## The rule
+
+<Rule>
+The type of the variable decides which methods the compiler allows you to call. For instance methods, the real class of the object on the heap decides which override runs at run time.
+</Rule>
+
+Choosing the method body from the object at run time is called **dynamic dispatch**. Always put `@Override` above an overridden method so the compiler catches a typo in the name or parameter types.
+
+`static` methods and fields do not use dynamic dispatch: `t.kind()` uses the declared type of `t`, which is `Ticket`. Call static methods on the class name (`ChildTicket.kind()`) so there is no surprise.
+
+## Break it
+
+Even though `t` holds a `ChildTicket` at run time, the compiler only promises that `t` is a `Ticket`. Calling a method that only `ChildTicket` defines fails to compile:
+
+```java
+static class Ticket {
+    int price() { return 20; }
+}
+static class ChildTicket extends Ticket {
+    @Override
+    int price() { return 10; }
+    boolean needsAdult() { return true; }
+}
+```
+
+```java
+Ticket t = new ChildTicket();
+System.out.println(t.needsAdult());
+```
+
+```text
+Main.java:12: error: cannot find symbol
+        System.out.println(t.needsAdult());
+                            ^
+  symbol:   method needsAdult()
+  location: variable t of type Ticket
+1 error
+```
+
+The compiler checks `t` against `Ticket`, sees no `needsAdult()`, and rejects the call.
+
+## Change it
+
+Add `static String kind() { return "Ticket"; }` to `Ticket` and `static String kind() { return "ChildTicket"; }` to `ChildTicket`. Calling `t.kind()` on `Ticket t = new ChildTicket();` prints `Ticket`, not `ChildTicket`, because static methods bind to the variable type at compile time.
+
+## Check
+
+<Ask
+  final
+  ask="Ticket t = new ChildTicket(); Which statement is true about t?"
+  options={[
+    { text: 'You can call ChildTicket-only methods on t without a cast', why: 'The compiler checks t as a Ticket, so methods missing from Ticket fail to compile.' },
+    { text: 't.price() runs Ticket.price() because t is declared as Ticket', why: 'Instance methods use dynamic dispatch, which follows the object on the heap.' },
+    { text: 't.price() runs ChildTicket.price(), while a static method on t uses Ticket', right: true, why: 'Instance methods dispatch on the heap object (ChildTicket); static methods bind to the variable type (Ticket).' },
+  ]}
+/>

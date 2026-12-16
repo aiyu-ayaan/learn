@@ -1,0 +1,91 @@
+---
+title: Interfaces
+question: How do unrelated classes share a contract, and even default behaviour?
+description: "Implement multiple Java interfaces, and write default, static and private methods on an interface."
+map:
+  - idea: "`interface`"
+    points: ["A class can implement many", "No instance fields, no constructors"]
+  - idea: "`default` methods"
+    points: ["Provide a body without breaking classes", "Conflict requires an override"]
+  - idea: "`static` and `private`"
+    points: ["`static` belongs to the interface", "`private` helps `default` methods"]
+sources:
+  - { title: "Interfaces (Dev.java)", url: "https://dev.java/learn/interfaces/" }
+  - { title: "Interfaces (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+A `Book` and a `Delivery` have nothing in common in a class hierarchy, yet both have a price (`Priced`) and a name (`Named`). A class can only `extend` one parent class, so inheritance cannot give a class two independent capabilities.
+
+```java
+interface Named {
+    String name();
+    default String label() { return "[" + name() + "]"; }
+}
+```
+
+An **interface** names a contract of methods. A class can implement as many interfaces as it needs, and every interface method is `public` unless marked `private`.
+
+## Predict
+
+<Ask
+  ask="Class C implements both A and B, and both interfaces define default String label(). What happens?"
+  options={[
+    { text: 'Java picks the first interface listed, A', why: 'The order after implements never decides behaviour. Java refuses to guess.' },
+    { text: 'It fails to compile until C overrides label()', right: true, why: 'C inherits two unrelated default methods with the same signature, so the compiler forces C to resolve the conflict.' },
+    { text: 'It compiles, and calling label() throws an exception', why: 'Java catches ambiguous default methods at compile time, not run time.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the three cases to see `default`, `static` and `private` interface methods, plus how a conflict is resolved.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A class can implement multiple interfaces. Interfaces have no instance fields, and can carry `default`, `static` and `private` methods alongside abstract ones.
+</Rule>
+
+Any field declared in an interface is implicitly `public static final` (a constant). Call `static` interface methods with the interface name, such as `Named.empty()`, not on an instance.
+
+## Break it
+
+When two interfaces provide a `default` method with the same signature and neither extends the other:
+
+```java
+interface A { default String label() { return "A"; } }
+interface B { default String label() { return "B"; } }
+class C implements A, B {}
+```
+
+```text
+Main.java:8: error: types A and B are incompatible;
+    static class C implements A, B {}
+           ^
+  class C inherits unrelated defaults for label() from types A and B
+1 error
+```
+
+The compiler tells you both interface names and the exact method signature that clashes.
+
+## Change it
+
+Inside `C`, override `public String label()` and return `A.super.label();` to choose `A`'s version. You can also combine `A.super.label() + "+" + B.super.label()`, which prints `A+B`.
+
+## Check
+
+<Ask
+  final
+  ask="Why would you add a private method to an interface?"
+  options={[
+    { text: 'To share helper code between default or static methods without exposing it to callers', right: true, why: 'private methods keep internal helper logic hidden from implementing classes and callers.' },
+    { text: 'To store per-object state inside the interface', why: 'Interfaces have no instance fields. State belongs in the implementing class.' },
+    { text: 'To force implementing classes to override it privately', why: 'Private interface methods are not inherited and cannot be overridden.' },
+  ]}
+/>

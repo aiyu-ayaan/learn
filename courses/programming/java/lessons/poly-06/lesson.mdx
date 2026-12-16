@@ -1,0 +1,98 @@
+---
+title: Pattern matching
+question: How do you test an object's type, unpack its fields, and check a condition without casts?
+description: "Use Java pattern matching with instanceof, switch, record patterns and when guards."
+map:
+  - idea: "`instanceof` pattern"
+    points: ["`if (x instanceof String s)`", "No manual cast needed"]
+  - idea: Record patterns
+    points: ["Unpacks components: `Circle(double r)`", "Works in `instanceof` and `switch`"]
+  - idea: Guards (`when`)
+    points: ["Extra boolean condition on a `case`", "Put guarded cases before unguarded ones"]
+sources:
+  - { title: "Pattern Matching (Dev.java)", url: "https://dev.java/learn/pattern-matching/" }
+  - { title: "Patterns (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-14.30" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Before Java 16, checking a type meant testing with `instanceof`, casting on the next line, and then calling accessors:
+
+```java
+if (obj instanceof String) {
+    String s = (String) obj;
+    if (s.length() > 2) { ... }
+}
+```
+
+With **pattern matching**, `instanceof` and `switch` test the shape of a value and bind variables in one step.
+
+## Predict
+
+<Ask
+  ask="Does return obj instanceof String s || s.length() > 2; compile?"
+  options={[
+    { text: 'Yes, s is bound across the whole expression', why: 'If the left side of || is false, obj is not a String, so s would have no value on the right.' },
+    { text: 'It compiles and throws ClassCastException if obj is not a String', why: 'Pattern variables are checked by the compiler so an impossible cast never happens.' },
+    { text: 'No, because s is not definitely assigned on the right of ||', right: true, why: 'With ||, the right side runs when instanceof is false, so s does not exist there.' },
+  ]}
+/>
+
+## Watch it run
+
+Try the three cases to see `instanceof` patterns, record patterns with `when` guards, and case ordering.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A pattern tests a value's type (and unpacks a record's components) into pattern variables that are in scope only where the match succeeded. Put guarded `when` cases before general ones.
+</Rule>
+
+In a `switch`, you can write `var` inside a record pattern (`case Circle(var r)`) when the component type is obvious.
+
+## Break it
+
+Putting an unguarded `Circle` case before a guarded one makes the second case unreachable:
+
+```java
+case Circle(double r) -> "circle";
+case Circle(double r) when r <= 0 -> "empty";
+```
+
+```text
+Main.java:9: error: this case label is dominated by a preceding case label
+            case Circle(double r) when r <= 0 -> "empty";
+                 ^
+1 error
+```
+
+And in `obj instanceof String s || s.length() > 2`:
+
+```text
+Main.java:3: error: cannot find symbol
+        return obj instanceof String s || s.length() > 2;
+                                          ^
+  symbol:   variable s
+  location: class Main
+1 error
+```
+
+## Change it
+
+Replace `Circle(double r)` with `Circle(var r)` in `describe`. The output stays identical because the compiler infers `double` from `Circle`'s component.
+
+## Check
+
+<Ask
+  final
+  ask="In a switch over a sealed Shape (permits Circle, Rect), you write case Circle(var r) when r > 0 -> ... and case Rect(var w, var h) -> ... without another Circle case. What happens?"
+  options={[
+    { text: 'It compiles because Circle and Rect are both mentioned', why: 'A guarded case only covers Circle values that pass r > 0. Circles with r <= 0 are uncovered.' },
+    { text: 'It fails to compile because the switch is not exhaustive', right: true, why: 'The compiler ignores when guards when checking exhaustiveness, so you still need an unguarded Circle case or default.' },
+    { text: 'It compiles and throws MatchException when r <= 0', why: 'The compiler catches missing cases at compile time rather than waiting for run time.' },
+  ]}
+/>

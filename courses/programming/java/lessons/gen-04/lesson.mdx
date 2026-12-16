@@ -1,0 +1,83 @@
+---
+title: Arrays and generics
+question: Why does Java allow Object[] a = new String[1] but forbid List<String>[] a = new List<String>[1]?
+description: "Contrast covariant reified Java arrays with erased invariant generics, and see how heap pollution happens."
+map:
+  - idea: Arrays
+    points: ["Covariant (`String[]` is `Object[]`)", "Reified: checks element type at run time"]
+  - idea: Generics
+    points: ["Invariant (`List<String>` is not `List<Object>`)", "Erased: no element type at run time"]
+  - idea: Heap pollution
+    points: ["Wrong type stored in a generic variable", "Varargs `T...` can trigger it"]
+sources:
+  - { title: "Non-Reifiable Types (Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/java/generics/nonReifiableVarargs.html" }
+  - { title: "Array Creation Expressions (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.10" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Java arrays and Java generics follow opposite rules:
+
+```java
+String[] words = new String[1];
+Object[] objs = words;              // compiles
+List<String>[] arr = new List<String>[2]; // error
+```
+
+Why does `Object[]` accept a `String[]` while `new List<String>[2]` does not compile at all?
+
+## Predict
+
+<Ask
+  ask="String[] words = new String[1]; Object[] objs = words; objs[0] = 42; What happens?"
+  options={[
+    { text: 'It fails to compile on Object[] objs = words;', why: 'Arrays are covariant in Java, so String[] is a subtype of Object[].' },
+    { text: 'It throws ArrayStoreException on objs[0] = 42 at run time', right: true, why: 'Every array object remembers its real element type (String) and checks every write at run time.' },
+    { text: 'It stores 42 and crashes only when you read words[0]', why: 'Arrays check writes immediately rather than letting the wrong type sit in the array.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare covariant arrays, the ban on `new List<String>[2]`, and **heap pollution** through generic varargs.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Arrays are **covariant** and know their element type at run time. Generics are **invariant** and erased at run time. Mixing them is banned (`new List<String>[2]`) because an erased array could not stop the wrong type from being stored.
+</Rule>
+
+Prefer `List<List<String>>` over arrays of generic types. When a varargs method like `List<String>... lists` only reads from `lists` and never stores into the array or exposes it, mark it `@SafeVarargs` (on `static`, `final` or `private` methods) to tell the compiler the array is not polluted.
+
+## Break it
+
+Writing `new List<String>[2]` fails at compile time:
+
+```text
+Main.java:5: error: generic array creation
+        List<String>[] arr = new List<String>[2];
+                             ^
+1 error
+```
+
+And if you bypass it with varargs (`List<String>... lists`), `javac` warns about `[unchecked] Possible heap pollution` and the program later crashes with `ClassCastException` when reading an element.
+
+## Change it
+
+Replace `List<String>[] arr = new List<String>[2];` with `List<List<String>> arr = new ArrayList<>();`. Everything is checked at compile time with zero warnings and no `ArrayStoreException`.
+
+## Check
+
+<Ask
+  final
+  ask="What is heap pollution in Java?"
+  options={[
+    { text: 'Creating too many objects on the heap until GC cannot keep up', why: 'Heap pollution is a type-safety problem, not a memory-size problem.' },
+    { text: 'An array throwing ArrayStoreException on a bad write', why: 'ArrayStoreException prevents bad writes in arrays; heap pollution is when a bad value slips into a generic variable without being caught.' },
+    { text: 'A variable of a parameterized type pointing to an object that does not match that type argument', right: true, why: 'For example, a List<String> variable holding a List that actually contains an Integer, causing a later ClassCastException.' },
+  ]}
+/>

@@ -1,0 +1,91 @@
+---
+title: Generic classes and methods
+question: How do you write one Box class that works for String, Integer and your own types without casts?
+description: "Write generic classes and methods in Java, and let diamond inference fill in the type argument."
+map:
+  - idea: Type parameter `<T>`
+    points: ["Placeholder for a reference type", "Checked at compile time"]
+  - idea: Inference
+    points: ["`new Box<>(\"hi\")` diamond", "Generic methods infer `<T>` from arguments"]
+  - idea: Restriction
+    points: ["No primitive type arguments", "Use `Integer`, `Double`, etc."]
+sources:
+  - { title: "Generics (Dev.java)", url: "https://dev.java/learn/generics/" }
+  - { title: "Generic Classes and Type Parameters (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.1.2" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+If `Box` holds an `Object`, every caller has to cast `(String) box.get()`. If someone puts an `Integer` into a `Box` you expected to hold a `String`, the program compiles and crashes later with `ClassCastException`.
+
+```java
+class Box<T> {
+    private final T value;
+    Box(T value) { this.value = value; }
+    T get() { return value; }
+}
+```
+
+`<T>` is a **type parameter**: a placeholder for a reference type that the caller supplies.
+
+## Predict
+
+<Ask
+  ask={'With Box<String> b = new Box<>("hi"); what happens if you try to put 42 in a Box<String>?'}
+  options={[
+    { text: 'It compiles and throws ClassCastException when you call get()', why: 'Generics exist to catch type mismatches at compile time, before the program runs.' },
+    { text: 'Java converts 42 to "42" automatically', why: 'Java never turns an int into a String for a generic parameter.' },
+    { text: 'It fails to compile because 42 is not a String', right: true, why: 'The compiler knows T is String for b, so passing an int/Integer is rejected immediately.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a working generic class and method with trying to pass a primitive type `int`.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A generic class or method names its type parameters in `<...>`. The compiler checks every use and infers type arguments in `new Box<>(...)` and method calls, but type arguments must be reference types.
+</Rule>
+
+In `static <T> T first(List<T> list)`, `<T>` before the return type declares a type parameter scoped to that one method.
+
+## Break it
+
+Try to create a `Box<int>`:
+
+```java
+Box<int> b = new Box<>(5);
+```
+
+```text
+Main.java:7: error: unexpected type
+        Box<int> b = new Box<>(5);
+            ^
+  required: reference
+  found:    int
+1 error
+```
+
+Java generics only accept reference types, so use `Box<Integer>`.
+
+## Change it
+
+Replace `Box<String> b = new Box<>("hi");` with `var b = new Box<>("hi");`. It still compiles and `b` has type `Box<String>`, because the `"hi"` argument tells the compiler what `T` is. (Watch out: `var b = new Box<>(null);` infers `Box<Object>`.)
+
+## Check
+
+<Ask
+  final
+  ask="In static <T> T first(List<T> list), why is <T> written before the return type T?"
+  options={[
+    { text: 'To declare T as a type parameter for this method', right: true, why: 'Without <T> before the return type, the compiler would look for a class literally named T.' },
+    { text: 'To cast the return value to T at run time', why: '<T> is a compile-time type parameter declaration, not a cast.' },
+    { text: 'Because static methods must always return a generic type', why: 'Static methods can return any type; <T> is only needed when the method introduces its own type parameter.' },
+  ]}
+/>

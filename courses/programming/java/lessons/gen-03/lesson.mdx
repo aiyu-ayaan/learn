@@ -1,0 +1,83 @@
+---
+title: Type erasure
+question: After javac finishes, does the JVM know the difference between ArrayList<String> and ArrayList<Integer>?
+description: "See what Java type erasure removes at compile time, what stays at run time, and why instanceof fails."
+map:
+  - idea: Type erasure
+    points: ["Compiler checks `<T>` then removes it", "Replaced by `Object` or its bound", "Inserts casts where needed"]
+  - idea: Run-time consequences
+    points: ["`a.getClass() == b.getClass()` is `true`", "No `instanceof List<String>`", "No `new T()`"]
+  - idea: Overload clash
+    points: ["`f(List<String>)` and `f(List<Integer>)` both erase to `f(List)`"]
+sources:
+  - { title: "Type Erasure (Dev.java)", url: "https://dev.java/learn/generics/type-erasure/" }
+  - { title: "Type Erasure (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.6" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You create an `ArrayList<String>` and an `ArrayList<Integer>` and compare their runtime classes:
+
+```java
+List<String> a = new ArrayList<>();
+List<Integer> b = new ArrayList<>();
+System.out.println(a.getClass() == b.getClass());
+```
+
+If generics created two separate classes in the JVM, `getClass()` would differ.
+
+## Predict
+
+<Ask
+  ask="What does a.getClass() == b.getClass() print?"
+  options={[
+    { text: 'false, because one is ArrayList<String> and the other is ArrayList<Integer>', why: 'The type arguments are checked by javac and then erased before bytecode is written.' },
+    { text: 'true, because both are plain ArrayList at run time', right: true, why: 'Type erasure removes <String> and <Integer>, leaving the exact same ArrayList class.' },
+    { text: 'A compile error, because List<String> and List<Integer> cannot be compared', why: 'getClass() returns Class<?>, and comparing two Class references with == is valid.' },
+  ]}
+/>
+
+## Watch it run
+
+Check what happens at run time and which two compile-time checks follow from erasure.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Java implements generics by **type erasure**: `javac` checks `<T>` at compile time, replaces `T` with its bound (`Object` if unbounded), and inserts the needed casts. At run time, `List<String>` is `List`.
+</Rule>
+
+Because `T` is erased, you also cannot write `new T()` inside a generic class. If a generic method needs to create a `T`, pass a `Supplier<T>` or `Class<T>` token.
+
+## Break it
+
+Testing `o instanceof List<String>` fails to compile because the JVM has no `<String>` tag on the object to check:
+
+```text
+Main.java:5: error: Object cannot be safely cast to List<String>
+        return o instanceof List<String>;
+               ^
+1 error
+```
+
+Write `o instanceof List<?>` when you only need to know that `o` is a `List`.
+
+## Change it
+
+Replace `o instanceof List<String>` with `o instanceof List<?> list`. That compiles cleanly because `List<?>` only asks whether `o` is a `List`, without claiming anything about its element type.
+
+## Check
+
+<Ask
+  final
+  ask="Why does class Box<T> { T make() { return new T(); } } fail to compile?"
+  options={[
+    { text: 'Because T might not have a public constructor, and T is erased at run time', right: true, why: 'After erasure, new T() has no class to instantiate, and T is not guaranteed to have a zero-arg constructor.' },
+    { text: 'Because generic classes cannot have methods that return T', why: 'Returning T is normal, as long as the value was passed in or created via a factory.' },
+    { text: 'Because T is always final', why: 'T is a type parameter, not a final class.' },
+  ]}
+/>

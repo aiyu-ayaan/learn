@@ -1,0 +1,97 @@
+---
+title: Abstract classes
+question: How do you share fields and code in a parent class that nobody should instantiate?
+description: "Use abstract classes and abstract methods in Java to share partial implementations safely."
+map:
+  - idea: "`abstract class`"
+    points: ["Cannot be instantiated with `new`", "Can have fields and constructors"]
+  - idea: "`abstract` method"
+    points: ["Signature only, no body", "Concrete subclasses must override it"]
+  - idea: Partial implementation
+    points: ["Concrete methods can call `abstract` ones", "Subclasses fill in the missing piece"]
+sources:
+  - { title: "Abstract Methods and Classes (Dev.java)", url: "https://dev.java/learn/inheritance/abstract-classes/" }
+  - { title: "Abstract Classes (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.1.1.1" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Every shape has a `name` and can format a `label()`, which needs `area()`. A plain `Shape` has no meaningful `area()`, so returning `0` from `Shape.area()` would let someone write `new Shape("?")` and get a nonsense number.
+
+```java
+abstract class Shape {
+    final String name;
+    Shape(String name) { this.name = name; }
+    abstract double area();
+    String label() { return name + ": " + area(); }
+}
+```
+
+Marking `Shape` and `area()` as **abstract** lets `Shape` share `name` and `label()` while forcing every concrete subclass to define `area()`.
+
+## Predict
+
+<Ask
+  ask="Can an abstract class have a constructor if you cannot write new Shape()?"
+  options={[
+    { text: 'No, constructors are forbidden in abstract classes', why: 'Abstract classes often hold fields like name that still need to be initialised.' },
+    { text: 'Yes, and subclass constructors call it with super(...)', right: true, why: 'You cannot call new Shape() directly, but Rect calls super("rect") to initialise Shape.' },
+    { text: 'Only if the constructor itself is marked abstract', why: 'Constructors cannot be abstract in Java.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare a working `Rect` with the two ways the compiler guards an abstract class.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+An `abstract` class cannot be instantiated directly. Any concrete subclass must override every `abstract` method it inherits, or else be declared `abstract` itself.
+</Rule>
+
+Concrete methods in the abstract class, such as `label()`, can call `area()`. At run time, dynamic dispatch runs the subclass's `area()`.
+
+## Break it
+
+If you try to create `Shape` directly:
+
+```java
+Shape s = new Shape();
+```
+
+```text
+Main.java:6: error: Shape is abstract; cannot be instantiated
+        Shape s = new Shape();
+                  ^
+1 error
+```
+
+And if a subclass forgets to implement `area()`:
+
+```text
+Main.java:5: error: Circle is not abstract and does not override abstract method area() in Shape
+    static class Circle extends Shape {}
+           ^
+1 error
+```
+
+## Change it
+
+Add a `Circle` subclass with a `radius` field, `super("circle")`, and `@Override double area() { return Math.PI * radius * radius; }`. Calling `new Circle(2).label()` prints `circle: 12.566370614359172`.
+
+## Check
+
+<Ask
+  final
+  ask="Which statement about an abstract class is false?"
+  options={[
+    { text: 'It can hold instance fields and concrete methods', why: 'Sharing fields and concrete helper methods is the main reason to use an abstract class.' },
+    { text: 'It can be used as a variable type, such as Shape s = new Rect(3, 4);', why: 'Variables of an abstract type are normal and hold references to concrete subclasses.' },
+    { text: 'It can have no abstract methods and still be instantiated with new', right: true, why: 'An abstract class does not need abstract methods, but it can never be instantiated with new.' },
+  ]}
+/>

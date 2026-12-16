@@ -1,0 +1,90 @@
+---
+title: Sealed types
+question: How do you close a hierarchy so the compiler knows every possible subtype?
+description: "Declare sealed classes and interfaces in Java with permits, and let switch check exhaustiveness."
+map:
+  - idea: "`sealed` and `permits`"
+    points: ["Lists every allowed subtype", "Closed at compile time"]
+  - idea: Subtype modifiers
+    points: ["`final` (or `record`)", "`sealed` or `non-sealed`"]
+  - idea: Exhaustive `switch`
+    points: ["No `default` needed", "Adding a subtype flags every `switch`"]
+sources:
+  - { title: "Sealed Classes (Dev.java)", url: "https://dev.java/learn/inheritance/sealed-classes/" }
+  - { title: "Sealed Classes (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.1.1.2" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+With a normal interface `Shape`, anyone in any file can write a new `Triangle implements Shape`. So a `switch` over a `Shape` always needs a `default` branch, and if you add a new shape yourself, the compiler cannot tell you which `switch` statements forgot it.
+
+```java
+sealed interface Shape permits Circle, Rect {}
+record Circle(double r) implements Shape {}
+record Rect(double w, double h) implements Shape {}
+```
+
+A **sealed** class or interface names every direct subtype that is allowed to extend or implement it.
+
+## Predict
+
+<Ask
+  ask="Why does switch (s) over a sealed Shape with Circle and Rect compile without a default branch?"
+  options={[
+    { text: 'switch expressions on interfaces never need a default branch', why: 'An ordinary interface can have unknown subtypes anywhere, so switch requires default.' },
+    { text: 'The compiler knows Circle and Rect are the only permitted subtypes', right: true, why: 'sealed + permits fixes the set of subtypes, so the compiler proves every case is handled.' },
+    { text: 'Java inserts a default that returns null', why: 'Java never silently returns null from a switch expression.' },
+  ]}
+/>
+
+## Watch it run
+
+Explore a working sealed hierarchy and the two compiler checks that keep it closed.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A `sealed` type lists its direct subtypes with `permits`. Every permitted subtype must be `final`, `sealed`, or `non-sealed` (a `record` is already `final`).
+</Rule>
+
+When all permitted subtypes live in the same source file (or as nested types inside the sealed type), you may omit the `permits` clause and the compiler infers it from the file.
+
+## Break it
+
+If a class tries to implement `Shape` without being listed in `permits`:
+
+```text
+Main.java:4: error: class is not allowed to extend sealed class: Shape (as it is not listed in its 'permits' clause)
+    record Triangle(double b, double h) implements Shape {}
+    ^
+1 error
+```
+
+And if a permitted class forgets to declare whether it is `final`, `sealed` or `non-sealed`:
+
+```text
+Main.java:3: error: sealed, non-sealed or final modifiers expected
+    static class Circle implements Shape {}
+           ^
+1 error
+```
+
+## Change it
+
+Add `Triangle` to `permits Circle, Rect, Triangle` and declare `record Triangle(double b, double h) implements Shape {}`. Recompiling immediately flags `area(Shape s)` because `switch (s)` no longer covers `Triangle`.
+
+## Check
+
+<Ask
+  final
+  ask="You want a sealed interface Expr where one subtype, CustomExpr, is allowed to be extended freely by callers. Which modifier must CustomExpr have?"
+  options={[
+    { text: 'non-sealed', right: true, why: 'non-sealed explicitly re-opens that branch of the hierarchy while keeping Expr sealed.' },
+    { text: 'final', why: 'final forbids any subclass of CustomExpr.' },
+    { text: 'abstract', why: 'A permitted abstract class still needs sealed or non-sealed to say whether its own subtypes are closed.' },
+  ]}
+/>

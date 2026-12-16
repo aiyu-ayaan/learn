@@ -1,0 +1,92 @@
+---
+title: Composition or inheritance
+question: Why can extending a working class break your subclass without touching a line of it?
+description: "Compare inheritance and composition in Java, and see why holding an object beats extending an implementation."
+map:
+  - idea: Inheritance (`is-a`)
+    points: ["Exposes parent internals", "Self-calls can surprise overrides"]
+  - idea: Composition (`has-a`)
+    points: ["Holds a private instance", "Forwards only what you choose"]
+  - idea: When to inherit
+    points: ["True subtype designed for extension", "Otherwise implement an interface and compose"]
+sources:
+  - { title: "Inheritance (Dev.java)", url: "https://dev.java/learn/inheritance/" }
+  - { title: "Interfaces (Dev.java)", url: "https://dev.java/learn/interfaces/" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You want a `HashSet<String>` that counts how many elements were ever added to it. The quick move is to extend `HashSet<String>` and increment a counter in `add` and `addAll`:
+
+```java
+class BadCountingSet extends HashSet<String> {
+    int added = 0;
+    @Override public boolean add(String s) { added++; return super.add(s); }
+    @Override public boolean addAll(Collection<? extends String> c) {
+        added += c.size();
+        return super.addAll(c);
+    }
+}
+```
+
+Then you call `bad.addAll(List.of("a", "b"))`.
+
+## Predict
+
+<Ask
+  ask={'After bad.addAll(List.of("a", "b")), what is bad.added?'}
+  options={[
+    { text: '4, because HashSet.addAll calls add for each item', right: true, why: 'addAll added 2, and then super.addAll called BadCountingSet.add twice, adding 2 more.' },
+    { text: '2, because addAll handles the list directly without calling add', why: 'Inside HashSet (inherited from AbstractCollection), addAll loops and calls this.add(...), which dispatches to your override.' },
+    { text: '0, because super.addAll skips the subclass field', why: 'Both methods run on the same BadCountingSet object, so both increment added.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare extending `HashSet` with holding a private `Set` inside your class.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Prefer **composition** (holding a `private` helper object) over extending a concrete class. Use `extends` only when the parent class is designed for subclassing and your class truly is a subtype.
+</Rule>
+
+If callers also need your wrapper to act as a `Set<String>`, have your class `implements Set<String>` and forward each method to the private `inner` set.
+
+## Break it
+
+With composition, `CountingSet` is not automatically a `Set<String>`:
+
+```java
+Set<String> s = new CountingSet();
+```
+
+```text
+Main.java:10: error: incompatible types: CountingSet cannot be converted to Set<String>
+        Set<String> s = new CountingSet();
+                        ^
+1 error
+```
+
+That is a feature when you only want a narrow API (`add`, `size`), and you can add `implements Set<String>` when you need full `Set` compatibility.
+
+## Change it
+
+In `BadCountingSet`, remove the `@Override addAll` method and run `bad.addAll(List.of("a", "b"))` again. Now it prints `2` — until a future JDK changes `HashSet.addAll` not to call `add`. Composition never depends on that implementation detail.
+
+## Check
+
+<Ask
+  final
+  ask="You want a Stack that only allows push, pop and isEmpty. Why is extending ArrayList<T> a poor fit?"
+  options={[
+    { text: 'ArrayList<T> is final and cannot be extended', why: 'ArrayList is not final, so javac allows extending it.' },
+    { text: 'Callers could still call list.get(0) or list.clear(), bypassing your stack rules', right: true, why: 'Inheritance exposes every public method of ArrayList. Composition with a private List hides them.' },
+    { text: 'Composition makes push and pop faster than inheritance', why: 'Both delegate to the same underlying operations; the difference is encapsulation and safety.' },
+  ]}
+/>

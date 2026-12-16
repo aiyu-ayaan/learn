@@ -1,0 +1,83 @@
+---
+title: Bounds and wildcards
+question: Why is List<Integer> not a List<Number>, and when do you write ? extends or ? super?
+description: "Use bounded type parameters and PECS wildcards (? extends for producers, ? super for consumers) in Java."
+map:
+  - idea: Invariance
+    points: ["`List<Integer>` is not a `List<Number>`", "Protects against putting a `Double` in"]
+  - idea: Producer `extends`
+    points: ["`List<? extends Number>`", "You can read `Number`, not `add`"]
+  - idea: Consumer `super`
+    points: ["`List<? super Integer>`", "You can `add(Integer)`, reading gives `Object`"]
+sources:
+  - { title: "Wildcards (Dev.java)", url: "https://dev.java/learn/generics/wildcards/" }
+  - { title: "Wildcards (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.5.1" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+An `Integer` is a `Number`, so you might expect `sum(List<Number> nums)` to accept a `List<Integer>`. It does not compile.
+
+```java
+List<Integer> ints = new ArrayList<>();
+List<Number> nums = ints; // compile error
+```
+
+Why does Java forbid this? If `nums` pointed to `ints`, `nums.add(1.5)` would slip a `Double` into a `List<Integer>`.
+
+## Predict
+
+<Ask
+  ask="You write void put(List<? extends Number> nums) { nums.add(1); }. What happens?"
+  options={[
+    { text: 'It compiles because 1 is an Integer, and Integer extends Number', why: 'nums could be a List<Double>, where adding an Integer would corrupt the list.' },
+    { text: 'It fails to compile because the exact element subtype is unknown', right: true, why: 'The compiler only knows nums holds some subtype of Number, so it cannot safely allow adding any Number.' },
+    { text: 'It compiles and throws UnsupportedOperationException at run time', why: 'Wildcard safety is enforced at compile time.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through invariance, `producer extends`, the blocked `add`, and `consumer super`.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+Remember **PECS**: **Producer `extends`, Consumer `super`**. Use `? extends T` when you only read `T` values out, and `? super T` when you only put `T` values in.
+</Rule>
+
+You can also bound a named type parameter, such as `<T extends Comparable<T>> T max(T a, T b)`, when you need both parameters and the return type to share the exact same type `T`.
+
+## Break it
+
+Writing `nums.add(1)` on `List<? extends Number> nums` fails with:
+
+```text
+Main.java:5: error: incompatible types: int cannot be converted to CAP#1
+        nums.add(1);
+                 ^
+  where CAP#1 is a fresh type-variable:
+    CAP#1 extends Number from capture of ? extends Number
+```
+
+`CAP#1` is the compiler's name for "some unknown subtype of `Number`". Since `Integer` might not match `CAP#1` (for example if the list is `List<Double>`), `add` is rejected.
+
+## Change it
+
+In `addInts(List<? super Integer> out)`, try passing `new ArrayList<Object>()` instead of `new ArrayList<Number>()`. It compiles and prints `[1, 2]`, because `Object` is a supertype of `Integer`.
+
+## Check
+
+<Ask
+  final
+  ask="You are writing Collections.copy(dest, src) that reads elements of type T from src and writes them into dest. Which signatures fit?"
+  options={[
+    { text: 'List<T> dest, List<T> src', why: 'That forces dest and src to have the exact same type, blocking copying List<Integer> into List<Number>.' },
+    { text: 'List<? extends T> dest, List<? super T> src', why: 'That reverses producer and consumer: you could not add to dest.' },
+    { text: 'List<? super T> dest, List<? extends T> src', right: true, why: 'src produces T (? extends T) and dest consumes T (? super T).' },
+  ]}
+/>

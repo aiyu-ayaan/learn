@@ -1,0 +1,103 @@
+---
+title: Inheritance
+question: How does a subclass reuse a parent class and build its part first?
+description: "Extend a Java class with extends, pass arguments with super, and follow construction order."
+map:
+  - idea: "`extends`"
+    points: ["One parent class only", "Inherits non-private fields and methods"]
+  - idea: "`super`"
+    points: ["`super(...)` calls the parent constructor", "Must be the first statement"]
+  - idea: Construction order
+    points: ["Parent fields, then parent constructor", "Then subclass fields, then subclass constructor"]
+  - idea: "`final` and `protected`"
+    points: ["`final` class cannot be extended", "`protected` is visible to subclasses"]
+sources:
+  - { title: "Inheritance (Dev.java)", url: "https://dev.java/learn/inheritance/" }
+  - { title: "Class Declarations (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.1" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have an `Account` with an `owner` and a constructor. Now you need a `SavingsAccount` that also carries an interest `rate`. Copying `Account` into a second class duplicates every field and method. Instead, `SavingsAccount` can **extend** `Account`:
+
+```java
+class Account {
+    String owner;
+    Account(String owner) { this.owner = owner; }
+}
+
+class SavingsAccount extends Account {
+    int rate;
+    SavingsAccount(String owner, int rate) {
+        super(owner);
+        this.rate = rate;
+    }
+}
+```
+
+A `SavingsAccount` object holds both the fields of `Account` and its own `rate`.
+
+## Predict
+
+<Ask
+  ask={'When new SavingsAccount("ada", 5) runs, which constructor body finishes first?'}
+  options={[
+    { text: 'Account, because super(owner) runs before the rest of SavingsAccount', right: true, why: 'super(owner) enters the parent constructor first. Its fields and body finish before SavingsAccount sets its own fields.' },
+    { text: 'SavingsAccount, because that is the constructor you called with new', why: 'You called SavingsAccount, but its first line hands control to Account before doing anything else.' },
+    { text: 'Both run at the same time in parallel', why: 'One thread runs one constructor after the other, parent first and subclass second.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case to see the exact order of field initialisers and constructors, and what happens when you break the rules.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+A class can extend at most one parent class. Every subclass constructor starts with `super(...)` so the parent part is built before the subclass runs.
+</Rule>
+
+If you do not write `super(...)`, the compiler inserts `super()` with no arguments. If the parent has no zero-argument constructor, compilation fails.
+
+You can also use `super.method()` to call the parent version of a method, and `protected` to let subclasses (and classes in the same package) read a member while hiding it from the rest of the world.
+
+## Break it
+
+Try setting `this.rate` before calling `super(owner)`:
+
+```java
+SavingsAccount(String owner, int rate) {
+    this.rate = rate;
+    super(owner);
+}
+```
+
+```text
+Main.java:10: error: call to super must be first statement in constructor
+            super(owner);
+                 ^
+1 error
+```
+
+Java refuses because the parent part of the object has not been built yet.
+
+## Change it
+
+Mark `Account` as `final class Account`. Now `class SavingsAccount extends Account` fails with `cannot inherit from final Account`. Use `final` on a class (like `String`) or on a method when subclasses must not change its behaviour.
+
+## Check
+
+<Ask
+  final
+  ask="class Base { Base(int n) {} } class Sub extends Base { Sub() {} } What happens when you compile?"
+  options={[
+    { text: 'It compiles and passes 0 to Base(int)', why: 'The compiler only inserts super() with no arguments, never super(0).' },
+    { text: 'It compiles and leaves Base uninitialised', why: 'Java never skips the parent constructor. Every object must build its parent part.' },
+    { text: 'It fails to compile because Base has no zero-argument constructor', right: true, why: 'Sub() has no explicit super(...), so javac inserts super(). Base only defines Base(int), so super() does not match.' },
+  ]}
+/>

@@ -1,0 +1,119 @@
+---
+title: "Project: expression evaluator"
+question: Can you model a tree of arithmetic expressions and evaluate it without a single cast?
+description: "Build an expression evaluator in Java using a sealed interface, records, and exhaustive pattern matching."
+map:
+  - idea: Expression tree
+    points: ["`sealed interface Expr`", "Four `record` variants"]
+  - idea: Exhaustive `switch`
+    points: ["Record patterns unpack `left` and `right`", "No `default` branch needed"]
+  - idea: Two operations
+    points: ["`eval(Expr)` computes an `int`", "`format(Expr)` builds a `String`"]
+sources:
+  - { title: "Sealed Classes (Dev.java)", url: "https://dev.java/learn/inheritance/sealed-classes/" }
+  - { title: "Pattern Matching (Dev.java)", url: "https://dev.java/learn/pattern-matching/" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Build an evaluator for arithmetic expressions made of numbers, addition, multiplication and integer division. Keep everything in one file, `Main.java`:
+
+```text
+$ java -ea Main.java
+((2 + 3) * 4) = 20
+caught: divide by zero
+all checks passed
+```
+
+You will combine a **sealed interface**, **records**, and **pattern-matching `switch`** expressions.
+
+## Step 1: the expression types
+
+An expression is one of four closed cases. Because each case only carries data and never changes, use `record` types implementing a `sealed interface`:
+
+```java
+sealed interface Expr permits Num, Add, Mul, Div {}
+record Num(int value) implements Expr {}
+record Add(Expr left, Expr right) implements Expr {}
+record Mul(Expr left, Expr right) implements Expr {}
+record Div(Expr left, Expr right) implements Expr {}
+```
+
+`Add`, `Mul` and `Div` hold `Expr` children, so expressions can nest to any depth.
+
+## Step 2: evaluate with pattern matching
+
+Write `eval(Expr e)` as a `switch` expression with record patterns. Because `Expr` is sealed, the compiler checks that all four cases are covered:
+
+```java
+static int eval(Expr e) {
+    return switch (e) {
+        case Num(int v) -> v;
+        case Add(Expr l, Expr r) -> eval(l) + eval(r);
+        case Mul(Expr l, Expr r) -> eval(l) * eval(r);
+        case Div(Expr l, Expr r) -> {
+            int rv = eval(r);
+            if (rv == 0) throw new ArithmeticException("divide by zero");
+            yield eval(l) / rv;
+        }
+    };
+}
+```
+
+Notice `yield` inside the block for `Div`, which computes `rv` once so it does not evaluate `r` twice.
+
+## Step 3: format as text
+
+Write `format(Expr e)` using the same four record patterns:
+
+```java
+static String format(Expr e) {
+    return switch (e) {
+        case Num(int v) -> Integer.toString(v);
+        case Add(Expr l, Expr r) -> "(" + format(l) + " + " + format(r) + ")";
+        case Mul(Expr l, Expr r) -> "(" + format(l) + " * " + format(r) + ")";
+        case Div(Expr l, Expr r) -> "(" + format(l) + " / " + format(r) + ")";
+    };
+}
+```
+
+## Step 4: test and run
+
+Put the types and methods inside `public class Main { ... }`, add `main`, and run with `java -ea Main.java`:
+
+```java
+public static void main(String[] args) {
+    Expr e = new Mul(new Add(new Num(2), new Num(3)), new Num(4));
+    System.out.println(format(e) + " = " + eval(e));
+    assert eval(e) == 20;
+    assert eval(new Div(new Num(9), new Num(2))) == 4;
+    try {
+        eval(new Div(new Num(1), new Num(0)));
+        throw new AssertionError("expected ArithmeticException");
+    } catch (ArithmeticException ex) {
+        System.out.println("caught: " + ex.getMessage());
+    }
+    System.out.println("all checks passed");
+}
+```
+
+<Cases client:visible cases={cases} result="Output" />
+
+## Go further
+
+- Add `record Neg(Expr inner) implements Expr {}` to `permits` and watch the compiler point out both `eval` and `format`.
+- Add a `simplify(Expr e)` method that turns `Add(x, Num(0))` into `x` using a `when` guard or nested record pattern `case Add(Expr x, Num(int n)) when n == 0 -> x;`.
+
+## Check
+
+<Ask
+  final
+  ask="If you add Sub to Expr's permits list, what happens when you compile?"
+  options={[
+    { text: 'eval and format compile and return 0 or null for Sub', why: 'Java never synthesises a fallback branch for an unmatched sealed case.' },
+    { text: 'eval and format both fail to compile until you add case Sub', right: true, why: 'Because Expr is sealed and neither switch has a default, the compiler requires Sub in both.' },
+    { text: 'It compiles and throws MatchException when a Sub is passed to eval', why: 'Exhaustiveness is checked at compile time for sealed types.' },
+  ]}
+/>
