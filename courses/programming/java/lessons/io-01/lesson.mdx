@@ -1,0 +1,86 @@
+---
+title: Files and paths
+question: Why can reading a text file turn "café" into "cafÃ©" or throw an error?
+description: "Build OS-safe paths with Path, read and write with Files, and see how encodings decode bytes."
+map:
+  - idea: "`Path`"
+    points: ["Describes a location in memory", "Immutable: `resolve` returns a new `Path`", "Uses the OS separator"]
+  - idea: "`Files`"
+    points: ["Touches the disk: `readString`, `writeString`", "Throws `IOException` when a file is missing"]
+  - idea: Encodings
+    points: ["Disk holds bytes, not characters", "UTF-8 is the default for `Files`", "Wrong encoding corrupts or rejects bytes"]
+sources:
+  - { title: "Path (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Path.html" }
+  - { title: "Files (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html" }
+  - { title: "StandardCharsets (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/charset/StandardCharsets.html" }
+---
+import PathBytes from './PathBytes.svelte';
+
+## Problem
+
+You want to save `"café\n"` in a file inside a directory, then read it back. Building paths by joining strings with `"/"` breaks on Windows, and treating file bytes as plain ASCII breaks on `"é"`.
+
+```java
+Path p = Path.of("data");
+p.resolve("notes.txt");
+System.out.println(p);
+```
+
+## Predict
+
+<Ask
+  ask="After p.resolve(&quot;notes.txt&quot;), what does System.out.println(p) print?"
+  options={[
+    { text: 'data/notes.txt', why: 'resolve does not change p. Like String, a Path is immutable and returns a new Path.' },
+    { text: 'data', right: true, why: 'Path is immutable. p.resolve("notes.txt") builds a new Path and throws it away unless you assign it.' },
+    { text: 'It throws NoSuchFileException', why: 'Path only describes a location in memory. It does not check whether the file exists on disk.' },
+  ]}
+/>
+
+## Watch it run
+
+Press an encoding to see how the same five bytes on disk become different characters in a `String`.
+
+<PathBytes client:visible />
+
+## The rule
+
+<Rule>
+A `Path` is an immutable location in memory. `Files` reads and writes the disk, using UTF-8 by default for `readString` and `writeString`.
+</Rule>
+
+To keep the joined path, assign the result: `Path file = dir.resolve("notes.txt");`. Because `Path` uses the operating system's separator, the same code works on Linux, macOS and Windows.
+
+`Files.writeString(file, "café\n")` writes five bytes to disk. `Files.readString(file)` decodes them back to `"café\n"` with UTF-8. Reading those same bytes as `StandardCharsets.ISO_8859_1` produces `"cafÃ©"`.
+
+## Break it
+
+Reading a file that does not exist, or decoding UTF-8 bytes as US-ASCII, throws a checked `IOException`:
+
+```java
+Files.readString(dir.resolve("missing.txt"));
+Files.readString(file, StandardCharsets.US_ASCII);
+```
+
+```text
+java.nio.file.NoSuchFileException: /tmp/io012001272541432256982/missing.txt
+java.nio.charset.MalformedInputException: Input length = 1
+```
+
+Both `NoSuchFileException` and `MalformedInputException` are subclasses of `IOException`. The first names the exact path that was missing. The second means a byte sequence could not be decoded with the chosen charset.
+
+## Change it
+
+Try `Path.of("data").resolve("/etc/hosts")`. It prints `/etc/hosts`. When the argument to `resolve` is already an absolute path, `resolve` returns that absolute path instead of appending it to `data`.
+
+## Check
+
+<Ask
+  final
+  ask="You write &quot;café&quot; with Files.writeString(file, &quot;café&quot;), then read it with Files.readString(file, StandardCharsets.US_ASCII). What happens?"
+  options={[
+    { text: 'It throws MalformedInputException', right: true, why: 'Files.writeString wrote UTF-8 bytes (c3 a9 for é). US-ASCII rejects bytes above 7f and throws MalformedInputException.' },
+    { text: 'It returns "caf?"', why: 'Files.readString fails fast on invalid bytes instead of silently replacing them with ?.' },
+    { text: 'It returns "café"', why: 'US-ASCII only covers 7-bit characters and cannot decode the two UTF-8 bytes of é.' },
+  ]}
+/>

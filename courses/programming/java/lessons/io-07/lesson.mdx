@@ -1,0 +1,185 @@
+---
+title: "Project: feed reader"
+question: Can you fetch a JSON feed over HTTP, parse it into records, and store seen items on disk?
+description: "Build a feed reader in Java using HttpClient, Instant, records, Path, and Files with assertions."
+map:
+  - idea: Fetch
+    points: ["`HttpClient` with `connectTimeout` and request `timeout`", "Check status code before parsing"]
+  - idea: Parse
+    points: ["`FeedItem` record with `Instant`", "Compact constructor rejects blank fields"]
+  - idea: Store
+    points: ["`Path` and `Files` in UTF-8", "Skip IDs already saved on disk"]
+sources:
+  - { title: "HttpClient (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html" }
+  - { title: "Files (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html" }
+  - { title: "Instant (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Instant.html" }
+---
+
+## Problem
+
+Write a feed reader in one file, `Main.java`. It starts a local test HTTP server, fetches a newline-delimited JSON feed, parses each line into a `FeedItem` record with an `Instant`, saves unseen items to disk in UTF-8, and skips items it has already seen on the second fetch.
+
+```text
+$ java -ea Main.java
+first fetch: 2 new
+  1 Java 21 released
+  2 Virtual threads in practice
+second fetch: 0 new
+all checks passed
+```
+
+## Step 1: the item record and parser
+
+Each feed entry has an `id`, a `title`, and a UTC `published` timestamp. The compact constructor rejects blank fields, and `parseLine` turns one JSON object line into a `FeedItem`:
+
+```java
+record FeedItem(String id, String title, Instant published) {
+    FeedItem {
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("id is empty");
+        if (title == null || title.isBlank()) throw new IllegalArgumentException("title is empty");
+        if (published == null) throw new IllegalArgumentException("published is null");
+    }
+}
+
+static FeedItem parseLine(String line) {
+    String s = line.strip();
+    if (!s.startsWith("{") || !s.endsWith("}")) {
+        throw new IllegalArgumentException("expected JSON object: " + line);
+    }
+    Map<String, String> fields = new LinkedHashMap<>();
+    Matcher m = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\"").matcher(s);
+    while (m.find()) {
+        fields.put(m.group(1), m.group(2));
+    }
+    String id = fields.get("id");
+    String title = fields.get("title");
+    String pub = fields.get("published");
+    if (id == null || title == null || pub == null) {
+        throw new IllegalArgumentException("missing field in: " + line);
+    }
+    return new FeedItem(id, title, Instant.parse(pub));
+}
+```
+
+## Step 2: fetch over HTTP
+
+Use `HttpClient` with a request timeout, decode the response body as UTF-8, and fail fast if the status code is not `200`:
+
+```java
+static List<FeedItem> fetch(HttpClient client, URI uri) throws IOException, InterruptedException {
+    HttpRequest req = HttpRequest.newBuilder(uri)
+            .timeout(Duration.ofSeconds(2))
+            .GET()
+            .build();
+    HttpResponse<String> res = client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    if (res.statusCode() != 200) {
+        throw new IOException("unexpected status " + res.statusCode());
+    }
+    List<FeedItem> items = new ArrayList<>();
+    for (String line : res.body().split("\n")) {
+        if (!line.isBlank()) {
+            items.add(parseLine(line));
+        }
+    }
+    return items;
+}
+```
+
+## Step 3: store unseen items on disk
+
+Read previously saved IDs from `store` (if the file exists), keep only new IDs, and append them in UTF-8:
+
+```java
+static List<FeedItem> saveNew(Path store, List<FeedItem> items) throws IOException {
+    Set<String> seen = new HashSet<>();
+    if (Files.exists(store)) {
+        for (String line : Files.readAllLines(store, StandardCharsets.UTF_8)) {
+            if (!line.isBlank()) seen.add(line.split("\t", 2)[0]);
+        }
+    }
+    List<FeedItem> added = new ArrayList<>();
+    List<String> lines = new ArrayList<>();
+    for (FeedItem item : items) {
+        if (seen.add(item.id())) {
+            added.add(item);
+            lines.add(item.id() + "\t" + item.published() + "\t" + item.title());
+        }
+    }
+    if (!lines.isEmpty()) {
+        Files.write(store, lines, StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    }
+    return added;
+}
+```
+
+## Step 4: wire it together with checks
+
+Start `com.sun.net.httpserver.HttpServer` on `127.0.0.1` port `0` so the OS picks a free port, fetch twice, and check the counts with `assert`:
+
+```java
+String feedBody = """
+        {"id": "1", "title": "Java 21 released", "published": "2026-03-29T08:00:00Z"}
+        {"id": "2", "title": "Virtual threads in practice", "published": "2026-03-29T09:15:00Z"}
+        """;
+HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+server.createContext("/feed", ex -> {
+    byte[] bytes = feedBody.getBytes(StandardCharsets.UTF_8);
+    ex.sendResponseHeaders(200, bytes.length);
+    ex.getResponseBody().write(bytes);
+    ex.close();
+});
+server.start();
+URI feedUri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/feed");
+Path dir = Files.createTempDirectory("feed-reader");
+Path store = dir.resolve("seen.tsv");
+
+try (HttpClient client = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(2))
+        .build()) {
+    List<FeedItem> first = saveNew(store, fetch(client, feedUri));
+    System.out.println("first fetch: " + first.size() + " new");
+    for (FeedItem item : first) {
+        System.out.println("  " + item.id() + " " + item.title());
+    }
+
+    List<FeedItem> second = saveNew(store, fetch(client, feedUri));
+    System.out.println("second fetch: " + second.size() + " new");
+
+    assert first.size() == 2;
+    assert second.isEmpty();
+    assert Files.readAllLines(store, StandardCharsets.UTF_8).size() == 2;
+    System.out.println("all checks passed");
+} finally {
+    server.stop(0);
+}
+```
+
+Run it with `java -ea Main.java`.
+
+## Step 5: see a check catch a bug
+
+Replace `if (seen.add(item.id()))` with `if (!seen.contains("never"))` in `saveNew`, and run `java -ea Main.java` again. The second fetch writes duplicates and the assertion stops the program:
+
+```text
+first fetch: 2 new
+  1 Java 21 released
+  2 Virtual threads in practice
+second fetch: 2 new
+Exception in thread "main" java.lang.AssertionError
+	at Main.main(Main.java:121)
+```
+
+Put `seen.add(item.id())` back.
+
+## Check
+
+<Ask
+  final
+  ask="Why does saveNew pass StandardCharsets.UTF_8 and StandardOpenOption.CREATE, StandardOpenOption.APPEND to Files.write?"
+  options={[
+    { text: 'To create the file on the first run and add new lines without erasing earlier ones', right: true, why: 'CREATE makes the file if missing, APPEND keeps existing IDs, and UTF-8 ensures titles with non-ASCII letters round-trip cleanly.' },
+    { text: 'Because Files.write throws an error if the file already exists without APPEND', why: 'Without APPEND, Files.write overwrites the existing file from the start, losing previously seen IDs.' },
+    { text: 'To sort the feed items by published Instant automatically', why: 'Files.write writes the lines in list order; it does not parse or sort them.' },
+  ]}
+/>

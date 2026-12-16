@@ -1,0 +1,108 @@
+---
+title: HTTP client
+question: How do you fetch an HTTP response in Java without blocking forever or creating a new client per request?
+description: "Send sync and async HTTP requests with Java's HttpClient, read responses, and set timeouts."
+map:
+  - idea: "`HttpClient`"
+    points: ["Reuse one client across requests", "Sets `connectTimeout`", "Close with `try`-with-resources in Java 21"]
+  - idea: "`HttpRequest`"
+    points: ["Immutable URI, method, headers, `timeout`"]
+  - idea: "`send` vs `sendAsync`"
+    points: ["`send` blocks until `HttpResponse` arrives", "`sendAsync` returns `CompletableFuture`"]
+sources:
+  - { title: "HttpClient (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpClient.html" }
+  - { title: "HttpRequest (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpRequest.html" }
+  - { title: "HttpTimeoutException (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpTimeoutException.html" }
+---
+import HttpFlow from './HttpFlow.svelte';
+
+## Problem
+
+You want to call an HTTP endpoint from Java 21 without adding a third-party library. Without a timeout, a hung server can freeze your thread indefinitely.
+
+```java
+HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/hello"))
+        .timeout(Duration.ofSeconds(2))
+        .GET()
+        .build();
+
+CompletableFuture<HttpResponse<String>> fut =
+        client.sendAsync(req, HttpResponse.BodyHandlers.ofString());
+System.out.println("done immediately? " + fut.isDone());
+HttpResponse<String> res = fut.join();
+System.out.println("async: " + res.statusCode() + " " + res.body());
+```
+
+## Predict
+
+<Ask
+  ask="Right after calling client.sendAsync(req, ...), what does fut.isDone() usually print?"
+  options={[
+    { text: 'true, because sendAsync waits for the response before returning', why: 'send waits for the response; sendAsync starts the request in the background and returns at once.' },
+    { text: 'false, because the network call is still in flight', right: true, why: 'sendAsync returns a CompletableFuture immediately. fut.join() is what waits for the 200 response.' },
+    { text: 'It fails to compile unless you call join() on the same line', why: 'CompletableFuture is a normal return value that you can store, combine, or join later.' },
+  ]}
+/>
+
+## Watch it run
+
+Select each mode to trace how `HttpClient`, `HttpRequest`, and `HttpResponse` work together.
+
+<HttpFlow client:visible />
+
+## The rule
+
+<Rule>
+Build one `HttpClient` and reuse it across requests. Set both `connectTimeout` on the client and `timeout` on each `HttpRequest`, and choose `send` (blocking) or `sendAsync` (`CompletableFuture`).
+</Rule>
+
+In Java 21, `HttpClient` implements `AutoCloseable`, so you can open it in a `try`-with-resources block when its work is finite:
+
+```java
+try (HttpClient client = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(2))
+        .build()) {
+    HttpResponse<String> res = client.send(req, HttpResponse.BodyHandlers.ofString());
+    System.out.println("sync: " + res.statusCode() + " " + res.body());
+}
+```
+
+```text
+sync: 200 hello from server
+```
+
+`HttpResponse.BodyHandlers.ofString()` decodes the response body as text (UTF-8 by default if the server does not specify a charset).
+
+## Break it
+
+If a server takes 200 ms to respond and your request has a 50 ms timeout, `send` throws `HttpTimeoutException`:
+
+```java
+HttpRequest slowReq = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/slow"))
+        .timeout(Duration.ofMillis(50))
+        .GET()
+        .build();
+client.send(slowReq, HttpResponse.BodyHandlers.ofString());
+```
+
+```text
+java.net.http.HttpTimeoutException: request timed out
+```
+
+`HttpClient` does not set a request timeout by default. Without `.timeout(...)`, a slow or stalled server holds the call open until the underlying socket gives up.
+
+## Change it
+
+Replace `.timeout(Duration.ofMillis(50))` with `.timeout(Duration.ofSeconds(1))` against the 200 ms `/slow` endpoint. Now the request finishes in time and prints `200 too late`.
+
+## Check
+
+<Ask
+  final
+  ask="You want to fire two independent HTTP GET requests at the same time and wait for both bodies. Which approach runs them concurrently?"
+  options={[
+    { text: 'Call client.send(req1, ...) then client.send(req2, ...)', why: 'send blocks the thread, so req2 does not even start until req1 finishes.' },
+    { text: 'Create two separate HttpClient instances and call send on one', why: 'Creating two clients does not run anything concurrently on one thread; send still blocks.' },
+    { text: 'Call sendAsync for both requests first, then call join() on each future', right: true, why: 'Both requests start immediately without waiting, and join() collects both results afterwards.' },
+  ]}
+/>

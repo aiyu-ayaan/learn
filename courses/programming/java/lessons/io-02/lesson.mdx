@@ -1,0 +1,101 @@
+---
+title: Streams of bytes and text
+question: Why does Java wrap an InputStream inside an InputStreamReader and a BufferedReader?
+description: "Layer byte streams, readers, and buffers in Java, and see why buffering cuts down reads."
+map:
+  - idea: Byte vs text
+    points: ["`InputStream` / `OutputStream` move bytes", "`Reader` / `Writer` move characters", "`InputStreamReader` bridges them with a charset"]
+  - idea: Decorators
+    points: ["Each wrapper adds one job", "`BufferedReader` adds a buffer and `readLine()`", "Closing the outer wrapper closes the inner ones"]
+  - idea: Flushing
+    points: ["`BufferedWriter` holds output in memory", "`flush()` or `close()` sends it to the target"]
+sources:
+  - { title: "InputStream (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/InputStream.html" }
+  - { title: "BufferedReader (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/BufferedReader.html" }
+  - { title: "InputStreamReader (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/InputStreamReader.html" }
+---
+import StreamLayers from './StreamLayers.svelte';
+
+## Problem
+
+Reading 21 bytes one byte at a time with `raw.read()` makes 22 calls to the underlying stream. On a file or socket, each unbuffered call can hit the operating system.
+
+```java
+try (BufferedReader br = new BufferedReader(
+        new InputStreamReader(wrapped, StandardCharsets.UTF_8))) {
+    while (br.readLine() != null) lines++;
+}
+```
+
+## Predict
+
+<Ask
+  ask="Compared to 22 single-byte calls to raw.read(), how many read calls hit the underlying stream when BufferedReader reads 3 short lines (21 bytes)?"
+  options={[
+    { text: '22 calls, one per byte', why: 'BufferedReader does not ask for one byte at a time. It fills its buffer in bulk.' },
+    { text: '3 calls, one per line', why: 'The stream does not know where newlines are until it reads the bytes into memory.' },
+    { text: '2 bulk calls: one to fill the buffer, one at end of stream', right: true, why: 'InputStreamReader reads a chunk into its buffer, and BufferedReader splits lines from memory.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the setups to see how each **decorator** wraps the stream below it.
+
+<StreamLayers client:visible />
+
+## The rule
+
+<Rule>
+`InputStream` and `OutputStream` move raw bytes; `Reader` and `Writer` move characters. Wrap a byte stream in `InputStreamReader` to decode text, and wrap that in `BufferedReader` to read chunks instead of single characters.
+</Rule>
+
+This layering is the decorator pattern: each wrapper implements the same kind of stream interface and adds one capability. Closing the outer `BufferedReader` in a `try`-with-resources block also flushes and closes the inner streams.
+
+On the output side, `BufferedWriter` keeps characters in memory until its buffer is full, `flush()` is called, or `close()` runs:
+
+```java
+StringWriter sw = new StringWriter();
+BufferedWriter bw = new BufferedWriter(sw);
+bw.write("café");
+System.out.println("before flush: '" + sw.toString() + "'");
+bw.flush();
+System.out.println("after flush: '" + sw.toString() + "'");
+```
+
+```text
+before flush: ''
+after flush: 'café'
+```
+
+## Break it
+
+Using a `BufferedReader` after it has been closed fails at runtime:
+
+```java
+BufferedReader br = new BufferedReader(new StringReader("hello\nworld"));
+br.close();
+br.readLine();
+```
+
+```text
+java.io.IOException: Stream closed
+```
+
+Once `close()` runs on the outer reader, both the buffer and the underlying stream are closed. Any further `read()` or `readLine()` throws `IOException: Stream closed`.
+
+## Change it
+
+Wrap a `CountingInputStream` in `new BufferedInputStream(raw)` and call `read()` in a loop. The caller still gets one byte per call, but the underlying `CountingInputStream` sees `singleReads=0` and `arrayReads=2` because `BufferedInputStream` fills an 8192-byte array on the first read.
+
+## Check
+
+<Ask
+  final
+  ask="You write 20 bytes to a BufferedWriter without calling flush() or close(), and the program exits normally. What can happen to the file?"
+  options={[
+    { text: 'The file can be empty because the bytes stayed in the buffer', right: true, why: 'BufferedWriter holds small writes in memory until the buffer fills, flush() runs, or close() runs.' },
+    { text: 'Java automatically flushes every BufferedWriter when main returns', why: 'Java does not flush unclosed BufferedWriter instances on exit. Use try-with-resources so close() always runs.' },
+    { text: 'BufferedWriter throws IOException on the first write', why: 'Writing to the in-memory buffer succeeds; the problem is that the bytes never reach disk.' },
+  ]}
+/>

@@ -1,0 +1,101 @@
+---
+title: JDBC
+question: How do you run two SQL updates together without SQL injection or half-finished transfers?
+description: "Open JDBC connections in try-with-resources, bind PreparedStatement parameters, and use transactions."
+map:
+  - idea: "`Connection`"
+    points: ["Needs a JDBC driver JAR on the classpath", "Always close in `try`-with-resources"]
+  - idea: "`PreparedStatement`"
+    points: ["Use `?` placeholders, 1-indexed `setLong` / `setString`", "Prevents SQL injection"]
+  - idea: Transactions
+    points: ["`setAutoCommit(false)` starts a group", "`commit()` saves all; `rollback()` undoes all"]
+sources:
+  - { title: "Connection (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html" }
+  - { title: "PreparedStatement (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/PreparedStatement.html" }
+  - { title: "DriverManager (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/DriverManager.html" }
+---
+import JdbcFlow from './JdbcFlow.svelte';
+
+## Problem
+
+You want to move 500 cents from `ada` to `bob` in a SQL database. If you concatenate strings into SQL, a name with a quote breaks the query or opens SQL injection; and if you run two separate updates with default `autoCommit`, a crash after the first leaves money missing.
+
+```java
+conn.setAutoCommit(false);
+try (PreparedStatement debit = conn.prepareStatement(
+        "UPDATE accounts SET balance = balance - ? WHERE name = ?");
+     PreparedStatement credit = conn.prepareStatement(
+        "UPDATE accounts SET balance = balance + ? WHERE name = ?")) {
+    debit.setLong(1, cents);
+    debit.setString(2, from);
+    debit.executeUpdate();
+
+    credit.setLong(1, cents);
+    credit.setString(2, to);
+    credit.executeUpdate();
+
+    conn.commit();
+} catch (SQLException e) {
+    conn.rollback();
+    throw e;
+} finally {
+    conn.setAutoCommit(true);
+}
+```
+
+## Predict
+
+<Ask
+  ask="With conn.setAutoCommit(false), debit.executeUpdate() succeeds and then credit.executeUpdate() throws SQLException. What happens to ada's balance after conn.rollback()?"
+  options={[
+    { text: 'ada keeps the deducted balance because debit already ran', why: 'With autoCommit false, updates are held in the transaction until commit() runs.' },
+    { text: 'Both updates are undone, so ada still has the original balance', right: true, why: 'rollback() discards every change made since setAutoCommit(false), keeping the transfer all-or-nothing.' },
+    { text: 'Java throws an exception because you cannot roll back an UPDATE', why: 'Rolling back uncommitted UPDATE, INSERT, and DELETE statements is the core purpose of a transaction.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the three parts of a JDBC call.
+
+<JdbcFlow client:visible />
+
+## The rule
+
+<Rule>
+Use `PreparedStatement` with `?` placeholders (numbered from `1`) instead of string concatenation, close `Connection` and statements with `try`-with-resources, and wrap multi-step writes in `setAutoCommit(false)` with `commit()` and `rollback()`.
+</Rule>
+
+Note that JDBC parameter indexes start at `1`, not `0`: `debit.setLong(1, cents)` binds the first `?`, and `debit.setString(2, from)` binds the second `?`.
+
+## Break it
+
+The `java.sql` package is built into the JDK, so this code compiles with `javac`, but Java does not ship database drivers inside the JDK. Running without the driver JAR on the classpath fails at runtime:
+
+```java
+try (Connection conn = DriverManager.getConnection("jdbc:sqlite:app.db")) {
+    transfer(conn, "ada", "bob", 500);
+}
+```
+
+```text
+java.sql.SQLException: No suitable driver found for jdbc:sqlite:app.db
+```
+
+`DriverManager` checks every loaded driver for one that accepts the `jdbc:sqlite:` URL. Adding the database's JDBC driver JAR (for SQLite, PostgreSQL, or H2) to the classpath fixes it.
+
+## Change it
+
+Swap `"UPDATE accounts SET balance = balance - ? WHERE name = ?"` to `"UPDATE accounts SET balance = balance - " + cents + " WHERE name = '" + from + "'"`. It still compiles, but if `from` is `"ada' OR '1'='1"`, every row in `accounts` is updated. Keep `?` parameters.
+
+## Check
+
+<Ask
+  final
+  ask="Why should you use PreparedStatement with ? placeholders instead of building a SQL string with +?"
+  options={[
+    { text: 'Placeholders keep SQL structure separate from data, preventing SQL injection and quoting bugs', right: true, why: 'The database parses the SQL template first and treats bound parameters strictly as values.' },
+    { text: 'String concatenation does not compile inside conn.prepareStatement', why: 'Java allows any String expression there; the problem is security and escaping, not compilation.' },
+    { text: 'PreparedStatement automatically opens a transaction for every query', why: 'Transactions are controlled by conn.setAutoCommit(false), commit(), and rollback().' },
+  ]}
+/>

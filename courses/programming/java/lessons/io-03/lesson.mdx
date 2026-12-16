@@ -1,0 +1,82 @@
+---
+title: Dates and times
+question: Why is a LocalDateTime not enough to know when an event happened?
+description: "Use Instant for timestamps, LocalDate for dates, and ZonedDateTime for wall-clock times."
+map:
+  - idea: "`Instant`"
+    points: ["One point on the UTC timeline", "Good for logs, deadlines, and storage", "No time zone inside"]
+  - idea: "`LocalDate` / `LocalDateTime`"
+    points: ["Calendar date or wall-clock time", "No zone or offset", "Needs a `ZoneId` to become an `Instant`"]
+  - idea: "`ZonedDateTime`"
+    points: ["Combines local time with a `ZoneId`", "Handles daylight saving gaps and overlaps"]
+sources:
+  - { title: "Instant (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Instant.html" }
+  - { title: "LocalDate (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/LocalDate.html" }
+  - { title: "ZonedDateTime (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/ZonedDateTime.html" }
+---
+import TimeZones from './TimeZones.svelte';
+
+## Problem
+
+On 29 March 2026, clocks in `Europe/Berlin` jump from `02:00` directly to `03:00`. A `LocalDateTime` has no time zone, so it cannot tell whether `02:30` is valid, or which moment on Earth it means.
+
+```java
+LocalDateTime gap = LocalDateTime.of(2026, 3, 29, 2, 30);
+ZonedDateTime resolved = ZonedDateTime.of(gap, ZoneId.of("Europe/Berlin"));
+System.out.println(resolved);
+```
+
+## Predict
+
+<Ask
+  ask="2026-03-29T02:30 falls inside the Berlin spring-forward gap. What does ZonedDateTime.of(gap, ZoneId.of(&quot;Europe/Berlin&quot;)) do?"
+  options={[
+    { text: 'It moves the time forward to 03:30+02:00', right: true, why: 'When a local time falls in a DST gap, ZonedDateTime shifts it forward by the gap length (1 hour), giving 2026-03-29T03:30+02:00[Europe/Berlin].' },
+    { text: 'It throws DateTimeException', why: 'ZonedDateTime.of resolves gaps automatically by advancing the clock instead of throwing.' },
+    { text: 'It keeps 02:30 and sets the offset to +01:00', why: '02:30+01:00 does not exist on the Berlin timeline after the 02:00 jump to 03:00.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the three views to compare `Instant`, `ZonedDateTime`, and `LocalDate`.
+
+<TimeZones client:visible />
+
+## The rule
+
+<Rule>
+Use `Instant` for a moment on the global timeline, `LocalDate` for a calendar date without a zone, and `ZonedDateTime` when you must show or schedule a wall-clock time in a `ZoneId`.
+</Rule>
+
+All three types in `java.time` are **immutable**: methods like `plusMonths(1)` or `atZone(...)` return a new value and leave the original unchanged.
+
+## Break it
+
+Passing a string without a UTC `Z` or offset to `Instant.parse` fails:
+
+```java
+Instant.parse("2026-03-29T02:30:00");
+```
+
+```text
+java.time.format.DateTimeParseException: Text '2026-03-29T02:30:00' could not be parsed at index 19
+```
+
+Index 19 is the end of the string, right after `:00`, where `Instant.parse` expected `Z`. Because an `Instant` is a global moment, a local string without an offset is not enough.
+
+## Change it
+
+Replace `Instant.parse("2026-03-29T02:30:00")` with `Instant.parse("2026-03-29T00:30:00Z")` and call `.atZone(ZoneId.of("America/New_York"))`. It prints `2026-03-28T20:30-04:00[America/New_York]` — still the previous evening in New York.
+
+## Check
+
+<Ask
+  final
+  ask="You want to store when a user clicked a button in a database so events from Tokyo and New York sort in true order. Which type fits best?"
+  options={[
+    { text: 'LocalDateTime', why: 'LocalDateTime has no zone or offset, so 09:30 in Tokyo and 20:30 in New York cannot be compared on one timeline.' },
+    { text: 'Instant', right: true, why: 'Instant stores a single point on the UTC timeline, independent of where the user or server is.' },
+    { text: 'LocalDate', why: 'LocalDate drops the time of day completely.' },
+  ]}
+/>

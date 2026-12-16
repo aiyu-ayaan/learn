@@ -1,0 +1,107 @@
+---
+title: JSON
+question: How do you turn untyped JSON text into typed Java objects without silent bugs?
+description: "Map JSON objects to immutable Java records, validate fields, and catch type mismatches early."
+map:
+  - idea: Mapping to a `record`
+    points: ["JSON object keys map to record components", "Typed fields catch mismatches at parse time"]
+  - idea: Validation
+    points: ["Check required fields and ranges in the compact constructor", "Never trust raw external JSON"]
+  - idea: Standard library
+    points: ["Java 21 has no built-in JSON parser", "Projects use Jackson or Gson, or parse small fixed objects"]
+sources:
+  - { title: "Record classes (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.10" }
+  - { title: "Text blocks (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-3.html#jls-3.10.6" }
+---
+import JsonMap from './JsonMap.svelte';
+
+## Problem
+
+An HTTP API sends JSON text, which has no Java types attached. If you keep everything in a `Map<String, String>`, a typo in a key name or `"many"` instead of `1420` stays hidden until much later.
+
+```java
+record Article(String title, int views, boolean published) {
+    Article {
+        if (title == null || title.isBlank()) {
+            throw new IllegalArgumentException("title is required");
+        }
+        if (views < 0) {
+            throw new IllegalArgumentException("views must be >= 0");
+        }
+    }
+}
+```
+
+## Predict
+
+<Ask
+  ask="You map JSON { &quot;title&quot;: &quot;Draft&quot;, &quot;views&quot;: &quot;many&quot;, &quot;published&quot;: false } into Article(String title, int views, boolean published). What should happen?"
+  options={[
+    { text: 'views becomes 0 automatically', why: 'Java does not guess a number from a non-numeric string.' },
+    { text: 'Parsing fails with an exception because "many" is not an int', right: true, why: 'Mapping to a typed record catches the string-instead-of-number mismatch right at the boundary.' },
+    { text: 'Article stores "many" inside the int field', why: 'An int field can only hold a 32-bit integer, never a String.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose a JSON input to see how it maps to `Article`.
+
+<JsonMap client:visible />
+
+## The rule
+
+<Rule>
+Map external JSON into an immutable `record` at the edge of your program, and validate its invariants in the compact constructor.
+</Rule>
+
+Java 21 does not include a built-in JSON parser in the standard library. Larger projects add a library such as Jackson (`ObjectMapper.readValue(json, Article.class)`) or Gson, while small single-file tools can extract fields from a fixed shape and construct the `record`:
+
+```java
+String json = """
+        {
+          "title": "Java 21 I/O",
+          "views": 1420,
+          "published": true
+        }
+        """;
+Article a = toArticle(json);
+System.out.println(a);
+```
+
+```text
+Article[title=Java 21 I/O, views=1420, published=true]
+```
+
+## Break it
+
+When `"views"` arrives as `"many"` instead of `1420`, `Integer.parseInt` rejects it at parse time:
+
+```java
+String wrongType = """
+        { "title": "Draft", "views": "many", "published": false }
+        """;
+toArticle(wrongType);
+```
+
+```text
+error: java.lang.NumberFormatException: For input string: ""many""
+```
+
+`NumberFormatException` is a subclass of `IllegalArgumentException`. Failing at the boundary keeps bad data out of the rest of your program.
+
+## Change it
+
+Change `"views": "many"` to `"views": -5`. Now `Integer.parseInt` succeeds, and the compact constructor of `Article` throws `IllegalArgumentException: views must be >= 0`.
+
+## Check
+
+<Ask
+  final
+  ask="Why is mapping JSON to a record with a compact constructor safer than passing a Map<String, Object> around your app?"
+  options={[
+    { text: 'A record forces keys, types, and invariants to be checked once at parse time', right: true, why: 'Once the record is constructed, every caller gets exact component types and guaranteed invariants.' },
+    { text: 'A Map cannot store numbers or booleans', why: 'Map<String, Object> can store them, but callers still have to cast and check keys everywhere.' },
+    { text: 'Records automatically fetch JSON over HTTP', why: 'Records only hold data; HttpClient fetches the text.' },
+  ]}
+/>
