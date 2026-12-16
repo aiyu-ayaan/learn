@@ -1,0 +1,94 @@
+---
+title: /goal
+question: Claude stops after each turn and waits. How do you make it keep going until the tests pass?
+description: Set a completion condition with /goal and Claude keeps working turn after turn until a model judges it met.
+map:
+  - idea: Goal
+    points: ["`/goal <condition>` starts a turn right away", "After each turn a model checks the condition", "Not met: another turn starts"]
+  - idea: Good conditions
+    points: ["One measurable end state", "A stated check, such as a test command", "Constraints and a turn limit"]
+  - idea: Control
+    points: ["`/goal` shows status", "`/goal clear` removes it", "One goal per session"]
+  - idea: Not the same as
+    points: ["`/loop` starts turns on a timer", "A Stop hook is your own script"]
+sources:
+  - { title: "Keep Claude working toward a goal", url: "https://code.claude.com/docs/en/goal" }
+---
+## Problem
+
+`calc.py` has two bugs and a test file checks both. A normal prompt ends when Claude thinks it is done, and you read the result. You want Claude to run the test itself and go on until it prints `ok`.
+
+## Predict
+
+<Ask
+  ask="You set the goal `python3 test_calc.py prints ok`. Who decides, after each turn, that the goal is met?"
+  options={[
+    { text: 'The same Claude that did the work', why: 'The documentation says a separate evaluator checks the condition, so a fresh model decides, not the one doing the work.' },
+    { text: 'A separate model that reads what appeared in the conversation', right: true, why: 'The evaluator judges the condition against what Claude has surfaced in the transcript. It does not run commands or read files itself.' },
+    { text: 'Python, which runs test_calc.py after each turn', why: 'The evaluator never runs the test. Claude must run it, so the output shows up in the conversation.' },
+  ]}
+/>
+
+## Watch it run
+
+A scratch git repository (Claude Code 2.1.348, model `haiku`) with this bug-filled `calc.py` and a test:
+
+```python
+def add(a, b):
+    return a - b
+
+def mul(a, b):
+    return a + b
+```
+
+```text
+$ python3 test_calc.py
+AssertionError
+$ claude -p --model haiku --permission-mode acceptEdits --allowedTools "Bash(python3 test_calc.py)" -- "/goal python3 test_calc.py prints ok, and only calc.py is changed, or stop after 6 turns"
+The goal is met: `python3 test_calc.py` prints `ok`, and `calc.py` is the only file I changed.
+
+The bugs were in `calc.py`, which had `add` returning `a - b` and `mul` returning `a + b`. I changed them to `a + b` and `a * b`. Nothing else was edited.
+$ python3 test_calc.py
+ok
+```
+
+The reply continues with notes about approvals and `__pycache__/`, which are cut here. One command, two bugs fixed, and the test run by Claude itself. Without `--` the shell read the condition as a value of `--allowedTools` and refused to start (see Break it).
+
+## The rule
+
+<Rule>
+`/goal <condition>` keeps Claude working. After every turn a separate model checks the condition and starts another turn until it is met, judged impossible, or an error you must fix clears it.
+</Rule>
+
+* Write the condition so Claude's own output can prove it: one measurable end state, a stated check, and the constraints that matter. It can be up to 4,000 characters.
+* Bound it with a clause such as `or stop after 20 turns`.
+* `/goal` shows the condition, time, turns evaluated, token spend and the last reason. `/goal clear` removes it. `/clear` removes it as well.
+* A goal does not change your permission mode. In Manual mode, Claude still asks before each tool call your settings do not allow. Use auto mode for unattended runs.
+* It works with `claude -p`, as shown. A goal still active when a session ends comes back with `--continue` or `--resume`, with the counters reset.
+
+## Break it
+
+The first attempt at the run put the prompt right after `--allowedTools`:
+
+```text
+"/goal python3 test_calc.py prints ok, a…" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --
+Claude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools "Read,Grep"
+```
+
+Read it: the flag takes values, so it swallowed your prompt. Put `--` before the prompt. A goal also cannot see what Claude did not show: a condition such as "the code is good" gives the evaluator nothing to check.
+
+## Change it
+
+Change the condition to `python3 test_calc.py prints ok, or stop after 1 turn`. Expect Claude to stop after one turn even if the test still fails, and to say that the turn limit ended it. This was not run.
+
+## Check
+
+<Ask
+  final
+  ask="You want Claude to re-check a deploy every 10 minutes, whether or not the last turn finished the job. Which is it: /goal or /loop?"
+  options={[
+    { text: '/goal, because it keeps the session working', why: '/goal starts the next turn when the previous one finishes, not on a clock.' },
+    { text: 'Neither. Only a Stop hook can do it.', why: 'A Stop hook fires after each turn too. A clock-based repeat is what /loop is for.' },
+    { text: '/loop 10m, because the next turn starts when time passes', right: true, why: 'The documentation says /loop starts turns when an interval elapses and /goal starts them when the previous turn finishes.' },
+  ]}
+/>

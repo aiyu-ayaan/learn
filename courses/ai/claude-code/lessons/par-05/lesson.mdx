@@ -1,0 +1,98 @@
+---
+title: Dynamic workflows
+question: A task needs 200 subagents. Who keeps track of them, Claude or a script?
+description: Run a dynamic workflow, a script that fans out many subagents in the background, and save or rerun it.
+map:
+  - idea: Workflow
+    points: ["A JavaScript script that orchestrates subagents", "The runtime runs it in the background"]
+  - idea: Who holds the plan
+    points: ["Subagents and teams: Claude, turn by turn", "Workflow: the script, with its own variables"]
+  - idea: Use it
+    points: ["`/deep-research <question>` is bundled", "`/workflows` shows progress", "Press `s` to save a run as a command"]
+  - idea: Limits
+    points: ["16 agents at once by default", "1,000 `agent()` calls per run", "No `import()`"]
+sources:
+  - { title: "Orchestrate subagents at scale with dynamic workflows", url: "https://code.claude.com/docs/en/workflows" }
+  - { title: "Run agents in parallel", url: "https://code.claude.com/docs/en/agents" }
+---
+
+## Problem
+
+You want every route handler checked for a missing auth check. That is 300 files. If one Claude conversation delegates them one by one, every result lands in its context window and the window fills long before the end.
+
+## Predict
+
+<Ask
+  ask="In a workflow, where do the results of the 300 per-file checks live while the run is going?"
+  options={[
+    { text: 'In the context window of Claude, one tool result per file', why: 'That is how subagents work when Claude orchestrates them turn by turn. A workflow moves the plan into code.' },
+    { text: 'In script variables. The context of Claude holds only the final answer.', right: true, why: 'The documentation says the script holds the loop, the branching and the intermediate results itself.' },
+    { text: 'In a database that Claude Code creates in your project', why: 'No database is involved. Results are values inside the running script.' },
+  ]}
+/>
+
+## Watch it run
+
+A workflow is not something `claude -p` can show cheaply, because it starts many agents, so this lesson did not run one. The documentation's example of a saved script:
+
+```javascript
+export const meta = {
+  name: 'audit-routes',
+  description: 'Audit every route handler for missing auth checks',
+}
+
+const found = await agent('List every .ts file under src/routes/.', {
+  schema: { type: 'object', required: ['files'], properties: { files: { type: 'array', items: { type: 'string' } } } },
+})
+
+const audits = await pipeline(found.files, file =>
+  agent(`Audit ${file} for missing authentication checks.`, { label: file }),
+)
+
+return audits.filter(Boolean)
+```
+
+* `agent()` starts one subagent. `pipeline()` runs one per item of a list. `parallel()` runs a set of tasks at once and waits for all.
+* An `agent()` call gives `null` if you stop it or it hits an unrecoverable API error. That is why the script ends with `.filter(Boolean)`.
+* With a `schema`, the subagent returns JSON in that shape.
+
+The bundled `/deep-research <question>` works the same way: it fans out searches, cross-checks sources, votes on each claim and returns a cited report. `/workflows` opens the progress view.
+
+## The rule
+
+<Rule>
+A **dynamic workflow** moves the plan from Claude's head into a script that you can read and rerun. The runtime executes it in the background, and your session stays free.
+</Rule>
+
+| | Subagents | Agent teams | Workflows |
+| --- | --- | --- | --- |
+| Who decides what runs next | Claude, turn by turn | The lead, turn by turn | The script |
+| Where results live | Claude's context | A shared task list | Script variables |
+| Scale | A few per turn | A handful of peers | Dozens to hundreds per run |
+
+To keep a run, open `/workflows`, select it and press `s`. Save it to `.claude/workflows/` (shared with the project) or `~/.claude/workflows/` (all your projects). It then runs as `/<name>`. In a plugin, a workflow is namespaced, as in `/acme-tools:release-audit`.
+
+## Break it
+
+The runtime has hard limits, from the documentation:
+
+* A script that contains `import()` fails before the run starts. Put work that needs a library inside an agent's task.
+* There is no mid-run user input. For sign-off between stages, run each stage as its own workflow.
+* The workflow itself has no file or shell access. Agents have it.
+* Up to 4,096 items in one `parallel()` or `pipeline()` call, and 1,000 `agent()` calls per run. A longer list is rejected with an error.
+
+## Change it
+
+Ask Claude: `Write a workflow that checks every .py file in this repository for a missing docstring, then save it.` Open `/workflows`, press `s` on the run and choose the project location. Expect a script in `.claude/workflows/` that starts with `export const meta`. This was not run: it starts subagents and uses quota.
+
+## Check
+
+<Ask
+  final
+  ask="You need the same repository-wide audit every week, with the same steps each time. What do you do after the first run?"
+  options={[
+    { text: 'Ask Claude to repeat the same prompt each week', why: 'That works, but Claude decides the steps again each time. Saving the script codifies them.' },
+    { text: 'Write a Stop hook that restarts the audit', why: 'A Stop hook runs after each turn. It does not hold a fan-out plan.' },
+    { text: 'Press s in /workflows to save the run as a command', right: true, why: 'A saved script runs the same orchestration each time, as /<name>.' },
+  ]}
+/>

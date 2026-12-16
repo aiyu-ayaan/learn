@@ -1,0 +1,101 @@
+---
+title: Worktrees
+question: Two Claude sessions work in one repository. How do they stop overwriting each other?
+description: Give each Claude Code session its own git worktree with --worktree, and see what is kept or removed on exit.
+map:
+  - idea: Worktree
+    points: ["A separate folder and branch of one repository", "Shares history and remote with the main checkout"]
+  - idea: Start one
+    points: ["`claude --worktree <name>` or `-w`", "Folder: `.claude/worktrees/<name>/`", "Branch: `worktree-<name>`"]
+  - idea: On exit
+    points: ["Clean and unnamed: removed", "Has work: Claude asks keep or remove", "`-p` runs are never cleaned up"]
+  - idea: Limit
+    points: ["Isolates file edits only", "Merge conflicts appear at merge time"]
+sources:
+  - { title: "Run parallel sessions with worktrees", url: "https://code.claude.com/docs/en/worktrees" }
+---
+import WorktreeBoard from './WorktreeBoard.svelte';
+
+## Problem
+
+You ask one Claude to add a feature and another to fix a bug. Both run in the same folder. While the first one edits `calc.py`, the second one reads the half-finished file and runs the tests against it. Two agents, one set of files.
+
+## Predict
+
+<Ask
+  ask="You run `claude -p --worktree feature-auth &quot;Create notes.txt containing the word hello&quot;` in a git repository. Afterwards, where is notes.txt?"
+  options={[
+    { text: 'In the main checkout, next to your other files', why: 'The session started inside the worktree, so its edits go there. The main checkout stays unchanged.' },
+    { text: 'In .claude/worktrees/feature-auth/, and git status in the main checkout is empty', right: true, why: 'The worktree is a separate folder on its own branch. The file exists only there.' },
+    { text: 'Nowhere, because -p runs cannot create worktrees', why: '-p runs do create worktrees. The documentation says only that they are not cleaned up afterwards.' },
+  ]}
+/>
+
+## Watch it run
+
+A real run (Claude Code 2.1.348, git 2.43.0, `haiku`) in a scratch repository whose `.gitignore` holds `.claude/worktrees/`:
+
+```text
+$ claude -p --model haiku --permission-mode acceptEdits --worktree feature-auth "Create notes.txt containing the word hello. Reply in one sentence."
+I created `notes.txt` in the worktree containing `hello`, and it was not already present.
+$ git worktree list
+.../wt                                 7e85f47 [master]
+.../wt/.claude/worktrees/feature-auth  7e85f47 [worktree-feature-auth] locked
+$ git status --short
+$ ls .claude/worktrees/feature-auth
+calc.py
+notes.txt
+```
+
+`git status --short` printed nothing: the main checkout did not change. A second run with `-w second` made a second worktree on the branch `worktree-second`. Now try the drawing:
+
+<WorktreeBoard client:visible />
+
+## The rule
+
+<Rule>
+A **worktree** is a separate folder and branch of one repository. `claude --worktree <name>` starts a session in a new one, under `.claude/worktrees/<name>/` on the branch `worktree-<name>`.
+</Rule>
+
+* Without a name, Claude picks one, such as `bright-running-fox`.
+* A worktree is a fresh checkout. Install dependencies there. A `.worktreeinclude` file copies gitignored files such as `.env` into each new worktree.
+* When an interactive session exits, Claude checks the worktree. A clean unnamed worktree is removed with its branch. If it holds changes or new commits, Claude asks you to keep or remove it. Gitignored files do not count, so you can lose them.
+* `-p` runs have no exit prompt. Their worktrees stay, locked. Remove one with `git worktree remove`, and run `git worktree unlock` first if git refuses.
+* To go back to a kept worktree: `claude --worktree <name> --resume <session-id>`.
+
+## Break it
+
+Worktrees isolate files. They do not make conflicting edits disappear. Two worktrees, both changing the same line of `calc.py` on their own branches (git 2.43.0):
+
+```text
+$ git merge one
+$ git merge two
+Auto-merging calc.py
+CONFLICT (content): Merge conflict in calc.py
+Automatic merge failed; fix conflicts and then commit the result.
+$ cat calc.py
+def add(a, b):
+<<<<<<< HEAD
+    return a + b
+=======
+    return sum([a, b])
+>>>>>>> two
+```
+
+Read the markers: the part under `HEAD` is the branch you are on, the part under `two` comes from the branch you merged. You choose, then commit. The fix is to give each session different files.
+
+## Change it
+
+Run the first command again with the name `second` and compare `git worktree list`. Expect a third line for `worktree-second`. Then add `.claude/worktrees/` to `.gitignore` and run `git status`. Expect no `?? .claude/` line. The interactive exit prompt was not run, because `-p` has none: it is from the documentation.
+
+## Check
+
+<Ask
+  final
+  ask="You ran `claude -p --worktree try-it` last week and forgot it. What is still on disk?"
+  options={[
+    { text: 'The worktree folder and its branch, locked, until you run git worktree remove', right: true, why: 'Non-interactive runs have no exit prompt, so Claude does not clean up their worktrees.' },
+    { text: 'Nothing, because Claude removed the clean worktree when the run ended', why: 'That is the interactive behaviour for a clean, unnamed worktree. -p runs skip it.' },
+    { text: 'Only the branch. The folder was removed.', why: 'Both stay. The folder holds the lock that git worktree unlock releases.' },
+  ]}
+/>

@@ -1,0 +1,90 @@
+---
+title: Agent view
+question: Five Claude sessions are running. How do you see which one needs you?
+description: Dispatch, watch and reply to many background Claude Code sessions from one screen with claude agents.
+map:
+  - idea: Agent view
+    points: ["`claude agents` opens one screen for background sessions", "Rows are grouped: needs input, working, completed"]
+  - idea: Dispatch
+    points: ["Every prompt you type starts its own new session", "`/bg` or `←` moves an open session in"]
+  - idea: Peek and attach
+    points: ["`Space` peeks and lets you reply", "`Enter` attaches to the full conversation"]
+  - idea: From the shell
+    points: ["`claude agents --json`, `logs`, `attach`, `stop`, `rm`", "Research preview and local only"]
+sources:
+  - { title: "Manage multiple agents with agent view", url: "https://code.claude.com/docs/en/agent-view" }
+  - { title: "Run agents in parallel", url: "https://code.claude.com/docs/en/agents" }
+---
+
+## Problem
+
+You start a bug fix in one terminal, a review in another and a flaky-test hunt in a third. Soon you cannot say which one is waiting for an answer. You switch windows only to find a prompt that has waited for ten minutes.
+
+## Predict
+
+<Ask
+  ask="In agent view you type a second prompt while the first session is still working, then press Enter. What happens?"
+  options={[
+    { text: 'The prompt is queued as a follow-up to the first session', why: 'Agent view does not send follow-ups from the bottom input. To answer a session, peek at its row and reply there.' },
+    { text: 'The prompt replaces the first one and restarts the session', why: 'Nothing is replaced. The first session keeps running.' },
+    { text: 'A second background session starts next to the first', right: true, why: 'The documentation says every prompt you enter in agent view starts its own new session, so you can run several in parallel.' },
+  ]}
+/>
+
+## Watch it run
+
+Agent view is a full-screen terminal interface, so this lesson did not run it. The steps below are from the documentation. What was run is the command that prints the same data for scripts. In a scratch repository with no background sessions (Claude Code 2.1.348):
+
+```text
+$ claude agents --json
+[]
+$ claude logs nosuchsession
+No session matching 'nosuchsession'. Run 'claude agents' to list running sessions.
+```
+
+The quick start from the documentation:
+
+1. Run `claude agents`. An input sits at the bottom and a table fills in above it.
+2. Type a task and press `Enter`. A background session starts and a row appears.
+3. Select a row and press `Space` to **peek**: you see its latest output or its question, and you can type a reply.
+4. Press `Enter` or `→` to **attach** to the full conversation. Press `←` on an empty prompt to detach.
+5. In an ordinary `claude` session, `/bg` or `←` on an empty prompt moves it into agent view.
+
+## The rule
+
+<Rule>
+Agent view lists **background sessions**: full conversations that keep running without a terminal. Every row shows whether the session is working, needs you, or is done.
+</Rule>
+
+From the shell:
+
+| Command | Purpose |
+| --- | --- |
+| `claude --bg` | Start a session in the background |
+| `claude agents --json` | Print sessions as JSON, for scripts |
+| `claude attach <id or name>` | Attach in this terminal |
+| `claude logs <id or name>` | Print recent output |
+| `claude stop <id>` | Stop a session |
+| `claude rm <id>` | Remove it from the list. The transcript stays and `claude --resume` still works |
+
+In the JSON, `state` is `working`, `blocked`, `done`, `failed` or `stopped`. `blocked` always means the session needs something from you. A session that finished its turn reads `done`.
+
+## Break it
+
+Each background session uses your subscription quota on its own. Ten agents use quota about ten times as fast as one. Sessions run on your machine, so they stop if it shuts down. A worktree that Claude made for a session is deleted with the session, so commit before you delete it. All three limits are from the documentation.
+
+## Change it
+
+Open a normal session, send one message, then type `/bg`. Expect a row for it in `claude agents`, and expect `claude agents --json --all` to list it with a `state`. This needs an interactive terminal and a login, so it was not run here.
+
+## Check
+
+<Ask
+  final
+  ask="A script must find out whether any background session is waiting for a human. Which is the supported way?"
+  options={[
+    { text: 'Read the files under ~/.claude/jobs/ and parse state.json', why: 'The documentation says those files are not a stable interface, and values in them are replaced on the next update.' },
+    { text: 'Poll claude agents --json --all and look for a state of blocked', right: true, why: 'That is the supported way to read session state. blocked means the session needs something from you.' },
+    { text: 'Look for state done, because done means the session waits for you', why: 'done means the last turn finished. It reads done, not blocked, when it only waits for your next instruction.' },
+  ]}
+/>

@@ -1,0 +1,86 @@
+---
+title: Routines
+question: A job must run every night, even when your laptop is closed. Where does it run?
+description: Create cloud scheduled tasks, formerly routines, with a schedule, API or GitHub trigger.
+map:
+  - idea: Scheduled task
+    points: ["A saved prompt, repositories and connectors", "Runs in the cloud, not on your laptop", "Formerly called a routine"]
+  - idea: Triggers
+    points: ["Schedule: recurring or one time", "API: HTTP POST with a bearer token", "GitHub: repository events"]
+  - idea: Create
+    points: ["`/schedule` in the CLI, or claude.ai/code/routines", "`/schedule list`, `update`, `run`"]
+  - idea: Limits
+    points: ["Minimum interval 1 hour", "Fresh clone, no local files", "Research preview"]
+sources:
+  - { title: "Automate work with scheduled tasks", url: "https://code.claude.com/docs/en/routines" }
+  - { title: "Run prompts on a schedule: compare options", url: "https://code.claude.com/docs/en/scheduled-tasks#compare-scheduling-options" }
+---
+
+## Problem
+
+Every weeknight you want new issues labelled and assigned. A `/loop` needs your terminal open. Your laptop sleeps at night. The job needs a home that does not depend on your machine.
+
+## Predict
+
+<Ask
+  ask="A cloud scheduled task reads a file you changed locally but never pushed. What does it see?"
+  options={[
+    { text: 'Your local version, because it runs as you', why: 'It does not run on your machine. It starts from a fresh clone.' },
+    { text: 'Both versions, and it asks which one to use', why: 'It sees one version, and it never asks.' },
+    { text: 'Only what is on the cloned branch. Your unpushed change is not there.', right: true, why: 'The documentation says cloud tasks have no access to local files: each run clones the repositories and starts from the default branch unless the prompt says otherwise.' },
+  ]}
+/>
+
+## Watch it run
+
+Creating a cloud task needs your claude.ai account and GitHub access, and it would make a real scheduled task, so this lesson did not run it. From the documentation:
+
+```text
+/schedule daily PR review at 9am
+/schedule tomorrow at 9am, summarize yesterday's merged PRs
+/schedule list
+```
+
+Claude asks about the schedule, repositories and prompt before it saves. `/schedule` has the alias `/routines`.
+
+The three ways to schedule work, side by side:
+
+| | Cloud | Desktop | `/loop` |
+| --- | --- | --- | --- |
+| Runs on | Cloud | Your machine | Your machine |
+| Machine must be on | No | Yes | Yes |
+| Open session needed | No | No | Yes |
+| Local files | No, fresh clone | Yes | Yes |
+| Minimum interval | 1 hour | 1 minute when Claude sets it | 1 minute |
+
+## The rule
+
+<Rule>
+A cloud **scheduled task** is a saved prompt, repositories and connectors that run on Anthropic's cloud, started by a schedule, an API call or a GitHub event.
+</Rule>
+
+* A schedule trigger repeats or runs once. A time such as 9:00 can start several minutes late, so pick 9:07 if timing matters.
+* A custom cadence uses a cron expression, as in the last lesson. With five fields alone, the hours are UTC. Expressions more often than once an hour are rejected.
+* An API trigger is an HTTP POST to the task's own endpoint with a bearer token. A GitHub trigger reacts to events such as pull requests or releases.
+* Claude pushes to a branch with the prefix `claude/` unless the prompt says otherwise.
+* Limits per hour: 100 scheduled runs per account, and 30 manual or API runs per task.
+
+## Break it
+
+A task whose GitHub connection is missing or expired skips its runs for up to 72 hours. After 72 hours without a connection the task turns off, and you turn it back on after reconnecting. Asked in the CLI, `/schedule why did my nightly review do nothing this morning?` lists the recent runs and reads the log. Both facts are from the documentation.
+
+## Change it
+
+Compare in the terminal: `/loop 1h check open issues` and `/schedule every hour, check open issues`. Close the terminal. Expect the first to stop and the second to keep running. This needs an account, so it was not run.
+
+## Check
+
+<Ask
+  final
+  ask="You need to react to every new pull request within a minute of it opening. Which trigger of a cloud task fits?"
+  options={[
+    { text: 'A schedule trigger every minute', why: 'The minimum interval of a cloud task is 1 hour, and expressions more often than hourly are rejected.' },
+    { text: 'A GitHub trigger on pull request events', right: true, why: 'A GitHub trigger runs the task when a matching repository event happens, so no polling is needed.' },
+    { text: 'An API trigger from your laptop', why: 'An API trigger runs when something calls the endpoint. Your laptop would have to detect the pull request first.' },
+  ]}
+/>

@@ -1,0 +1,92 @@
+---
+title: /loop and scheduled tasks
+question: You want Claude to check a deployment every 5 minutes while you work. How?
+description: Repeat a prompt with /loop, set one-time reminders, and read the cron expressions behind session tasks.
+map:
+  - idea: /loop
+    points: ["`/loop 5m <prompt>`: fixed interval", "`/loop <prompt>`: Claude picks 1 minute to 1 hour", "`/loop` alone: maintenance prompt or `loop.md`"]
+  - idea: Stopping
+    points: ["Self-paced: `Esc` on an empty prompt", "Fixed: ask Claude to cancel it", "Ends 30 days after the start"]
+  - idea: Tools and cron
+    points: ["`CronCreate`, `CronList`, `CronDelete`", "5 fields: minute hour day month weekday"]
+  - idea: Limits
+    points: ["Fires only while Claude Code is open and idle", "Up to 50 tasks per session"]
+sources:
+  - { title: "Run prompts on a schedule", url: "https://code.claude.com/docs/en/scheduled-tasks" }
+---
+
+## Problem
+
+You pushed a change and CI takes twenty minutes. You do not want to ask "has it finished" every few minutes. You want Claude to ask for you, and to say so when something happens.
+
+## Predict
+
+<Ask
+  ask="You type `/loop 5m check if the deployment finished` and then close the terminal. Does the check keep running?"
+  options={[
+    { text: 'Yes. Scheduled tasks run on a server.', why: 'That is a cloud scheduled task. A /loop task is session-scoped and runs on your machine.' },
+    { text: 'No. Tasks fire only while Claude Code is running and idle.', right: true, why: 'Closing the terminal or letting the session exit stops the firing. For work that must survive that, use a cloud or Desktop scheduled task.' },
+    { text: 'Yes, until the session is deleted', why: 'Deleting is not the limit. The documentation says tasks fire only while Claude Code is running.' },
+  ]}
+/>
+
+## Watch it run
+
+A loop is a repeat over time inside an open session, so this lesson did not run one. From the documentation:
+
+| You type | What happens |
+| --- | --- |
+| `/loop 5m check the deploy` | The prompt runs on a fixed schedule |
+| `/loop check the deploy` | Claude picks the delay after each iteration, from 1 minute to 1 hour, and prints it with the reason |
+| `/loop` | The built-in maintenance prompt runs, or your `loop.md` if it exists |
+| `/loop 20m /review-pr 1234` | A skill runs each time |
+
+A fixed interval is turned into a cron expression. Units are `s`, `m`, `h` and `d`. Seconds round up to a minute, and intervals that do not map to a clean cron step, such as `7m` or `90m`, are rounded. Claude tells you what it chose.
+
+For a one-time reminder, ask in plain words, for example "remind me at 3pm to push the release branch". You can ask `what scheduled tasks do I have?` or `cancel the deploy check job`.
+
+## The rule
+
+<Rule>
+A **session-scoped scheduled task** re-runs a prompt on a timer while the session is open. Claude creates it with `CronCreate`, lists it with `CronList` and cancels it with `CronDelete`.
+</Rule>
+
+A cron expression has 5 fields: `minute hour day-of-month month day-of-week`.
+
+| Expression | Meaning |
+| --- | --- |
+| `*/5 * * * *` | Every 5 minutes |
+| `0 * * * *` | Every hour on the hour |
+| `0 9 * * *` | Every day at 9am local |
+| `0 9 * * 1-5` | Weekdays at 9am local |
+| `30 14 15 3 *` | March 15 at 2:30pm local |
+
+Sunday is `0` or `7`. Names such as `MON` and symbols such as `L` are not supported. When both day-of-month and day-of-week are set, a date matches if either field matches.
+
+Each task has an 8-character ID. A session holds up to 50. Recurring tasks expire 30 days after creation: they fire a last time and delete themselves.
+
+## Break it
+
+Three ways a loop does not do what you expect, from the documentation:
+
+* **Stopping.** In a self-paced loop, `Esc` on an empty prompt stops it. For `/loop 5m`, `Esc` and `Ctrl+C` do not stop it. Ask Claude to cancel it.
+* **No catch-up.** If a fire comes due while Claude is busy, it fires once when Claude is idle, not once for each missed interval.
+* **Skills.** Built-in commands such as `/permissions` or `/clear` reach Claude as plain text when a loop fires. A skill with `disable-model-invocation: true` does too.
+
+`CLAUDE_CODE_DISABLE_CRON=1` turns the scheduler off.
+
+## Change it
+
+Type `/loop 1m say the time` and then `cancel that loop`. Expect an answer about every minute, then no more. Then try `/loop say the time` with no interval. Expect Claude to print the delay it chose. This needs an interactive session, so it was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Which cron expression runs a task every weekday at 9am local time?"
+  options={[
+    { text: '0 9 * * 1-5', right: true, why: 'Minute 0, hour 9, any day of the month, any month, Monday to Friday (1-5).' },
+    { text: '9 0 * * 1-5', why: 'The first field is the minute and the second is the hour. This is 00:09, nine minutes past midnight.' },
+    { text: '0 9 1-5 * *', why: 'The third field is the day of the month. This runs on days 1 to 5 of every month, whatever the weekday.' },
+  ]}
+/>

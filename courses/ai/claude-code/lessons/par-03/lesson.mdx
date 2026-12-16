@@ -1,0 +1,78 @@
+---
+title: Agent teams
+question: Three Claude sessions need to share work and talk to each other. How does one lead them?
+description: "Run an experimental Claude Code agent team: a lead, teammates and a shared task list."
+map:
+  - idea: Agent team
+    points: ["A lead session plus teammates, each its own Claude", "Teammates message each other directly"]
+  - idea: Shared task list
+    points: ["Pending, in progress, completed", "A blocked task waits for the tasks it depends on", "Teammates claim the next free task"]
+  - idea: Cost and limits
+    points: ["Experimental and off by default", "One team per session, no nested teams", "Uses far more tokens than one session"]
+  - idea: Versus subagents
+    points: ["Subagents only report back to the caller"]
+sources:
+  - { title: "Orchestrate teams of Claude Code sessions", url: "https://code.claude.com/docs/en/agent-teams" }
+---
+import TeamSim from './TeamSim.svelte';
+
+## Problem
+
+You want a UX review, an architecture review and a devil's advocate on one design, and you want them to argue with each other. A subagent cannot do that: it works, reports to its caller and ends. You need workers that share a task list and send messages to one another.
+
+## Predict
+
+<Ask
+  ask="Task 2 (tests) depends on task 1 (API). Three teammates are idle and task 1 is still in progress. What happens to task 2?"
+  options={[
+    { text: 'A teammate claims it and starts, then waits for the API', why: 'Teammates do not self-claim a blocked task. Claude Code unblocks it when its dependency completes.' },
+    { text: 'It is deleted and the lead must create it again', why: 'A blocked task stays on the list. It is shown as blocked until the tasks it depends on are completed.' },
+    { text: 'It shows as blocked and nobody self-claims it until task 1 is completed', right: true, why: 'The documentation says Claude Code unblocks dependent tasks automatically when a dependency completes, and teammates do not self-claim a blocked task.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the model. Watch task 2 and task 4. This is a model of the documented rules, not a recording of a real team.
+
+<TeamSim client:visible />
+
+## The rule
+
+<Rule>
+An **agent team** is a lead session and teammate sessions, each with its own context window, that coordinate through a shared task list and direct messages.
+</Rule>
+
+Agent teams are experimental and off by default. To turn them on, set `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` in the environment or in `settings.json` under `env`. This was not run, because a team needs an interactive session and a lot of tokens.
+
+* Start one in plain words: ask for three teammates and name their roles. Claude sometimes uses subagents instead. If so, ask again for an agent team.
+* Tasks have three states: pending, in progress, completed. The lead can assign a task, or a teammate claims the next unblocked one. Claiming uses file locking.
+* The lead's agent panel lists teammates. Arrow keys select one, `Enter` opens its transcript so you can message it, `Esc` clears the selection.
+* To end one, ask the lead to shut that teammate down. It can approve or refuse.
+* Mailboxes are JSON files under `~/.claude/teams/<team-name>/inboxes/`. The task list is under `~/.claude/tasks/<team-name>/`. Do not edit the team config by hand.
+
+| | Subagents | Agent teams |
+| --- | --- | --- |
+| Communication | Return a result to the caller | Teammates message each other |
+| Coordination | The main agent manages all work | Shared task list and messages |
+| Token cost | Lower | Higher: each teammate is a separate Claude |
+
+## Break it
+
+Do not give two teammates the same file. The documentation lists the limits: one team per session, no nested teams, the lead cannot change, and teammates that stopped when you exited and resumed are not brought back. Task status can lag when a teammate forgets to mark its task completed, which blocks dependent tasks. Check whether the work is done and update the task or ask the lead to nudge.
+
+## Change it
+
+In the model, press Next round and read the list after each press. Expect: round 1 starts tasks 1 and 3, and task 2 and 4 are blocked. Round 2 completes 1 and 3 and starts only task 2. Round 3 starts task 4. Round 4 completes everything. At most two tasks run at once, so a third teammate is always idle: a dependency chain limits what extra teammates can do.
+
+## Check
+
+<Ask
+  final
+  ask="You want two agents to challenge each other's findings about a bug. Another job needs only a summary of one search. Which tool fits each?"
+  options={[
+    { text: 'An agent team for the debate, a subagent for the summary', right: true, why: 'Teammates message each other, so they can challenge findings. A subagent only reports back, which is enough for one summary, and costs fewer tokens.' },
+    { text: 'A subagent for the debate, an agent team for the summary', why: 'This is reversed. A subagent returns a result to its caller and cannot debate with a peer on its own. A team is expensive for one summary.' },
+    { text: 'An agent team for both, because teams are always better', why: 'Each teammate is a separate Claude instance, so teams use significantly more tokens. The documentation says to use subagents when only the result matters.' },
+  ]}
+/>

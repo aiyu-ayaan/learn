@@ -1,0 +1,124 @@
+---
+title: "Project: a team on one feature"
+question: Two bugs, two Claudes, one repository. Can you split, run, merge and verify without a clash?
+description: Split one task into two worktree sessions, run them in parallel, merge the branches and verify the result.
+map:
+  - idea: Split
+    points: ["Give each session different files", "One worktree and branch per session"]
+  - idea: Run
+    points: ["`claude -p -w <name>` twice, at the same time", "Each session commits on its own branch"]
+  - idea: Merge
+    points: ["Different files merge with no conflict", "The same line in two branches conflicts"]
+  - idea: Verify
+    points: ["Run the tests on the merged result", "Check `git worktree list` for leftovers"]
+sources:
+  - { title: "Run parallel sessions with worktrees", url: "https://code.claude.com/docs/en/worktrees" }
+  - { title: "Orchestrate teams of Claude Code sessions: avoid file conflicts", url: "https://code.claude.com/docs/en/agent-teams#avoid-file-conflicts" }
+---
+
+## Problem
+
+A tiny project has `add.py`, `mul.py` and a test, and both functions are wrong:
+
+```python
+# add.py
+def add(a, b):
+    return a - b
+
+# mul.py
+def mul(a, b):
+    return a + b
+```
+
+```python
+# test_all.py
+from add import add
+from mul import mul
+assert add(2, 3) == 5
+assert mul(2, 3) == 6
+print("ok")
+```
+
+You will fix each bug in its own session, at the same time, then bring the work together. The project was built in a scratch repository with git 2.43.0 on the branch `main`, Claude Code 2.1.348 and the `haiku` model.
+
+## Checkpoint 1: split
+
+Two tasks, two files. This is the whole planning step: no file belongs to both sessions. The documentation says to avoid file conflicts by giving each teammate its own set of files, and the same holds for worktrees. First, the starting point:
+
+```text
+$ python3 test_all.py
+AssertionError
+```
+
+## Checkpoint 2: run both
+
+Start both sessions at the same moment, each in its own worktree. Each may commit, but nothing else:
+
+```text
+$ claude -p --model haiku --permission-mode acceptEdits --allowedTools 'Bash(git add:*),Bash(git commit:*)' -w fix-add -- 'Fix the bug in add.py only. Do not touch other files. Then run: git add add.py and git commit -m "fix add". Reply in one sentence.' &
+$ claude -p --model haiku --permission-mode acceptEdits --allowedTools 'Bash(git add:*),Bash(git commit:*)' -w fix-mul -- 'Fix the bug in mul.py only. Do not touch other files. Then run: git add mul.py and git commit -m "fix mul". Reply in one sentence.'
+Fixed `add.py` so `add` returns `a + b` instead of `a - b`, and committed it as `e5ca700` ("fix add") with only that file changed.
+Fixed `mul` to return `a * b` instead of `a + b` in `mul.py` and committed it as `91a9675` "fix mul" on `worktree-fix-mul`, with no other files touched.
+```
+
+```text
+$ git branch -v
+* main             26ad932 init
++ worktree-fix-add e5ca700 fix add
++ worktree-fix-mul 91a9675 fix mul
+```
+
+Two branches, each with one commit, and `main` has not moved.
+
+## Checkpoint 3: merge
+
+```text
+$ git merge worktree-fix-add
+$ git merge --no-edit worktree-fix-mul
+Merge made by the 'ort' strategy.
+ mul.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+$ git log --oneline --graph
+*   3ca6021 Merge branch 'worktree-fix-mul'
+|\
+| * 91a9675 fix mul
+* | e5ca700 fix add
+|/
+* 26ad932 init
+```
+
+The first merge only moved `main` forward. The second made a merge commit. Neither one conflicted, because the two commits touched different files. The earlier lesson showed what happens when they do not.
+
+## Checkpoint 4: verify
+
+Merging is not proof. Run the tests on the merged result:
+
+```text
+$ python3 test_all.py
+ok
+```
+
+Then look at what is left on disk. Both worktrees are still there, locked, because `-p` runs are not cleaned up:
+
+```text
+$ git worktree list
+.../team                            26ad932 [main]
+.../team/.claude/worktrees/fix-add  e5ca700 [worktree-fix-add] locked
+.../team/.claude/worktrees/fix-mul  91a9675 [worktree-fix-mul] locked
+```
+
+Remove each with `git worktree unlock <path>` and then `git worktree remove <path>`. This was not run for the lesson, and the branches stay until you delete them.
+
+One thing was not tested: that the two sessions truly ran at the same time. The first was started in the background, so they overlapped, but the lesson has no timing for it.
+
+## Check
+
+<Ask
+  final
+  ask="After merging two worktree branches with no conflict, what must you still do before you call the feature done?"
+  options={[
+    { text: 'Nothing. A merge without conflicts means the code works.', why: 'Git only checks that the text merges. Two correct changes can still break each other, so the tests must run on the merged result.' },
+    { text: 'Run the tests on the merged result, then remove the locked worktrees', right: true, why: 'The tests prove the combined change works. A non-interactive run leaves its worktree and branch on disk until you remove them.' },
+    { text: 'Run the tests in each worktree and skip the merged result', why: 'Each worktree only holds one half of the work. A pass there says nothing about the combination.' },
+  ]}
+/>

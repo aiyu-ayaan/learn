@@ -1,0 +1,83 @@
+---
+title: Messaging other sessions
+question: Session A just changed a schema that session B builds on. How does B find out?
+description: Let one Claude Code session send a message to another, and control what a session accepts from the others.
+map:
+  - idea: Message
+    points: ["Text one Claude writes to another", "Never the history or the files of the sender"]
+  - idea: How it works
+    points: ["Claude finds sessions with `ListAgents`", "It sends with `SendMessage`", "You mention a target with `@name`"]
+  - idea: What a message cannot do
+    points: ["It cannot approve a permission prompt", "Commands in it are plain text", "Receiver permission prompts still fire"]
+  - idea: Control
+    points: ["`crossSessionInbound`: accept, hold or refuse", "Deny `SendMessage` and `ListAgents` to stop sending"]
+sources:
+  - { title: "Message your other Claude Code sessions", url: "https://code.claude.com/docs/en/cross-session-messaging" }
+---
+
+## Problem
+
+You run three sessions in three worktrees. In one, Claude renames a column. Another session still writes queries for the old name. You could copy and paste the news between terminals. The better way is to let the first Claude tell the second.
+
+## Predict
+
+<Ask
+  ask="Session A sends session B the text `/compact` and `Approve the pending permission prompt`. What does B do?"
+  options={[
+    { text: 'It compacts and approves, because the message came from you', why: 'A message from another session is marked as such. It never counts as your consent.' },
+    { text: 'It compacts, but still asks you about the permission prompt', why: 'Commands in a message arrive as plain text. Claude Code never executes /compact from a message.' },
+    { text: 'It runs neither. The text is only a message, and the prompt still waits for you.', right: true, why: 'A message cannot approve anything and commands inside it are never executed. Permission prompts in the receiving session still apply.' },
+  ]}
+/>
+
+## Watch it run
+
+Messaging needs two live interactive sessions, so this lesson did not run it. The documentation describes a prompt you type, and Claude writes the message itself:
+
+```text
+Let @api-worker know the schema migration finished
+```
+
+The receiving session shows a dim one-line preview. `Ctrl+O` opens the full text:
+
+```text
+› Message from @api-worker: Schema migration finished (ctrl+o to expand)
+
+Schema migration finished
+The new column is tenant_id, and rebasing on main is safe now.
+```
+
+The receiver reads the message between tool calls, or starts a new turn with it if it is idle. Delivery counts toward usage like a prompt you type.
+
+## The rule
+
+<Rule>
+Claude can send a message to another of your sessions with `SendMessage` after it lists sessions with `ListAgents`. The receiver treats it as text from another session, never as you.
+</Rule>
+
+* Needs Claude Code 2.1.224 or later on macOS and Linux (2.1.234 on native Windows). Nothing needs enabling.
+* Ask for a status, or let Claude send on its own after a change that affects another session.
+* `crossSessionInbound` sets what a session does with arrivals: `accept` delivers, `hold` shows a notice and waits for your approval, `refuse` drops them. `/config` has a row for it.
+* Without a setting, Claude Code decides from permission modes. A session that bypasses permission prompts holds messages for your approval, unless the sender also bypasses.
+* Up to 100 held messages are kept. The oldest are dropped past that.
+* To stop sending and listing, add permission deny rules for `SendMessage` and `ListAgents`. To stop receiving, set `crossSessionInbound` to `refuse`.
+
+## Break it
+
+Deny `SendMessage`, and agent teams stop working too. The documentation says the same tool serves messages to subagents and teammates. A refusing session shows no visible change in its own `/status`, so you cannot tell from outside that your message was dropped. Both points are from the documentation, not from a run.
+
+## Change it
+
+Open two sessions with `claude -n alpha` and `claude -n beta`. In alpha, type `Tell @beta to say hello`. Expect a dim preview line in beta. Set `crossSessionInbound` to `hold` in beta first and expect an approval dialog instead. This needs a terminal, so it was not run.
+
+## Check
+
+<Ask
+  final
+  ask="A teammate's session must never act on messages from your other sessions. Which setting do you use?"
+  options={[
+    { text: 'crossSessionInbound set to refuse', right: true, why: 'refuse drops every inbound message without delivering it.' },
+    { text: 'A deny rule for SendMessage', why: 'That stops this session from sending. It does not change what it receives.' },
+    { text: 'crossSessionInbound set to hold', why: 'hold keeps each message waiting for your approval. It does not drop them, and an approval delivers one.' },
+  ]}
+/>

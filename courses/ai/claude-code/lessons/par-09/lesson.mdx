@@ -1,0 +1,89 @@
+---
+title: Remote Control and cloud sessions
+question: You left your desk with Claude mid-task. How do you steer it from your phone?
+description: Continue a local Claude Code session from another device with Remote Control, or start one in the cloud.
+map:
+  - idea: Remote Control
+    points: ["Your phone or browser is a window onto a local session", "Claude keeps running on your machine", "`claude remote-control` or `/remote-control`"]
+  - idea: Cloud session
+    points: ["Runs on cloud infrastructure", "Started with `claude --cloud \"task\"`", "`--teleport` pulls it into your terminal"]
+  - idea: Choose
+    points: ["Local tools and files: Remote Control", "No setup or parallel tasks: cloud"]
+  - idea: Requirements
+    points: ["Subscription login, not an API key", "Not on Bedrock, Vertex or Foundry"]
+sources:
+  - { title: "Continue local sessions from any device with Remote Control", url: "https://code.claude.com/docs/en/remote-control" }
+  - { title: "Use Claude Code in the cloud", url: "https://code.claude.com/docs/en/claude-code-on-the-web" }
+---
+## Problem
+
+You started a long refactor at your desk. You need to leave, but you still want to answer its questions and see its progress. You do not want to lose the project's local tools and files.
+
+## Predict
+
+<Ask
+  ask="You start Remote Control and read the session on your phone. Where does Claude actually run?"
+  options={[
+    { text: 'On your machine. The phone is a window into it.', right: true, why: 'The documentation says the session keeps running locally, so your files and MCP servers stay available, and your computer must stay on.' },
+    { text: 'In the cloud, from a copy of your repository', why: 'That describes a cloud session. Remote Control runs on your machine.' },
+    { text: 'On the phone, using your project files over the network', why: 'The phone shows and sends messages. The execution and filesystem access stay on your computer.' },
+  ]}
+/>
+
+## Watch it run
+
+Both features need a signed-in claude.ai account and an interactive session, so this lesson only read their help and the documentation. The real `claude --help` (2.1.348) lists these flags:
+
+```text
+--cloud [description|session_id|url]  Create a cloud session with the given ...
+--remote-control [name]               Start an interactive session with Remote ...
+--teleport [session]                  Resume a teleport session, optionally ...
+--bg, --background                    Start the session in the background and ...
+```
+
+And `claude remote-control --help` starts with:
+
+```text
+Remote Control - Control local sessions from claude.ai/code or the Claude mobile app
+
+USAGE
+  claude remote-control [options]
+OPTIONS
+  --name <name>                    Name for the session (shown in claude.ai/code)
+```
+
+`claude rc` is an alias. The documented ways to start: `claude remote-control` (server mode), `claude --remote-control` (an interactive session with it on) and `/remote-control` inside a session.
+
+## The rule
+
+<Rule>
+**Remote Control** steers a session that runs on your machine from claude.ai/code or the Claude app. A **cloud session** runs on cloud infrastructure, so it keeps going when your computer is off.
+</Rule>
+
+| | Remote Control | Cloud session |
+| --- | --- | --- |
+| Runs on | Your machine | Cloud infrastructure |
+| Local files and MCP servers | Yes | No, a clone of your repository |
+| Good for | Continuing local work from another device | A task with no local setup, or many in parallel |
+
+From the terminal, `claude --cloud "Fix the authentication bug in src/auth/login.ts"` creates a cloud session that clones your GitHub remote at the current branch. Push first if you have local commits. `claude --teleport` pulls a cloud session into your terminal. From the CLI the handoff is one way: you cannot push an existing terminal session to the cloud.
+
+## Break it
+
+Remote Control is not available with an API key, with Amazon Bedrock, Google Cloud's Agent Platform or Microsoft Foundry, with an `ANTHROPIC_BASE_URL` that is not `api.anthropic.com`, or with `CLAUDE_CODE_DISABLE_FEATURE_FLAGS` set. Without an eligible login, `claude remote-control` exits with an error. If the machine sleeps or the network drops, Claude Code reconnects when it is back, except in the cases the Limitations section lists. All of this is from the documentation.
+
+## Change it
+
+In a signed-in terminal, run `claude remote-control --name my-desk`. Expect a session named `my-desk` in claude.ai/code. This was not run: it needs a login and an acceptance prompt.
+
+## Check
+
+<Ask
+  final
+  ask="You want five independent bug fixes to run at once, on a repository you have not cloned on this laptop. What fits?"
+  options={[
+    { text: 'Remote Control, because it keeps your local tools', why: 'You have no local copy, and it would still run on one machine.' },
+    { text: 'Five cloud sessions, started with claude --cloud', right: true, why: 'Cloud sessions need no local setup and can run in parallel. The VM clones the repository from GitHub.' },
+    { text: 'One session with --teleport', why: '--teleport pulls an existing cloud session into your terminal. It starts nothing.' },
+  ]}
+/>
