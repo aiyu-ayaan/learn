@@ -1,0 +1,77 @@
+---
+title: "/schedule and automations"
+question: Should you wake the current agent later with /schedule or create a persistent /automation?
+description: Set conversation-scoped timers with /schedule and persistent background runs with /automation.
+map:
+  - idea: /schedule
+    points: ["One-shot timers or 5-field cron in one chat", "Non-blocking: agent ends turn until woken", "TimerCondition cancels early on message"]
+  - idea: /automation
+    points: ["Persists across sessions and restarts", "Cron pinned with CRON_TZ=<IANA zone>", "Saved to sidecar.json or cloud Remote Agents"]
+  - idea: Choosing scope
+    points: ["Current task polling: /schedule", "Daily or nightly unattended jobs: /automation"]
+sources:
+  - { title: "Schedule command (/schedule) (Antigravity)", url: "https://antigravity.google/docs/commands/schedule/" }
+  - { title: "Automation command (/automation) (Antigravity)", url: "https://antigravity.google/docs/commands/automation/" }
+---
+
+## Problem
+
+You pushed a deploy to staging and want the agent to check in 10 minutes whether it succeeded—without blocking your conversation with a shell `sleep` loop. Later, you also want a nightly integration test report that runs at midnight UTC even when no chat is open.
+
+```prompt
+/schedule in 10 minutes, check whether the deploy to staging finished and summarize any errors
+```
+
+## Predict
+
+<Ask
+  ask="You run /schedule in 10 minutes inside your chat. What happens to your conversation while the timer waits?"
+  options={[
+    { text: 'The agent stays blocked in a shell sleep command until 10 minutes pass', why: '/schedule never blocks with shell sleep; it creates a background schedule and yields.' },
+    { text: 'The agent ends its turn so you can keep chatting, and wakes up with your prompt when the timer fires', right: true, why: '/schedule is non-blocking: the agent ends its turn after creating the timer and receives your instruction as a high-priority wake-up notification.' },
+    { text: 'A brand-new conversation opens automatically in 10 minutes', why: '/schedule is scoped to the current conversation and wakes the existing agent with its history.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Use <code>/schedule</code> for non-blocking timers and cron loops inside the current conversation, and <code>/automation</code> for persistent background jobs that keep running when no conversation is open.
+</Rule>
+
+## Comparing `/schedule` and `/automation`
+
+- **`/schedule` (App, CLI, IDE):** creates either a **one-shot timer** (`DurationSeconds`, `Prompt`, and optional `TimerCondition` such as `any` or a subagent ID to wake early when a message arrives) or a **recurring cron schedule** (`CronExpression`, optional `MaxIterations`, and `IsDaemon`). Inspect or cancel schedules in CLI `/tasks` (`k` to kill) or by asking the agent.
+- **`/automation` (App and Web):** walks you through choosing a cadence, day/time (pinned to `CRON_TZ=<IANA zone>`), self-contained prompt, and scoped `agent_permissions` via a test run. Local automations save to `~/.gemini/config/sidecars/<automation-id>/sidecar.json` and start **Paused** in the **Automations** tab until you turn them on.
+
+## Break it
+
+Setting up an `/automation` and skipping the permission test run causes unattended runs to fail on approval-gated tools:
+
+```text
+Unattended runs automatically deny anything that would normally ask for your approval.
+```
+
+Because nobody is present during a nightly automation, any command, file path, or MCP tool not recorded in `agent_permissions` is denied automatically. Running the test step during `/automation` lets the agent record scoped grants such as `command(gh issue list)` before you enable the job.
+
+## Change it
+
+Use a `TimerCondition` with `/schedule` when waiting on a subagent so you do not wait the full timeout unnecessarily:
+
+```prompt
+/schedule wait up to 5 minutes for the test subagent to report back, then check its results either way
+```
+
+If the test subagent finishes in 40 seconds, the timer cancels early and wakes the agent immediately with that message.
+
+## Check
+
+<Ask
+  final
+  ask="You want a job that runs every Monday at 9am Pacific time to check open pull requests and list failing checks, even if you closed Antigravity and reopened it later. Which command should you use?"
+  options={[
+    { text: '/schedule', why: '/schedule timers and cron jobs belong to the current conversation and do not outlive closed sessions.' },
+    { text: '/goal', why: '/goal runs an active task in one chat until complete, not on a weekly calendar schedule.' },
+    { text: '/automation', right: true, why: '/automation creates a persistent CRON_TZ-pinned job saved in sidecar.json or cloud Remote Agents that runs across sessions.' },
+  ]}
+/>

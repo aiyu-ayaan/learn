@@ -1,0 +1,99 @@
+---
+title: "/run-workflow"
+question: How do you run the same checklist or staged pipeline across dozens of items without agents talking to each other?
+description: Orchestrate parallel or staged agents with generated Python scripts using /run-workflow.
+map:
+  - idea: Generated Python script
+    points: ["Uses built-in Python; no install needed", "Shows script for approval before running"]
+  - idea: Control flow
+    points: ["parallel(items, fn) for concurrent runs", "pipeline(items, fn) for sequential stages", "phase(name) groups logs and agent cards"]
+  - idea: Structured results
+    points: ["Each agent returns JSON matching a schema", "Save .py scripts to re-run later"]
+sources:
+  - { title: "Dynamic Workflows (/run-workflow) (Antigravity)", url: "https://antigravity.google/docs/dynamic-workflows/" }
+---
+
+## Problem
+
+You want to find every Python module in `src/bookstore`, review each module in parallel for unhandled exceptions, and collect a one-line verdict per module. Running that sequentially takes too long, and you do not want agents chatting on a board—you want a repeatable pass that returns one clean line per item.
+
+```prompt
+/run-workflow Find the Python modules in src/bookstore, then review each module in parallel for unhandled exceptions (read files only) and give me a one-line verdict per module.
+```
+
+## Predict
+
+<Ask
+  ask="Can the agents started by /run-workflow message each other on a shared board while reviewing modules?"
+  options={[
+    { text: 'Yes, they coordinate on the same shared board as /swarm', why: 'Only /swarm provides a shared message board; workflow agents are isolated from each other.' },
+    { text: 'No, each agent works in its own conversation and returns a structured result to the Python script', right: true, why: 'Workflow agents cannot see the script or each other; each receives a prompt and returns JSON matching a schema to the script.' },
+    { text: 'Yes, they share one single conversation history so later modules see earlier ones', why: 'Each agent runs in its own clean conversation so file reads and logs stay out of your main chat.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<code>/run-workflow</code> asks the agent to write and run a Python script that orchestrates isolated agents with <code>parallel()</code> or <code>pipeline()</code> and collects schema-checked results into your main chat.
+</Rule>
+
+## Reading and steering the script
+
+Available on **all plans** in the Antigravity App and CLI (using Antigravity's built-in Python), `/run-workflow` shows you the generated script for approval before running unless your permissions already allow it:
+
+```python
+phase("Discover")
+files = await agent(
+    "List the Python files changed since main. Paths only.",
+    schema={"type": "array", "items": {"type": "string"}},
+)
+
+phase("Review")
+reviews = await parallel(
+    files,
+    lambda f: agent(
+        f"Review {f} for unhandled exceptions. Reply with a one-line verdict.",
+        schema={"type": "string"},
+        role=f"Review {f}",
+        model="flash",
+    ),
+)
+for r in reviews:
+    log(r)
+```
+
+In the App, expand the workflow step to inspect **Workflow script**, **Phases**, **Logs**, **Agent cards**, and **Output**. In the CLI, press `Ctrl+O` to expand the phase tree, `/tasks` (or `Ctrl+T`) for **Task Details**, and `Alt+J` or `Ctrl+K` for pending agent approvals.
+
+## Break it
+
+Using `parallel()` when multiple agents edit the same workspace files without isolation causes collisions or cancels sibling runs if one fails:
+
+```python
+# All agents inherit the same workspace and edit shared files at once
+await parallel(packages, lambda p: agent(f"Refactor {p} and run npm test"))
+```
+
+In `parallel(items, fn)`, if one item fails, the others are canceled. And when agents edit code and run tests concurrently, sharing `workspace="inherit"` lets them overwrite each other's changes. Ask for `workspace="branch"` (isolated Git worktree) or `workspace="share"`, or use `pipeline()` to run items one at a time.
+
+## Change it
+
+To avoid regenerating a workflow you run every week, ask the agent to save the script to a `.py` file in your workspace—such as `scripts/review-changes.py`—and re-run it later:
+
+```prompt
+/run-workflow Run scripts/review-changes.py
+```
+
+You can also ask `/run-workflow` to use lighter models like `flash` or `flash_lite` for bulk checks, or `type_name="research"` for read-only codebase research.
+
+## Check
+
+<Ask
+  final
+  ask="You want a persistent Reviewer agent to list bugs in src/billing, fan out one Fixer agent per bug in parallel, and then ask the same Reviewer to confirm every bug is fixed. Which /run-workflow feature makes that possible?"
+  options={[
+    { text: 'Multi-turn agent handles (a = agent(...)) combined with parallel()', right: true, why: 'Storing an agent handle lets you call await a(prompt, schema) across turns so the same Reviewer keeps its notes while parallel() runs the Fixers.' },
+    { text: 'Posting @reviewer on the Swarm board from inside the script', why: 'Dynamic Workflows do not have a Swarm message board; control flow lives in Python.' },
+    { text: 'Setting ANTIGRAVITY_PYTHON to a newer Python version', why: 'ANTIGRAVITY_PYTHON only swaps the Python interpreter; multi-turn agent handles are built into the workflow API.' },
+  ]}
+/>

@@ -1,0 +1,82 @@
+---
+title: "/boost"
+question: How do you get deeper reasoning and self-critique on a single hard bug without setting up a whole team?
+description: Solve hard bugs, race conditions, and tricky refactors with iterative /boost reasoning loops.
+map:
+  - idea: Three-phase pipeline
+    points: ["Phase 1: route to DeepCoder or DeepInvestigator", "Phase 2: workers implement, challenge, and re-test"]
+  - idea: Independent check
+    points: ["Phase 3: primary orchestrator spot-checks changes", "Isolated subagent contexts keep main chat clean"]
+  - idea: When to use
+    points: ["Deep bugs, race conditions, algorithms", "Available on paid plans in App, CLI, and IDE"]
+sources:
+  - { title: "Boost deep reasoning (/boost) (Antigravity)", url: "https://antigravity.google/docs/boost/" }
+  - { title: "Choosing an agent pattern (Antigravity)", url: "https://antigravity.google/docs/learn/choosing-an-agent-pattern/" }
+---
+
+## Problem
+
+Your connection pool deadlocks intermittently under high load. A single-turn fix patches one lock order, passes a quick unit test, and still hangs in stress tests. You need deeper multi-step reasoning that challenges its own fix before handing it back to you.
+
+```prompt
+/boost Reproduce and fix the intermittent deadlock in the connection pool during high connection turnover.
+```
+
+## Predict
+
+<Ask
+  ask="When you run /boost on a hard bug, how does Antigravity verify the first worker's candidate fix?"
+  options={[
+    { text: "It returns the first worker's patch immediately as soon as the unit tests pass once", why: '/boost does not stop after a single pass; it runs improvement rounds that try to break the fix.' },
+    { text: 'Follow-up improvement workers try to break the prior attempt, fix gaps, and re-run tests before a final spot-check', right: true, why: 'Phase 2 dispatches improvement workers to challenge the candidate fix and re-run tests, and Phase 3 spot-checks everything against your prompt.' },
+    { text: 'It opens a shared message board where all workers debate in parallel', why: 'A shared peer message board is /swarm; /boost runs an iterative challenge-and-fix pipeline.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<code>/boost</code> runs an on-demand <strong>multi-agent reasoning pipeline</strong> that routes a hard problem to specialist subagents, challenges and fixes candidate solutions across iterative rounds, and independently spot-checks the final result.
+</Rule>
+
+## How the three phases work
+
+When you invoke `/boost <task>` (available on **paid plans** across the Antigravity App, CLI, and IDE extensions), Antigravity runs three phases:
+
+1. **Goal and strategy formulation.** The primary orchestrator classifies the task as implementation (`DeepCoder`) or root-cause analysis (`DeepInvestigator`) and passes your verbatim prompt to a pipeline coordinator.
+2. **Iterative execution and challenge rounds.** A first-pass worker explores the codebase, builds a fix or traces the root cause, and runs tests. Follow-up improvement workers independently review your requirements, try to break the prior output, fix any flaws, and re-run tests.
+3. **Independent verification and delivery.** The primary orchestrator spot-checks the final diff and test record against every requirement, starting another round if any failure remains.
+
+Subagents run in **isolated memory spaces** so verbose debug logs and scratch diffs stay out of your main chat history, while still respecting your workspace file and terminal permission rules.
+
+## Break it
+
+Running `/boost` on a task with no concrete check—like copyediting prose or renaming a variable—wastes time and usage:
+
+```prompt
+/boost Rewrite the README introduction to sound friendlier.
+```
+
+Because `/boost` spawns iterative challenge and verification rounds, it is slower and uses more quota than a regular prompt. Without a test, benchmark, or falsifiable requirement, the improvement rounds have nothing concrete to challenge.
+
+## Change it
+
+You can also use `/boost` for read-only **deep root-cause investigation** when you want an answer without code edits:
+
+```prompt
+/boost Trace why HTTP request timeouts spike when batch payload size exceeds 2MB, without modifying code.
+```
+
+The orchestrator routes the request to `DeepInvestigator`, which traces execution paths across the codebase and challenges its own hypothesis before reporting the verified cause.
+
+## Check
+
+<Ask
+  final
+  ask="You need to refactor tightly coupled authentication middleware to async token validation without breaking existing routes, and you already have an integration test suite. Why choose /boost over /swarm?"
+  options={[
+    { text: 'The middleware is tightly coupled, so it needs iterative challenge-and-test rounds on one problem rather than parallel file splits', right: true, why: '/boost is built for depth on one tangled, tightly coupled problem where a fix must be challenged and re-tested.' },
+    { text: '/boost is free on all plans while /swarm requires a paid plan', why: 'It is the reverse: /swarm is available on all plans (in preview), while /boost requires a paid plan.' },
+    { text: '/boost bypasses terminal permission prompts so tests run faster', why: '/boost respects all standard workspace file access and terminal permission policies.' },
+  ]}
+/>

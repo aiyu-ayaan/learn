@@ -1,0 +1,85 @@
+---
+title: "/swarm"
+question: How do multiple agents work on separate parts in parallel and stay coordinated without mixing contexts?
+description: Run parallel named workers and a @verifier on a shared message board using /swarm in Antigravity.
+map:
+  - idea: Roles on the board
+    points: ["Coordinator splits work and reports to you", "Named workers edit separate pieces", "@verifier checks diffs and runs tests"]
+  - idea: Shared board
+    points: ["@name wakes one member; idle ones cost nothing", "Monitor wakes only if everyone stalls"]
+  - idea: Models and copies
+    points: ["Ask for a different model per worker", "Isolated working copies for overlapping builds"]
+sources:
+  - { title: "Swarm (/swarm) (Antigravity)", url: "https://antigravity.google/docs/swarm/" }
+---
+import SwarmSimulator from './SwarmSimulator.svelte';
+
+## Problem
+
+You need unit tests for two independent utility modules—`src/utils/date.ts` and `src/utils/currency.ts`—plus an independent diff and test check before you review the result. Running both in one chat takes twice as long and mixes both modules in one context.
+
+```prompt
+/swarm Add unit tests for the date utilities in src/utils/date.ts and the currency formatter in src/utils/currency.ts, and run npm test to verify.
+```
+
+## Predict
+
+<Ask
+  ask="While @date-tests and @currency-tests are writing tests, @verifier is waiting on the board for their reports. How much token quota does @verifier consume while waiting?"
+  options={[
+    { text: 'Zero tokens: waiting members sleep on the board until a post mentions them', right: true, why: 'Waiting members go to sleep on the board and use no tokens until another member posts a message with @verifier or @all.' },
+    { text: 'It polls the board every few seconds and uses tokens on each check', why: 'Swarm members never poll in a loop; the board wakes them reactively when mentioned.' },
+    { text: 'Half of a normal turn, because it keeps the repository loaded in memory', why: 'Idle workers are parked and generate no model calls until woken.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the five stages of a `/swarm` run to see how the **coordinator**, workers, `@verifier`, and `@monitor` coordinate on the **shared board**.
+
+<SwarmSimulator client:visible />
+
+## The rule
+
+<Rule>
+<code>/swarm</code> turns your conversation into a <strong>coordinator</strong> that assigns named workers in clean contexts, coordinates them on one <strong>shared board</strong> with <code>@mentions</code>, and brings in a <code>@verifier</code> to review diffs and run tests.
+</Rule>
+
+## Monitoring and steering
+
+- **In the Antigravity App:** click **Open the Swarm UI** in the coordinator's reply to follow **Board**, **Members**, and **Graph** (an `@mention` diagram with replay controls). Click any member to message it directly without posting to the board.
+- **In the Antigravity CLI:** press `Alt+S` or run `/swarm board` for the full-screen board (`Roster`, `Posts`, and `Message` panes), press `Alt+J` to jump to a worker waiting for tool approval, or start a prompt with `@name` to message one worker directly.
+
+By default, workers share your workspace and run on your conversation's model. You can ask in your prompt to pin `@verifier` to a different model or give parallel workers separate working copies when their edits or builds would collide.
+
+## Break it
+
+Running `/swarm` on a task where two workers edit the same file in the shared workspace causes conflicting overwrites—or forcing a worker to be removed before its isolated working copy is merged deletes its work:
+
+```text
+Removing a worker deletes its working copy, so land its changes first.
+```
+
+Each member in a swarm is **Active**, **Waiting**, or **Killed**. Killing a worker is permanent: it cannot be revived, and its isolated working copy is deleted immediately.
+
+## Change it
+
+Add a cross-model verification instruction to your `/swarm` prompt:
+
+```prompt
+/swarm Add retry with exponential backoff to pkg/httpclient and pkg/webhooks. Run the verifier on a different model than the workers, and run go test -race ./...
+```
+
+The coordinator pins `@verifier` to a second model so a different model audits the diffs, checks that existing tests were not weakened, and runs the race detector.
+
+## Check
+
+<Ask
+  final
+  ask="You ran /swarm and noticed in the Roster that @verifier is Waiting while @api-worker is Active. You want @verifier to also run integration tests once @api-worker finishes, without waking @api-worker. How do you send that instruction in the CLI?"
+  options={[
+    { text: 'Kill @verifier and ask the coordinator to spawn a new one', why: "Killing is permanent and loses @verifier's context; waiting workers can be messaged directly." },
+    { text: 'Start your prompt with @verifier followed by the instruction', right: true, why: "Prefixing with @verifier sends the message straight to @verifier's conversation without posting to the whole board." },
+    { text: 'Post @all in the main prompt', why: '@all wakes every member on the board, including workers you did not need to interrupt.' },
+  ]}
+/>

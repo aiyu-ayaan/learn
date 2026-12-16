@@ -1,0 +1,58 @@
+---
+title: "Project: migrate a module with a swarm"
+question: Can you split a multi-package migration across parallel workers, verify every diff, and land the changes cleanly?
+description: Migrate a multi-package module with /swarm by splitting files, verifying diffs, and landing copies.
+map:
+  - idea: Split without collisions
+    points: ["Assign one worker per independent package", "Give parallel builders isolated working copies"]
+  - idea: Verify and steer
+    points: ["Watch the board with Swarm UI or /swarm board", "Pin @verifier to check diffs and run tests"]
+  - idea: Land before cleanup
+    points: ["Merge or land working copies before killing workers", "Run final check on the combined workspace"]
+sources:
+  - { title: "Swarm (/swarm) (Antigravity)", url: "https://antigravity.google/docs/swarm/" }
+  - { title: "Choosing an agent pattern (Antigravity)", url: "https://antigravity.google/docs/learn/choosing-an-agent-pattern/" }
+---
+
+## Problem
+
+Your repository has three packages—`pkg/httpclient`, `pkg/webhooks`, and `pkg/auth`—that still call a deprecated `request()` helper. You want to migrate all three to `fetchJson()`, add tests for each package, and verify the full test suite passes without workers overwriting each other's edits.
+
+## Step 1: split by package and isolate copies
+
+Start `/swarm` with a prompt that names the independent pieces, asks for isolated working copies when workers edit and test at the same time, and states how `@verifier` should check the result:
+
+```prompt
+/swarm Migrate pkg/httpclient, pkg/webhooks, and pkg/auth from request() to fetchJson(). Give each package its own worker in an isolated working copy, update tests in each package, and have a verifier run the full test suite after merging.
+```
+
+Your conversation becomes the **coordinator**. It creates one worker per package so no two workers edit the same file, gives each a public brief on the shared board, and adds `@verifier` and `@monitor`.
+
+## Step 2: monitor the board and handle approvals
+
+While the workers run in parallel, follow progress without interrupting them unnecessarily:
+
+- **In the Antigravity App:** click **Open the Swarm UI** to watch **Board**, **Members**, and **Graph**.
+- **In the Antigravity CLI:** press `Alt+S` or run `/swarm board` to inspect **Roster**, **Posts**, and **Message**. Press `Alt+J` to jump to any worker waiting for tool approval, or `Ctrl+K` to approve from the prompt.
+
+Idle members (`@verifier` and `@monitor`) stay **Waiting** on the board at zero token cost until a worker mentions them.
+
+## Step 3: verify across models or diffs
+
+Once each worker finishes its package migration and tests, it posts to `@verifier` on the board. `@verifier` wakes up, inspects the diffs, and runs the test suite. If a worker missed an edge case or weakened an assertion, `@verifier` mentions that worker directly so it fixes the gap and re-tests before `@verifier` reports `[done]` to the coordinator.
+
+## Step 4: land changes before retiring workers
+
+Because workers ran in isolated working copies, make sure their changes are landed into your main working tree before the coordinator kills any worker. Removing a worker is permanent and deletes its working copy immediately. Once the coordinator lands all three branches and `@verifier` confirms the combined test suite passes, your migration is ready to review and commit.
+
+## Check
+
+<Ask
+  final
+  ask="Two /swarm workers migrated pkg/httpclient and pkg/webhooks in isolated working copies and reported [done] to @verifier. Before you ask the coordinator to kill those two workers, what must happen first?"
+  options={[
+    { text: 'Wait five minutes so @monitor confirms they are idle', why: '@monitor only wakes if the swarm stalls; waiting does not merge isolated working copies.' },
+    { text: 'Land or merge their working copies into your main workspace first', right: true, why: 'Killing a worker is permanent and immediately deletes its isolated working copy, so changes must be landed first.' },
+    { text: 'Switch the workers to a lighter model with /model', why: "Changing a worker's model keeps its conversation, but does not move its file edits into your workspace." },
+  ]}
+/>

@@ -1,0 +1,77 @@
+---
+title: Orchestrator
+question: How do you get frontier planning quality without paying frontier speed and quota on every file edit?
+description: Pair a planner model with a faster executor model in one chat using Antigravity Orchestrator.
+map:
+  - idea: Two roles in one chat
+    points: ["Planner explores, plans, and reviews", "Executor edits files, builds, and runs tests"]
+  - idea: Automatic hand-offs
+    points: ["Executor hands back if a check fails twice", "Plain questions stay with the planner"]
+  - idea: Configuration
+    points: ["Settings > Models > Orchestrator Settings", "CLI: /model or --model \"Orchestrator (Neon)\""]
+sources:
+  - { title: "Choose a model (Antigravity)", url: "https://antigravity.google/docs/models/#orchestrator" }
+  - { title: "Choosing an agent pattern (Antigravity)", url: "https://antigravity.google/docs/learn/choosing-an-agent-pattern/" }
+---
+
+## Problem
+
+You want to add input validation across a signup form, its API handler, and its tests. Running a top reasoning model like **Gemini 4 Neon** on every search and file edit spends extra time and quota. Running a fast model like **Gemini 4 Hydrogen** alone risks missing edge cases across files.
+
+```sh
+agy --model "Orchestrator (Neon)"
+```
+
+## Predict
+
+<Ask
+  ask="You select Orchestrator and send a plain question asking how the auth middleware works, with no code changes requested. Which model answers?"
+  options={[
+    { text: 'The executor model, because every prompt is routed to the faster model first', why: 'Orchestrator is not an upfront classifier; every turn starts with the planner model.' },
+    { text: 'The planner model, because questions and explanations do not need an executor hand-off', right: true, why: 'The orchestrator (planner) model handles read-only exploration and answers questions directly without handing off to the executor.' },
+    { text: 'Both models answer in parallel and merge their replies', why: 'Orchestrator runs inside one conversation turn and hands control back and forth rather than running parallel replies.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<strong>Orchestrator</strong> pairs a frontier <strong>planner model</strong> with a faster <strong>executor model</strong> inside a single conversation, handing control back and forth automatically as the work unfolds.
+</Rule>
+
+## How hand-offs work
+
+Each turn in Orchestrator follows a four-step loop:
+
+1. **The planner explores and plans.** On a coding task, the orchestrator model (default **Gemini 4 Neon**, or **Gemini 4 Carbon** or **Claude Opus 5.5**) inspects the codebase read-only and writes a concrete plan.
+2. **The executor does the work.** The executor model (default **Gemini 4 Hydrogen**, or **Gemini 4 Neon** or **Claude Sonnet 5.5**) searches, edits files, runs builds and tests, and checks results against the plan.
+3. **Control returns on friction.** If a verification step fails twice, an interface behaves unexpectedly, or an unsettled design choice comes up, the executor hands control back to the planner to repair the plan.
+4. **The planner reviews progress.** On longer tasks, and whenever you send a message mid-run, the executor reports back so the planner can verify or update the plan.
+
+Orchestrator is available on **Google AI Pro** (paid plans, or trials with eligible premium devices), **Google AI Ultra**, and **Gemini Enterprise** (where it uses a fixed pair: **Gemini 4 Carbon** High as planner with **Gemini 4 Hydrogen** High as executor).
+
+## Break it
+
+While **Orchestrator** is active in the CLI, running `/effort` fails to change the thinking level:
+
+```text
+Effort isn't adjustable for Orchestrator (Carbon).
+```
+
+Standalone `--effort` and `/effort` do not apply because Orchestrator configures separate planner and executor effort levels inside `/model` (press `←` / `→` for the **Planner**, and `Tab` in `v1.5.14+` for the **Executor**).
+
+## Change it
+
+In the Antigravity App, open **Settings** > **Models** > **Orchestrator Settings** and set both **Orchestrator Model** and **Executor Model** to **Gemini 4 Neon** at different thinking levels—such as `High` for planning and `Low` for execution. Orchestrator hands off between those two levels as usual; if you set both to the exact same model and thinking level, Antigravity runs that model directly without a separate hand-off.
+
+## Check
+
+<Ask
+  final
+  ask="During an Orchestrator run, the executor model edits two files and its test command fails twice with an unexpected schema error. What happens next?"
+  options={[
+    { text: 'The executor retries the same command indefinitely until you cancel', why: 'When a verification step fails twice, the executor stops looping and escalates.' },
+    { text: 'Orchestrator automatically spins up a /swarm of helpers', why: 'Orchestrator stays inside one agent conversation; it never spawns a swarm on its own.' },
+    { text: 'Control returns to the planner model to inspect the state and repair the plan', right: true, why: 'After two failed checks or unexpected friction, the executor hands control back to the planner model.' },
+  ]}
+/>

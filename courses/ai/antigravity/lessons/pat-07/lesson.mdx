@@ -1,0 +1,82 @@
+---
+title: "/goal"
+question: How do you stop an agent from pausing with partial progress on a long migration or test sweep?
+description: Keep an agent working and verifying until every deliverable is met with /goal in Antigravity.
+map:
+  - idea: Goal mode
+    points: ["Goal stop hook blocks premature stops", "No iteration cap until done or cancelled"]
+  - idea: Evidence-based check
+    points: ["Maps every deliverable to real output", "Waits for subagents and background tasks"]
+  - idea: Good goals
+    points: ["Name concrete tests or build commands", "Only one active goal per conversation"]
+sources:
+  - { title: "Goal command (/goal) (Antigravity)", url: "https://antigravity.google/docs/commands/goal/" }
+---
+
+## Problem
+
+You ask the agent to migrate an auth package from session cookies to OAuth2 and make sure all unit and integration tests pass. On a long task like this, a regular prompt often ends its turn after migrating half the files, reports partial progress, and waits for you to say "keep going."
+
+```prompt
+/goal Migrate the auth package from session cookies to OAuth2 and make sure all unit and integration tests pass
+```
+
+## Predict
+
+<Ask
+  ask="Does running /goal automatically approve terminal commands and file edits without asking you?"
+  options={[
+    { text: 'Yes, /goal switches the session to unattended auto-approve mode', why: "/goal changes only the agent's stopping behavior; it never overrides your permission rules." },
+    { text: 'No, /goal only intercepts early stops; your tool permissions and artifact review policies still apply', right: true, why: 'Goal mode keeps the agent from ending its turn early, while tool permissions and artifact review policies work the same as usual.' },
+    { text: 'Yes, for file edits, though terminal commands still prompt', why: 'File edit and command approvals both remain governed by your active execution mode and permission settings.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<code>/goal</code> puts the conversation in <strong>goal mode</strong>: whenever the agent tries to end its turn before the objective is verified against real output, a <strong>goal stop hook</strong> blocks the stop and instructs it to keep working.
+</Rule>
+
+## How goal mode works
+
+Available in the Antigravity App, CLI, and IDE extensions, `/goal` tracks one active goal at a time per conversation:
+
+1. **Objective recorded.** Everything after `/goal` becomes the goal, and an **Active Goal** indicator appears above the composer in the App.
+2. **Stops intercepted.** Whenever the agent tries to finish, the goal stop hook checks if the goal is still active and sends a reminder with elapsed time, continuation count, and your original request.
+3. **Evidence audit.** Before concluding, the agent must build a checklist of deliverables and verify each one against real file contents, test results, or build logs.
+4. **Waits for helpers.** Goal mode does not force extra turns while subagents or background tasks it depends on are still running.
+
+To cancel a running goal, send a message such as `Stop the current goal. I'll take it from here.` Starting a second `/goal` in the same conversation also cancels the previous one.
+
+## Break it
+
+Writing a vague `/goal` with no verifiable finish line leaves the agent guessing when to stop:
+
+```prompt
+/goal Clean up the auth package and make it better.
+```
+
+Because the goal stop hook tells the agent to check every deliverable against concrete evidence, vague criteria like "make it better" either cause endless extra passes or force the agent to invent its own stopping point.
+
+## Change it
+
+Pair `/plan` or `/grill-me` first for a large change, then hand the agreed plan to `/goal` with explicit, verifiable criteria:
+
+```prompt
+/goal Migrate packages/auth from cookies to OAuth2; all tests in packages/auth pass and npm run build exits with zero errors.
+```
+
+For long runs where you want periodic check-ins, combine `/goal` with `/schedule`.
+
+## Check
+
+<Ask
+  final
+  ask="You have an Active Goal running in a conversation, and you send a second /goal command for a different task in the same chat. What happens?"
+  options={[
+    { text: 'Both goals run in parallel and report separately', why: 'A conversation supports only one active goal at a time.' },
+    { text: 'The second /goal is rejected until the first one finishes', why: 'You do not have to wait; sending a new /goal replaces the old one.' },
+    { text: 'Starting the new /goal cancels the previous active goal', right: true, why: 'Only one goal can be active per conversation, so starting a new /goal cancels the earlier one.' },
+  ]}
+/>

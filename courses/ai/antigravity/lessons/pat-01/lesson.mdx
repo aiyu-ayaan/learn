@@ -1,0 +1,82 @@
+---
+title: Choosing a pattern
+question: Should this task stay in one chat, swap between two models, or spin up multiple agents?
+description: Match a coding task to a single thread, Orchestrator, /boost, /swarm, or /run-workflow in Antigravity.
+map:
+  - idea: One chat
+    points: ["Single thread for small, bounded tasks", "Orchestrator for connected multi-file work"]
+  - idea: Multiple agents
+    points: ["/boost for one deep, tangled problem", "/swarm for parallel pieces with a shared board"]
+  - idea: Scripted runs
+    points: ["/run-workflow for repeatable checklists and stages"]
+sources:
+  - { title: "Choosing an agent pattern (Antigravity)", url: "https://antigravity.google/docs/learn/choosing-an-agent-pattern/" }
+---
+import PatternMap from './PatternMap.svelte';
+
+## Problem
+
+You need to review 40 files in `docs/` for broken links, and return a one-line pass or fail note per file. Running that in one long chat fills the context window with file contents. Spinning up a peer team on a message board adds coordination you do not need, because none of the files depend on each other.
+
+```text
+Review every file in docs/ for broken links, and return a one-line pass/fail note per file.
+```
+
+## Predict
+
+<Ask
+  ask="Which agent pattern fits reviewing 40 independent files with the same checklist and collecting one line per file?"
+  options={[
+    { text: '/swarm', why: '/swarm is for separate pieces where named helpers need to coordinate on a shared board and agree on how parts fit together.' },
+    { text: '/run-workflow', right: true, why: '/run-workflow generates a Python script that runs agents in parallel on the same checklist and collects a consistent structured answer per item.' },
+    { text: '/boost', why: '/boost spends iterative challenge rounds on one deep, tangled problem rather than fanning out across 40 independent items.' },
+  ]}
+/>
+
+## Watch it run
+
+Select each of the five core **agent patterns** to compare how work flows and which jobs each one fits.
+
+<PatternMap client:visible />
+
+## The rule
+
+<Rule>
+Start in a <strong>single thread</strong> for bounded tasks, pick <strong>Orchestrator</strong> for connected multi-file edits, use <code>/boost</code> for depth on one hard problem, <code>/swarm</code> for parallel work that needs peer coordination, and <code>/run-workflow</code> for repeatable multi-step scripts.
+</Rule>
+
+## Tie-breakers
+
+When two patterns look close, use three checks:
+
+- **Orchestrator vs. `/boost`:** pick **Orchestrator** for steady multi-file work in one chat; pick `/boost` when one tough bug needs challenge-and-retry rounds.
+- **`/boost` vs. `/swarm`:** depth versus breadth. Pick `/boost` when everything interacts tightly; pick `/swarm` when separate parts can move side by side.
+- **`/run-workflow` vs. `/swarm`:** fixed script versus peer collaboration. Pick `/run-workflow` when agents follow a fixed track and return structured results to a script; pick `/swarm` when helpers need a shared board to agree on interfaces or share clues.
+
+Before adding extra agents to a vague request, run `/grill-me` and `/plan` in one chat to settle open questions first.
+
+## Break it
+
+Running `/swarm` to edit three sections inside the same file causes helpers to collide on overlapping lines:
+
+```prompt
+/swarm Rewrite the error handling, logging, and retry logic in src/client.ts.
+```
+
+Because `/swarm` workers run in parallel, aiming them at the same file creates conflicting edits unless you isolate working copies and merge them later. Connected edits inside one file or tightly coupled module belong in **Orchestrator** or a single thread.
+
+## Change it
+
+To stretch your quota on a broad task, start in a single thread on a lighter model like **Gemini 4 Hydrogen**, keep `/swarm` to two or three helpers, or ask `/run-workflow` to use lighter models such as `flash` for bulk checks. You can also turn up **reasoning depth** with `/effort` before adding extra agents.
+
+## Check
+
+<Ask
+  final
+  ask="Your CLI takes four seconds to start and you want three read-only investigators to inspect imports, config loading, and plugin discovery while sharing clues so they do not chase the same dead end. Which pattern fits best?"
+  options={[
+    { text: '/swarm', right: true, why: 'Read-only /swarm investigators post clues to one shared board so they can cross-check findings instead of duplicating work.' },
+    { text: '/run-workflow', why: 'Workflow agents cannot see or message each other on a shared board while they run.' },
+    { text: 'Single thread', why: 'A single thread checks one lead after another instead of investigating three tracks in parallel.' },
+  ]}
+/>

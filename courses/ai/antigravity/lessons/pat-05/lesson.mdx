@@ -1,0 +1,75 @@
+---
+title: "/teamwork"
+question: How do you run a multi-day migration or systems build without context bloat or unverified shortcuts?
+description: Run multi-milestone projects with scoping interviews and verification gates using /teamwork.
+map:
+  - idea: Two-phase workflow
+    points: ["Phase 1: scoping interview and prompt artifact", "Phase 2: autonomous milestone execution"]
+  - idea: Roles and gates
+    points: ["Sentinel, Project Orchestrator, Explorers, Workers", "Critic, Challenger, Auditor, Success Auditor"]
+  - idea: Isolation and integrity
+    points: ["Runs in ~/teamwork_projects/{PROJECT_NAME}", "development, demo, or benchmark integrity modes"]
+sources:
+  - { title: "Teamwork agent teams (/teamwork) (Antigravity)", url: "https://antigravity.google/docs/teamwork/" }
+---
+
+## Problem
+
+You want to migrate an entire REST API service from Express to Fastify with full test coverage, TypeScript types, and benchmark validation. A single chat fills its context before milestone two, and even `/swarm` lacks upfront milestone scoping, dedicated project isolation, and formal audit gates.
+
+```prompt
+/teamwork Migrate our REST API service from Express to Fastify, including full test coverage, TypeScript typing, and benchmark validation.
+```
+
+## Predict
+
+<Ask
+  ask="When you send /teamwork followed by your goal, what happens first before any Workers edit files?"
+  options={[
+    { text: 'Workers immediately start migrating files in parallel in your current directory', why: 'Teamwork never starts coding before aligning on scope, checks, and workspace isolation.' },
+    { text: 'The agent conducts a scoping interview and creates a reviewable prompt artifact for your approval', right: true, why: 'Phase 1 interviews you on scope, verification, acceptance criteria, and directory, then waits for you to approve the prompt artifact.' },
+    { text: 'It generates a Python workflow script and asks you to approve running Python', why: 'Generating a Python script is /run-workflow; /teamwork uses a two-phase scoping and milestone team.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<code>/teamwork</code> pairs a Phase 1 <strong>scoping interview</strong> with autonomous Phase 2 milestone execution inside a dedicated project directory, enforced by independent verification gates.
+</Rule>
+
+## Architecture and integrity modes
+
+Available on **paid plans** in the Antigravity App, CLI, and IDE extensions, `/teamwork` separates coordination from verification:
+
+- **Execution roles:** **Sentinel** records your approved brief and spawns the **Project Orchestrator**, which breaks work into milestones and hands off to a fresh successor between milestones to avoid context degradation. **Explorers** read code; **Workers** edit exclusively assigned files.
+- **Adversarial gates:** **Critic** checks logic and style, **Challenger** writes stress and edge-case tests, **Auditor** verifies test evidence against real command output, and **Success Auditor** runs a final end-to-end check before Sentinel reports back.
+- **Workspace isolation:** Work runs in `~/teamwork_projects/{PROJECT_NAME}` with exclusive file ownership and per-agent scratch directories.
+
+During Phase 1, your answers about allowed shortcuts select an **integrity mode**: `development` (default, allows libraries and code reuse), `demo` (no copying core logic or peeking at test sources), or `benchmark` (from-scratch implementation using only the language standard library).
+
+## Break it
+
+Using `/teamwork` for a single contained bug fix or small refactor triggers full milestone decomposition unless you signal lighter scope:
+
+```prompt
+/teamwork Fix the off-by-one bug in pagination.
+```
+
+By default, Teamwork selects the **General (Distributed coding)** path and runs a full scoping interview, project directory setup, and multi-gate pipeline—overkill for a quick fix that belongs in a single thread or `/boost`.
+
+## Change it
+
+If you want Teamwork's verification rigor on a single self-contained change, include an explicit scope signal such as `keep it small` or `keep it focused` in your prompt. Teamwork switches to the **Iterative coding** path, which skips full task decomposition while keeping verification intact.
+
+## Check
+
+<Ask
+  final
+  ask="During Phase 1 of /teamwork, you tell the agent that the implementation must be built completely from scratch using only the standard library, with no open-source copying or test peeking. Which integrity mode does the Auditor enforce?"
+  options={[
+    { text: 'development', why: 'development is the default lenient mode that allows libraries and pre-built frameworks.' },
+    { text: 'demo', why: 'demo forbids copying core logic and reading test sources, but still permits standard external libraries.' },
+    { text: 'benchmark', right: true, why: 'benchmark enforces maximum strictness: from-scratch implementation using only the language standard library.' },
+  ]}
+/>
