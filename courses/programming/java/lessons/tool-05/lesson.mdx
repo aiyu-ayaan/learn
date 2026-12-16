@@ -49,7 +49,7 @@ Use **breakpoints** (with a condition when needed) to pause a thread and inspect
 Here is a real `jstack` excerpt from running `Main` on Java 21:
 
 ```text
-"main" #1 [195924] prio=5 os_prio=0 cpu=17.35ms elapsed=0.68s tid=0x0000736754019c10 nid=195924 waiting on condition  [0x00007367599fe000]
+"main" #1 [195924] prio=5 waiting on condition
    java.lang.Thread.State: TIMED_WAITING (sleeping)
 	at java.lang.Thread.sleep0(java.base@21.0.13.1/Native Method)
 	at java.lang.Thread.sleep(java.base@21.0.13.1/Thread.java:509)
@@ -60,7 +60,8 @@ Here is a real `jstack` excerpt from running `Main` on Java 21:
 To attach a debugger (`jdb` or an IDE) to a process started from the terminal, pass JDWP on launch:
 
 ```text
-java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005 Main
+java -agentlib:jdwp=transport=dt_socket,\
+server=y,suspend=n,address=*:5005 Main
 ```
 
 ## Break it
