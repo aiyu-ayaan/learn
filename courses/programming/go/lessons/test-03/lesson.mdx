@@ -1,0 +1,166 @@
+---
+title: Fuzzing
+question: How do you find edge-case inputs you never thought to write in a test?
+description: Write Go fuzz tests with FuzzXxx(f *testing.F), seed inputs, and replay saved failures from testdata/fuzz.
+map:
+  - idea: Fuzz tests
+    points: ["Named `FuzzXxx(f *testing.F)`", "Add examples with `f.Add(...)` (the seed corpus)", "Check invariants inside `f.Fuzz(...)`"]
+  - idea: Two ways to run
+    points: ["`go test` runs only the seed and saved corpus", "`go test -fuzz=FuzzXxx` mutates inputs until failure or `-fuzztime`"]
+  - idea: Saved failures
+    points: ["Minimized and written under `testdata/fuzz/<Name>/`", "Replayed automatically on every future `go test`"]
+sources:
+  - { title: "Go Fuzzing", url: "https://go.dev/security/fuzz/" }
+  - { title: "Getting started with fuzzing (Go tutorial)", url: "https://go.dev/doc/tutorial/fuzz" }
+  - { title: "Fuzzing (testing package)", url: "https://pkg.go.dev/testing#hdr-Fuzzing" }
+---
+import FuzzSim from './FuzzSim.svelte';
+
+## Problem
+
+You write a `Reverse` function that flips the bytes of a string, and a **fuzz test** to check two invariants: reversing twice gives the original string, and valid UTF-8 stays valid UTF-8.
+
+```go
+func Reverse(s string) string {
+	b := []byte(s)
+	for i, j := 0, len(b)-1; i < len(b)/2; i, j = i+1, j-1 {
+		b[i], b[j] = b[j], b[i]
+	}
+	return string(b)
+}
+```
+
+```go
+func FuzzReverse(f *testing.F) {
+	for _, tc := range []string{"Hello, world", " ", "!12345"} {
+		f.Add(tc)
+	}
+	f.Fuzz(func(t *testing.T, orig string) {
+		rev := Reverse(orig)
+		doubleRev := Reverse(rev)
+		if orig != doubleRev {
+			t.Errorf("Before: %q, after: %q", orig, doubleRev)
+		}
+		if utf8.ValidString(orig) && !utf8.ValidString(rev) {
+			t.Errorf("Reverse produced invalid UTF-8 string %q", rev)
+		}
+	})
+}
+```
+
+## Predict
+
+What happens when you run `go test` without `-fuzz` on a package that contains `FuzzReverse`?
+
+<Ask
+  ask="You run go test ./... without the -fuzz flag. What does Go do with FuzzReverse?"
+  options={[
+    { text: 'It skips FuzzReverse completely', why: 'Go does not skip fuzz tests during go test. It runs them against the known inputs so regressions are caught.' },
+    { text: 'It mutates inputs for 10 seconds and then stops', why: 'Mutation happens only when you pass -fuzz=FuzzReverse.' },
+    { text: 'It runs FuzzReverse once for each f.Add seed and any saved file in testdata/fuzz', right: true, why: 'Without -fuzz, go test treats the seed corpus and saved corpus files like a table-driven unit test.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare the byte-wise `Reverse` with the fixed rune-wise version across seed inputs and mutated inputs.
+
+<FuzzSim client:visible />
+
+## The rule
+
+<Rule>
+A **fuzz test** (`FuzzXxx(f *testing.F)`) mutates inputs from a **seed corpus** (`f.Add`) to break your invariants, minimizes any failing input, and writes it to `testdata/fuzz/` so every later `go test` replays it.
+</Rule>
+
+Running `go test -v ./...` without `-fuzz` runs the three seed entries and passes:
+
+```text
+=== RUN   FuzzReverse
+=== RUN   FuzzReverse/seed#0
+=== RUN   FuzzReverse/seed#1
+=== RUN   FuzzReverse/seed#2
+--- PASS: FuzzReverse (0.00s)
+    --- PASS: FuzzReverse/seed#0 (0.00s)
+    --- PASS: FuzzReverse/seed#1 (0.00s)
+    --- PASS: FuzzReverse/seed#2 (0.00s)
+PASS
+ok  	example.com/t03	0.002s
+```
+
+## Break it
+
+Turn on mutation with `-fuzz=FuzzReverse -fuzztime=5s`:
+
+```text
+$ go test -fuzz=FuzzReverse -fuzztime=5s
+fuzz: elapsed: 0s, gathering baseline coverage: 0/3 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 3/3 completed, now fuzzing with 8 workers
+fuzz: minimizing 29-byte failing input file
+fuzz: elapsed: 0s, minimizing
+--- FAIL: FuzzReverse (0.03s)
+    --- FAIL: FuzzReverse (0.00s)
+        reverse_test.go:19: Reverse produced invalid UTF-8 string "\x8d\xde"
+    
+    Failing input written to testdata/fuzz/FuzzReverse/ef340164e760b52d
+    To re-run:
+    go test -run=FuzzReverse/ef340164e760b52d
+FAIL
+exit status 1
+FAIL	example.com/t03	0.033s
+```
+
+The fuzzer found a 29-byte failing input, shrank it to 2 bytes (`"ލ"`), and saved it in `testdata/fuzz/FuzzReverse/ef340164e760b52d`:
+
+```text
+go test fuzz v1
+string("ލ")
+```
+
+## Change it
+
+Fix `Reverse` to reverse runes instead of bytes, and keep invalid UTF-8 unchanged:
+
+```go
+func Reverse(s string) string {
+	if !utf8.ValidString(s) {
+		return s
+	}
+	r := []rune(s)
+	for i, j := 0, len(r)-1; i < len(r)/2; i, j = i+1, j-1 {
+		r[i], r[j] = r[j], r[i]
+	}
+	return string(r)
+}
+```
+
+Run `go test -v ./...` again. Go automatically replays the saved file in `testdata/fuzz/FuzzReverse/`:
+
+```text
+=== RUN   FuzzReverse
+=== RUN   FuzzReverse/seed#0
+=== RUN   FuzzReverse/seed#1
+=== RUN   FuzzReverse/seed#2
+=== RUN   FuzzReverse/ef340164e760b52d
+--- PASS: FuzzReverse (0.00s)
+    --- PASS: FuzzReverse/seed#0 (0.00s)
+    --- PASS: FuzzReverse/seed#1 (0.00s)
+    --- PASS: FuzzReverse/seed#2 (0.00s)
+    --- PASS: FuzzReverse/ef340164e760b52d (0.00s)
+PASS
+ok  	example.com/t03	0.006s
+```
+
+Commit `testdata/fuzz/` with your code so that input stays tested forever.
+
+## Check
+
+<Ask
+  final
+  ask="Your fuzz test found a crash on CI and wrote a file under testdata/fuzz/FuzzParse/a1b2c3. After you fix the bug, should you delete that file?"
+  options={[
+    { text: 'No — keep it in the repository so go test replays it as a regression test', right: true, why: 'Every file in testdata/fuzz/<Name>/ runs automatically during plain go test, ensuring the bug never returns.' },
+    { text: 'Yes — testdata/fuzz files are only temporary scratch files for the fuzzer', why: 'Go writes failing inputs to testdata/fuzz specifically so you can check them in as permanent regression tests.' },
+    { text: 'Yes — otherwise go test will keep fuzzing forever on every run', why: 'Plain go test runs saved corpus files once and stops; it only fuzzes when -fuzz is passed.' },
+  ]}
+/>

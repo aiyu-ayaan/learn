@@ -1,0 +1,129 @@
+---
+title: Profiling
+question: How do you find which function is burning CPU, allocating memory, or stalling goroutines?
+description: Record CPU profiles, heap profiles, and execution traces with go test and read flat vs cum in go tool pprof.
+map:
+  - idea: CPU profile
+    points: ["`-cpuprofile=cpu.prof`", "`flat`: time in the function itself", "`cum`: time in the function plus callees"]
+  - idea: Heap profile
+    points: ["`-memprofile=mem.prof`", "`-alloc_space` for total allocations", "`-inuse_space` for live memory"]
+  - idea: Execution trace
+    points: ["`-trace=trace.out`", "Timeline of goroutines, locks, and GC via `go tool trace`"]
+sources:
+  - { title: "runtime/pprof package", url: "https://pkg.go.dev/runtime/pprof" }
+  - { title: "Profiling Go Programs (Go blog)", url: "https://go.dev/blog/pprof" }
+  - { title: "runtime/trace package", url: "https://pkg.go.dev/runtime/trace" }
+---
+import ProfileDiagram from './ProfileDiagram.svelte';
+
+## Problem
+
+A benchmark tells you `buildLinesSlow` takes `151822 ns/op` and makes `1755 allocs/op`, but it does not tell you which line caused the time or the allocations:
+
+```go
+func buildLinesSlow(n int) []string {
+	var out []string
+	for i := 0; i < n; i++ {
+		out = append(out, fmt.Sprintf("item-%d", i))
+	}
+	return out
+}
+```
+
+## Predict
+
+When `go tool pprof` prints `flat` and `cum` for `buildLinesSlow`, what is the difference between the two columns?
+
+<Ask
+  ask="In a CPU profile, buildLinesSlow shows flat 50ms and cum 1390ms. What does cum mean?"
+  options={[
+    { text: 'Total time spent across all CPU cores since the computer booted', why: 'cum is scoped to the profiled run, not system uptime.' },
+    { text: 'Time spent in buildLinesSlow plus every function it called (such as fmt.Sprintf)', right: true, why: 'flat counts only instructions inside the function itself; cum (cumulative) includes the function and all its callees.' },
+    { text: 'The average time of a single call to buildLinesSlow', why: 'pprof reports sampled totals over the profile duration, not per-call averages.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare the three profiling tools built into `go test` and `go tool`.
+
+<ProfileDiagram client:visible />
+
+## The rule
+
+<Rule>
+Profile before you optimize: use `-cpuprofile` for hot functions, `-memprofile` for allocations, and `-trace` when you need a timeline of goroutine stalls and GC pauses.
+</Rule>
+
+## Break it
+
+Run `BenchmarkBuildLinesSlow` with both `-cpuprofile` and `-memprofile`:
+
+```text
+$ go test -bench=BenchmarkBuildLinesSlow -benchmem -memprofile=mem.prof -cpuprofile=cpu.prof ./...
+BenchmarkBuildLinesSlow-8   	    9009	    151822 ns/op	   49167 B/op	    1755 allocs/op
+PASS
+ok  	example.com/t07	1.508s
+```
+
+Inspect the CPU profile with `go tool pprof -top -nodecount=8 cpu.prof`:
+
+```text
+Showing nodes accounting for 750ms, 50.68% of 1480ms total
+Showing top 8 nodes out of 105
+      flat  flat%   sum%        cum   cum%
+     150ms 10.14% 10.14%      370ms 25.00%  runtime.mallocgc
+     130ms  8.78% 18.92%      270ms 18.24%  fmt.(*fmt).fmtInteger
+     110ms  7.43% 26.35%      580ms 39.19%  fmt.(*pp).doPrintf
+     100ms  6.76% 33.11%      390ms 26.35%  fmt.(*pp).printArg
+      90ms  6.08% 39.19%      140ms  9.46%  fmt.(*fmt).pad
+      70ms  4.73% 43.92%       80ms  5.41%  fmt.(*buffer).writeString (inline)
+      50ms  3.38% 47.30%     1390ms 93.92%  example.com/t07.buildLinesSlow
+      50ms  3.38% 50.68%     1120ms 75.68%  fmt.Sprintf
+```
+
+`buildLinesSlow` has `50ms` flat (3.38%) but `1390ms` cum (93.92%), and `fmt.Sprintf` accounts for `1120ms` cum (75.68%). Inspecting `mem.prof` confirms where the bytes went:
+
+```text
+$ go tool pprof -top -alloc_space -nodecount=8 mem.prof
+Type: alloc_space
+Showing nodes accounting for 427.65MB, 99.16% of 431.27MB total
+      flat  flat%   sum%        cum   cum%
+  346.65MB 80.38% 80.38%   427.65MB 99.16%  example.com/t07.buildLinesSlow
+      81MB 18.78% 99.16%       81MB 18.78%  fmt.Sprintf
+```
+
+## Change it
+
+Preallocate the slice with `make([]string, 0, n)` and replace `fmt.Sprintf` with `"item-" + strconv.Itoa(i)`:
+
+```go
+func buildLinesFast(n int) []string {
+	out := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		out = append(out, "item-"+strconv.Itoa(i))
+	}
+	return out
+}
+```
+
+```text
+$ go test -bench=BenchmarkBuildLinesFast -benchmem -memprofile=mem_fast.prof ./...
+BenchmarkBuildLinesFast-8   	   12422	     89115 ns/op	   31584 B/op	    1901 allocs/op
+PASS
+ok  	example.com/t07	2.031s
+```
+
+Time per call drops from `151822 ns/op` to `89115 ns/op`, and bytes per call drop from `49167 B/op` to `31584 B/op`.
+
+## Check
+
+<Ask
+  final
+  ask="Your server has plenty of free CPU, yet requests occasionally stall for 50 milliseconds. Which tool shows whether goroutines are waiting on a mutex or a GC pause?"
+  options={[
+    { text: 'go test -bench=. -cpuprofile=cpu.prof', code: true, why: 'A CPU profile samples only running goroutines, not goroutines blocked on a lock or waiting for the scheduler.' },
+    { text: 'go test -bench=. -memprofile=mem.prof', code: true, why: 'A heap profile shows where memory is allocated or retained, not when goroutines stall.' },
+    { text: 'go test -bench=. -trace=trace.out (viewed with go tool trace)', code: true, right: true, why: 'An execution trace records goroutine scheduling, blocking events, and GC pauses along a timeline.' },
+  ]}
+/>

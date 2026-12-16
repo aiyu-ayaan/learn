@@ -1,0 +1,151 @@
+---
+title: Fakes over mocks
+question: How do you test code that talks to a database or network without brittle mocks?
+description: Define small interfaces at the edge of your package and test with in-memory fakes instead of mocks.
+map:
+  - idea: Interfaces at the edge
+    points: ["Defined by the consumer package, not the provider", "Keep them small (one or two methods)"]
+  - idea: Fakes vs mocks
+    points: ["A **fake** is a working in-memory implementation", "A **mock** records calls and returns canned values", "Fakes test behaviour; mocks couple tests to call order"]
+sources:
+  - { title: "Interfaces (Go Code Review Comments)", url: "https://go.dev/wiki/CodeReviewComments#interfaces" }
+  - { title: "Interfaces and other types (Effective Go)", url: "https://go.dev/doc/effective_go#interfaces_and_types" }
+---
+import EdgeDiagram from './EdgeDiagram.svelte';
+
+## Problem
+
+Your `signup.Service` registers users and rejects duplicate emails. Talking to a real SQL database in every unit test is slow and requires setup. So you put an interface at the boundary:
+
+```go
+type UserStore interface {
+	Exists(email string) (bool, error)
+	Save(email string) error
+}
+
+type Service struct {
+	users UserStore
+}
+
+func (s *Service) Register(email string) error {
+	ok, err := s.users.Exists(email)
+	if err != nil {
+		return err
+	}
+	if ok {
+		return ErrTaken
+	}
+	return s.users.Save(email)
+}
+```
+
+## Predict
+
+Where does `UserStore` belong in Go?
+
+<Ask
+  ask="You have a postgres package that talks to SQL and a signup package that registers users. Which package should define UserStore?"
+  options={[
+    { text: 'The signup package that calls it, with only the methods signup needs', right: true, why: 'In Go, consumers define small interfaces for what they need. Any type with those methods satisfies it without importing signup.' },
+    { text: 'The postgres package, with every method the database client supports', why: 'Large provider-side interfaces force every test double to implement methods the caller never uses.' },
+    { text: 'A separate shared interfaces package imported by both', why: 'A central interfaces package creates coupling and grows over time instead of staying small at each edge.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between production, a fake, and a mock to see what each one puts behind the `UserStore` edge.
+
+<EdgeDiagram client:visible />
+
+## The rule
+
+<Rule>
+Define a small interface at the edge where your package talks to I/O, and test it with a **fake**—a working in-memory implementation—rather than a **mock** that asserts which methods were called.
+</Rule>
+
+A fake for `UserStore` is ten lines of Go backed by a map:
+
+```go
+type fakeStore struct {
+	emails map[string]bool
+}
+
+func (f *fakeStore) Exists(email string) (bool, error) {
+	return f.emails[email], nil
+}
+
+func (f *fakeStore) Save(email string) error {
+	if f.emails[email] {
+		return ErrTaken
+	}
+	f.emails[email] = true
+	return nil
+}
+```
+
+Then the test checks the outcome (`Register` rejects a duplicate email), not the internal steps:
+
+```go
+func TestRegisterRejectsDuplicate(t *testing.T) {
+	svc := NewService(&fakeStore{emails: make(map[string]bool)})
+
+	if err := svc.Register("ada@example.com"); err != nil {
+		t.Fatalf("first register: %v", err)
+	}
+	err := svc.Register("ada@example.com")
+	if !errors.Is(err, ErrTaken) {
+		t.Fatalf("second register: got %v, want ErrTaken", err)
+	}
+}
+```
+
+## Break it
+
+A mock records method calls and asserts on them:
+
+```go
+func TestRegisterWithMock(t *testing.T) {
+	m := &mockStore{}
+	svc := NewService(m)
+	if err := svc.Register("ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.calls) != 2 || m.calls[0] != "Exists" || m.calls[1] != "Save" {
+		t.Fatalf("unexpected calls: %v", m.calls)
+	}
+}
+```
+
+Now suppose you simplify `Register` so `Save` enforces uniqueness in one database round-trip (`return s.users.Save(email)`). The feature still works, but the mock test breaks:
+
+```text
+=== RUN   TestRegisterWithMock
+    mock_test.go:26: unexpected calls: [Save]
+--- FAIL: TestRegisterWithMock (0.00s)
+FAIL
+FAIL	example.com/t05	0.001s
+```
+
+## Change it
+
+Run `TestRegisterRejectsDuplicate` with `fakeStore` after that same refactor. Because `fakeStore.Save` also rejects an existing email, `TestRegisterRejectsDuplicate` still passes without changing a line of test code:
+
+```text
+=== RUN   TestRegisterRejectsDuplicate
+--- PASS: TestRegisterRejectsDuplicate (0.00s)
+PASS
+ok  	example.com/t05	0.001s
+```
+
+## Check
+
+<Ask
+  final
+  ask="Your code sends notifications over HTTP. Which test double gives you confidence without hitting the network or breaking when you refactor?"
+  options={[
+    { text: 'A mock that verifies Post() was called once with exact JSON bytes', why: 'Checking exact call counts and internal formatting breaks whenever you refactor, even if the behaviour stays right.' },
+    { text: 'A fake in-memory notifier (or httptest.Server) that records sent messages so tests inspect the outcome', right: true, why: 'A fake implements the real contract in memory, so tests check the end result and survive internal refactors.' },
+    { text: 'No interface at all; skip the test unless an internet connection is present', why: 'Skipping tests leaves your core logic untested in offline and CI runs.' },
+  ]}
+/>

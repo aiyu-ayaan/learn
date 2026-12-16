@@ -1,0 +1,126 @@
+---
+title: Benchmarks
+question: How do you measure whether a change actually made your code faster?
+description: Write Go benchmarks with b.Loop or b.N, measure allocations with -benchmem, and compare runs reliably.
+map:
+  - idea: Benchmark functions
+    points: ["Named `BenchmarkXxx(b *testing.B)`", "Run with `go test -bench=.`"]
+  - idea: Loop and timer
+    points: ["Go 1.24+: `for b.Loop()` manages the timer and keeps results", "Earlier Go: loop `0..b.N` and store the result in a sink"]
+  - idea: Allocations
+    points: ["Add `-benchmem` for `B/op` and `allocs/op`", "Fewer allocations often explain the speedup"]
+  - idea: Comparing
+    points: ["Run with `-count=5` or more", "Compare before and after with `benchstat`"]
+sources:
+  - { title: "Benchmarks (testing package)", url: "https://pkg.go.dev/testing#hdr-Benchmarks" }
+  - { title: "Go 1.24 release notes: testing", url: "https://go.dev/doc/go1.24#testing" }
+  - { title: "benchstat command", url: "https://pkg.go.dev/golang.org/x/perf/cmd/benchstat" }
+---
+import BenchSim from './BenchSim.svelte';
+
+## Problem
+
+You want to join 100 `'a'` characters into one string. You can use `+=` in a loop, or `strings.Builder`, or `strings.Builder` with `b.Grow(100)`. Guessing which is faster is unreliable, so you write a **benchmark**:
+
+```go
+var sink string
+
+func BenchmarkJoinPlus(b *testing.B) {
+	var r string
+	for i := 0; i < b.N; i++ {
+		r = joinPlus(100)
+	}
+	sink = r
+}
+```
+
+In Go 1.24 and later, you can write `for b.Loop()` instead of `for i := 0; i < b.N; i++`. `b.Loop()` resets the timer before the first iteration, stops it at the end, and prevents the compiler from dropping the call.
+
+## Predict
+
+What does `go test -bench=.` show by default if you do not pass `-benchmem`?
+
+<Ask
+  ask="You run go test -bench=. without extra flags. Which numbers appear in the output?"
+  options={[
+    { text: 'Iterations, ns/op, B/op, and allocs/op', why: 'B/op and allocs/op are hidden unless you pass -benchmem (or call b.ReportAllocs() inside the benchmark).' },
+    { text: 'Iterations and ns/op only', right: true, why: 'By default go test -bench=. prints the iteration count and nanoseconds per operation. Pass -benchmem to see bytes and allocations.' },
+    { text: 'Only the total wall-clock time of the benchmark', why: 'Go scales b.N until the benchmark runs long enough, then divides by b.N to report time per operation (ns/op).' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the three ways to build the string, and toggle `-benchmem` to see how allocations track with speed. (Measurements from Go 1.22.2 on `linux/amd64`.)
+
+<BenchSim client:visible />
+
+## The rule
+
+<Rule>
+Measure speed and memory together with `go test -bench=. -benchmem`. Use `for b.Loop()` in Go 1.24+ (or loop to `b.N` and assign to a package-level sink in earlier Go) so setup and dead-code elimination do not skew the numbers.
+</Rule>
+
+Here is a real run comparing the three functions on Go 1.22.2:
+
+```text
+$ go test -bench=. -benchmem ./...
+goos: linux
+goarch: amd64
+pkg: example.com/t02
+cpu: Intel(R) Core(TM) i5-10200H CPU @ 2.40GHz
+BenchmarkJoinPlus-8          	  327094	      3798 ns/op	    5664 B/op	      99 allocs/op
+BenchmarkJoinBuilder-8       	 4585272	       263.9 ns/op	     248 B/op	       5 allocs/op
+BenchmarkJoinBuilderGrow-8   	 7145092	       179.4 ns/op	     112 B/op	       1 allocs/op
+PASS
+ok  	example.com/t02	5.671s
+```
+
+Each `s += "a"` allocates a new string and copies the previous bytes, causing 99 allocations per call. `b.Grow(100)` reserves the buffer once, cutting it to 1 allocation and 179.4 ns/op.
+
+## Break it
+
+If you loop to `b.N` and ignore the return value of a pure function, the compiler can optimize the call away completely:
+
+```go
+func add(a, b int) int {
+	return a + b
+}
+
+func BenchmarkAddNoSink(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		add(i, i+1)
+	}
+}
+```
+
+```text
+BenchmarkAddNoSink-8   	1000000000	         0.2541 ns/op	       0 B/op	       0 allocs/op
+```
+
+`0.2541 ns/op` is one CPU cycle for an empty loop—`add` did not run at all. On Go 1.22, assigning the result to a package-level variable (`sink`) keeps the work alive. On Go 1.24+, `for b.Loop()` keeps the compiler from removing calls inside the loop.
+
+## Change it
+
+A single run can vary with CPU load. Pass `-count=5` (or more) to collect repeated samples, save old and new outputs to files, and compare them with `benchstat`:
+
+```sh
+go test -bench=BenchmarkJoin -benchmem -count=5 > old.txt
+# make your edit, then run again:
+go test -bench=BenchmarkJoin -benchmem -count=5 > new.txt
+benchstat old.txt new.txt
+```
+
+`benchstat` reports the median, spread, and whether the difference is statistically significant.
+
+## Check
+
+<Ask
+  final
+  ask="You optimize a parser and want to know if it allocates less memory per call. Which command gives you that measurement?"
+  options={[
+    { text: 'go test -v ./...', code: true, why: '-v prints test names and logs, but it does not run benchmarks.' },
+    { text: 'go test -bench=. -race', code: true, why: '-race enables the race detector, which slows down execution and does not report B/op or allocs/op.' },
+    { text: 'go test -bench=. -benchmem', code: true, right: true, why: '-bench=. runs benchmarks and -benchmem adds bytes per operation (B/op) and allocations per operation (allocs/op).' },
+  ]}
+/>

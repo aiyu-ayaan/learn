@@ -1,0 +1,103 @@
+---
+title: Debugging and logging
+question: How do you inspect a failing program without scattering fmt.Println everywhere?
+description: Write structured logs with log/slog and pause running Go code or tests with the Delve debugger.
+map:
+  - idea: "`log/slog`"
+    points: ["Key-value **structured logging** in the standard library", "Handlers: text or `NewJSONHandler`", "Default level is `Info`; `Debug` is filtered out"]
+  - idea: Safe attributes
+    points: ["Odd key-value args produce `!BADKEY`", "Use `slog.String`, `slog.Int`, or `LogAttrs` to avoid mistakes"]
+  - idea: Delve (`dlv`)
+    points: ["`dlv debug` or `dlv test`", "`break`, `continue`, `next`, `print`"]
+sources:
+  - { title: "log/slog package", url: "https://pkg.go.dev/log/slog" }
+  - { title: "Structured Logging with slog (Go blog)", url: "https://go.dev/blog/slog" }
+  - { title: "Delve CLI documentation", url: "https://github.com/go-delve/delve/tree/master/Documentation/cli" }
+---
+
+## Problem
+
+A request fails in your server, or a test hits an unexpected branch. Adding `fmt.Println` gives plain lines that are hard to filter in logs and forces you to re-edit and re-run every time you want to check another variable.
+
+Go's `log/slog` package writes **structured logs** as key-value pairs:
+
+```go
+slog.Debug("cache lookup", "key", "u:1")
+slog.Info("login", "user", "ada", "attempt", 2)
+```
+
+## Predict
+
+What does the two-line snippet above print with the default logger?
+
+<Ask
+  ask="You call slog.Debug and slog.Info with no custom handler. What appears in the output?"
+  options={[
+    { text: 'Both lines, formatted as JSON', why: 'The default logger writes plain text, not JSON, and filters out Debug.' },
+    { text: 'Only the INFO line, because the default log level is Info', right: true, why: 'slog defaults to LevelInfo, so Debug records are discarded unless you configure a handler with LevelDebug.' },
+    { text: 'Both lines, with DEBUG and INFO prefixes', why: 'Debug messages are suppressed by default so verbose diagnostics do not flood production logs.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Use `log/slog` for **structured logging** with key-value fields and log levels, and use **Delve** (`dlv test` or `dlv debug`) when you need to pause execution at a breakpoint and inspect live variables.
+</Rule>
+
+When you need to step through a function or test line by line, run Delve from the package directory:
+
+```sh
+dlv test -- -test.run TestClamp
+```
+
+Inside the `dlv` prompt, four commands cover most sessions: `break` (`b`) sets a breakpoint at a function or `file.go:line`, `continue` (`c`) runs until the breakpoint, `next` (`n`) steps over one line, and `print` (`p`) evaluates a variable.
+
+## Break it
+
+Passing an odd number of key-value arguments to `slog.Info` compiles, because the parameters are `...any`, and silently flags the missing key at runtime:
+
+```go
+slog.Debug("cache lookup", "key", "u:1")
+slog.Info("login", "user", "ada", "attempt", 2)
+slog.Info("request", "id")
+```
+
+```text
+$ go run main.go
+2026/12/17 01:22:52 INFO login user=ada attempt=2
+2026/12/17 01:22:52 INFO request !BADKEY=id
+```
+
+`slog.Debug` produced nothing, and `"id"` without a value turned into `!BADKEY=id`.
+
+## Change it
+
+Create a logger with `slog.NewJSONHandler`, set `Level: slog.LevelDebug`, and pass typed attributes (`slog.String`, `slog.Int`) so the compiler catches missing values:
+
+```go
+logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+	Level: slog.LevelDebug,
+}))
+logger.Debug("cache lookup", slog.String("key", "u:1"))
+logger.Info("login", slog.String("user", "ada"), slog.Int("attempt", 2))
+```
+
+```text
+{"time":"2026-12-17T01:22:52.617430309+05:30","level":"DEBUG","msg":"cache lookup","key":"u:1"}
+{"time":"2026-12-17T01:22:52.617438849+05:30","level":"INFO","msg":"login","user":"ada","attempt":2}
+```
+
+Now both `DEBUG` and `INFO` appear as machine-readable JSON, and every attribute has an explicit key and type.
+
+## Check
+
+<Ask
+  final
+  ask="You see !BADKEY=42 in your application logs from a slog.Info call. What caused it?"
+  options={[
+    { text: 'The logger was configured with JSONHandler instead of TextHandler', why: 'Both handlers emit !BADKEY when key-value pairs are unbalanced.' },
+    { text: 'The value 42 is an int, and slog only accepts string values', why: 'slog accepts any value type; the problem is a missing key or value in the pair.' },
+    { text: 'An odd number of trailing arguments was passed to slog.Info, leaving 42 without a key', right: true, why: 'When slog pairs arguments as key, value, key, value, an unpaired argument is logged under the key !BADKEY.' },
+  ]}
+/>

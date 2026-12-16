@@ -1,0 +1,145 @@
+---
+title: Testing concurrent code
+question: How do you test goroutines and timeouts without slow or flaky time.Sleep calls?
+description: Replace sleep-based guesses with channels, WaitGroups, and Go 1.25 testing/synctest bubbles with fake time.
+map:
+  - idea: Synchronize, do not sleep
+    points: ["Use channels or `sync.WaitGroup` to wait for goroutines", "`time.Sleep` guesses how fast the scheduler runs"]
+  - idea: "`testing/synctest` (Go 1.25+)"
+    points: ["`synctest.Test` runs goroutines inside a **bubble**", "Fake clock jumps when all goroutines are **durably blocked**", "`synctest.Wait()` waits until all others block"]
+sources:
+  - { title: "Testing Time (Go blog: synctest)", url: "https://go.dev/blog/synctest" }
+  - { title: "testing/synctest package", url: "https://pkg.go.dev/testing/synctest" }
+  - { title: "Go 1.25 release notes: testing", url: "https://go.dev/doc/go1.25#testing" }
+---
+import SynctestDiagram from './SynctestDiagram.svelte';
+
+## Problem
+
+You want to test code that runs in a background goroutine or waits for a 10-second timeout. If you use `time.Sleep` to wait for the goroutine, the test is either slow (waiting real seconds) or flaky (failing when the machine is busy).
+
+In Go 1.25+, the standard library provides `testing/synctest` (introduced experimentally in Go 1.24 under `GOEXPERIMENT=synctest`):
+
+```go
+// Requires Go 1.25+
+func TestTimeoutBehavior(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ch := make(chan string)
+
+		go func() {
+			time.Sleep(10 * time.Second)
+			ch <- "done"
+		}()
+
+		select {
+		case res := <-ch:
+			if res != "done" {
+				t.Fatalf("got %q, want 'done'", res)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatal("timed out waiting for goroutine")
+		}
+	})
+}
+```
+
+## Predict
+
+Why does a test that uses `time.Sleep(10 * time.Millisecond)` to wait for a goroutine still fail sometimes on CI?
+
+<Ask
+  ask="You start a goroutine, call time.Sleep(10 * time.Millisecond) in the test, and then read the result. Why can that test still fail?"
+  options={[
+    { text: 'time.Sleep pauses all goroutines in the process, including the worker', why: 'time.Sleep pauses only the calling goroutine. Other goroutines keep running.' },
+    { text: 'The Go scheduler gives no guarantee that the goroutine finishes within 10 ms under CPU load', right: true, why: 'Wall-clock sleep is a guess. When the machine is busy, 10 ms may pass before the worker goroutine is scheduled and finishes.' },
+    { text: 'Goroutines do not run at all inside go test unless -race is passed', why: 'Goroutines always run normally in go test; -race only adds race detection.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through how `synctest.Test` runs the timeout example above using a fake clock inside an isolated bubble.
+
+<SynctestDiagram client:visible />
+
+## The rule
+
+<Rule>
+Never use `time.Sleep` to wait for a goroutine in a test. Synchronize explicitly with channels or `sync.WaitGroup`, and in Go 1.25+ use `testing/synctest` to run time-dependent goroutines in an isolated **bubble** with a **fake clock**.
+</Rule>
+
+Inside a `synctest.Test` bubble, time only moves forward when every goroutine in the bubble is **durably blocked**—for example, waiting on a channel, `sync.WaitGroup`, `time.Sleep`, or `time.After` created inside the bubble. Calling `synctest.Wait()` blocks the test goroutine until all other goroutines in the bubble are durably blocked, so you can assert intermediate state without sleeping.
+
+## Break it
+
+Here is a real run on Go 1.22.2 where the test sleeps 1 ms instead of synchronizing:
+
+```go
+func TestSleepSyncBroken(t *testing.T) {
+	var ready atomic.Bool
+	go func() {
+		time.Sleep(5 * time.Millisecond)
+		ready.Store(true)
+	}()
+
+	time.Sleep(1 * time.Millisecond)
+	if !ready.Load() {
+		t.Fatal("goroutine did not finish in 1ms")
+	}
+}
+```
+
+```text
+$ go test -v -run TestSleepSyncBroken ./...
+=== RUN   TestSleepSyncBroken
+    timeout_test.go:18: goroutine did not finish in 1ms
+--- FAIL: TestSleepSyncBroken (0.00s)
+FAIL
+FAIL	example.com/t04	0.003s
+FAIL
+```
+
+Even if you raise the sleep to 20 ms, a busy machine can still miss it—and you pay 20 ms on every test run.
+
+## Change it
+
+Signal completion with a channel instead of guessing with `time.Sleep`:
+
+```go
+func TestChannelSync(t *testing.T) {
+	done := make(chan struct{})
+	var ready atomic.Bool
+	go func() {
+		time.Sleep(5 * time.Millisecond)
+		ready.Store(true)
+		close(done)
+	}()
+
+	<-done
+	if !ready.Load() {
+		t.Fatal("goroutine did not set ready")
+	}
+}
+```
+
+```text
+$ go test -v -run TestChannelSync ./...
+=== RUN   TestChannelSync
+--- PASS: TestChannelSync (0.01s)
+PASS
+ok  	example.com/t04	0.007s
+```
+
+`<-done` waits the exact time needed and no more. On Go 1.25+, wrapping the test in `synctest.Test` also eliminates the 5 ms real-world wait by advancing the fake clock instantly.
+
+## Check
+
+<Ask
+  final
+  ask="Inside a synctest.Test bubble, a goroutine blocks on a network socket or an external mutex created outside the bubble. Why does the fake clock NOT advance?"
+  options={[
+    { text: 'Because network I/O and external locks are not durably blocked within the bubble', right: true, why: 'synctest can only advance the fake clock when every goroutine in the bubble is durably blocked on synchronization primitives or timers inside the bubble.' },
+    { text: 'Because synctest only advances the clock once per test function', why: 'synctest advances the fake clock as many times as needed whenever all goroutines in the bubble become durably blocked.' },
+    { text: 'Because you must call time.Sleep in the main test goroutine to start the clock', why: 'The fake clock advances automatically whenever all goroutines in the bubble are durably blocked; no sleep in the main goroutine is needed.' },
+  ]}
+/>

@@ -1,0 +1,160 @@
+---
+title: Tests
+question: How do you test many cases without repeating the same check?
+description: Write table-driven tests in Go with t.Run subtests and t.Helper so failures point to the right case and line.
+map:
+  - idea: Table-driven tests
+    points: ["Put inputs and expected outputs in a slice of structs", "Loop over the slice"]
+  - idea: Subtests with `t.Run`
+    points: ["Each case gets a name", "`t.Fatalf` stops only that subtest", "Run one case with `go test -run`"]
+  - idea: Helpers with `t.Helper()`
+    points: ["Marks a shared check function", "Failures report the caller's line, not the helper's"]
+sources:
+  - { title: "testing package", url: "https://pkg.go.dev/testing" }
+  - { title: "Add a test (Go tutorial)", url: "https://go.dev/doc/tutorial/add-a-test" }
+  - { title: "TableDrivenTests (Go wiki)", url: "https://go.dev/wiki/TableDrivenTests" }
+---
+
+## Problem
+
+You write a function `Clamp` that keeps a number inside a range:
+
+```go
+func Clamp(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+```
+
+You want to check four cases: inside the range, below `lo`, above `hi`, and equal to `lo`. Writing four separate test functions repeats the same call and error message four times. Instead, you put the cases in a slice and run each one with `t.Run`:
+
+```go
+func TestClamp(t *testing.T) {
+	tests := []struct {
+		name       string
+		v, lo, hi  int
+		want       int
+	}{
+		{"inside", 5, 0, 10, 5},
+		{"below", -3, 0, 10, 0},
+		{"above", 15, 0, 10, 10},
+		{"at low", 0, 0, 10, 0},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Clamp(tc.v, tc.lo, tc.hi)
+			if got != tc.want {
+				t.Errorf("Clamp(%d, %d, %d) = %d, want %d", tc.v, tc.lo, tc.hi, got, tc.want)
+			}
+		})
+	}
+}
+```
+
+## Predict
+
+What happens if a subtest calls `t.Fatalf` when it fails?
+
+<Ask
+  ask="Suppose the first subtest in a loop calls t.Fatalf. What happens to the second subtest?"
+  options={[
+    { text: 'The second subtest is skipped because t.Fatalf stops TestClamp', why: 't.Fatalf stops only the *testing.T it was called on. Each t.Run callback gets its own *testing.T.' },
+    { text: 'The second subtest still runs, because t.Fatalf stops only the current subtest', right: true, why: 't.Run gives each subtest its own *testing.T running in its own goroutine. Stopping one subtest leaves sibling subtests to run.' },
+    { text: 'The whole go test command exits immediately on the first t.Fatalf', why: 'go test continues running the other subtests and other test functions, then exits non-zero at the end.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Put test cases in a slice of structs (a **table-driven test**), run each case as a **subtest** with `t.Run`, and call `t.Helper()` at the top of shared assertion functions.
+</Rule>
+
+Running `go test -v` prints every subtest by name:
+
+```text
+=== RUN   TestClamp
+=== RUN   TestClamp/inside
+=== RUN   TestClamp/below
+=== RUN   TestClamp/above
+=== RUN   TestClamp/at_low
+--- PASS: TestClamp (0.00s)
+    --- PASS: TestClamp/inside (0.00s)
+    --- PASS: TestClamp/below (0.00s)
+    --- PASS: TestClamp/above (0.00s)
+    --- PASS: TestClamp/at_low (0.00s)
+PASS
+ok  	example.com/t01	0.001s
+```
+
+You can run a single subtest by passing its name to `-run`, such as `go test -v -run TestClamp/below`.
+
+## Break it
+
+When tests share a **helper** function to check results, forgetting `t.Helper()` hides where the test actually failed:
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	if got != want {
+		t.Errorf("got %d, want %d", got, want)
+	}
+}
+
+func TestClampHelper(t *testing.T) {
+	assertEqual(t, Clamp(5, 0, 10), 5)
+	assertEqual(t, Clamp(-3, 0, 10), 1)
+}
+```
+
+```text
+--- FAIL: TestClampHelper (0.00s)
+    helper_test.go:7: got 0, want 1
+FAIL
+exit status 1
+FAIL	example.com/t01	0.006s
+```
+
+Line 7 is inside `assertEqual`, not line 13 where `TestClampHelper` passed `1`. If ten tests call `assertEqual`, every failure points to line 7.
+
+## Change it
+
+Add `t.Helper()` as the first line of `assertEqual`:
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Errorf("got %d, want %d", got, want)
+	}
+}
+```
+
+Run `go test -run TestClampHelper` again:
+
+```text
+--- FAIL: TestClampHelper (0.00s)
+    helper_test.go:14: got 0, want 1
+FAIL
+exit status 1
+FAIL	example.com/t01	0.001s
+```
+
+Now the line number points to the failing call in `TestClampHelper` (line 14 after adding `t.Helper()`).
+
+## Check
+
+<Ask
+  final
+  ask="You write a helper function checkJSON(t *testing.T, got, want string) called from 20 table cases. When one case fails, go test reports the line inside checkJSON. What is missing?"
+  options={[
+    { text: 'Call t.Helper() at the start of checkJSON', code: false, right: true, why: 't.Helper() tells testing to skip checkJSON when walking the stack to report the file and line number.' },
+    { text: 'Replace t.Errorf with t.Fatalf inside checkJSON', code: false, why: 't.Fatalf still reports the line inside checkJSON unless t.Helper() is called.' },
+    { text: 'Pass t.Name() as a second argument to checkJSON', code: false, why: 'Passing the name does not change which stack frame testing reports for the file and line number.' },
+  ]}
+/>
