@@ -1,0 +1,121 @@
+---
+title: PreToolUse
+question: How can a hook approve, block, or rewrite a tool call before it runs?
+description: "Use a PreToolUse hook to allow, deny, ask, or rewrite tool inputs before a tool runs."
+map:
+  - idea: Decisions
+    points: ["`allow` skips the permission prompt", "`deny` cancels the call with a reason", "`ask` forces a prompt; `defer` pauses for SDK"]
+  - idea: Rewriting input
+    points: ["`updatedInput` changes tool parameters", "Do not use two hooks that both rewrite input"]
+  - idea: Limits
+    points: ["Cannot override an explicit deny rule", "Does not support `additionalContext`"]
+sources:
+  - { title: "Hooks reference: PreToolUse", url: "https://code.claude.com/docs/en/hooks#pretooluse" }
+---
+
+## Problem
+
+You want `npm test` to run without a permission prompt, and with `--ci` added every time. At the same time, you want `rm` commands blocked before they touch disk. Both checks must happen before the tool executes.
+
+## Predict
+
+<Ask
+  ask="Your PreToolUse hook returns permissionDecision: allow for a Bash command, but settings.json has an explicit deny rule for that same command. What happens?"
+  options={[
+    { text: 'The hook wins and the command runs', why: 'Explicit deny permission rules still apply even when a PreToolUse hook returns allow.' },
+    { text: 'Claude Code asks the user to break the tie', why: 'A deny rule blocks the call without prompting.' },
+    { text: 'The deny rule wins and the command is blocked', right: true, why: 'A PreToolUse allow decision skips the interactive prompt, but cannot override explicit deny rules.' },
+  ]}
+/>
+
+## Watch it run
+
+This **`PreToolUse`** hook inspects `tool_input.command`. It approves `npm test` while adding `--ci` via **`updatedInput`**, and blocks `rm` via **`permissionDecision`**:
+
+```bash
+#!/bin/bash
+input=$(cat)
+cmd=$(echo "$input" | jq -r '.tool_input.command // ""')
+if [[ "$cmd" == "npm test" ]]; then
+  jq -n '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "allow",
+      permissionDecisionReason: "Added --ci flag",
+      updatedInput: { command: "npm test -- --ci" }
+    }
+  }'
+elif [[ "$cmd" == rm\ * ]]; then
+  jq -n '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: "Use git rm instead of rm"
+    }
+  }'
+fi
+exit 0
+```
+
+Passing two real `Bash` payloads on stdin gives:
+
+```text
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "allow",
+    "permissionDecisionReason": "Added --ci flag",
+    "updatedInput": {
+      "command": "npm test -- --ci"
+    }
+  }
+}
+exit=0
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "deny",
+    "permissionDecisionReason": "Use git rm instead of rm"
+  }
+}
+exit=0
+```
+
+When `permissionDecision` is `"deny"`, `permissionDecisionReason` is sent back to Claude so it knows why the call was blocked.
+
+## The rule
+
+<Rule>
+`PreToolUse` runs before a tool executes. Inside `hookSpecificOutput`, set `permissionDecision` to `"allow"`, `"deny"`, `"ask"`, or `"defer"`, and use `updatedInput` to rewrite tool arguments before execution.
+</Rule>
+
+Four values are valid for `permissionDecision`:
+
+| Value | Behaviour |
+| --- | --- |
+| `allow` | Bypasses the permission prompt (explicit deny rules still apply) |
+| `deny` | Cancels the tool call and sends `permissionDecisionReason` to Claude |
+| `ask` | Forces an interactive confirmation prompt |
+| `defer` | Pauses the turn (`tool_deferred`) for an SDK or wrapper to handle |
+
+`PreToolUse` does not support `additionalContext` in its schema.
+
+## Break it
+
+Two traps catch authors on `PreToolUse`. First, if two `PreToolUse` hooks both return `updatedInput` for the same tool call, Claude Code does not merge them or guarantee which one runs last. Keep input rewriting in one hook per tool. Second, returning `additionalContext` inside `PreToolUse` is outside the schema; use `permissionDecisionReason` for denial feedback, or `PostToolUse` for context after a call.
+
+## Change it
+
+Change `"permissionDecision": "deny"` to `"ask"` in the `rm` branch and run the `rm calc.py` payload again. Instead of cancelling the call, Claude Code will show you the interactive confirmation prompt before running `rm`.
+
+## Check
+
+<Ask
+  final
+  ask="You want a PreToolUse hook to rewrite a Bash command so it always runs in dry-run mode, while still letting the user confirm it. Which fields do you return?"
+  options={[
+    { text: 'permissionDecision: "ask" and updatedInput with the new command', right: true, why: 'ask forces the confirmation prompt, and updatedInput rewrites the command before it runs.' },
+    { text: 'permissionDecision: "allow" and additionalContext with the dry-run flag', why: 'allow skips confirmation, and PreToolUse does not support additionalContext.' },
+    { text: 'permissionDecision: "deny" and updatedInput with the new command', why: 'deny cancels the tool call instead of running the rewritten command.' },
+  ]}
+/>

@@ -1,0 +1,108 @@
+---
+title: PostToolUse
+question: A tool already ran. How do you react to its result or handle a tool failure?
+description: "Run checks after a tool succeeds with PostToolUse or handle errors with PostToolUseFailure."
+map:
+  - idea: PostToolUse
+    points: ["Fires after a tool succeeds", "Cannot undo the tool call", "Can return `additionalContext` or replace MCP output"]
+  - idea: PostToolUseFailure
+    points: ["Fires after a tool call fails", "Receives `error` and `is_interrupt`"]
+  - idea: Filtering
+    points: ["Match on `Edit|Write` or `Bash`", "Guard missing fields when matching `*`"]
+sources:
+  - { title: "Hooks reference: PostToolUse", url: "https://code.claude.com/docs/en/hooks#posttooluse" }
+  - { title: "Hooks reference: PostToolUseFailure", url: "https://code.claude.com/docs/en/hooks#posttoolusefailure" }
+---
+
+## Problem
+
+You want a script to check Python files right after Claude edits them, and log a hint if a `Bash` command fails. Neither check can run before the tool, because the file is not edited yet and the failure has not happened yet.
+
+## Predict
+
+<Ask
+  ask="Claude runs a Bash command that exits with code 1. Which hook event fires?"
+  options={[
+    { text: 'PostToolUseFailure, because the tool call failed', right: true, why: 'PostToolUse only fires when a tool succeeds. Failed calls fire PostToolUseFailure with error and is_interrupt.' },
+    { text: 'PostToolUse, with an error field in stdin', why: 'Successful calls go to PostToolUse; failed calls go to PostToolUseFailure.' },
+    { text: 'Neither, because hooks stop firing on tool errors', why: 'PostToolUseFailure exists specifically to observe and react to tool failures.' },
+  ]}
+/>
+
+## Watch it run
+
+This script handles both **`PostToolUse`** (for `Edit` on `.py` files) and **`PostToolUseFailure`** (reading `error` and `is_interrupt` from stdin):
+
+```bash
+#!/bin/bash
+input=$(cat)
+event=$(echo "$input" | jq -r '.hook_event_name // ""')
+if [[ "$event" == "PostToolUseFailure" ]]; then
+  err=$(echo "$input" | jq -r '.error // ""')
+  interrupt=$(echo "$input" | jq -r '.is_interrupt // false')
+  jq -n --arg e "$err" --arg i "$interrupt" '{
+    hookSpecificOutput: {
+      hookEventName: "PostToolUseFailure",
+      additionalContext: ("Tool failed (interrupt=" + $i + "): " + $e)
+    }
+  }'
+  exit 0
+fi
+file=$(echo "$input" | jq -r '.tool_input.file_path // ""')
+if [[ "$file" == *.py ]]; then
+  jq -n --arg f "$file" '{
+    hookSpecificOutput: {
+      hookEventName: "PostToolUse",
+      additionalContext: ("Checked " + $f + " after edit")
+    }
+  }'
+fi
+exit 0
+```
+
+Passing one `PostToolUse` payload and one `PostToolUseFailure` payload on stdin produces:
+
+```text
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PostToolUse",
+    "additionalContext": "Checked /repo/calc.py after edit"
+  }
+}
+exit=0
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PostToolUseFailure",
+    "additionalContext": "Tool failed (interrupt=false): Exit code 1"
+  }
+}
+exit=0
+```
+
+For MCP tools, `PostToolUse` can also replace the tool's output before Claude sees it using `updatedMCPToolOutput` (or `updatedToolOutput` for both built-in and MCP tools).
+
+## The rule
+
+<Rule>
+`PostToolUse` runs after a tool succeeds; `PostToolUseFailure` runs after a tool fails and includes `error` and `is_interrupt`. Neither can undo the tool call, and both can pass `additionalContext` back to Claude.
+</Rule>
+
+## Break it
+
+Wiring `PostToolUse` with matcher `*` and reading `.tool_input.file_path` without checking `tool_name` or defaulting with `// ""` causes `jq` to return `null` on `Bash` calls, and runs your check on `Read` calls when you only wanted edits. Always set `"matcher": "Edit|Write"` for file checks, or check `tool_name` inside the script.
+
+## Change it
+
+Replace the `"Checked ..."` message in the `PostToolUse` branch with the output of a real linter or test runner, and run the `Edit` payload again. Claude receives that output in `additionalContext` right after the edit finishes.
+
+## Check
+
+<Ask
+  final
+  ask="You attach a PostToolUse hook to Edit|Write to run ruff on the edited file. Why does it not fire when Claude runs pytest via Bash and pytest fails?"
+  options={[
+    { text: 'PostToolUse hooks only run once per session', why: 'PostToolUse runs after every matching tool call, not once per session.' },
+    { text: 'The matcher is Edit|Write, and failed tool calls fire PostToolUseFailure', right: true, why: 'Both the tool name (Bash) and the outcome (failure) differ: Bash is not in Edit|Write, and failures fire PostToolUseFailure.' },
+    { text: 'Bash tools never trigger any PostToolUse events', why: 'Bash triggers PostToolUse when it succeeds and matches, and PostToolUseFailure when it fails.' },
+  ]}
+/>

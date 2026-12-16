@@ -1,0 +1,94 @@
+---
+title: Notification and session events
+question: How do you alert yourself when Claude waits, clean up on exit, or audit live settings edits?
+description: "Observe Notification, SessionEnd, and ConfigChange events to alert, clean up, or audit settings."
+map:
+  - idea: Notification
+    points: ["Fires on `permission_prompt`, `idle_prompt`, `elicitation_dialog`", "Receives `message`, `notification_type`, optional `title`", "Cannot answer or block the prompt"]
+  - idea: SessionEnd
+    points: ["Fires once when the session ends", "Matches `reason` (`clear`, `resume`, `logout`, `prompt_input_exit`)"]
+  - idea: ConfigChange
+    points: ["Fires when settings or skills change mid-session", "Matches source (`project_settings`, `user_settings`, `skills`)", "Receives `file_path`"]
+sources:
+  - { title: "Hooks reference: Notification", url: "https://code.claude.com/docs/en/hooks#notification" }
+  - { title: "Hooks reference: SessionEnd", url: "https://code.claude.com/docs/en/hooks#sessionend" }
+  - { title: "Hooks reference: ConfigChange", url: "https://code.claude.com/docs/en/hooks#configchange" }
+---
+
+## Problem
+
+You step away from the terminal while Claude works, and want a desktop alert when it pauses for input. You also want to clean up temporary files when the session ends, and log any change to `.claude/settings.json` during an active session.
+
+## Predict
+
+<Ask
+  ask="Claude Code sends a Notification event with notification_type permission_prompt. Can your Notification hook approve that permission prompt?"
+  options={[
+    { text: 'Yes, by returning decision.behavior: allow', why: 'Notification is an observer event only; it cannot approve or deny permission prompts.' },
+    { text: 'No, Notification only observes alerts; PermissionRequest handles approvals', right: true, why: 'Notification fires to deliver alerts such as desktop or Slack messages. Use PermissionRequest to answer prompts.' },
+    { text: 'Yes, by exiting with 0 and printing allow to stdout', why: 'Notification hooks cannot answer permission prompts.' },
+  ]}
+/>
+
+## Watch it run
+
+This script handles **`Notification`**, **`SessionEnd`**, and **`ConfigChange`**, reading each event's own fields from stdin:
+
+```bash
+#!/bin/bash
+input=$(cat)
+event=$(echo "$input" | jq -r '.hook_event_name // ""')
+case "$event" in
+  Notification)
+    ntype=$(echo "$input" | jq -r '.notification_type // ""')
+    msg=$(echo "$input" | jq -r '.message // ""')
+    echo "[$ntype] $msg"
+    ;;
+  SessionEnd)
+    reason=$(echo "$input" | jq -r '.reason // ""')
+    echo "session ended: $reason"
+    ;;
+  ConfigChange)
+    src=$(echo "$input" | jq -r '.source // ""')
+    path=$(echo "$input" | jq -r '.file_path // ""')
+    echo "config changed ($src): $path"
+    ;;
+esac
+exit 0
+```
+
+Passing one sample JSON payload for each event produces:
+
+```text
+[permission_prompt] Claude needs your permission to use Bash
+session ended: clear
+config changed (project_settings): /repo/.claude/settings.json
+```
+
+Each event supports its own matcher: `Notification` matches `notification_type` (`permission_prompt`, `idle_prompt`, `elicitation_dialog`), `SessionEnd` matches `reason` (`clear`, `resume`, `logout`, `prompt_input_exit`), and `ConfigChange` matches config type (`user_settings`, `project_settings`, `local_settings`, `policy_settings`, `skills`).
+
+## The rule
+
+<Rule>
+`Notification` observes alerts (`notification_type`, `message`), `SessionEnd` runs cleanup when a session closes (`reason`), and `ConfigChange` audits mid-session edits to settings or skills (`source`, `file_path`).
+</Rule>
+
+## Break it
+
+Leaving the matcher empty on `Notification` fires your alert script for every notification type, including types you do not care about. Set `"matcher": "permission_prompt|idle_prompt"` when you only want alerts when Claude is waiting on you.
+
+## Change it
+
+Add a `ConfigChange` matcher `"project_settings|local_settings"` and append the output line to an audit log file instead of printing to stdout. Any mid-session edit to project settings is then recorded with its `file_path`.
+
+## Check
+
+<Ask
+  final
+  ask="You want a script to delete temporary test containers only when the user exits or clears the session, and another to record mid-session edits to skills. Which two events do you wire?"
+  options={[
+    { text: 'Stop and PreToolUse', why: 'Stop fires after each turn, not on session exit, and PreToolUse fires on tool calls.' },
+    { text: 'SessionStart and Notification', why: 'SessionStart fires when a session begins, and Notification fires for alerts.' },
+    { text: 'SessionEnd and ConfigChange (matching skills)', right: true, why: 'SessionEnd fires on exit or clear with reason, and ConfigChange fires on live edits with matcher skills.' },
+  ]}
+/>

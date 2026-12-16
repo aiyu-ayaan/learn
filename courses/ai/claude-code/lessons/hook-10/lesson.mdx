@@ -1,0 +1,88 @@
+---
+title: Stop and SubagentStop
+question: How do you keep Claude or a subagent working until a check passes, without looping forever?
+description: "Use Stop and SubagentStop hooks to block completion until checks pass, guarding against loops."
+map:
+  - idea: Stop and SubagentStop
+    points: ["`Stop` fires when the main agent tries to finish", "`SubagentStop` fires when a subagent finishes", "`SubagentStop` adds `agent_id`, `agent_type`, `agent_transcript_path`"]
+  - idea: Blocking completion
+    points: ["Exit 2 with stderr, or exit 0 with `decision: \"block\"`", "Sends `reason` to Claude so it keeps working"]
+  - idea: Loop guard
+    points: ["Check `stop_hook_active` first", "Exit 0 when `stop_hook_active` is `true`"]
+sources:
+  - { title: "Hooks reference: Stop", url: "https://code.claude.com/docs/en/hooks#stop" }
+  - { title: "Hooks reference: SubagentStop", url: "https://code.claude.com/docs/en/hooks#subagentstop" }
+---
+
+## Problem
+
+Claude says the task is done, but the test suite is still failing. You want a hook that checks the tests when Claude tries to finish and sends it back to fix them. If the tests still fail on the next pass, you also need to avoid an endless loop.
+
+## Predict
+
+<Ask
+  ask="A Stop hook blocks Claude because tests failed. Claude edits a file and finishes again. What is stop_hook_active in the second Stop hook payload?"
+  options={[
+    { text: 'true, because Claude is already continuing from a previous Stop block', right: true, why: 'stop_hook_active is false on the first Stop and true when a prior Stop hook already forced Claude to continue.' },
+    { text: 'false, because each Stop check starts fresh', why: 'false is only for the first Stop attempt in the turn.' },
+    { text: 'null, because stop_hook_active only exists on SubagentStop', why: 'Both Stop and SubagentStop include stop_hook_active.' },
+  ]}
+/>
+
+## Watch it run
+
+This **`Stop`** hook checks **`stop_hook_active`** first so it blocks at most once, then returns `decision: "block"` with `reason` when the check fails:
+
+```bash
+#!/bin/bash
+input=$(cat)
+active=$(echo "$input" | jq -r '.stop_hook_active // false')
+if [[ "$active" == "true" ]]; then
+  exit 0
+fi
+# Simulate a failing check
+jq -n '{
+  decision: "block",
+  reason: "Tests failed: test_add. Fix the failure before stopping."
+}'
+exit 0
+```
+
+Running it with `stop_hook_active: false` and then `stop_hook_active: true` gives:
+
+```text
+{
+  "decision": "block",
+  "reason": "Tests failed: test_add. Fix the failure before stopping."
+}
+exit=0
+exit=0
+```
+
+**`SubagentStop`** works the same way when a subagent finishes, and adds three fields to stdin: `agent_id`, `agent_type` (which its matcher filters on), and `agent_transcript_path` pointing to that subagent's own transcript file.
+
+## The rule
+
+<Rule>
+`Stop` and `SubagentStop` fire when the main agent or a subagent tries to finish. Block completion with `decision: "block"` and `reason` (or exit 2), and check `stop_hook_active` so the hook does not loop forever.
+</Rule>
+
+## Break it
+
+If you omit the `stop_hook_active` check, a test failure that Claude cannot fix in one pass causes the hook to return `decision: "block"` on every retry. Claude Code stops the loop after 8 consecutive blocks, wasting turns and tokens. Checking `[[ "$active" == "true" ]] && exit 0` lets the agent stop after one retry pass.
+
+## Change it
+
+Replace the simulated `jq -n` block with a real test command such as `if ! pytest -q; then ... fi`. When `pytest` exits 0, the hook prints nothing and exits `0`, letting Claude finish normally.
+
+## Check
+
+<Ask
+  final
+  ask="You want a hook to inspect only subagents of type reviewer when they finish, and read what that subagent did. Which event and field do you use?"
+  options={[
+    { text: 'Stop with transcript_path', why: 'Stop fires for the main agent, and transcript_path is the main session transcript.' },
+    { text: 'PostToolUse with tool_response', why: 'PostToolUse runs after a single tool call, not when a subagent finishes.' },
+    { text: 'SubagentStop with matcher reviewer and agent_transcript_path', right: true, why: 'SubagentStop matches agent_type and provides agent_transcript_path for that subagent.' },
+  ]}
+/>

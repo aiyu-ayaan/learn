@@ -1,0 +1,126 @@
+---
+title: UserPromptSubmit and SessionStart
+question: How do you inject context or set environment variables before Claude starts thinking?
+description: "Use SessionStart and UserPromptSubmit hooks to set environment variables, add context, or block prompts."
+map:
+  - idea: SessionStart
+    points: ["Matches `source`: `startup`, `resume`, `clear`, `compact`, `fork`", "Write exports to `CLAUDE_ENV_FILE`", "Add startup `additionalContext`"]
+  - idea: UserPromptSubmit
+    points: ["Fires on each prompt before Claude reads it", "Can add `additionalContext`", "Can block with `decision: \"block\"`"]
+sources:
+  - { title: "Hooks reference: SessionStart", url: "https://code.claude.com/docs/en/hooks#sessionstart" }
+  - { title: "Hooks reference: UserPromptSubmit", url: "https://code.claude.com/docs/en/hooks#userpromptsubmit" }
+---
+
+## Problem
+
+Every Bash tool call in your project needs `APP_ENV=test`, and you want to stop any prompt that accidentally pastes a `SECRET_` token before Claude sees it. You need hooks that run when a session starts and when a prompt is submitted.
+
+## Predict
+
+<Ask
+  ask="Inside a SessionStart hook script, you run export APP_ENV=test. Will later Bash tool calls in that session see APP_ENV=test?"
+  options={[
+    { text: 'No, the hook runs in its own shell process that exits right after', right: true, why: 'An export inside the hook subshell disappears when the hook exits. Append export lines to $CLAUDE_ENV_FILE instead.' },
+    { text: 'Yes, Claude Code copies all exported variables from SessionStart', why: 'Claude Code only persists variables written to the file path in CLAUDE_ENV_FILE.' },
+    { text: 'Yes, but only for the first Bash call', why: 'It is not kept for any Bash call unless written to CLAUDE_ENV_FILE.' },
+  ]}
+/>
+
+## Watch it run
+
+First, a **`SessionStart`** hook appends `export APP_ENV=test` to **`CLAUDE_ENV_FILE`** and injects `additionalContext`:
+
+```bash
+#!/bin/bash
+input=$(cat)
+src=$(echo "$input" | jq -r '.source // ""')
+if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then
+  echo 'export APP_ENV=test' >> "$CLAUDE_ENV_FILE"
+fi
+jq -n --arg s "$src" '{
+  hookSpecificOutput: {
+    hookEventName: "SessionStart",
+    additionalContext: ("Session source: " + $s + ". APP_ENV=test is set.")
+  }
+}'
+exit 0
+```
+
+Running it with a temporary `CLAUDE_ENV_FILE` and `"source": "startup"` on stdin produces:
+
+```text
+{
+  "hookSpecificOutput": {
+    "hookEventName": "SessionStart",
+    "additionalContext": "Session source: startup. APP_ENV=test is set."
+  }
+}
+exit=0
+env_file=export APP_ENV=test
+```
+
+Second, a **`UserPromptSubmit`** hook inspects `prompt` on stdin. It blocks prompts containing `SECRET_` and adds context to all others:
+
+```bash
+#!/bin/bash
+input=$(cat)
+prompt=$(echo "$input" | jq -r '.prompt // ""')
+if [[ "$prompt" == *SECRET_* ]]; then
+  jq -n '{
+    decision: "block",
+    reason: "Prompt contains a SECRET_ token. Remove it before sending."
+  }'
+  exit 0
+fi
+jq -n '{
+  hookSpecificOutput: {
+    hookEventName: "UserPromptSubmit",
+    additionalContext: "Follow repository rules in AGENTS.md."
+  }
+}'
+exit 0
+```
+
+Running both a normal prompt and a prompt with `SECRET_123` gives:
+
+```text
+{
+  "hookSpecificOutput": {
+    "hookEventName": "UserPromptSubmit",
+    "additionalContext": "Follow repository rules in AGENTS.md."
+  }
+}
+exit=0
+{
+  "decision": "block",
+  "reason": "Prompt contains a SECRET_ token. Remove it before sending."
+}
+exit=0
+```
+
+## The rule
+
+<Rule>
+`SessionStart` runs on `startup`, `resume`, `clear`, `compact`, and `fork`, and persists environment variables through `CLAUDE_ENV_FILE`. `UserPromptSubmit` runs before each prompt and can add `additionalContext` or return `decision: "block"` (it cannot rewrite the prompt text).
+</Rule>
+
+## Break it
+
+Running `export APP_ENV=test` inside `SessionStart` without writing to `"$CLAUDE_ENV_FILE"` leaves every later Bash tool call without `APP_ENV`. Also, if you use a `SessionStart` matcher of `"startup"` only, your `additionalContext` and environment setup will not re-run after `/clear` or compaction (`"startup|resume|clear|compact"` covers all four).
+
+## Change it
+
+Change the `UserPromptSubmit` check from `*SECRET_*` to check for an empty or very short prompt, and test it with `"prompt": "hi"`. You will get the `decision: "block"` JSON output instead of `additionalContext`.
+
+## Check
+
+<Ask
+  final
+  ask="You want a hook to re-inject a short reminder after context compaction, and block prompts that mention a production database password. Which two events do you use?"
+  options={[
+    { text: 'PreToolUse for compaction and Stop for prompts', why: 'PreToolUse runs on tool calls and Stop runs after Claude finishes.' },
+    { text: 'SessionStart (matching compact) and UserPromptSubmit', right: true, why: 'SessionStart fires with source "compact" after compaction, and UserPromptSubmit inspects and can block prompts.' },
+    { text: 'UserPromptSubmit for both', why: 'UserPromptSubmit only fires when the user submits a prompt, not after compaction.' },
+  ]}
+/>

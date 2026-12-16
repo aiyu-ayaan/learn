@@ -1,0 +1,111 @@
+---
+title: Permission events
+question: How do you auto-approve a prompt when Claude Code asks, or retry after auto mode denies a call?
+description: "Handle PermissionRequest and PermissionDenied hooks to approve, deny, or retry tool calls."
+map:
+  - idea: PermissionRequest
+    points: ["Fires when Claude Code would show a permission prompt", "Returns `hookSpecificOutput.decision.behavior`: `allow` or `deny`", "Cannot override explicit deny rules"]
+  - idea: PermissionDenied
+    points: ["Fires after auto mode or a rule denies a call", "Ignores exit codes and stderr", "Command hook can return `retry: true`"]
+sources:
+  - { title: "Hooks reference: PermissionRequest", url: "https://code.claude.com/docs/en/hooks#permissionrequest" }
+  - { title: "Hooks reference: PermissionDenied", url: "https://code.claude.com/docs/en/hooks#permissiondenied" }
+---
+
+## Problem
+
+In an interactive session, Claude Code pauses on `Bash` calls it does not have an allow rule for. In auto mode, the classifier sometimes denies a safe `Read`. You need one hook to answer permission prompts automatically, and another to react after a denial happens.
+
+## Predict
+
+<Ask
+  ask="A PermissionDenied hook prints an error to stderr and exits with 2. Does that undo the denial and run the tool?"
+  options={[
+    { text: 'Yes, exit 2 forces the tool to run', why: 'The denial already happened before PermissionDenied fired, and PermissionDenied ignores exit codes and stderr.' },
+    { text: 'No, PermissionDenied ignores exit codes and stderr; a command hook must return retry: true in JSON', right: true, why: 'PermissionDenied fires after the denial. Only hookSpecificOutput.retry: true tells Claude it may retry.' },
+    { text: 'No, it ends the session instead', why: 'Exit 2 on PermissionDenied is ignored and does not end the session.' },
+  ]}
+/>
+
+## Watch it run
+
+This script handles both **`PermissionRequest`** (auto-allowing `pytest`) and **`PermissionDenied`** (allowing Claude to retry a denied `Read`):
+
+```bash
+#!/bin/bash
+input=$(cat)
+event=$(echo "$input" | jq -r '.hook_event_name // ""')
+if [[ "$event" == "PermissionRequest" ]]; then
+  cmd=$(echo "$input" | jq -r '.tool_input.command // ""')
+  if [[ "$cmd" == "pytest" ]]; then
+    jq -n '{
+      hookSpecificOutput: {
+        hookEventName: "PermissionRequest",
+        decision: { behavior: "allow" }
+      }
+    }'
+  fi
+elif [[ "$event" == "PermissionDenied" ]]; then
+  tool=$(echo "$input" | jq -r '.tool_name // ""')
+  if [[ "$tool" == "Read" ]]; then
+    jq -n '{
+      hookSpecificOutput: {
+        hookEventName: "PermissionDenied",
+        retry: true
+      }
+    }'
+  fi
+fi
+exit 0
+```
+
+Running both events on stdin produces:
+
+```text
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PermissionRequest",
+    "decision": {
+      "behavior": "allow"
+    }
+  }
+}
+exit=0
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PermissionDenied",
+    "retry": true
+  }
+}
+exit=0
+```
+
+Notice the schema difference: `PreToolUse` uses `permissionDecision`, while `PermissionRequest` uses `decision: { behavior: "allow" }` (or `"deny"`). Silent exit `0` on `PermissionRequest` falls back to the normal interactive prompt.
+
+## The rule
+
+<Rule>
+`PermissionRequest` fires when a tool call would prompt the user and answers with `decision.behavior` (`"allow"` or `"deny"`). `PermissionDenied` fires after a denial and ignores exit codes; a command hook can set `retry: true` in `hookSpecificOutput`.
+</Rule>
+
+Two limits apply from the reference: `PermissionRequest` cannot override an explicit deny rule, and `PermissionDenied` ignores `retry: true` when the auto-mode classifier returned no verdict (and prompt or agent hooks cannot set `retry`).
+
+## Break it
+
+Returning `permissionDecision: "allow"` from a `PermissionRequest` hook is a common mix-up with `PreToolUse`. Because `PermissionRequest` expects `decision.behavior`, the wrong key leaves the decision unset and Claude Code falls back to prompting the user.
+
+## Change it
+
+Change `{ behavior: "allow" }` to `{ behavior: "deny", message: "Run pytest in CI only" }` in the `PermissionRequest` branch and run the `pytest` payload again. The hook will deny the call and pass that message back to Claude.
+
+## Check
+
+<Ask
+  final
+  ask="You want to log every tool call that auto mode denies, and let Claude retry when the denied tool is Grep. Which event and JSON field do you use?"
+  options={[
+    { text: 'PermissionDenied with hookSpecificOutput.retry: true', right: true, why: 'PermissionDenied fires after auto mode denies a call, and a command hook can return retry: true.' },
+    { text: 'PermissionRequest with decision.behavior: "allow"', why: 'PermissionRequest fires before an interactive prompt, not after auto mode denies a call.' },
+    { text: 'PostToolUseFailure with additionalContext', why: 'Auto-mode permission denials fire PermissionDenied, which supports retry: true.' },
+  ]}
+/>

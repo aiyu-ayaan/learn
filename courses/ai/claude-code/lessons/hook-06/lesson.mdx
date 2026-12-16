@@ -1,0 +1,121 @@
+---
+title: JSON output
+question: Exit 2 only blocks with a message. How does a hook rewrite input, add context, or stop the turn?
+description: "Return JSON from a hook with exit 0 to make decisions, add context, or stop the turn."
+map:
+  - idea: Exit 0 with JSON
+    points: ["Print one JSON object to stdout", "Claude Code ignores stdout JSON on exit 2"]
+  - idea: Universal fields
+    points: ["`continue: false` stops the turn", "`stopReason` and `systemMessage` tell the user"]
+  - idea: Event fields
+    points: ["`hookSpecificOutput` carries event controls", "Must include `hookEventName`"]
+sources:
+  - { title: "Hooks reference: JSON output", url: "https://code.claude.com/docs/en/hooks#json-output" }
+---
+
+## Problem
+
+Exit code 2 blocks an action and sends stderr to Claude. It cannot tell Claude Code to allow a call without asking, add context to a prompt, or end the turn right away. For structured control, your hook prints a JSON object to stdout and exits with 0.
+
+## Predict
+
+<Ask
+  ask="A PreToolUse hook prints JSON with continue: false to stdout, then exits with 2. What does Claude Code do with the JSON?"
+  options={[
+    { text: 'It parses the JSON and stops the turn', why: 'Claude Code only reads JSON from stdout when the hook exits with 0.' },
+    { text: 'It ignores the stdout JSON and treats stderr as a blocking error', right: true, why: 'Exit 2 means a blocking error using stderr. Structured JSON output requires exit 0.' },
+    { text: 'It merges stderr and stdout into one JSON object', why: 'stdout and stderr are handled separately: JSON goes on stdout with exit 0.' },
+  ]}
+/>
+
+## Watch it run
+
+This `PreToolUse` script blocks access to `.env` and stops the turn by returning **JSON output** with `continue: false`, `stopReason`, and `hookSpecificOutput`:
+
+```bash
+#!/bin/bash
+input=$(cat)
+file=$(echo "$input" | jq -r '.tool_input.file_path // ""')
+if [[ "$file" == */.env ]]; then
+  jq -n --arg f "$file" '{
+    continue: false,
+    stopReason: ("Stopped session: tried to touch " + $f),
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: "Blocked .env access"
+    }
+  }'
+fi
+exit 0
+```
+
+Running the script with a `Read` event for `/repo/.env` on stdin produces:
+
+```text
+{
+  "continue": false,
+  "stopReason": "Stopped session: tried to touch /repo/.env",
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "deny",
+    "permissionDecisionReason": "Blocked .env access"
+  }
+}
+exit=0
+```
+
+Notice `continue: false` ends Claude's turn after the hook runs, while `permissionDecision: "deny"` inside **`hookSpecificOutput`** blocks the tool call itself. On `PreToolUse`, `continue: false` alone does not cancel the tool call.
+
+## The rule
+
+<Rule>
+Exit 0 and print one valid JSON object to stdout for structured control. Top-level fields (`continue`, `stopReason`, `systemMessage`) apply across events; event-specific fields sit inside `hookSpecificOutput` with `hookEventName`.
+</Rule>
+
+Universal top-level fields include:
+
+| Field | Default | Effect |
+| --- | --- | --- |
+| `continue` | `true` | `false` ends Claude's turn (or only that subagent's turn) |
+| `stopReason` | none | Message shown to the user when `continue` is `false` |
+| `systemMessage` | none | Warning message shown to the user |
+| `suppressOutput` | `false` | Accepted in the schema, has no effect |
+
+Events that support injecting text into Claude's context (such as `SessionStart`, `UserPromptSubmit`, and `PostToolUse`) use `additionalContext` inside `hookSpecificOutput`.
+
+## Break it
+
+Printing anything other than JSON to stdout breaks the parser. Adding a debug `echo` before the JSON produces:
+
+```bash
+#!/bin/bash
+echo "debug: checking file"
+echo '{"continue":true}'
+```
+
+Running that output through `jq .` fails immediately:
+
+```text
+debug: checking file
+{"continue":true}
+jq: parse error: Invalid numeric literal at line 1, column 6
+```
+
+Send debug lines to stderr (`>&2`) or a log file, never stdout, when your hook returns JSON.
+
+## Change it
+
+Remove `continue: false` and `stopReason` from the `jq -n` template and run the same `.env` input again. The script still exits `0` and denies the tool call, while letting Claude continue its turn with the denial reason.
+
+## Check
+
+<Ask
+  final
+  ask="You want a hook to show a warning to the user and end Claude's turn, without using exit 2. Which fields do you return with exit 0?"
+  options={[
+    { text: 'continue: false, stopReason, and systemMessage', right: true, why: 'continue: false stops the turn, stopReason explains why, and systemMessage shows a warning to the user.' },
+    { text: 'suppressOutput: true and permissionDecision: "deny"', why: 'suppressOutput has no effect, and permissionDecision only blocks a PreToolUse tool call.' },
+    { text: 'additionalContext: "stop" with exit 2', why: 'Exit 2 ignores stdout JSON, and additionalContext adds context rather than stopping the turn.' },
+  ]}
+/>
