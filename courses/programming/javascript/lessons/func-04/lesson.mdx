@@ -1,0 +1,104 @@
+---
+title: Scope
+question: When you write a variable name, where does JavaScript look for it?
+description: "Understand JavaScript lexical scope: block, function, module and global scopes, plus variable shadowing."
+map:
+  - idea: Lexical scope
+    points: ["Determined by where code is written", "Lookup walks from inner to outer"]
+  - idea: Four levels
+    points: ["Block `{ }` (`let`, `const`)", "Function (`var` stops here too)", "Module (this file)", "Global (`globalThis`)"]
+  - idea: Shadowing
+    points: ["Inner name hides outer name", "Outer variable is untouched"]
+sources:
+  - { title: "Scope (MDN)", url: "https://developer.mozilla.org/en-US/docs/Glossary/Scope" }
+  - { title: "var (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/var" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have a variable `x` at the top of your file, and another `x` inside a helper function:
+
+```js
+const x = 'outer';
+function show() {
+  const x = 'inner';
+  console.log(x);
+}
+show();
+console.log(x);
+```
+
+Does `show()` overwrite the outer `x`, or keep its own?
+
+## Predict
+
+```js
+const x = 'outer';
+function show() {
+  const x = 'inner';
+  console.log('in show:', x);
+}
+show();
+console.log('outside:', x);
+```
+
+<Ask
+  ask="What does the second console.log print?"
+  options={[
+    { text: 'outside: inner', why: "const x = 'inner' creates a new variable in show, so it does not overwrite the outer x." },
+    { text: 'SyntaxError: Identifier x has already been declared', why: 'Two variables with the same name are allowed when they live in different scopes.' },
+    { text: 'outside: outer', right: true, why: 'The inner x shadows the outer one only inside show(). The outer x never changed.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a scope level" result="Output" />
+
+## The rule
+
+<Rule>
+**Scope** is where a variable name can be seen. JavaScript uses **lexical scope**: lookup starts in the innermost block or function where the code is written and walks outward through enclosing scopes up to the module and global scope.
+</Rule>
+
+It never walks inward: outer code cannot see variables declared inside an inner block or function.
+
+## Break it
+
+Try reading a function's local variable from outside:
+
+```js
+function make() {
+  var local = 'hidden';
+}
+make();
+console.log(local);
+```
+
+```text
+main.mjs:5
+console.log(local);
+            ^
+
+ReferenceError: local is not defined
+```
+
+`ReferenceError: local is not defined` means JavaScript walked all the way out to the global scope and found no `local` anywhere on that path.
+
+## Change it
+
+In the `Shadowing` case, remove `const` from `const x = 'inner';` and change the outer `const x` to `let x`. Now `x = 'inner'` assigns to the outer variable instead of creating a new one, so both lines print `inner`.
+
+## Check
+
+<Ask
+  final
+  ask="A variable is declared with let inside an if block. Where can it be read?"
+  options={[
+    { text: 'Anywhere in the same function', why: 'Only var has function scope. let is limited to its block.' },
+    { text: 'Only inside that if block', right: true, why: 'let and const are block-scoped, so they exist only between { and }.' },
+    { text: 'Anywhere in the same module', why: 'Top-level variables are module-scoped, not variables inside an if block.' },
+  ]}
+/>

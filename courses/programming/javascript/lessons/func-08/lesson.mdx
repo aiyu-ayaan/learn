@@ -1,0 +1,96 @@
+---
+title: this
+question: How does a function know which object it belongs to when it runs?
+description: "Learn the four rules for this in JavaScript: method calls, plain calls, new, bind, and arrow functions."
+map:
+  - idea: Determined at call time
+    points: ["Not where the function was written", "Look at how it is called"]
+  - idea: Four rules
+    points: ["`new Fn()`: fresh object", "`call`/`apply`/`bind`: chosen object", "`obj.fn()`: object before the dot", "Plain `fn()`: `undefined` in strict mode"]
+  - idea: Arrow functions
+    points: ["No own `this`", "Takes `this` from enclosing scope"]
+sources:
+  - { title: "this (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/this" }
+  - { title: "Arrow function expressions (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/Arrow_functions" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You write a method on an object, save it in a variable to pass as a callback, and suddenly it crashes:
+
+```js
+const user = {
+  name: 'Ana',
+  say() { return this.name; },
+};
+const fn = user.say;
+fn();
+```
+
+`user.say()` works, yet `fn()` throws. Why did `this` change?
+
+## Predict
+
+```js
+const user = {
+  name: 'Ana',
+  say() { return this.name; },
+};
+const fn = user.say;
+console.log(fn());
+```
+
+<Ask
+  ask="What happens when fn() runs in an ES module?"
+  options={[
+    { text: "Prints 'Ana'", why: 'user.say is the function itself; assigning it to fn does not carry user along.' },
+    { text: "Throws TypeError: Cannot read properties of undefined (reading 'name')", right: true, why: 'fn() has no object before a dot, so in strict mode this is undefined.' },
+    { text: 'Prints undefined', why: 'Reading .name on undefined throws a TypeError rather than returning undefined.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a call style" result="Output" />
+
+## The rule
+
+<Rule>
+For a regular function, `this` is decided when the function is **called**, not when it is written: `new` binds a fresh object, `call`/`apply`/`bind` bind a chosen object, `obj.fn()` binds `obj`, and a plain `fn()` leaves `this` as `undefined` in strict mode. An arrow function has no `this` of its own and keeps the `this` of its enclosing scope.
+</Rule>
+
+(In non-strict scripts, a plain call gets `globalThis` instead of `undefined`. Modern ES modules are always strict.)
+
+## Break it
+
+Passing a method directly to a callback loses `this`:
+
+```js
+const user = { name: 'Ana', say() { return this.name; } };
+const fn = user.say;
+fn();
+```
+
+```text
+TypeError: Cannot read properties of undefined (reading 'name')
+```
+
+The error names `undefined` because `fn()` was called without `user.` in front of it.
+
+## Change it
+
+Wrap the call in an arrow function: `const fn = () => user.say();`. Now `user.say()` has `user.` before the dot when it runs, so `fn()` returns `'Ana'`.
+
+## Check
+
+<Ask
+  final
+  ask="Inside a method timer.start(), you pass an arrow function () => this.tick() to setTimeout. What is this inside the arrow function?"
+  options={[
+    { text: 'undefined, because setTimeout calls it as a plain function', why: 'That is true for a regular function, not an arrow function.' },
+    { text: 'globalThis', why: 'Arrow functions ignore how they are called and use the enclosing lexical this.' },
+    { text: 'timer, inherited from timer.start()', right: true, why: 'An arrow function takes this from the enclosing start() call, where this is timer.' },
+  ]}
+/>

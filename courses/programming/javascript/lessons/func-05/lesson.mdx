@@ -1,0 +1,100 @@
+---
+title: The temporal dead zone
+question: Why does JavaScript sometimes refuse to read an outer variable when an inner one has the same name?
+description: "Learn what the temporal dead zone (TDZ) is for let and const, and why reading before initialization throws."
+map:
+  - idea: Temporal dead zone
+    points: ["From block start to declaration line", "Applies to `let`, `const`, `class`"]
+  - idea: Why it exists
+    points: ["Binding is hoisted, value is not", "Prevents silent `undefined` bugs"]
+  - idea: "`typeof` in TDZ"
+    points: ["Also throws `ReferenceError`", "Unlike undeclared names"]
+sources:
+  - { title: "let: Temporal dead zone (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/let#temporal_dead_zone_tdz" }
+  - { title: "const (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/const" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You have `let x = 'outer'` at the top of your file, and you log `x` inside a function before declaring a local `let x = 'inner'`:
+
+```js
+let x = 'outer';
+function test() {
+  console.log(x);
+  let x = 'inner';
+}
+test();
+```
+
+You might expect `'outer'` on line 3. Instead, JavaScript throws an error before line 4 even runs.
+
+## Predict
+
+```js
+let x = 'outer';
+function test() {
+  console.log(x);
+  let x = 'inner';
+}
+test();
+```
+
+<Ask
+  ask="What happens when test() runs?"
+  options={[
+    { text: "Prints 'outer'", why: 'Because let x appears inside test(), the inner x shadows the outer one for the whole function.' },
+    { text: 'Prints undefined', why: 'That happens with var, which initializes to undefined. let stays uninitialized until its line.' },
+    { text: "Throws ReferenceError: Cannot access 'x' before initialization", right: true, why: 'The inner x is hoisted to the top of test() in an uninitialized state, so reading it before line 4 throws.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="TDZ vs var hoisting" choose="Choose a declaration" />
+
+## The rule
+
+<Rule>
+`let` and `const` bindings are created at the start of their block, but stay uninitialized until their declaration line runs. The gap between the start of the block and that line is the **temporal dead zone (TDZ)**.
+</Rule>
+
+"Temporal" means it depends on time (when execution reaches the declaration), not only where the line sits.
+
+## Break it
+
+Even `typeof`, which safely returns `'undefined'` for a name that was never declared anywhere, throws inside the TDZ:
+
+```js
+console.log(typeof undeclaredName);
+console.log(typeof tdzName);
+let tdzName = 1;
+```
+
+```text
+undefined
+main.mjs:2
+console.log(typeof tdzName);
+        ^
+
+ReferenceError: Cannot access 'tdzName' before initialization
+```
+
+`tdzName` exists in the scope, so `typeof` finds it, sees that it is uninitialized, and throws.
+
+## Change it
+
+In the problem snippet, move `let x = 'inner';` above `console.log(x);` inside `test()`. Now `x` is initialized before it is read, and `test()` prints `inner`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does console.log(a) throw ReferenceError when let a = 5 is on the next line, even if a = 1 exists in an outer scope?"
+  options={[
+    { text: 'Because let blocks outer variables only after its line', why: 'The inner let claims the name a for the entire block, starting from the opening brace.' },
+    { text: 'Because the inner let is hoisted to the block start in the TDZ, hiding the outer a', right: true, why: 'Scope lookup finds the inner uninitialized binding first and stops there, throwing ReferenceError.' },
+    { text: 'Because let cannot share a name with an outer variable', why: 'Shadowing with let is allowed as long as you read it after the declaration line.' },
+  ]}
+/>

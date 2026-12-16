@@ -1,0 +1,112 @@
+---
+title: The call stack
+question: How does JavaScript remember where to go back to when a function returns?
+description: "See how the JavaScript call stack pushes frames on each call, pops on return, and throws on overflow."
+map:
+  - idea: Stack frame
+    points: ["Holds parameters and local variables", "Created on every call"]
+  - idea: The call stack
+    points: ["Last in, first out", "Caller pauses until callee returns"]
+  - idea: Stack overflow
+    points: ["Too many open frames", "`RangeError: Maximum call stack size exceeded`"]
+sources:
+  - { title: "Call stack (MDN)", url: "https://developer.mozilla.org/en-US/docs/Glossary/Call_stack" }
+  - { title: "Functions (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Functions" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+One function calls another, which calls a third:
+
+```js
+function double(n) {
+  return n * 2;
+}
+function addOne(n) {
+  return double(n) + 1;
+}
+console.log(addOne(3));
+```
+
+Both functions have a parameter named `n`. When `double` finishes, JavaScript must return to the middle of `addOne`, not to the end of the file, and `addOne` still has its own `n`.
+
+## Predict
+
+```js
+function first() {
+  console.log('a');
+  second();
+  console.log('b');
+}
+function second() {
+  console.log('c');
+}
+first();
+```
+
+<Ask
+  ask="In what order do the letters print?"
+  options={[
+    { text: 'a, c, b', right: true, why: "first pauses while second runs, so c prints before first resumes at console.log('b')." },
+    { text: 'a, b, c', why: 'first does not finish before second runs. It waits at line 3 until second returns.' },
+    { text: 'c, a, b', why: 'second is only called after first has already printed a.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="The call stack" choose="Choose a program" />
+
+## The rule
+
+<Rule>
+Each function call pushes a **stack frame** onto the **call stack** with its own parameters, local variables, and return place. Returning pops the top frame and resumes the frame below it.
+</Rule>
+
+Because frames sit on a pile, the last function called is always the first one to finish.
+
+## Break it
+
+A function that calls itself without a stopping condition keeps pushing frames until the stack runs out of room:
+
+```js
+function countDown(n) {
+  return countDown(n - 1);
+}
+countDown(3);
+```
+
+```text
+main.mjs:2
+  return countDown(n - 1);
+  ^
+
+RangeError: Maximum call stack size exceeded
+    at countDown (main.mjs:2:3)
+    at countDown (main.mjs:2:10)
+```
+
+Read the lines under the error from top to bottom: each `at countDown` is one open frame on the stack. None of them ever returned.
+
+## Change it
+
+Add a base case at the top of `countDown`:
+
+```js
+if (n <= 0) return 0;
+```
+
+Now `countDown(3)` pushes four frames (`3`, `2`, `1`, `0`), hits `return 0`, and pops all four frames back to the caller.
+
+## Check
+
+<Ask
+  final
+  ask="a() calls b(), and b() calls c(). When c() hits return, which frame is on top of the call stack next?"
+  options={[
+    { text: 'The frame for a()', why: 'a() is waiting for b(), which is still waiting for c().' },
+    { text: 'The global frame', why: 'Neither a() nor b() has finished yet.' },
+    { text: 'The frame for b()', right: true, why: 'Popping c() exposes b() right below it, so b() resumes where it called c().' },
+  ]}
+/>

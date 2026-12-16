@@ -1,0 +1,97 @@
+---
+title: Parameters
+question: How do functions handle missing arguments, extra arguments, and arrays?
+description: "Use JavaScript default parameters, rest parameters (...rest) and spread arguments (...arr) in function calls."
+map:
+  - idea: Default parameters
+    points: ["`name = 'guest'`", "Used only for `undefined`", "Evaluated fresh per call"]
+  - idea: Rest parameter
+    points: ["`...rest` in definition", "Always an array", "Must be last"]
+  - idea: Spread in calls
+    points: ["`fn(...arr)` at call site", "Unpacks items as arguments"]
+sources:
+  - { title: "Default parameters (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/Default_parameters" }
+  - { title: "Rest parameters (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/rest_parameters" }
+  - { title: "Spread syntax (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Spread_syntax" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In JavaScript, calling a function with too few or too many arguments does not raise an error. Missing parameters become `undefined`, and extra arguments are ignored unless you ask for them:
+
+```js
+function greet(name) {
+  return `Hi, ${name}`;
+}
+console.log(greet());
+```
+
+This prints `Hi, undefined`. You want a fallback, a way to accept any number of arguments, and a way to pass an array into a function that expects separate arguments.
+
+## Predict
+
+```js
+function greet(name = 'guest') {
+  return `Hi, ${name}`;
+}
+console.log(greet(null));
+```
+
+<Ask
+  ask="What does console.log(greet(null)) print?"
+  options={[
+    { text: 'Hi, null', right: true, why: 'null is a real value, not undefined, so the default is skipped.' },
+    { text: 'Hi, guest', why: 'Defaults do not trigger on null. Only a missing argument or undefined uses the default.' },
+    { text: 'TypeError', why: 'Template literals convert null to the text "null" without throwing.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a parameter pattern" result="Output" />
+
+## The rule
+
+<Rule>
+Write `param = value` for a **default parameter** when `undefined` is passed. Write `...rest` last in the parameter list to collect extra arguments into an array, and `...arr` in a call to **spread** an array into arguments.
+</Rule>
+
+Same three dots, opposite directions: **rest** packs many arguments into one array; **spread** unpacks one iterable into many arguments.
+
+## Break it
+
+Putting a **rest parameter** anywhere except the last position is a syntax error:
+
+```js
+function bad(first, ...rest, last) {
+  return [first, rest, last];
+}
+```
+
+```text
+main.mjs:1
+function bad(first, ...rest, last) {
+                           ^
+
+SyntaxError: Rest parameter must be last formal parameter
+```
+
+Because `...rest` takes everything that is left, nothing can come after it. Remove `last` or move it before `...rest`.
+
+## Change it
+
+In the `Rest` case, call `sum()` with no arguments at all. `first` is `undefined` and `rest` is `[]`, so `sum()` returns `undefined`. Give `first = 0` a default so `sum()` returns `0`.
+
+## Check
+
+<Ask
+  final
+  ask="You have const scores = [12, 8, 19] and want the largest number using Math.max. What do you write?"
+  options={[
+    { text: 'Math.max(scores)', code: true, why: 'Math.max expects separate numbers, not an array, so it returns NaN.' },
+    { text: 'Math.max(...scores)', code: true, right: true, why: 'Spread unpacks the three numbers into Math.max(12, 8, 19), returning 19.' },
+    { text: 'Math.max(rest scores)', code: true, why: 'rest is not a keyword; the syntax for spreading an array is three dots.' },
+  ]}
+/>

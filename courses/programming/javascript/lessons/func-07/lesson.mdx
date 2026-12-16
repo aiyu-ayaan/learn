@@ -1,0 +1,93 @@
+---
+title: The loop and closure trap
+question: Why do three functions made in a var loop all print the same number?
+description: "See why closures inside a var loop share one counter, and how let gives each iteration its own binding."
+map:
+  - idea: "`var` in a loop"
+    points: ["One shared variable for all rounds", "Closures see the final value"]
+  - idea: "`let` in a loop"
+    points: ["Fresh binding per round", "Each closure keeps its round's value"]
+sources:
+  - { title: "Closures: Creating closures in loops (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Closures#creating_closures_in_loops_a_common_mistake" }
+  - { title: "for (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/for" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You build three functions in a loop, each meant to return its own index (`0`, `1`, `2`):
+
+```js
+const fns = [];
+for (var i = 0; i < 3; i++) {
+  fns.push(() => i);
+}
+console.log(fns[0](), fns[1](), fns[2]());
+```
+
+Instead of `0 1 2`, this prints `3 3 3`.
+
+## Predict
+
+```js
+const fns = [];
+for (var i = 0; i < 3; i++) {
+  fns.push(() => i);
+}
+console.log(fns[0]());
+```
+
+<Ask
+  ask="What does fns[0]() return?"
+  options={[
+    { text: '0', why: 'The arrow function did not copy 0. It captured the variable i, which kept changing until the loop ended.' },
+    { text: '2', why: '2 was the last round that ran the body, but i++ ran once more to make i = 3 and stop the loop.' },
+    { text: '3', right: true, why: 'All three functions share the single var i, and by the time fns[0]() runs, the loop has set i to 3.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="var vs let in a loop" choose="Choose a loop variable" focus={1} />
+
+## The rule
+
+<Rule>
+A `for` loop with `var` creates **one** variable shared by every iteration, so closures made in the loop all read its final value. A `for` loop with `let` creates a **fresh** variable for each iteration.
+</Rule>
+
+Remember `func-06`: a closure captures the variable itself, not a snapshot of its value.
+
+## Break it
+
+The same trap appears with `setTimeout` or event listeners in old code:
+
+```js
+for (var i = 0; i < 3; i++) {
+  setTimeout(() => console.log(i), 10);
+}
+```
+
+```text
+3
+3
+3
+```
+
+The loop finishes immediately, leaving `i === 3`. Ten milliseconds later, all three callbacks run and read that same `i`.
+
+## Change it
+
+Replace `var i = 0` with `let i = 0` in the `setTimeout` loop. Now each round gets its own `i`, and the three callbacks print `0`, `1`, and `2`.
+
+## Check
+
+<Ask
+  final
+  ask="Why does replacing var with let fix the loop closure trap?"
+  options={[
+    { text: 'let freezes the number inside the arrow function', why: 'let is still a live binding; if the loop body mutates j, the closure sees that mutation.' },
+    { text: 'let creates a separate binding for each iteration of the loop', right: true, why: "Each arrow function captures its own iteration's j instead of sharing one variable." },
+    { text: 'let makes the arrow function run immediately', why: 'The arrow function still runs later when called.' },
+  ]}
+/>

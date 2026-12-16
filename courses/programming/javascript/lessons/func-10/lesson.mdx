@@ -1,0 +1,86 @@
+---
+title: Higher-order functions
+question: What can you do when functions are ordinary values in JavaScript?
+description: "Pass functions as arguments and return new functions to reuse behaviour without duplicating loops."
+map:
+  - idea: First-class functions
+    points: ["Stored in variables", "Passed as arguments", "Returned from calls"]
+  - idea: Higher-order function
+    points: ["Takes a function in", "Or returns a function out"]
+  - idea: Common trap
+    points: ["Pass `fn`, not `fn()`", "Parentheses call it now"]
+sources:
+  - { title: "First-class Function (MDN)", url: "https://developer.mozilla.org/en-US/docs/Glossary/First-class_Function" }
+  - { title: "Callback function (MDN)", url: "https://developer.mozilla.org/en-US/docs/Glossary/Callback_function" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You write the same `for` loop three times: once to print each item, once to push it into an array, and once to add it up. You want to keep the loop in one place and swap only what happens inside it.
+
+## Predict
+
+```js
+function multiplyBy(factor) {
+  return (x) => x * factor;
+}
+const triple = multiplyBy(3);
+console.log(triple(4));
+```
+
+<Ask
+  ask="What does console.log(triple(4)) print?"
+  options={[
+    { text: '12', right: true, why: 'multiplyBy(3) returns a function that remembers factor = 3, so triple(4) computes 4 * 3.' },
+    { text: '3', why: 'multiplyBy(3) returns a function, not the number 3.' },
+    { text: 'NaN', why: 'factor is 3 from the closure and x is 4 from the call, so both are numbers.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a pattern" result="Output" />
+
+## The rule
+
+<Rule>
+Because functions are values in JavaScript, a **higher-order function** can take another function as an argument, return a new function, or both.
+</Rule>
+
+When you pass a function in, it is often called a **callback**. When you return a function out, it usually carries a closure (from `func-06`) to remember configuration or state.
+
+## Break it
+
+Adding `()` when passing a callback runs it immediately and passes its return value instead:
+
+```js
+function repeat(n, action) {
+  for (let i = 0; i < n; i++) action(i);
+}
+repeat(2, console.log('hi'));
+```
+
+```text
+hi
+TypeError: action is not a function
+```
+
+`console.log('hi')` ran once before `repeat` started, printed `hi`, and returned `undefined`. Inside `repeat`, `action(i)` tried to call `undefined(0)`.
+
+## Change it
+
+Pass a function instead of a call: `repeat(2, (i) => console.log('hi', i));`. Now `hi 0` and `hi 1` print inside the loop.
+
+## Check
+
+<Ask
+  final
+  ask="You want double = multiplyBy(2) to double any number. What must multiplyBy return?"
+  options={[
+    { text: 'factor * 2', code: true, why: 'Returning a number means double is a number, so double(5) will throw TypeError.' },
+    { text: '(n) => n * factor', code: true, right: true, why: 'Returning a function lets double(5) run later with factor = 2 still in its closure.' },
+    { text: 'multiplyBy(factor)', code: true, why: 'Calling itself without a base case would cause a stack overflow.' },
+  ]}
+/>

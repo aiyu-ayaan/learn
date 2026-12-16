@@ -1,0 +1,90 @@
+---
+title: call, apply, bind
+question: How do you tell a function what this should be?
+description: "Set this explicitly in JavaScript with call, apply and bind, and see why arrow functions ignore them."
+map:
+  - idea: "`call` and `apply`"
+    points: ["Run the function immediately", "`call(thisArg, a, b)`", "`apply(thisArg, [a, b])`"]
+  - idea: "`bind`"
+    points: ["Returns a new function", "Locks `this` permanently"]
+  - idea: Arrow functions
+    points: ["Ignore `call`, `apply`, `bind`", "`this` stays lexical"]
+sources:
+  - { title: "Function.prototype.call (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Function/call" }
+  - { title: "Function.prototype.apply (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Function/apply" }
+  - { title: "Function.prototype.bind (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Function/bind" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In `func-08`, saving `user.say` into a variable lost `this`. Sometimes you also have a standalone helper function that reads `this.name`, and you want to run it against `user` without attaching it as a property.
+
+## Predict
+
+```js
+function greet(greeting, punctuation) {
+  return `${greeting}, ${this.name}${punctuation}`;
+}
+const user = { name: 'Ana' };
+const greetAna = greet.bind(user, 'Hey');
+console.log(typeof greetAna);
+```
+
+<Ask
+  ask="What does console.log(typeof greetAna) print?"
+  options={[
+    { text: "'string'", why: 'bind does not run greet yet, so it does not return a greeting string.' },
+    { text: "'function'", right: true, why: 'bind returns a new function with this (and any leading arguments) locked in for later.' },
+    { text: "'undefined'", why: 'bind always returns a callable wrapper function.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Choose a binding method" result="Output" />
+
+## The rule
+
+<Rule>
+`fn.call(obj, ...args)` and `fn.apply(obj, args)` call `fn` at once with `this` set to `obj`. `fn.bind(obj, ...args)` returns a new function whose `this` is permanently locked to `obj`.
+</Rule>
+
+Today, spread (`fn.call(obj, ...arr)`) does the same job as `apply`, so you see `call` and `bind` much more often than `apply`.
+
+## Break it
+
+Trying to override `this` on an already-bound function silently keeps the first binding:
+
+```js
+function greet(greeting, punctuation) {
+  return `${greeting}, ${this.name}${punctuation}`;
+}
+const user = { name: 'Ana' };
+const other = { name: 'Bo' };
+const greetAna = greet.bind(user, 'Hey');
+console.log(greetAna.call(other, '!'));
+```
+
+```text
+Hey, Ana!
+```
+
+There is no error, which makes this easy to miss. Once `bind` locks `this` to `user`, a later `call(other, ...)` cannot replace it.
+
+## Change it
+
+In the `call` case, pass `other` (`{ name: 'Bo' }`) as the first argument: `greet.call(other, 'Hello', '!')`. Because `greet` itself was never bound, it prints `Hello, Bo!`.
+
+## Check
+
+<Ask
+  final
+  ask="You want to pass user.say to setTimeout so it still has this === user when it runs later. What do you pass?"
+  options={[
+    { text: 'user.say.call(user)', code: true, why: 'call runs user.say immediately instead of passing a function to setTimeout.' },
+    { text: 'user.say.apply(user)', code: true, why: 'apply also runs the function immediately rather than returning a bound function.' },
+    { text: 'user.say.bind(user)', code: true, right: true, why: 'bind returns a new function with this locked to user, ready for setTimeout to call later.' },
+  ]}
+/>

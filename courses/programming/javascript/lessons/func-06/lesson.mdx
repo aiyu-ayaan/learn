@@ -1,0 +1,96 @@
+---
+title: Closures
+question: How can a returned function still use a variable after its creator has finished?
+description: "See how JavaScript closures keep outer variables alive after return, and why each call gets its own state."
+map:
+  - idea: Closure
+    points: ["Function plus its outer variables", "Keeps variables alive after return"]
+  - idea: Live binding
+    points: ["Holds the variable, not a snapshot", "Changes are seen across calls"]
+  - idea: Separate calls
+    points: ["Each outer call creates a fresh environment", "Counters do not share state"]
+sources:
+  - { title: "Closures (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Closures" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+In `func-01`, local variables disappeared when a function returned. Yet here, `makeCounter` returns and `next()` still increments `count`:
+
+```js
+function makeCounter() {
+  let count = 0;
+  return function () {
+    count += 1;
+    return count;
+  };
+}
+const next = makeCounter();
+console.log(next());
+console.log(next());
+```
+
+If `makeCounter`'s stack frame was popped, where is `count` living?
+
+## Predict
+
+```js
+function makeCounter() {
+  let count = 0;
+  return () => ++count;
+}
+const a = makeCounter();
+const b = makeCounter();
+console.log(a(), a(), b());
+```
+
+<Ask
+  ask="What does console.log(a(), a(), b()) print?"
+  options={[
+    { text: '1 2 3', why: 'a and b do not share one count. Each call to makeCounter() creates its own variable.' },
+    { text: '1 2 1', right: true, why: 'Each call to makeCounter() creates a separate count starting at 0, so a and b count independently.' },
+    { text: '1 1 1', why: 'A closure keeps the live variable, not a fixed copy of 0, so a() updates its own count.' },
+  ]}
+/>
+
+## Watch it run
+
+<Trace traces={traces} name="Closures in memory" choose="Choose a program" />
+
+## The rule
+
+<Rule>
+A **closure** is a function paired with the outer variables it references. When the outer function returns, any variable still reachable from the inner function stays alive on the heap instead of disappearing with the stack frame.
+</Rule>
+
+The inner function keeps a live reference to the variable itself, not a frozen copy of its value.
+
+## Break it
+
+A closure only keeps the variables it actually uses. If you accidentally capture a huge object, it stays in memory as long as the returned function exists:
+
+```js
+function makeReader(bigText) {
+  const summary = bigText.slice(0, 10);
+  return () => summary;
+}
+```
+
+Here `bigText` is not used by the returned arrow function, so JavaScript can free it. If the arrow function read `bigText.length` instead, `bigText` would stay alive for as long as the returned function is held.
+
+## Change it
+
+In `One counter`, add a `reset` method by returning an object `{ next: () => ++count, reset: () => { count = 0; } }`. Both functions share the same `count` variable because both were created in the same `makeCounter()` call.
+
+## Check
+
+<Ask
+  final
+  ask="What does a closure store for a variable from an outer function?"
+  options={[
+    { text: 'A snapshot of its value at the moment the inner function was created', why: 'If it were a snapshot, count += 1 could not persist between calls to next().' },
+    { text: 'A copy of the whole outer stack frame', why: 'Only the variables reachable by the inner function need to stay alive.' },
+    { text: 'A live reference to the outer variable itself', right: true, why: 'The inner function reads and updates the real variable, so changes persist across calls.' },
+  ]}
+/>

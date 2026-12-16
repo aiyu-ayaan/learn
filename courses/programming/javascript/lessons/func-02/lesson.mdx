@@ -1,0 +1,99 @@
+---
+title: Declarations, expressions and arrows
+question: Three ways to write a function. When do they behave differently?
+description: "Compare JavaScript function declarations, expressions and arrow functions: hoisting, syntax and use."
+map:
+  - idea: Declaration
+    points: ["`function f() {}`", "Hoisted with its body"]
+  - idea: Expression
+    points: ["`const f = function () {}`", "Not ready before its line"]
+  - idea: Arrow
+    points: ["`const f = (x) => x * 2`", "Implicit return without `{}`", "No own `this`"]
+sources:
+  - { title: "Function declaration (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/function" }
+  - { title: "Function expression (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/function" }
+  - { title: "Arrow function expressions (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/Arrow_functions" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In JavaScript, you see the same function written in three ways:
+
+```js
+function add(a, b) { return a + b; }
+const add2 = function (a, b) { return a + b; };
+const add3 = (a, b) => a + b;
+```
+
+They all add two numbers. Still, moving a call one line up can make one work and another crash.
+
+## Predict
+
+```js
+const makePair = (a, b) => { a, b };
+console.log(makePair(1, 2));
+```
+
+<Ask
+  ask="What does console.log(makePair(1, 2)) print?"
+  options={[
+    { text: '{ a: 1, b: 2 }', why: 'Braces right after => start a function body, not an object literal.' },
+    { text: 'undefined', right: true, why: 'The braces are read as a block with no return statement, so the function returns undefined.' },
+    { text: 'A SyntaxError', why: 'a, b is a valid expression inside a block, so it runs and throws away the result.' },
+  ]}
+/>
+
+## Watch it run
+
+<Cases client:visible cases={cases} label="Compare the three forms" result="Output" />
+
+## The rule
+
+<Rule>
+A **function declaration** (`function f() {}`) is **hoisted**: it can be called before its line in the same scope. A **function expression** or **arrow function** assigned to `const` or `let` exists only from its line onward.
+</Rule>
+
+## When to use each
+
+- Use a **function declaration** for named top-level helpers. You can put the main logic at the top of a file and helpers below it.
+- Use an **arrow function** for short callbacks such as `list.map((x) => x * 2)`, or when you want `this` to stay the same as outside (covered in `func-08`).
+- Use a **function expression** when you want a function value in a variable, or a named function inside an object or expression.
+
+## Break it
+
+Calling a `const` function expression before its line fails with a `ReferenceError`. With `var`, the error changes:
+
+```js
+console.log(greet('Ana'));
+var greet = function (name) {
+  return 'Hello, ' + name;
+};
+```
+
+```text
+main.mjs:1
+console.log(greet('Ana'));
+            ^
+
+TypeError: greet is not a function
+```
+
+The `var greet` name was hoisted with the value `undefined`, and the function was not assigned yet. Calling `undefined('Ana')` is a `TypeError`.
+
+## Change it
+
+In the `Brace trap` case, wrap the braces in parentheses: `const makePair = (a, b) => ({ a, b });`. Now `makePair(1, 2)` prints `{ a: 1, b: 2 }`.
+
+## Check
+
+<Ask
+  final
+  ask="You put helper functions at the bottom of a file and call them from the top. Which form works?"
+  options={[
+    { text: 'function helper() { ... }', code: true, right: true, why: 'A function declaration is hoisted with its body, so calls above it work.' },
+    { text: 'const helper = () => { ... };', code: true, why: 'An arrow assigned to const is not initialized until its line runs.' },
+    { text: 'const helper = function () { ... };', code: true, why: 'A function expression assigned to const cannot be called before its line.' },
+  ]}
+/>

@@ -1,0 +1,129 @@
+---
+title: "Project: memoise and debounce"
+question: Can you use closures and higher-order functions to cache results and delay rapid calls?
+description: "Build memoise and debounce in JavaScript using closures, Map, rest parameters and setTimeout."
+map:
+  - idea: "`memoise(fn)`"
+    points: ["Closure holds a `Map` cache", "Returns cached result on repeat input"]
+  - idea: "`debounce(fn, ms)`"
+    points: ["Closure holds `timer` id", "`clearTimeout` cancels earlier calls"]
+  - idea: Tools combined
+    points: ["Higher-order functions", "Rest `...args` and spread"]
+sources:
+  - { title: "Closures (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Closures" }
+  - { title: "Map (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map" }
+  - { title: "clearTimeout (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/clearTimeout" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You have two real problems that both need a wrapper function with private memory:
+
+1. An expensive calculation gets called again and again with the same input. You want to cache each answer the first time it is computed.
+2. A search box fires on every keystroke (`'a'`, `'ab'`, `'abc'`). You want to wait until the user pauses for 30 ms before running the search once.
+
+In both cases, a higher-order function wraps `fn` and keeps private state (`cache` or `timer`) in a closure.
+
+<Cases client:visible cases={cases} label="Inspect each finished helper" result="Output" />
+
+## Checkpoint 1: memoise one argument
+
+Write `memoise(fn)` that keeps a `Map` in a closure. On each call, check `cache.has(arg)` before calling `fn(arg)`:
+
+```js
+function memoise(fn) {
+  const cache = new Map();
+  return (arg) => {
+    if (cache.has(arg)) return cache.get(arg);
+    const result = fn(arg);
+    cache.set(arg, result);
+    return result;
+  };
+}
+
+let runs = 0;
+const slowSquare = memoise((n) => {
+  runs++;
+  return n * n;
+});
+console.log(slowSquare(5), slowSquare(5), slowSquare(6), 'runs:', runs);
+```
+
+```text
+25 25 36 runs: 2
+```
+
+Notice why `cache.has(arg)` is better than `if (cache.get(arg))`: if `fn(0)` returns `0` or `false`, `has` still knows it was cached.
+
+## Checkpoint 2: memoise many arguments
+
+Use `...args` and a default `keyOf` parameter to turn any argument list into a single cache key:
+
+```js
+function memoiseKey(fn, keyOf = (...args) => JSON.stringify(args)) {
+  const cache = new Map();
+  return (...args) => {
+    const key = keyOf(...args);
+    if (cache.has(key)) return cache.get(key);
+    const result = fn(...args);
+    cache.set(key, result);
+    return result;
+  };
+}
+
+let addRuns = 0;
+const add = memoiseKey((a, b) => {
+  addRuns++;
+  return a + b;
+});
+console.log(add(2, 3), add(2, 3), add(3, 2), 'runs:', addRuns);
+```
+
+```text
+5 5 5 runs: 2
+```
+
+`add(2, 3)` runs `fn`, the second `add(2, 3)` reads the cache, and `add(3, 2)` has a different key `'[3,2]'` so it runs `fn` once more.
+
+## Checkpoint 3: debounce
+
+Write `debounce(fn, ms)` using `let timer` in the closure. Each call clears the previous timer and starts a new one:
+
+```js
+function debounce(fn, ms) {
+  let timer;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}
+
+const log = [];
+const save = debounce((text) => log.push(text), 30);
+save('a');
+save('ab');
+save('abc');
+setTimeout(() => {
+  console.log(log);
+}, 60);
+```
+
+```text
+[ 'abc' ]
+```
+
+Calling `clearTimeout(undefined)` on the very first call is safe: JavaScript ignores it.
+
+## Check
+
+<Ask
+  final
+  ask="Why must cache and timer be declared inside memoise and debounce, rather than at the top of the file?"
+  options={[
+    { text: 'So each wrapped function gets its own private cache or timer via a closure', right: true, why: "If they were module-level, two memoised or debounced functions would overwrite each other's cache or cancel each other's timers." },
+    { text: 'Because Map and setTimeout cannot be used at the top level of a module', why: 'Both work at module level, but sharing one variable across all wrappers would mix their state.' },
+    { text: 'Because closures only work inside arrow functions', why: 'Any function creates a closure over its outer variables, whether declared with function or =>.' },
+  ]}
+/>
