@@ -1,0 +1,86 @@
+---
+title: Projects
+question: How does a project group folders, settings, and history differently from a single-folder workspace?
+description: Group multiple folders, isolate permissions, and launch CLI sessions in named Antigravity projects.
+map:
+  - idea: Projects vs. workspaces
+    points: ["A workspace is one local repository", "A project groups one or more folders or cloud resources"]
+  - idea: Isolation
+    points: ["Projects inherit global settings", "Project-level settings and permissions override locally"]
+  - idea: Git worktrees
+    points: ["Local mode edits active folders", "New worktree mode isolates parallel sessions"]
+  - idea: CLI flags
+    points: ["`agy --project=<id>` opens a project", "`agy --new-project` creates one on startup"]
+sources:
+  - { title: "Projects (Antigravity)", url: "https://antigravity.google/docs/projects/" }
+  - { title: "Workspace trust (Antigravity)", url: "https://antigravity.google/docs/workspace-trust/" }
+---
+
+## Problem
+
+Your application lives in two separate repositories: `frontend/` and `backend/`. Starting `agy` inside `frontend/` confines the session to that single folder and shares your global machine settings. You create a project that includes both folders and launch the CLI inside it:
+
+```sh
+agy --new-project
+```
+
+## Predict
+
+<Ask
+  ask="You create a project containing frontend/ and backend/, then tighten its permission preset. What happens to your other projects on the same machine?"
+  options={[
+    { text: 'Other projects switch to the tighter preset too', why: 'Project settings do not write back to your global configuration.' },
+    { text: 'Only that project uses the tighter preset; other projects keep their own settings', right: true, why: 'Projects inherit your global defaults at creation and store their own isolated settings and permissions.' },
+    { text: 'The change applies only while --sandbox is passed on the command line', why: 'Project-level settings persist across sessions for that project regardless of launch flags.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A <strong>project</strong> groups one or more folders (or cloud resources for remote agents) with isolated agent settings, permissions, and conversation history, whereas a <strong>workspace</strong> is tied to a single local repository.
+</Rule>
+
+## Workspaces against projects
+
+| Feature | Workspace (original model) | Project |
+| --- | --- | --- |
+| **Scope** | One local repository | One or more local folders, or remote resources |
+| **Settings** | Inherited globally from the machine | Isolated per project |
+| **Permissions** | Broad global permissions | Inherits global permissions plus project overrides |
+| **Customizations** | Global or per-workspace | Reusable skills, MCPs, and hooks managed globally |
+
+When you start a conversation inside a project in the Antigravity App, you choose how it touches your folders:
+
+- **Local mode**: the agent edits your active local folders or Git checkouts directly.
+- **New worktree mode**: Antigravity creates a new Git worktree for each Git checkout in the project so parallel agents do not collide on the same files.
+
+In the CLI, bare `agy` uses `default-cli-project`. Pass `--project=<project_id>` to attach to an existing project, or `--new-project` to create a new one on startup. Resuming a conversation with `--conversation` or `/resume` automatically loads that conversation's project.
+
+## Break it
+
+You add an unfamiliar repository that contains local hooks or repository-defined MCP servers to a project and start a session. Antigravity opens the project in **Restricted Mode** and refuses to run those repository-level executable customizations.
+
+Because a project can span multiple folders, Antigravity requires you to explicitly trust every folder in the project before executable customizations (such as local hooks, Python workflow scripts, or repo-defined MCP servers) can run.
+
+## Change it
+
+Start your next cross-repo session with a named project instead of bare `agy`:
+
+```sh
+agy --project=<project_id>
+```
+
+Any settings or permissions you adjust during that session stay scoped to `<project_id>` instead of affecting `default-cli-project`.
+
+## Check
+
+<Ask
+  final
+  ask="You want one agent session to read both api/ and web/ while keeping stricter tool permissions than your personal sandbox repositories. What should you do?"
+  options={[
+    { text: 'Run agy in api/ and pass --add-dir ../web on every launch', why: '--add-dir adds a directory for a single CLI run and does not give you a saved multi-folder project with isolated permissions.' },
+    { text: 'Tighten your global settings in ~/.gemini/antigravity-cli/settings.json', why: 'Global settings affect every repository on your machine rather than isolating permissions to this codebase.' },
+    { text: 'Put api/ and web/ into one project and configure its project-level permissions', right: true, why: 'A project groups multiple folders in one environment and isolates its permission overrides from your other repositories.' },
+  ]}
+/>

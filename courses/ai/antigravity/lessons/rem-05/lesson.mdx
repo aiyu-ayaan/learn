@@ -1,0 +1,71 @@
+---
+title: Enterprise and Workspace accounts
+question: How do organizations enable, bill, and govern Antigravity for work accounts?
+description: Compare Gemini Team, Workspace pay-as-you-go, and Gemini Enterprise plans, admin consoles, and controls.
+map:
+  - idea: No automatic bundle
+    points: ["Standard Google Workspace does not include Antigravity", "Admin enables Team, pay-as-you-go, or Enterprise"]
+  - idea: Admin consoles
+    points: ["Gemini Admin Console needs no GCP project", "Google Cloud console adds BYOID, DRZ, VPC-SC, Audit Logs"]
+  - idea: Supported clients
+    points: ["App, CLI (`agy`), and IDE extensions", "Standalone IDE is personal accounts only"]
+  - idea: Privacy
+    points: ["Data is not used to train AI models by default"]
+sources:
+  - { title: "Google Workspace accounts (Antigravity)", url: "https://antigravity.google/docs/workspace/" }
+  - { title: "Gemini Enterprise plans (Antigravity)", url: "https://antigravity.google/docs/enterprise/" }
+---
+
+## Problem
+
+Your company uses `@yourcompany.com` Google Workspace accounts. You install `agy` and want your team to share centralized permission presets, model allowlists, and a guarantee that company code is not used to train models.
+
+## Predict
+
+<Ask
+  ask="Your company already pays for Google Workspace Business Standard. Can developers immediately use Antigravity with team quotas without an administrator enabling a plan?"
+  options={[
+    { text: 'Yes — every paid Google Workspace subscription bundles Antigravity quotas automatically', why: 'Standard Google Workspace subscriptions do not automatically include Antigravity usage or higher rate limits.' },
+    { text: 'No — an administrator must enable Gemini Team, Workspace pay-as-you-go, or Gemini Enterprise', right: true, why: 'Work accounts require an admin to provision a Gemini Team plan, prepaid pay-as-you-go credits, or a Gemini Enterprise license.' },
+    { text: 'Yes, if developers sign in with a personal @gmail.com account instead', why: 'Personal @gmail.com accounts use individual consumer plans and are not governed by your organization policies.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Organizations provision Antigravity for <code>@yourcompany.com</code> accounts using <strong>Gemini Team</strong> or <strong>Workspace pay-as-you-go</strong> in the Gemini Admin Console (with no Google Cloud project), or <strong>Gemini Enterprise</strong> when they need pooled quotas or Google Cloud governance.
+</Rule>
+
+## Comparing organization plans
+
+| Plan | Where it is managed | Quotas and seats | Governance highlights |
+| --- | --- | --- | --- |
+| **Gemini Team (Standard / Premium)** | Gemini Admin Console | Up to 200 seats, predictable per-user quota | No GCP project required; permission presets, model allowlists |
+| **Workspace pay-as-you-go** | Gemini Admin Console | $0 seat fee, prepaid credits, no seat cap | Eligible direct card-billed Workspace Business/Enterprise only |
+| **Gemini Enterprise (Admin Console)** | Gemini Admin Console | Unlimited seats, 7-day rolling pooled quota or PAYG | Google Cloud Terms of Service; no customer-managed GCP project |
+| **Gemini Enterprise (Google Cloud)** | Google Cloud console | Unlimited seats, 7-day rolling pooled quota or PAYG | Adds BYOID/WIF, regional data residency, VPC-SC, Cloud Audit Logs, HIPAA |
+
+Across Gemini Team, Workspace pay-as-you-go, and Gemini Enterprise, data processed by Antigravity is not used to train AI models by default. Work accounts support the **Antigravity App**, **Antigravity CLI (`agy`)**, and **IDE extensions** (the standalone Antigravity IDE is for personal Google Accounts only, and Antigravity Web is not supported on Gemini Enterprise on Google Cloud).
+
+## Break it
+
+In the Google Cloud console for **Gemini Enterprise**, an administrator grants a developer the **Gemini Enterprise Admin** role (`roles/discoveryengine.agentspaceAdmin`) and expects them to sign in and run `agy`.
+
+Sign-in fails to grant access because the Admin role alone does not include end-user access. Every Antigravity user—including administrators—must explicitly hold **Gemini Enterprise User** (`roles/discoveryengine.agentspaceUser`), and **AI developer tools** must be enabled for their region.
+
+## Change it
+
+When a developer's work account has multiple business plans (for example, both a Workspace Business plan and a Gemini Enterprise Google Cloud project), pick the exact license on the **Select plan** screen at sign-in—you cannot use a Gemini Admin Console license and a Google Cloud console license in the same session.
+
+## Check
+
+<Ask
+  final
+  ask="A regulated team requires Workforce Identity Federation (BYOID), regional data residency (us or eu), and VPC Service Controls for Antigravity. Which setup provides these?"
+  options={[
+    { text: 'Workspace pay-as-you-go in the Gemini Admin Console', why: 'Workspace pay-as-you-go does not support BYOID, regional data residency, VPC Service Controls, or Cloud Audit Logs.' },
+    { text: 'Gemini Team Premium in the Gemini Admin Console', why: 'Gemini Team plans are managed in the Gemini Admin Console for up to 200 seats and do not include Google Cloud VPC-SC or DRZ.' },
+    { text: 'Gemini Enterprise managed in the Google Cloud console', right: true, why: 'Deploying Gemini Enterprise in the Google Cloud console enables BYOID/WIF, regional data residency, VPC Service Controls, and Cloud Audit Logs.' },
+  ]}
+/>

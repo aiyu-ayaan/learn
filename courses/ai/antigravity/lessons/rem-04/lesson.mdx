@@ -1,0 +1,79 @@
+---
+title: Remote Control
+question: How do you drive a local Antigravity App or CLI session from another device without moving files to the cloud?
+description: Enable Remote Control in the App or CLI to monitor and drive local sessions from any browser or phone.
+map:
+  - idea: Host stays local
+    points: ["Files, uncommitted edits, and local tools stay on your machine", "Host must remain powered on and online"]
+  - idea: App setup
+    points: ["Settings > Application > Enable Remote Control", "Connect at `antigravity.google.com`"]
+  - idea: CLI modes
+    points: ["`/remote-control` or `--remote-control` for one session", "`agy remote-control start` for a background daemon"]
+sources:
+  - { title: "Remote Control (Antigravity)", url: "https://antigravity.google/docs/remote-control/" }
+---
+
+## Problem
+
+You are running an agent on your office workstation because it needs uncommitted local changes and a local database server. You need to step away and still review plans and approve steps from your phone. Inside your active `agy` session, you turn on Remote Control:
+
+```text
+/remote-control
+```
+
+## Predict
+
+<Ask
+  ask="You enable Remote Control on your workstation, open antigravity.google.com on your phone, and then shut down your workstation. Can you keep driving that session from your phone?"
+  options={[
+    { text: 'No — Remote Control tunnels to your workstation, so the host must stay powered on and online', right: true, why: 'Remote Control connects your browser to the session running on your own machine; if the host sleeps or shuts down, the session stops.' },
+    { text: 'Yes — Antigravity automatically uploads the session to a cloud VM', why: 'Remote Control never moves your files to the cloud; cloud execution is Remote Agents.' },
+    { text: 'Yes, if you started the session with --remote-control', why: 'Both /remote-control and --remote-control create a reverse tunnel to the local CLI process, which stops if the host turns off.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<strong>Remote Control</strong> opens a secure reverse tunnel from your local Antigravity App or CLI session to <code>antigravity.google.com</code>, keeping all files and tools on your host machine while you drive it from another device.
+</Rule>
+
+## Interactive mode against the background daemon
+
+In the Antigravity App, turn on **Settings > Application > Enable Remote Control** (and optionally set a **Device Name**). In the CLI, choose between a single-session tunnel and a persistent machine daemon:
+
+| Feature | Interactive (`/remote-control` or `agy --remote-control`) | Background daemon (`agy remote-control start`) |
+| --- | --- | --- |
+| **Scope** | Single interactive terminal session | Entire machine (OS background service) |
+| **Lifecycle** | Active only while that CLI session is open and toggled on | Persistent across logouts and reboots (on Linux and Windows admin installs) |
+| **How you open it** | Direct handoff link printed in the terminal | Instance switcher on `antigravity.google.com` |
+| **Best for** | Stepping away from an active terminal task | Always-on remote access to a workstation or server |
+
+## Break it
+
+You turn on `/remote-control` in an interactive `agy` terminal, open the printed `https://antigravity.google.com/r/...` link on your phone, and then exit the terminal with `/exit` or `Ctrl+C`.
+
+On your phone, the instance disappears from the dashboard. Interactive `/remote-control` and `agy --remote-control` tunnels disconnect automatically when the terminal session exits or when you run `/remote-control off`.
+
+## Change it
+
+Register the persistent background daemon when you want your machine reachable even with no terminal open:
+
+```sh
+agy remote-control start --name workstation-primary
+agy remote-control status
+```
+
+Use `agy remote-control stop` to stop and unregister the daemon when you no longer need always-on access.
+
+## Check
+
+<Ask
+  final
+  ask="You need an agent to use a local hardware device and uncommitted edits on your desktop while you check progress from a browser on your tablet. Which option fits?"
+  options={[
+    { text: 'Remote Agents', why: 'Remote Agents run in a Google-managed cloud sandbox with attached GitHub or Drive resources, not your desktop hardware or uncommitted local files.' },
+    { text: 'Remote Control', right: true, why: 'Remote Control keeps execution, hardware access, and uncommitted files on your desktop while letting your tablet drive the session.' },
+    { text: '/fork', why: '/fork branches a local conversation thread; it does not connect a remote browser to your machine.' },
+  ]}
+/>

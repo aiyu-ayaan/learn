@@ -1,0 +1,88 @@
+---
+title: Remote agents
+question: How do Remote Agents run tasks when your local machine is offline, and what can they access?
+description: Run cloud-hosted Antigravity Remote Agents from the web, App, or CLI with attached repos and resources.
+map:
+  - idea: Cloud execution
+    points: ["Runs in an isolated, Google-managed cloud environment", "Continues when your laptop sleeps or goes offline"]
+  - idea: Attached resources
+    points: ["Uses GitHub repos, Google Drive, and uploaded files", "Loads repo `AGENTS.md` and `.agents/skills`"]
+  - idea: CLI flag
+    points: ["`agy --remote-agent --project=<id>`", "Splits `/config` into TUI and Remote Agent tabs"]
+  - idea: Limits
+    points: ["No `GEMINI_API_KEY`, `-p`, `/fork`, `/rewind`, or `auto` mode"]
+sources:
+  - { title: "Remote Agents (Antigravity)", url: "https://antigravity.google/docs/remote-agents/" }
+---
+
+## Problem
+
+You want an agent to run a full test suite and refactor a GitHub repository overnight, without keeping your laptop awake. From the CLI, you launch a cloud session instead of a local one:
+
+```sh
+agy --remote-agent --project=<project_id>
+```
+
+## Predict
+
+<Ask
+  ask="You start a task with agy --remote-agent, send your prompt, and then close your laptop so it goes to sleep. What happens to the agent task?"
+  options={[
+    { text: 'It pauses until your laptop wakes up and reconnects', why: 'Remote Agents do not run on your laptop; only Remote Control depends on your local machine staying awake.' },
+    { text: 'It fails unless you also turned on Remote Control in Settings', why: 'Remote Control and Remote Agents are separate features; Remote Agents need no tunnel to your laptop.' },
+    { text: 'It keeps running in an isolated, Google-managed cloud environment', right: true, why: 'Remote Agents execute in the cloud against attached resources, so your computer can sleep or go offline.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<strong>Remote Agents</strong> run your agent session and tools inside an isolated, Google-managed cloud environment using attached <strong>Resources</strong>, so work continues even when your local machine is offline.
+</Rule>
+
+## Starting and configuring Remote Agents
+
+You can start Remote Agents from `antigravity.google.com`, the Antigravity App (by switching the composer runtime from **This Computer** to **Remote**), or `agy --remote-agent`. Remote projects attach cloud resources—GitHub repositories, Google Drive files, and uploaded files—instead of local folders, and support repeatable setup scripts via `/env-setup`.
+
+In a `--remote-agent` CLI session, `/config` splits into two tabs:
+
+- **TUI**: your local terminal appearance settings (color scheme, verbosity, editor mode).
+- **Remote Agent**: cloud-side **Agent Mode** (`default`, `accept-edits`, or `plan`), **Permission Preset** (`proceed-in-sandbox` or `always-proceed (turbo)`), and **Plan Review Policy**.
+
+Remote Agents are available on personal **Google AI Pro** and **Google AI Ultra** plans, and on **Gemini Team** or **Google Workspace pay-as-you-go** organizations when **Hosted remote agents** is enabled by an administrator. They are not available on Free, Google AI Plus, or **Gemini Enterprise** accounts on Google Cloud.
+
+## Break it
+
+Inside an `agy --remote-agent` session, you try to branch the conversation with `/fork`:
+
+```text
+/fork
+```
+
+```text
+Not available in remote agent sessions.
+```
+
+Remote agent CLI sessions do not support `/fork`, `/rewind`, `/diff`, `/btw`, print mode (`-p` / `--print`), `auto` execution mode, or `GEMINI_API_KEY` authentication (Google Account sign-in is required).
+
+## Change it
+
+If you launched `agy --remote-agent` without `--project`, restart with an explicit project ID or name:
+
+```sh
+agy --remote-agent --project=<project_id>
+```
+
+That attaches your remote project's GitHub repositories, environment variables, and `/env-setup` script from the first turn instead of opening your machine's default remote project.
+
+## Check
+
+<Ask
+  final
+  ask="Your laptop is offline while a Remote Agent works on your GitHub repository. Which customization can the Remote Agent still load?"
+  options={[
+    { text: 'An MCP server configured only on your local machine', why: 'MCP servers, plugins, and skills installed only on your local machine are not available in remote agent sessions.' },
+    { text: 'AGENTS.md, GEMINI.md, and .agents/skills committed in the attached repository', right: true, why: 'Remote Agents read AGENTS.md, GEMINI.md, and .agents/skills from the attached repository, along with uploaded personal skills.' },
+    { text: 'Uncommitted edits sitting in your laptop working tree', why: 'Remote Agents run in the cloud against attached GitHub repositories and uploaded resources, not your local disk.' },
+  ]}
+/>

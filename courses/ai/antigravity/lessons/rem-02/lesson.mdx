@@ -1,0 +1,82 @@
+---
+title: Forking conversations
+question: What does a forked conversation copy, and what stays behind on the original thread?
+description: Branch conversations in the App or CLI with /fork and see what history, files, and subagents inherit.
+map:
+  - idea: What copies
+    points: ["Messages, reasoning, and tool outputs up to the branch point", "Model, active custom agent, and project context"]
+  - idea: What stays behind
+    points: ["Subagents and background tasks stay on the original thread", "Files stay shared unless you fork in a new Git worktree"]
+  - idea: Moving projects
+    points: ["`/fork <project_id>` moves the fork in the CLI"]
+  - idea: Alternatives
+    points: ["`/btw` asks a read-only side question", "`/compact` summarizes in place"]
+sources:
+  - { title: "Fork conversations (Antigravity)", url: "https://antigravity.google/docs/fork/" }
+  - { title: "Projects (Antigravity)", url: "https://antigravity.google/docs/projects/" }
+---
+
+## Problem
+
+You are halfway through a complex change with a background subagent still running. You want to test an alternative architecture from this point without losing your original thread or interrupting the subagent. In the CLI, you run:
+
+```text
+/fork
+```
+
+## Predict
+
+<Ask
+  ask="Your conversation has a running subagent when you fork it. What happens to that subagent in the new forked conversation?"
+  options={[
+    { text: 'The subagent stays attached to the original conversation and is not duplicated', right: true, why: 'Forking copies conversation state up to the branch point, while live subagents and background tasks remain on the original thread.' },
+    { text: 'The subagent is cloned so both conversations run identical background tasks', why: 'Live background processes are not duplicated into a fork; you start new subagents in the fork if needed.' },
+    { text: 'Forking pauses until every running subagent finishes', why: 'You can fork even while a turn or subagent is active (via the header or sidebar menu in the App, or /fork in the CLI).' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+<strong>Forking</strong> copies your conversation history, model, and project context up to the branch point into an independent thread, while live subagents and background tasks stay attached to the original conversation.
+</Rule>
+
+## What a fork inherits
+
+| Item | Antigravity App | Antigravity CLI (`/fork`) |
+| --- | --- | --- |
+| **Conversation history** | Messages, reasoning, and tool outputs up to the chosen turn | Messages, reasoning, and tool outputs up to the latest step |
+| **Model and agent** | Active custom agent, project context, and title metadata | Selected model, active custom agent, workspace dirs, and project |
+| **Workspace files** | Shared in **Fork in Current Folder**; isolated copy in **Fork in New Git Worktree** | Shared in place (plus any folders from `/fork <project_id>`) |
+| **Artifacts** | Copies plans, walkthroughs, scratch files, and bookmarks (up to 256 MiB / 2,000 files) | Keeps artifact files in the original conversation folder |
+| **Subagents and background tasks** | Stay on the original conversation | Stay on the original conversation |
+
+In the Antigravity App, **Fork in New Git Worktree** creates a new Git worktree from the current commit and copies your uncommitted staged, unstaged, and untracked changes into it without touching the original folder.
+
+## Break it
+
+In the Antigravity App, you open the fork menu in a brand-new repository that has `git init` but no commits yet, and look for **Fork in New Git Worktree**. The option is unavailable.
+
+**Fork in New Git Worktree** requires a single-folder workspace whose Git repository has at least one commit. For multi-folder workspaces or repositories with no commits yet, use **Fork in Current Folder** or make an initial commit first.
+
+## Change it
+
+In the CLI, pass a target project ID to move your branched conversation into a different project at the same time:
+
+```text
+/fork <project_id>
+```
+
+The new conversation keeps your history up to the current step while switching its associated project and workspace folders to `<project_id>`.
+
+## Check
+
+<Ask
+  final
+  ask="You want to ask a quick read-only question about a function without creating a full parallel conversation branch or interrupting your main thread. Which command fits?"
+  options={[
+    { text: '/fork', why: '/fork creates a full independent conversation branch intended for continuing parallel work.' },
+    { text: '/btw <question>', right: true, why: '/btw answers in a separate read-only fork and leaves your main conversation untouched.' },
+    { text: '/compact', why: '/compact summarizes earlier turns into a checkpoint inside the same conversation to free context space.' },
+  ]}
+/>
