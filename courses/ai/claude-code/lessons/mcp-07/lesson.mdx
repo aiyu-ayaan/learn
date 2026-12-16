@@ -1,0 +1,65 @@
+---
+title: Channels
+question: Something happens while you are away. How does it reach the Claude session you left open?
+description: Push chat messages, alerts and webhooks into a running Claude Code session with a channel.
+map:
+  - idea: Channel
+    points: ["An MCP server that pushes events into a running session", "Can be two-way: Claude replies through it"]
+  - idea: Start
+    points: ["Install a channel plugin", "`claude --channels plugin:<name>@<marketplace>`"]
+  - idea: Supported
+    points: ["Telegram, Discord and iMessage in the research preview", "`fakechat` is a local demo"]
+  - idea: Safety
+    points: ["Sender allowlist, set by pairing", "Anyone on the list can answer permission prompts"]
+sources:
+  - { title: "Push events into a running session with channels", url: "https://code.claude.com/docs/en/channels" }
+---
+
+## Problem
+
+You start a long task and leave your desk. A test fails in CI, or a teammate sends a message. Claude is still running in your terminal, but nothing tells it about the event. A **channel** is the way in.
+
+## Predict
+
+<Ask
+  ask="You add a channel server to .mcp.json but start Claude Code with plain claude, with no flags. Do its messages reach the session?"
+  options={[
+    { text: "Yes, every server in .mcp.json can push messages", why: "The documentation says being in .mcp.json is not enough to push channel messages." },
+    { text: "Yes, but only after you approve it in the trust dialog", why: "Trust approves project servers. It does not turn on a channel." },
+    { text: "No. You turn channels on for each session with --channels", right: true, why: "You control which servers are enabled each session with --channels. Your organization also controls availability." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A channel is an MCP server that pushes events into a session that is already open. You turn each one on with `--channels`, and only people on its allowlist may reach your session.
+</Rule>
+
+From the documentation:
+
+* Channels are in research preview. They need claude.ai or Console authentication, and are not available on Amazon Bedrock, Google Cloud's Agent Platform or Microsoft Foundry. Team and Enterprise organizations must enable them.
+* Events arrive only while the session is open. For an always-on setup, run Claude in a background process or a persistent terminal.
+* Install the plugin, then start with the channel: `claude --channels plugin:fakechat@claude-plugins-official`. You can pass several plugins, separated by spaces.
+* `fakechat` runs a chat page on localhost with no account. It needs Bun. Telegram, Discord and iMessage need a bot or account.
+* When Claude replies through a channel, you see the tool call and a confirmation in the terminal, and the reply text appears on the other platform.
+
+## Break it
+
+The allowlist is the safety. The Telegram, Discord and iMessage plugins check direct messages against a sender allowlist. You add yourself by pairing: send the bot a message, get a code, and run `/telegram:access pair <code>` in the session. The documentation warns that the allowlist also gates permission relay: anyone who can reply through the channel can approve or deny tool use in your session. Add only people you trust with that power. This was not run, because it needs a real bot account.
+
+## Change it
+
+Try the demo: install `fakechat@claude-plugins-official` with `/plugin install`, restart with `claude --channels plugin:fakechat@claude-plugins-official`, open the local page it names, and send a message. Expect it to appear in your terminal and Claude to answer in the page. This needs Bun and an interactive session, so it was not run.
+
+## Check
+
+<Ask
+  final
+  ask="A teammate you do not fully trust is on the allowlist of your Telegram channel. What can they do beyond sending messages?"
+  options={[
+    { text: "Approve or deny tool use in your session, if the channel relays permission prompts", right: true, why: "The documentation says anyone who can reply through a permission-relaying channel can approve or deny tool use." },
+    { text: "Nothing more. Allowlisted senders can only chat", why: "The allowlist also gates permission relay." },
+    { text: "Change your settings files from the chat", why: "A channel pushes messages and relays prompts. It is not a settings editor." },
+  ]}
+/>

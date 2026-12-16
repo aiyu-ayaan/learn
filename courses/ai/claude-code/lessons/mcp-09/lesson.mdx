@@ -1,0 +1,77 @@
+---
+title: "Project: connect GitHub and a database"
+question: How do you share two MCP servers with a team, keep the token out of the repository, and check the setup?
+description: Add a GitHub and a database server to a Claude Code project, share them in .mcp.json, check approval.
+map:
+  - idea: Project scope
+    points: ["`--scope project` writes `.mcp.json`", "Commit it so the team gets the same servers"]
+  - idea: Secrets
+    points: ["Keep the token out of the file", "Use an environment variable"]
+  - idea: Check
+    points: ["`claude mcp list`", "`/mcp` inside a session"]
+sources:
+  - { title: "Connect Claude Code to tools via MCP", url: "https://code.claude.com/docs/en/mcp" }
+---
+
+## Problem
+
+Your team wants Claude to read issues from GitHub and query a database. Everyone should get the same two servers after a `git pull`. The token must not be committed.
+
+## Add the servers
+
+```text
+$ claude mcp add --transport http --scope project github https://api.githubcopilot.com/mcp/ --header "Authorization: Bearer YOUR_GITHUB_PAT"
+$ claude mcp add --transport stdio --scope project db -- python3 -c "print(1)"
+```
+
+The documentation says `claude mcp add` saves the configuration without validating the credentials, so the placeholder was accepted. The database server here is a stand-in command, not a real database server. Claude Code 2.1.348 wrote this `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer YOUR_GITHUB_PAT"
+      }
+    },
+    "db": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["-c", "print(1)"],
+      "env": {}
+    }
+  }
+}
+```
+
+## Checkpoint: the token must not be in the file
+
+The header was written into `.mcp.json` as typed. A real token would now be in a file you might commit. The documentation supports environment variable expansion in `.mcp.json`: you can write `${VAR}` in a server's `command`, `args`, `env`, `url` or `headers`. So the header becomes `Bearer ${GITHUB_PAT}`, and each person sets `GITHUB_PAT` in their own shell. This was not run.
+
+## Checkpoint: the approval
+
+```text
+$ claude mcp list
+github: https://api.githubcopilot.com/mcp/ (HTTP) - ⏸ Pending approval (run `claude` to approve)
+db: python3 -c print(1) - ⏸ Pending approval (run `claude` to approve)
+```
+
+Each teammate runs `claude` in the repository, accepts the trust dialog, and approves both servers. In a session, `/mcp` shows whether each one connected.
+
+## Checkpoint: the database rule
+
+For a real database, give the server a read-only account. A server runs with the access of the account you configure, and Claude can call its tools. Then write a permission rule for it, for example `mcp__db__*` in `ask`, so each query asks first (lesson `perm-03`).
+
+## Check
+
+<Ask
+  final
+  ask="A teammate pulls your commit with .mcp.json and starts claude in the project. What do they see for the github server?"
+  options={[
+    { text: "It is connected, because the file is in version control", why: "A repository cannot approve its own servers. Each person approves." },
+    { text: "Pending approval, until they accept the trust dialog and approve it", right: true, why: "That is the gate for project servers in interactive sessions." },
+    { text: "Nothing: project servers need a plugin", why: "Project scope needs no plugin. It is the .mcp.json file." },
+  ]}
+/>

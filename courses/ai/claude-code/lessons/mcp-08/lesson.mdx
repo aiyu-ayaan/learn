@@ -1,0 +1,81 @@
+---
+title: MCP security
+question: An MCP server runs with your access. Which ones should you trust, and what stops a repository from adding its own?
+description: Decide which MCP servers to trust in Claude Code, how project approval works, and how to lock down.
+map:
+  - idea: Trust
+    points: ["Servers that fetch outside content can carry prompt injection", "Anthropic does not security-audit any MCP server"]
+  - idea: Project approval
+    points: ["Prompt before using servers from `.mcp.json`", "`claude mcp reset-project-choices` resets it"]
+  - idea: Headless runs
+    points: ["`-p` and SDK runs load project servers without asking"]
+  - idea: Lock down
+    points: ["`disabledMcpjsonServers`", "`--strict-mcp-config`", "`--setting-sources`"]
+sources:
+  - { title: "Connect Claude Code to tools via MCP", url: "https://code.claude.com/docs/en/mcp" }
+  - { title: "Security: MCP security", url: "https://code.claude.com/docs/en/security#mcp-security" }
+---
+
+## Problem
+
+You clone a repository. It has a `.mcp.json` that names a server. If Claude Code started that server at once, a stranger's command would run on your machine with your access. You need a gate.
+
+## Predict
+
+<Ask
+  ask="You open an interactive Claude Code session in a freshly cloned repository whose .mcp.json defines a server. What happens to that server?"
+  options={[
+    { text: "It runs, because project servers are trusted by default", why: "Claude Code prompts for approval before using project-scoped servers in interactive sessions." },
+    { text: "It waits for your approval", right: true, why: "The server shows as Pending approval until you approve it. A cloned repository cannot approve its own servers." },
+    { text: "It is deleted from .mcp.json", why: "Claude Code does not edit the file. It holds the server back." },
+  ]}
+/>
+
+## Watch it run
+
+Two project servers added in a scratch repository with `claude mcp add --scope project` (Claude Code 2.1.348; the token is a placeholder), then listed before any approval:
+
+```text
+$ claude mcp list
+github: https://api.githubcopilot.com/mcp/ (HTTP) - ⏸ Pending approval (run `claude` to approve)
+db: python3 -c print(1) - ⏸ Pending approval (run `claude` to approve)
+```
+
+Other lines in the output belong to servers configured on this computer, and were cut. Both project servers wait. To forget approvals: `claude mcp reset-project-choices`.
+
+```text
+Project-scoped (.mcp.json) server approvals and rejections stored for this project have been reset.
+You will be prompted for approval next time you start Claude Code.
+```
+
+## The rule
+
+<Rule>
+An MCP server runs with your access. Trust it before you connect it. Claude Code gates servers that a repository brings, but not in every kind of session.
+</Rule>
+
+* The documentation says to verify you trust each server. Servers that fetch external content can expose you to prompt injection.
+* Anthropic reviews connectors before listing them, but does not security-audit or manage any MCP server.
+* In `claude -p`, Agent SDK and cloud sessions, Claude Code cannot show the prompt, so it loads project servers without asking.
+* To block a project server in every mode, add it to `disabledMcpjsonServers`. To skip project settings, use `--setting-sources` or the SDK's `settingSources`. `--strict-mcp-config` loads only the servers you pass with `--mcp-config`.
+* Command hooks and local MCP servers run outside the sandbox with your access (lesson `perm-08`).
+
+## Break it
+
+A headless run does not ask. Because `claude -p` cannot show the approval prompt, a cloned repository's `.mcp.json` servers load at once. Use `--strict-mcp-config` with your own `--mcp-config` file in scripts that run on untrusted code. This follows the documentation and was not run.
+
+## Change it
+
+In the scratch repository, run `claude mcp list` again after approving nothing, and expect the same two pending lines. Then run `claude` there, accept the trust dialog, and approve one server. Expect it to change from pending to connected or failed. The interactive step was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Your CI job runs claude -p on code from pull requests, and a PR adds a server to .mcp.json. What do you add to the command?"
+  options={[
+    { text: "Nothing, because the PR must be approved first", why: "Approval of the PR is a review step. Claude Code itself loads project servers in -p runs without asking." },
+    { text: "--permission-mode plan", why: "Plan mode does not stop a server from starting." },
+    { text: "--strict-mcp-config with your own --mcp-config", right: true, why: "It makes Claude Code load only the servers you pass, and skip those from .mcp.json." },
+  ]}
+/>
