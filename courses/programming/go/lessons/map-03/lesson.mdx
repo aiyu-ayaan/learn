@@ -97,7 +97,7 @@ Have `fill` return the map (`return m`) and assign `scores = fill(scores)` in `m
 
 <Ask
   final
-  ask="You run a := map[string]int{\"x\": 1}, then b := a, then b = nil. What is a[\"x\"]?"
+  ask="You run a := map[string]int{&quot;x&quot;: 1}, then b := a, then b = nil. What is a[&quot;x&quot;]?"
   options={[
     { text: '0, because setting b to nil cleared the map', why: 'b = nil only changes the pointer in b. It does not touch the map on the heap.' },
     { text: 'It panics because the map is nil', why: 'a is not nil. Only b was set to nil.' },

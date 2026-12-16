@@ -75,7 +75,7 @@ Add `slices.Sort(nums)` right before `slices.BinarySearch(nums, 40)`. Now `nums`
 
 <Ask
   final
-  ask="Given m1 := map[string]int{\"a\": 1} and m2 := map[string]int{\"a\": 1}, which expression compiles and returns true?"
+  ask="Given m1 := map[string]int{&quot;a&quot;: 1} and m2 := map[string]int{&quot;a&quot;: 1}, which expression compiles and returns true?"
   options={[
     { text: 'm1 == m2', why: 'Maps cannot be compared with == in Go (only against nil).' },
     { text: 'slices.Equal(m1, m2)', why: 'slices.Equal works on slices, not maps.' },

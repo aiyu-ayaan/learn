@@ -82,7 +82,7 @@ In the `nil` map program, replace `var scores map[string]int` with `scores := ma
 
 <Ask
   final
-  ask="You declare var counts map[string]int and run n, ok := counts[\"go\"]. What happens?"
+  ask="You declare var counts map[string]int and run n, ok := counts[&quot;go&quot;]. What happens?"
   options={[
     { text: 'n is 0 and ok is false, with no panic', right: true, why: 'Reading a nil map behaves like reading an empty map: it returns the zero value and false.' },
     { text: 'The program panics because counts is nil', why: 'Only writing to a nil map panics. Reading is safe.' },
