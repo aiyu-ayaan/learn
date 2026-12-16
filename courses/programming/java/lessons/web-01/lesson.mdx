@@ -1,0 +1,104 @@
+---
+title: HTTP servers
+question: How does a Java process accept many HTTP requests without mixing them up?
+description: "Build a minimal HTTP server with Java's built-in HttpServer, virtual threads and route contexts."
+map:
+  - idea: Listener and routes
+    points: ["`HttpServer.create` binds a port", "`createContext` maps a path prefix to a handler"]
+  - idea: Threads per request
+    points: ["An `Executor` runs each handler", "`newVirtualThreadPerTaskExecutor()` handles concurrent callers"]
+  - idea: Response order
+    points: ["Call `sendResponseHeaders` first", "Then write and close the body stream"]
+sources:
+  - { title: "HttpServer (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/jdk.httpserver/com/sun/net/httpserver/HttpServer.html" }
+  - { title: "HttpExchange (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/jdk.httpserver/com/sun/net/httpserver/HttpExchange.html" }
+  - { title: "Executors.newVirtualThreadPerTaskExecutor (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Executors.html#newVirtualThreadPerTaskExecutor()" }
+---
+import ServerFlow from './ServerFlow.svelte';
+
+## Problem
+
+Your program can send HTTP requests with `HttpClient`. Now it needs to answer them. Two clients connect at the same time, one asks for `/hello` and one asks for `/missing`:
+
+```java
+HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+server.createContext("/hello", exchange -> {
+    byte[] body = "hello\n".getBytes(StandardCharsets.UTF_8);
+    exchange.sendResponseHeaders(200, body.length);
+    try (var os = exchange.getResponseBody()) {
+        os.write(body);
+    }
+});
+server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+server.start();
+```
+
+Port `0` asks the operating system for any free port. The `HttpServer` listens on that socket and passes each connection into a **route** handler.
+
+## Predict
+
+<Ask
+  ask="With only /hello registered, what does a client receive when it requests /missing?"
+  options={[
+    { text: 'The /hello handler runs anyway', why: 'HttpServer checks the path prefix first. /missing does not match /hello.' },
+    { text: '404 Not Found from the server', right: true, why: 'When no context matches the path, HttpServer sends 404 Not Found on its own.' },
+    { text: 'The server crashes with an exception', why: 'An unknown path is normal HTTP traffic, not an error in Java.' },
+  ]}
+/>
+
+## Watch it run
+
+Select a request to trace how the server matches the route, picks a thread and writes the reply.
+
+<ServerFlow client:visible />
+
+Running the code above with `HttpClient` calling `/hello` and `/missing` prints:
+
+```text
+/hello -> 200 hello
+/missing -> 404 <h1>404 Not Found</h1>No context found for request
+```
+
+## The rule
+
+<Rule>
+An HTTP server binds a socket, matches each request path to a handler, and runs that handler on an executor thread. Always send the status code and headers before you write and close the response body.
+</Rule>
+
+In this model, each **request** gets its own `HttpExchange` object. Because `newVirtualThreadPerTaskExecutor()` gives every request a fresh virtual thread, one slow handler does not stall other callers. Frameworks such as Spring or Javalin build richer routers on top of this same loop.
+
+## Break it
+
+If you write and close the response body before calling `sendResponseHeaders`, the client sees no status line at all:
+
+```java
+server.createContext("/hello", exchange -> {
+    byte[] body = "hello\n".getBytes(StandardCharsets.UTF_8);
+    try (var os = exchange.getResponseBody()) {
+        os.write(body);
+    }
+    exchange.sendResponseHeaders(200, body.length);
+});
+```
+
+```text
+java.io.IOException: HTTP/1.1 header parser received no bytes
+```
+
+The `try` block closes `os` when it finishes, which ends the exchange before `sendResponseHeaders` runs. The client receives an empty stream and throws `IOException`.
+
+## Change it
+
+Replace `Executors.newVirtualThreadPerTaskExecutor()` with `Executors.newSingleThreadExecutor()`, and add `Thread.sleep(1000)` inside `/hello`. Now two requests sent at the same time take two seconds instead of one, because the single thread finishes the first handler before it starts the second.
+
+## Check
+
+<Ask
+  final
+  ask="Why pass Executors.newVirtualThreadPerTaskExecutor() to server.setExecutor(...)?"
+  options={[
+    { text: 'To run each incoming request on its own lightweight thread so blocking work does not stall others', right: true, why: 'Virtual threads let many handlers wait on I/O at the same time without tying up a small pool of platform threads.' },
+    { text: 'Because HttpServer refuses to start without an executor', why: 'Without setExecutor, HttpServer runs handlers on the single thread that accepts connections.' },
+    { text: 'To cache responses in memory across requests', why: 'An executor only schedules tasks on threads; it never caches HTTP responses.' },
+  ]}
+/>

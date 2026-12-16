@@ -1,0 +1,103 @@
+---
+title: A REST API
+question: Which HTTP status code should your handler return when a client sends bad input or asks for a missing item?
+description: "Validate inputs at the edge, map failures to HTTP status codes, and return consistent JSON error bodies."
+map:
+  - idea: Status codes
+    points: ["`200` / `201` for success", "`400` bad input, `404` missing, `405` wrong method"]
+  - idea: Validation
+    points: ["Check blank strings and number parsing first", "Return a JSON error instead of throwing"]
+  - idea: Content type
+    points: ["Set `Content-Type: application/json`", "Keep the error shape uniform"]
+sources:
+  - { title: "HTTP Semantics: Status Codes (RFC 9110)", url: "https://www.rfc-editor.org/rfc/rfc9110.html#name-status-codes" }
+  - { title: "HttpExchange (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/jdk.httpserver/com/sun/net/httpserver/HttpExchange.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+An API receives HTTP requests from clients you do not control. A caller might send a blank name, a non-numeric id like `/items/abc`, or an id that does not exist:
+
+```java
+static Reply handle(String method, String path, String body,
+                    Map<Integer, String> store, AtomicInteger nextId) {
+    if ("POST".equals(method) && "/items".equals(path)) {
+        String name = body == null ? "" : body.trim();
+        if (name.isEmpty()) return new Reply(400, "{\"error\":\"name is required\"}");
+        int id = nextId.getAndIncrement();
+        store.put(id, name);
+        return new Reply(201, "{\"id\":" + id + ",\"name\":\"" + name + "\"}");
+    }
+    if ("GET".equals(method) && path.startsWith("/items/")) {
+        int id;
+        try {
+            id = Integer.parseInt(path.substring("/items/".length()));
+        } catch (NumberFormatException e) {
+            return new Reply(400, "{\"error\":\"id must be a number\"}");
+        }
+        String name = store.get(id);
+        if (name == null) return new Reply(404, "{\"error\":\"not found\"}");
+        return new Reply(200, "{\"id\":" + id + ",\"name\":\"" + name + "\"}");
+    }
+    if ("/items".equals(path)) return new Reply(405, "{\"error\":\"method not allowed\"}");
+    return new Reply(404, "{\"error\":\"not found\"}");
+}
+```
+
+## Predict
+
+<Ask
+  ask="A client sends GET /items/abc where ids must be integers. Which status code should the API return?"
+  options={[
+    { text: '200 OK with {"error":"id must be a number"}', why: '200 tells caches and clients the request succeeded. A client checking res.statusCode() would think it worked.' },
+    { text: '404 Not Found', why: 'The client did not ask for a missing record; it sent an invalid id format.' },
+    { text: '400 Bad Request', right: true, why: '400 tells the client its own request was malformed and should not be retried unchanged.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose each request to see the HTTP **status code** and JSON body returned by a real `HttpServer` run.
+
+<Cases client:visible cases={cases} result="HTTP response" />
+
+## The rule
+
+<Rule>
+Validate inputs before touching state, and match each outcome to an HTTP status code: `2xx` for success, `4xx` when the caller sent something wrong or missing, and `5xx` only for server failures.
+</Rule>
+
+Returning a structured JSON **validation** error with `Content-Type: application/json` lets callers handle failures without parsing HTML error pages.
+
+## Break it
+
+If you call `Integer.parseInt` without catching `NumberFormatException`, a bad path kills the handler before it writes any response:
+
+```java
+String raw = ex.getRequestURI().getPath().substring("/items/".length());
+int id = Integer.parseInt(raw);
+```
+
+```text
+java.io.IOException: HTTP/1.1 header parser received no bytes
+```
+
+In `HttpServer`, an uncaught runtime exception drops the socket with no status code. In a web framework, it usually turns into a `500 Internal Server Error` and wakes up on-call alerts for a client typo.
+
+## Change it
+
+Add a check for `name.length() > 40` in the `POST /items` branch that returns `400 {"error":"name too long"}`. Send a 50-character body and observe `400` without an entry added to `store`.
+
+## Check
+
+<Ask
+  final
+  ask="Your server supports POST /items, and a client sends DELETE /items. Which status code fits best?"
+  options={[
+    { text: '405 Method Not Allowed', right: true, why: 'The /items route exists, but DELETE is not allowed on it.' },
+    { text: '400 Bad Request', why: 'The request syntax is valid; the HTTP method is what the endpoint does not support.' },
+    { text: '500 Internal Server Error', why: '500 is for unexpected bugs on the server, not unsupported client methods.' },
+  ]}
+/>

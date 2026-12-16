@@ -1,0 +1,109 @@
+---
+title: Persistence
+question: Why can loading a list of 50 orders quietly send 51 queries to the database?
+description: "Map database rows to Java records and eliminate the N+1 query problem with batch loading."
+map:
+  - idea: Mapping rows to objects
+    points: ["Rows become immutable `record` values", "Watch for nullable columns"]
+  - idea: The N+1 query
+    points: ["1 query for N parents", "Plus N queries inside a loop"]
+  - idea: Batch loading
+    points: ["Collect parent ids first", "Fetch all children in 1 `IN (...)` query"]
+sources:
+  - { title: "JDBC ResultSet (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/ResultSet.html" }
+  - { title: "Record classes (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.10" }
+---
+import NPlusOne from './NPlusOne.svelte';
+
+## Problem
+
+You map table rows to Java records (`OrderRow(int id, String customer)` and `ItemRow(int orderId, String name)`). To show every order with its items, you load the orders and then ask the database for each order's items inside a loop:
+
+```java
+for (OrderRow o : db.selectOrders()) {
+    db.selectItemsForOrder(o.id());
+}
+```
+
+With 3 orders in the table, the database log looks like this:
+
+```text
+SQL #1: SELECT id, customer FROM orders
+SQL #2: SELECT order_id, name FROM items WHERE order_id = 1
+SQL #3: SELECT order_id, name FROM items WHERE order_id = 2
+SQL #4: SELECT order_id, name FROM items WHERE order_id = 3
+total queries: 4
+```
+
+## Predict
+
+<Ask
+  ask="If the orders table grows to 100 rows, how many SQL queries does that loop send?"
+  options={[
+    { text: '2 queries, because the database caches the table', why: 'Each selectItemsForOrder call still sends a separate SQL statement over the network.' },
+    { text: '101 queries: 1 for the orders plus 100 for the items', right: true, why: 'One initial query returns 100 orders, and the loop issues one query per order.' },
+    { text: '100 queries total', why: 'Do not forget the first query that fetched the 100 orders.' },
+  ]}
+/>
+
+## Watch it run
+
+Change the number of orders and switch between the loop and a **batch query**.
+
+<NPlusOne client:visible />
+
+## The rule
+
+<Rule>
+An **N+1 query** happens when one query loads N parent rows and a loop fires N more queries for their children. Collect the parent ids first and load all children in a single `WHERE ... IN (...)` query or a SQL `JOIN`.
+</Rule>
+
+Using batch loading turns 4 queries into 2:
+
+```java
+List<OrderRow> orders = db.selectOrders();
+List<Integer> ids = orders.stream().map(OrderRow::id).toList();
+db.selectItemsForOrders(ids);
+```
+
+```text
+SQL #1: SELECT id, customer FROM orders
+SQL #2: SELECT order_id, name FROM items WHERE order_id IN [1, 2, 3]
+total queries: 2
+```
+
+Even when an ORM maps objects to tables for you, lazy-loading a collection inside a loop triggers the exact same N+1 pattern.
+
+## Break it
+
+When mapping a row to a Java `record`, a SQL `NULL` in a column does not fit into a primitive `int`. If you read a `null` `Integer` and pass it to a primitive `int` parameter, Java unboxes `null` and crashes:
+
+```java
+record User(String name, int age) {}
+
+Integer dbAge = null;
+User u = new User("Ada", dbAge);
+```
+
+```text
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "java.lang.Integer.intValue()" because "<local1>" is null
+	at Main.main(Main.java:5)
+```
+
+Use `Integer` (or `OptionalInt` in a helper) for nullable columns, and primitive `int` only for `NOT NULL` columns.
+
+## Change it
+
+Group the returned `ItemRow` list with `Collectors.groupingBy(ItemRow::orderId)` into a `Map<Integer, List<ItemRow>>`. Now you can look up each order's items in memory with `itemsByOrder.getOrDefault(o.id(), List.of())` with zero extra queries.
+
+## Check
+
+<Ask
+  final
+  ask="You use an ORM and loop over 50 Order objects, calling order.getItems() on each one. Your query log shows 51 SELECT statements. What caused it?"
+  options={[
+    { text: 'order.getItems() is lazy-loaded, causing an N+1 query inside the loop', right: true, why: 'Each call to getItems() runs a separate SELECT for that order unless you fetch them together in advance.' },
+    { text: 'The database driver has a batch size limit of 1', why: 'JDBC drivers do not split one query into 50; the application code issued 50 separate queries.' },
+    { text: 'Mapping rows to records instead of classes', why: 'Records and classes hold the same data; the extra queries come from when the child rows are fetched.' },
+  ]}
+/>

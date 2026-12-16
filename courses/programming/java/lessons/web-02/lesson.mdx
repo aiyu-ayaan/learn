@@ -1,0 +1,111 @@
+---
+title: Dependency injection
+question: How do you test a service without touching a real database or the real clock?
+description: "Pass dependencies through constructors by hand, avoid null fields, and see what a container automates."
+map:
+  - idea: Constructor injection
+    points: ["Pass `OrderRepo` and `Clock` in", "Keep fields `private final`"]
+  - idea: Swapping in tests
+    points: ["Production passes `Clock.systemUTC()`", "Tests pass `Clock.fixed(...)`"]
+  - idea: What a container adds
+    points: ["Builds the object graph at startup", "Same classes, less wiring code in `main`"]
+sources:
+  - { title: "Clock.fixed (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Clock.html#fixed(java.time.Instant,java.time.ZoneId)" }
+  - { title: "Spring Framework Core: Dependencies", url: "https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html" }
+---
+import WiringDiagram from './WiringDiagram.svelte';
+
+## Problem
+
+An order service needs a repository to save orders and a clock to stamp the time. If the service creates them inside its own code, every test hits the real database and the real wall clock:
+
+```java
+OrderService(OrderRepo repo, Clock clock) {
+    this.repo = repo;
+    this.clock = clock;
+}
+
+Order place(String item) {
+    Order order = new Order(item, clock.instant());
+    repo.save(order);
+    return order;
+}
+```
+
+When you pass `repo` and `clock` into the constructor instead, `main` decides which implementation runs:
+
+```java
+Clock fixed = Clock.fixed(Instant.parse("2026-01-15T10:00:00Z"), ZoneOffset.UTC);
+OrderRepo memoryRepo = order -> System.out.println("saved: " + order);
+OrderService service = new OrderService(memoryRepo, fixed);
+service.place("book");
+```
+
+## Predict
+
+<Ask
+  ask="If you pass Clock.fixed(...) and an in-memory OrderRepo into OrderService, what changes inside OrderService?"
+  options={[
+    { text: 'Nothing inside OrderService changes; only the caller swaps the arguments', right: true, why: 'OrderService depends on the Clock and OrderRepo types, not on how they were built.' },
+    { text: 'OrderService must add an if-statement for test mode', why: 'The whole point of passing dependencies in is to avoid test-only branches.' },
+    { text: 'OrderService must mark its fields static', why: 'Static fields are shared globally and make swapping per test harder, not easier.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare creating dependencies inside the class, wiring them by hand, and letting a container wire them.
+
+<WiringDiagram client:visible />
+
+Running the hand-wired program prints a predictable timestamp every time:
+
+```text
+saved: Order[item=book, placedAt=2026-01-15T10:00:00Z]
+```
+
+## The rule
+
+<Rule>
+Pass a class's collaborators through its constructor instead of creating them inside the class. A dependency injection container only automates that wiring by reading constructors at startup.
+</Rule>
+
+With **dependency injection**, the caller (or a **container**) builds the objects and hands them in. Keeping `repo` and `clock` as `private final` constructor parameters guarantees that an `OrderService` can never exist without them.
+
+## Break it
+
+Some frameworks allow **field injection**, where a field is left unassigned in the constructor so the container can fill it later by reflection. Outside the container, the compiler lets you construct the object with a `null` field:
+
+```java
+static class OrderService {
+    Clock clock;
+
+    void place() {
+        System.out.println(clock.instant());
+    }
+}
+```
+
+```text
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "java.time.Clock.instant()" because "this.clock" is null
+	at Main$OrderService.place(Main.java:8)
+	at Main.main(Main.java:14)
+```
+
+Read the message from the end: `"this.clock" is null` on line 8 because nothing ever set `clock`. Constructor parameters prevent this failure at compile time.
+
+## Change it
+
+Replace `Clock.fixed(...)` with `Clock.systemUTC()` in `main` and run `service.place("book")` again. Now `placedAt` prints the current UTC time, while `OrderService` stays untouched.
+
+## Check
+
+<Ask
+  final
+  ask="Why do teams prefer constructor injection over leaving fields non-final for a container to fill?"
+  options={[
+    { text: 'Constructor injection makes classes faster to parse', why: 'Startup speed is not the main difference; safety and testability are.' },
+    { text: 'It lets you construct the class in a plain unit test with new and guarantees required fields are non-null', right: true, why: 'The compiler checks that every argument is supplied, and you need no container to test the class.' },
+    { text: 'Because Java forbids reflection on private fields', why: 'Reflection can access private fields when allowed, but relying on it hides missing dependencies until runtime.' },
+  ]}
+/>

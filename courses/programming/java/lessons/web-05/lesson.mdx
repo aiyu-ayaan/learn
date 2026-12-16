@@ -1,0 +1,108 @@
+---
+title: Security basics
+question: Why is SHA-256 not enough for passwords, and why do string-built SQL queries fail?
+description: "Hash passwords with PBKDF2 and random salts, generate SecureRandom session tokens, and parameterise SQL."
+map:
+  - idea: Passwords
+    points: ["Use a slow key function (`PBKDF2WithHmacSHA256`)", "Unique `SecureRandom` salt per user", "Compare with `MessageDigest.isEqual`"]
+  - idea: Sessions
+    points: ["Random tokens from `SecureRandom`", "Never put a plain user id in a cookie"]
+  - idea: Injection
+    points: ["Never concatenate input into SQL", "Use `?` placeholders in `PreparedStatement`"]
+sources:
+  - { title: "SecretKeyFactory (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/javax/crypto/SecretKeyFactory.html" }
+  - { title: "SecureRandom (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/SecureRandom.html" }
+  - { title: "PreparedStatement (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/PreparedStatement.html" }
+---
+import SecurityLayers from './SecurityLayers.svelte';
+
+## Problem
+
+A backend stores passwords, issues **session** tokens after login, and queries a database by user input:
+
+```java
+static byte[] hashPassword(char[] password, byte[] salt) throws Exception {
+    PBEKeySpec spec = new PBEKeySpec(password, salt, 65536, 256);
+    try {
+        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(spec).getEncoded();
+    } finally {
+        spec.clearPassword();
+    }
+}
+
+static String newSessionToken(SecureRandom rng) {
+    byte[] bytes = new byte[32];
+    rng.nextBytes(bytes);
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+}
+```
+
+## Predict
+
+<Ask
+  ask="Two users pick the same password. You hash both with PBKDF2WithHmacSHA256 and a fresh 16-byte SecureRandom salt each time. Are the stored hashes equal?"
+  options={[
+    { text: 'Yes, because the same password always produces the same hash', why: 'That is only true without a salt. Mixing a random salt into the input changes every output bit.' },
+    { text: 'No, each salt produces a completely different hash', right: true, why: 'The salt is combined with the password before hashing, so identical passwords look unrelated in the database.' },
+    { text: 'Only if both users were created in the same millisecond', why: 'SecureRandom does not depend on the millisecond clock; each 16-byte salt is independent.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between passwords, sessions and **SQL injection** to compare the broken pattern against the safe Java API.
+
+<SecurityLayers client:visible />
+
+Running the password, token and SQL comparison program prints:
+
+```text
+same password, different salts equal? false
+same password, same salt equal? true
+token length: 43
+unsafe SQL: SELECT id FROM users WHERE name = 'ada' OR '1'='1'
+safe SQL:   SELECT id FROM users WHERE name = ?  [param: ada' OR '1'='1]
+```
+
+## The rule
+
+<Rule>
+Hash passwords with a slow, salted algorithm and compare hashes with `MessageDigest.isEqual`. Generate session tokens with `SecureRandom`, and pass user input to SQL only through `?` parameters.
+</Rule>
+
+Using `MessageDigest.isEqual` compares all bytes in constant time, so response timing does not leak how many leading bytes matched. Keeping **salt** bytes next to the hash lets you verify logins later without ever storing the plain password.
+
+## Break it
+
+Fast, unsalted `SHA-256` leaks when two users share a password and lets an attacker precompute common passwords once:
+
+```java
+MessageDigest sha = MessageDigest.getInstance("SHA-256");
+String ada = HexFormat.of().formatHex(sha.digest("123456".getBytes(StandardCharsets.UTF_8)));
+String bob = HexFormat.of().formatHex(sha.digest("123456".getBytes(StandardCharsets.UTF_8)));
+```
+
+```text
+ada: 8d969eef6ecad3c2...
+bob: 8d969eef6ecad3c2...
+identical? true
+```
+
+Both rows hold the exact same hex digest. Anyone who reads the table immediately sees that Ada and Bob share the password `123456`.
+
+## Change it
+
+In the `hashPassword` example, pass `newSessionToken(rng)` twice in a row. Both tokens are 43 URL-safe characters with no relation to each other or to the user's id.
+
+## Check
+
+<Ask
+  final
+  ask="Why does a PreparedStatement with ? stop SQL injection even when input contains quotes like ada' OR '1'='1?"
+  options={[
+    { text: 'The database parses the SQL template first and treats the bound parameter strictly as data', right: true, why: 'Because the query structure is fixed before the parameter is bound, quotes inside the input cannot become SQL syntax.' },
+    { text: 'PreparedStatement strips all single quotes from the string', why: 'The value is not altered or stripped; a name with an apostrophe is stored and matched as-is.' },
+    { text: 'PreparedStatement hashes the input before sending it', why: 'Parameters are sent as typed values, not hashed.' },
+  ]}
+/>

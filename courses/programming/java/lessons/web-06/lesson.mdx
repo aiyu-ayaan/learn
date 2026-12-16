@@ -1,0 +1,112 @@
+---
+title: Running in production
+question: How does a service tell the platform it is misconfigured, unhealthy, or busy?
+description: "Validate config at startup, expose a /health endpoint, and count requests with thread-safe metrics."
+map:
+  - idea: Configuration
+    points: ["Read from `System.getenv`", "Supply defaults and validate at startup"]
+  - idea: Health checks
+    points: ["`/health` answers `200` when ready", "`503` when a dependency is down"]
+  - idea: Metrics
+    points: ["Count requests with `AtomicLong`", "Serve numbers on `/metrics`"]
+sources:
+  - { title: "System.getenv (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/System.html#getenv(java.lang.String)" }
+  - { title: "AtomicLong (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/AtomicLong.html" }
+---
+import ProdReadiness from './ProdReadiness.svelte';
+
+## Problem
+
+A service that runs on your laptop needs three more pieces before it runs in production: **configuration** from the environment, a **health check** endpoint for the load balancer, and **metrics** so operators can see traffic:
+
+```java
+static int readPort(String raw) {
+    if (raw == null || raw.isBlank()) return 0;
+    int port = Integer.parseInt(raw.trim());
+    if (port < 1 || port > 65535) throw new IllegalArgumentException("bad port: " + port);
+    return port;
+}
+```
+
+Inside the server, an `AtomicBoolean ready` controls `/health` and an `AtomicLong requests` counts calls to `/hello`:
+
+```java
+server.createContext("/health", ex -> {
+    int code = ready.get() ? 200 : 503;
+    byte[] out = (ready.get() ? "ok\n" : "unavailable\n").getBytes(StandardCharsets.UTF_8);
+    ex.sendResponseHeaders(code, out.length);
+    try (var os = ex.getResponseBody()) { os.write(out); }
+});
+server.createContext("/metrics", ex -> {
+    byte[] out = ("requests_total " + requests.get() + "\n").getBytes(StandardCharsets.UTF_8);
+    ex.sendResponseHeaders(200, out.length);
+    try (var os = ex.getResponseBody()) { os.write(out); }
+});
+```
+
+## Predict
+
+<Ask
+  ask="The database connection drops while the server is running, so ready becomes false. What should GET /health return?"
+  options={[
+    { text: '200 ok, because the Java process is still alive', why: 'If /health returns 200, the load balancer keeps sending user requests to a broken instance.' },
+    { text: '404 Not Found', why: 'The /health endpoint exists; it needs to report that the service is temporarily unable to serve traffic.' },
+    { text: '503 unavailable', right: true, why: '503 Service Unavailable tells the load balancer to route traffic to healthy instances until this one recovers.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between a healthy instance, a database outage, and bad startup configuration.
+
+<ProdReadiness client:visible />
+
+Running the server locally, calling `/health`, `/hello`, `/metrics`, and then flipping `ready` to `false` prints:
+
+```text
+/health -> 200 ok
+/hello -> 200 hello
+/metrics -> 200 requests_total 1
+/health (db down) -> 503 unavailable
+```
+
+## The rule
+
+<Rule>
+Validate environment configuration at startup so bad deploys fail fast, return `503` from `/health` when the service cannot handle traffic, and track counters with thread-safe atomics such as `AtomicLong`.
+</Rule>
+
+Because virtual threads handle requests concurrently, a plain `long` counter would lose updates under load; `AtomicLong.incrementAndGet()` keeps every increment intact.
+
+## Break it
+
+Reading an environment variable without checking for `null` crashes with an unhelpful parse error when the variable is unset:
+
+```java
+int port = Integer.parseInt(System.getenv("PORT"));
+```
+
+```text
+Exception in thread "main" java.lang.NumberFormatException: Cannot parse null string
+	at java.base/java.lang.Integer.parseInt(Integer.java:624)
+	at java.base/java.lang.Integer.parseInt(Integer.java:778)
+	at Main.main(Main.java:3)
+```
+
+`System.getenv("PORT")` returns `null` when `PORT` is not set. Always handle `null` (use a safe default or throw a clear startup message naming `PORT`).
+
+## Change it
+
+Send two more requests to `/hello` and then request `/metrics`. The output updates to `requests_total 3`, while calls to `/health` and `/metrics` themselves do not inflate the business counter.
+
+## Check
+
+<Ask
+  final
+  ask="Why validate PORT and database URLs at the start of main() instead of when the first request arrives?"
+  options={[
+    { text: 'Because System.getenv() can only be called once per process', why: 'System.getenv() can be called at any time; the reason is catching bad deploys before traffic arrives.' },
+    { text: 'Failing fast at startup stops a broken deploy before it passes health checks and receives live traffic', right: true, why: 'If startup throws immediately, the old healthy version stays up instead of failing on the first user request.' },
+    { text: 'Java requires all environment variables to be final constants', why: 'Environment variables are read as normal String values at runtime.' },
+  ]}
+/>
