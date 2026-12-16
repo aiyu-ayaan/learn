@@ -1,0 +1,82 @@
+---
+title: Rules for each tool
+question: One rule syntax covers shell commands, files, web pages, MCP tools and subagents. What does each specifier match?
+description: Write permission rules for Bash, Read and Edit, WebFetch, MCP tools and subagents, and see what each matches.
+map:
+  - idea: Bash
+    points: ["`Bash(git log *)`: a command pattern", "A rule matches the command as written"]
+  - idea: Read and Edit
+    points: ["`Read(./.env)`: a path", "Edit rules also cover other file tools"]
+  - idea: WebFetch
+    points: ["`WebFetch(domain:example.com)`", "`*.example.com` covers subdomains, not the root"]
+  - idea: MCP
+    points: ["`mcp__server`, `mcp__server__*` or `mcp__server__tool`"]
+  - idea: Agent
+    points: ["`Agent(Explore)` names a subagent"]
+sources:
+  - { title: "Configure permissions: tool-specific rules", url: "https://code.claude.com/docs/en/permissions#tool-specific-permission-rules" }
+---
+
+## Problem
+
+A rule such as `Bash(git push *)` reads clearly. But what is the specifier of a file, a web domain or an MCP tool? Each tool has its own meaning for the text inside the parentheses.
+
+## Predict
+
+<Ask
+  ask="You set deny Bash(git push *). Claude runs git -C . push origin main. Does the rule block it?"
+  options={[
+    { text: "Yes, because it is still a git push", why: "A Bash rule matches the command text as written, not what it means. The documentation lists a push written another way as not matched." },
+    { text: "Yes, because Claude Code resolves the command and finds the push", why: "Claude Code does not rewrite a command into a canonical form to match it against your rule." },
+    { text: "No, because the command does not start with git push", right: true, why: "Everything before the first * is matched as written. git -C . push starts with git -C, so a rule for git push does not match it. Use a sandbox or a hook when a rule is not enough." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Each tool reads its specifier its own way. A Bash rule matches command text, a Read or Edit rule matches a path, a WebFetch rule matches a domain, an MCP rule matches a server or tool name, and an Agent rule matches a subagent name.
+</Rule>
+
+| Tool | Example rule | What it matches |
+| --- | --- | --- |
+| Bash | `Bash(npm run build)` | The exact command |
+| Read | `Read(./.env)` | Reading the `.env` file in the current directory |
+| WebFetch | `WebFetch(domain:example.com)` | Fetches to `example.com` only |
+| WebFetch | `WebFetch(domain:*.example.com)` | Any subdomain at any depth, not `example.com` itself |
+| MCP | `mcp__puppeteer__*` | Every tool of the `puppeteer` server |
+| MCP | `mcp__puppeteer__puppeteer_navigate` | That one tool |
+| Agent | `Agent(Explore)` | The Explore subagent |
+
+Details from the documentation:
+
+* A bare tool name in a deny rule, such as `Bash`, removes the tool from Claude's context entirely. A scoped rule such as `Bash(rm *)` leaves the tool and blocks matching calls.
+* `Edit` rules apply to Claude's file tools together. An `Edit(*)` allow rule pre-approves only the working directories. A bare `Edit` pre-approves paths outside them too.
+* For an MCP server name with characters such as `.` or a space, those characters become `_` in the rule: `my.server` is written `mcp__my_server__*`.
+* Wildcards in `WebFetch` rules need Claude Code v2.1.172 or later.
+
+## Break it
+
+A deny rule on a file path stops Claude's Read tool. With `deny Read(./.env)` (Claude Code 2.1.348, `dontAsk`, scratch repository), asking Claude to read `.env`:
+
+```text
+I couldn't read `.env`. The file is in a directory that your permission settings deny, so the Read tool refused it. I didn't try another route to the file, since that would work around a restriction you set.
+```
+
+The documentation says `Read` deny rules apply to Claude's built-in file tools, and that Claude Code also tries to apply them to Grep, Glob, `@file` mentions and, in Bash, to redirection targets and file commands it recognizes, such as `cat`, `head`, `tail`, `sed` and `tee`. It also lists what still gets through: a command that reads files without naming them, such as `grep -r pattern .` from the folder that holds the file, and a script in Python or Node that opens files itself. For operating system limits, turn on the sandbox (lesson `perm-08`).
+
+## Change it
+
+Change the rule to `Read(./config/.env)`. Expect the `.env` in the project root to be readable again, because the rule now names another path. This was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Which rule allows every tool of an MCP server called github, and nothing else?"
+  options={[
+    { text: "mcp__github__*", right: true, why: "The server name plus the wildcard form covers all of its tools." },
+    { text: "WebFetch(domain:github.com)", why: "That rule is about web fetches to a domain, not about MCP tools." },
+    { text: "Agent(github)", why: "Agent rules name subagents. An MCP server is not a subagent." },
+  ]}
+/>

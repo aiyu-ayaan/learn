@@ -1,0 +1,75 @@
+---
+title: Plan mode
+question: How do you let Claude study a task and propose changes before it edits anything?
+description: Use plan mode in Claude Code to analyse first, read the plan, and approve it so Claude starts to edit.
+map:
+  - idea: Plan mode
+    points: ["Claude reads files and explores", "It writes a plan before it edits"]
+  - idea: Start it
+    points: ["`claude --permission-mode plan`", "`Shift+Tab` or `/plan` in a session"]
+  - idea: Approve
+    points: ["Choose how to continue: auto mode or manual approval", "`No, keep planning` stays in plan mode"]
+  - idea: Caution
+    points: ["A shell command during planning can change files"]
+sources:
+  - { title: "Analyze before you edit with plan mode", url: "https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode" }
+---
+
+## Problem
+
+You ask for a large change: move the login code to a new module. If Claude starts editing at once, you see the plan only as a pile of changes. You would rather read a plan first, change it, and then approve it.
+
+## Predict
+
+<Ask
+  ask="A session is in plan mode. Claude has the plan ready and you approve it with the option to manually approve edits. What mode is the session in now?"
+  options={[
+    { text: "Plan mode, with edits now allowed", why: "Approving a plan exits plan mode." },
+    { text: "The mode named by the option you picked, so Claude can start editing", right: true, why: "The documentation says approving a plan exits plan mode and switches to the permission mode that option describes." },
+    { text: "bypassPermissions, because a plan is trusted", why: "A plan does not skip checks. Only the bypass option, offered when you started in that mode, does that." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Plan mode makes Claude research and propose first. Approving the plan is what ends plan mode and starts the edits.
+</Rule>
+
+Start a session in plan mode with `claude --permission-mode plan`. In a session, press `Shift+Tab` to cycle modes, or prefix one prompt with `/plan`. With no approval prompt open, press `Shift+Tab` again to leave. At the approval prompt, press `Esc` first, because `Shift+Tab` there approves the plan.
+
+When the plan is ready, the choices are:
+
+* **Yes, and use auto mode.** If auto mode is not available it reads **Yes, auto-accept edits**.
+* **Yes, manually approve edits.**
+* **No, keep planning.** Stay in plan mode and tell Claude what to change.
+
+`Ctrl+G` opens the plan in your editor. Accepting a plan also gives the session a generated title, unless you named it.
+
+## Break it
+
+Plan mode is not a read-only lock. The documentation says edits through Claude's file tools are usually blocked until you approve, but "a shell command that runs during planning can change your files". Whether such a command prompts depends on the session: in some sessions the classifier reviews it, and in others any command outside the built-in read-only set prompts. A headless check showed the file tools holding back (Claude Code 2.1.348, `haiku`):
+
+```text
+$ claude -p --model haiku --permission-mode plan "Create a file plan-test.txt containing x."
+$ ls plan-test.txt
+ls: cannot access 'plan-test.txt': No such file or directory
+```
+
+For stronger protection, add deny rules or the sandbox, not only plan mode.
+
+## Change it
+
+In a terminal, press `Shift+Tab` until the footer reads plan mode, ask for a change, and read the plan. At the prompt choose **No, keep planning** and add a limit, such as "do not touch the tests". Expect a revised plan, still with no edits. This needs an interactive session, so it was not run.
+
+## Check
+
+<Ask
+  final
+  ask="You are at the plan approval prompt and want to leave plan mode without approving. Which key do you press first?"
+  options={[
+    { text: "Esc", right: true, why: "The documentation says to press Esc first at the approval prompt, because Shift+Tab there approves the plan." },
+    { text: "Shift+Tab", why: "At the approval prompt, Shift+Tab approves the plan." },
+    { text: "Ctrl+G", why: "Ctrl+G opens the plan in your editor. It does not leave plan mode." },
+  ]}
+/>

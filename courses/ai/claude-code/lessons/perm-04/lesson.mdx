@@ -1,0 +1,100 @@
+---
+title: Permission modes
+question: One switch changes how much Claude may do without asking. What does each position do?
+description: "Compare the six Claude Code permission modes: default, acceptEdits, plan, auto, dontAsk and bypassPermissions."
+map:
+  - idea: default
+    points: ["Called Manual in the CLI", "Prompts before most edits, shell commands and network requests"]
+  - idea: acceptEdits
+    points: ["Accepts file edits and common commands such as `mkdir` and `mv`"]
+  - idea: plan
+    points: ["Claude explores and proposes", "Edits wait for your approval"]
+  - idea: auto
+    points: ["A classifier reviews actions instead of you"]
+  - idea: dontAsk
+    points: ["Denies every call that would prompt"]
+  - idea: bypassPermissions
+    points: ["Skips prompts: use only in a container or VM"]
+sources:
+  - { title: "Choose a permission mode", url: "https://code.claude.com/docs/en/permission-modes" }
+  - { title: "Configure permissions: permission modes", url: "https://code.claude.com/docs/en/permissions#permission-modes" }
+---
+import ModeSim from './ModeSim.svelte';
+
+## Problem
+
+For a quick question you want no prompts. For a risky refactor you want each edit checked. For an unattended script you want a prompt to be impossible. One session setting, the **permission mode**, makes these three different.
+
+## Predict
+
+<Ask
+  ask="A script runs claude -p in dontAsk mode. Claude wants to run a shell command that no allow rule covers. What happens?"
+  options={[
+    { text: "The script stops and waits for someone to answer a prompt", why: "dontAsk exists so that nothing waits. A call that would prompt is denied." },
+    { text: "The classifier decides whether the command is safe", why: "That is auto mode. dontAsk uses no classifier." },
+    { text: "The call is denied and Claude carries on without it", right: true, why: "dontAsk auto-denies every call that would otherwise prompt. Reads and pre-approved tools still run." },
+  ]}
+/>
+
+## Watch it run
+
+Pick a mode and an action. The table follows the documentation. In `plan` and `auto` the shell cases depend on the session, as the next sections say.
+
+<ModeSim client:visible />
+
+## The rule
+
+<Rule>
+The permission mode sets the default answer to "should this ask?". Rules still apply on top, and some actions are protected in every mode.
+</Rule>
+
+The modes, from the documentation:
+
+| Mode | What it does |
+| --- | --- |
+| `default` | Prompts before most edits, shell commands and network requests. Shown as Manual |
+| `acceptEdits` | Accepts file edits and common filesystem commands in the working directory or added directories |
+| `plan` | Claude reads and explores, then proposes a plan |
+| `auto` | A background classifier checks actions before they run |
+| `dontAsk` | Denies every call that would prompt |
+| `bypassPermissions` | Skips prompts, except for actions no mode auto-approves |
+
+Start in a mode with `claude --permission-mode plan`, or set `defaultMode` in a settings file. Writes to protected paths such as `.git` and `.claude` are not covered by `bypassPermissions` safety: use that mode only in a container or virtual machine. Set `permissions.disableBypassPermissionsMode` or `permissions.disableAutoMode` to `"disable"`, best in managed settings, to forbid a mode.
+
+## Break it
+
+`dontAsk` turns every missing approval into a refusal. With no rules, in Claude Code 2.1.348:
+
+```text
+$ claude -p --model haiku --permission-mode dontAsk "Run the shell command: echo hi > out.txt . Then say what happened in one sentence."
+I couldn't run `echo hi > out.txt`: Bash and Write were both denied by the session's "don't ask" permission mode, so `out.txt` was not created.
+```
+
+Read it as a success of the mode, not a failure of Claude: nothing ran, so nothing changed. To let a command run, add an allow rule, as in `perm-02`.
+
+## Change it
+
+Run the same prompt with `--permission-mode plan` instead:
+
+```text
+$ claude -p --model haiku --permission-mode plan "Create a file plan-test.txt containing x."
+...
+Once you exit plan mode, I'll run the plan.
+I only checked that `plan-test.txt` doesn't exist yet. The write is one small file with no known risk.
+$ ls plan-test.txt
+ls: cannot access 'plan-test.txt': No such file or directory
+```
+
+The file was not written. Plan mode proposes first. The next lesson covers it.
+
+## Check
+
+<Ask
+  final
+  ask="You want Claude to rename files and create folders freely with mkdir and mv, but still ask before any other shell command. Which mode fits?"
+  options={[
+    { text: "acceptEdits", right: true, why: "It accepts file edits and common filesystem commands such as mkdir and mv in the working directory, and other commands still ask." },
+    { text: "bypassPermissions", why: "It skips prompts for everything, not only for file work." },
+    { text: "dontAsk", why: "It denies every call that would prompt. Claude could not do other commands even if you approved." },
+  ]}
+/>

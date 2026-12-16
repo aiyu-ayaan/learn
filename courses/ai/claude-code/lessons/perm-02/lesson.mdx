@@ -1,0 +1,89 @@
+---
+title: Permission rules
+question: One rule allows git log and another denies git push. What if two rules match the same command?
+description: Write allow, ask and deny rules for Claude Code, read the Tool(specifier) syntax, and see which rule wins.
+map:
+  - idea: Three lists
+    points: ["`allow`: runs without asking", "`ask`: always prompts", "`deny`: blocked"]
+  - idea: Order
+    points: ["Deny, then ask, then allow", "The first match decides", "A narrow allow cannot beat a broad deny"]
+  - idea: Syntax
+    points: ["`Tool` or `Tool(specifier)`", "`Bash(npm run *)`", "`*` matches any text, including spaces"]
+  - idea: Manage
+    points: ["`/permissions` lists every rule and its file"]
+sources:
+  - { title: "Configure permissions: rule syntax", url: "https://code.claude.com/docs/en/permissions#permission-rule-syntax" }
+---
+import RuleSim from './RuleSim.svelte';
+
+## Problem
+
+You want Claude to run `git log` freely and to be asked before any other git command. You also never want a push. That is three rules, and a command can match more than one of them.
+
+## Predict
+
+<Ask
+  ask="Your rules are: allow Bash(git log *), ask Bash(git *), deny Bash(git push *). Claude runs git log --oneline. What happens?"
+  options={[
+    { text: "It asks you, because the ask rule matches and ask comes before allow", right: true, why: "Rules are checked deny, then ask, then allow. git log --oneline matches Bash(git *), so the ask rule decides. The narrower allow rule does not win." },
+    { text: "It runs without asking, because the allow rule is the most specific", why: "The documentation says specificity does not change the order. A matching ask rule still prompts." },
+    { text: "It is blocked, because a deny rule exists for git", why: "The deny rule is for git push. This command does not match it." },
+  ]}
+/>
+
+## Watch it run
+
+Turn rules on and off, then change the command. Try `git log --oneline` with only the allow rule, and then with the ask rule too.
+
+<RuleSim client:visible />
+
+## The rule
+
+<Rule>
+Rules are checked in the order deny, ask, allow, and the first match decides. Specificity does not change the order.
+</Rule>
+
+A rule is `Tool` or `Tool(specifier)`. A bare `Bash` matches every command. `Bash(npm run build)` matches only that exact command. A `*` matches any text, including spaces, and can stand anywhere. Put the `*` after the subcommand: `Bash(git log *)` allows only `git log` commands, while `Bash(git *)` allows every git command.
+
+```json
+{
+  "permissions": {
+    "allow": ["Bash(npm run *)", "Bash(git commit *)"],
+    "deny": ["Bash(git push *)"]
+  }
+}
+```
+
+Run `/permissions` to see every rule and the `settings.json` file it comes from.
+
+## Break it
+
+A broad deny blocks a narrow allow. This run had `allow Bash(git log *)` and `deny Bash(git *)` (Claude Code 2.1.348, `dontAsk` mode, `--settings` with those two rules):
+
+```text
+The `git log --oneline -1 .` command did not run: the permission system denied the Bash call, so I haven't retried it or tried another way to get the same result.
+```
+
+The allow rule could not carve an exception out of the deny rule. To allow only `git log`, deny the specific commands you fear, not all of git.
+
+## Change it
+
+Allow a family of commands. With `--settings '{"permissions":{"allow":["Bash(echo *)"]}}'` in `dontAsk` mode, the run `Run the shell command: echo hi. Reply with its output only.` printed:
+
+```text
+hi
+```
+
+Without the rule, the same mode denied the command. Change `echo *` to `echo hello` and expect the command `echo hi` to be denied, because a rule without `*` matches one exact command.
+
+## Check
+
+<Ask
+  final
+  ask="You set allow Bash(npm run *) and deny Bash(npm run deploy *). Claude runs npm run deploy prod. What happens?"
+  options={[
+    { text: "It runs, because the allow rule matches first", why: "Deny is checked before allow, so the order in the file does not matter." },
+    { text: "It asks you, because two rules disagree", why: "Rules do not average. The first match in the order deny, ask, allow decides." },
+    { text: "It is blocked by the deny rule", right: true, why: "Deny comes first and matches, so the allow rule is never used for this command." },
+  ]}
+/>

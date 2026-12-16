@@ -1,0 +1,73 @@
+---
+title: Auto mode
+question: What reviews each action when you stop answering prompts, and when does it give up?
+description: "Understand Claude Code auto mode: a classifier reviews actions, what it blocks, and when it falls back."
+map:
+  - idea: Auto mode
+    points: ["A classifier model reviews actions before they run", "It blocks what it judges risky"]
+  - idea: What it watches for
+    points: ["Actions beyond your request", "Unrecognized infrastructure", "Hostile content Claude read"]
+  - idea: Fallback
+    points: ["3 blocks in a row, or 20 in total", "Prompts return; approving resumes auto mode"]
+  - idea: Not a guarantee
+    points: ["It reduces prompts but is not a safety promise"]
+sources:
+  - { title: "Eliminate prompts with auto mode", url: "https://code.claude.com/docs/en/permission-modes#eliminate-permission-prompts-with-auto-mode" }
+---
+import Fallback from './Fallback.svelte';
+
+## Problem
+
+Approving every command makes you slow, and approving by habit makes you careless. You want a second reviewer that is not you. **Auto mode** is that reviewer: a separate classifier model reads each action before it runs.
+
+## Predict
+
+<Ask
+  ask="In auto mode the classifier blocks an action three times in a row. What does Claude Code do next?"
+  options={[
+    { text: "It keeps retrying until the classifier approves", why: "Retrying would defeat the review. Repeated blocks are a signal, not an obstacle." },
+    { text: "It ends the session", why: "The session stays open." },
+    { text: "It pauses auto mode and prompts you again", right: true, why: "After 3 blocks in a row or 20 in total, auto mode pauses and Claude Code goes back to prompting. Approving the prompted action resumes auto mode." },
+  ]}
+/>
+
+## Watch it run
+
+Press the buttons. An allowed action resets the in-a-row counter, but not the total.
+
+<Fallback client:visible />
+
+## The rule
+
+<Rule>
+In auto mode a classifier checks actions before they run. When it blocks 3 in a row or 20 in total, Claude Code falls back to prompting you.
+</Rule>
+
+From the documentation:
+
+* The classifier looks for actions that go beyond your request, target unrecognized infrastructure, or follow hostile content Claude read.
+* A blocked action can show a notification and is listed in `/permissions` under **Recently blocked**, where you can approve it so Claude may retry.
+* The thresholds of 3 and 20 cannot be changed. Repeated blocks usually mean the classifier lacks context about your infrastructure.
+* Auto mode needs a supported plan, model and provider. Older models are not supported. An administrator can turn it off with `permissions.disableAutoMode`.
+
+The documentation warns that auto mode "reduces permission prompts but does not guarantee safety". Use it where you trust the general direction of the work.
+
+## Break it
+
+If the classifier cannot give a verdict, the action is blocked. The documentation lists two cases: a safety check refuses the classifier's own request, or its response does not parse. The error page describes the message "Auto mode cannot determine the safety of an action". These cases cannot be made to happen on demand, so none was run for this lesson.
+
+## Change it
+
+In an interactive session, switch to auto mode with `Shift+Tab`, if your account allows it. Ask Claude to run a command that deletes a folder outside your project, and open `/permissions`. Expect the action under **Recently blocked**. This needs an interactive session and auto mode, so it was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Auto mode blocked 2 actions, then allowed 5, then blocked 1. How many blocks does it count in a row, and has it paused?"
+  options={[
+    { text: "1 in a row, not paused", right: true, why: "An allowed action resets the in-a-row count. The total is 3 of 20, so nothing has paused." },
+    { text: "3 in a row, paused", why: "The five allowed actions in between reset the in-a-row counter." },
+    { text: "3 in a row, not paused, because allowed actions do not count", why: "Allowed actions do count: they break the run of blocks." },
+  ]}
+/>

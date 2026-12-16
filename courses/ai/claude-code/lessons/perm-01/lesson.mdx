@@ -1,0 +1,79 @@
+---
+title: How permission prompts work
+question: Claude wants to run a command. Who decides whether it runs, and what does a prompt remember?
+description: See which Claude Code tools ask before they run in Manual mode, and what each approval option saves.
+map:
+  - idea: Tools that ask
+    points: ["Bash, file edits, WebFetch and WebSearch ask in Manual mode", "A built-in set of read-only commands does not ask"]
+  - idea: Tools that do not
+    points: ["Reads inside the working directory and added directories"]
+  - idea: Yes, and don't ask again
+    points: ["Bash and WebFetch: saved per repository", "File edits: until the session ends"]
+  - idea: Where it is saved
+    points: ["`.claude/settings.local.json` in the repository root"]
+  - idea: Who enforces it
+    points: ["Claude Code, not the model", "Prompts and CLAUDE.md do not change the rules"]
+sources:
+  - { title: "Configure permissions", url: "https://code.claude.com/docs/en/permissions" }
+---
+import PromptTable from './PromptTable.svelte';
+
+## Problem
+
+Claude can read files, change files and run shell commands. If every action ran at once, one wrong command could delete work. If every action asked, you would answer hundreds of prompts a day. Claude Code sorts actions into tiers.
+
+## Predict
+
+<Ask
+  ask="You approve an Edit prompt with Yes, and don't ask again. When is the next edit prompt back?"
+  options={[
+    { text: "Never, because it was saved to .claude/settings.local.json", why: "Bash commands and WebFetch domains are saved there. A file modification approval is not saved to the file." },
+    { text: "When the session ends: the next session asks again", right: true, why: "The documentation says a file modification approval lasts until the session ends." },
+    { text: "After ten more edits", why: "Nothing counts edits. The approval lasts for the session." },
+  ]}
+/>
+
+## Watch it run
+
+Pick an action. The table shows what Manual mode does.
+
+<PromptTable client:visible />
+
+## The rule
+
+<Rule>
+In Manual mode, reading inside your working directory runs without a prompt. Shell commands, edits and web requests ask. A saved approval is a **permission rule**, and Claude Code enforces rules, not the model.
+</Rule>
+
+When a Bash or WebFetch approval is saved, the rule goes to `.claude/settings.local.json` at the root of the git repository, resolved through worktrees to the main checkout. It applies to later sessions anywhere in that repository.
+
+Instructions in your prompt or in `CLAUDE.md` shape what Claude tries to do, but they do not change permission rules. Use `/permissions`, rules, a permission mode, or a hook to grant or revoke access.
+
+## Break it
+
+Ask a headless run for a command that no rule allows, in `dontAsk` mode (Claude Code 2.1.348, `haiku`, scratch repository). There is nobody to answer a prompt, so the call is denied:
+
+```text
+$ claude -p --model haiku --permission-mode dontAsk "Run the shell command: echo hi > out.txt . Then say what happened in one sentence."
+I couldn't run `echo hi > out.txt`: Bash and Write were both denied by the session's "don't ask" permission mode, so `out.txt` was not created.
+$ ls out.txt
+ls: cannot access 'out.txt': No such file or directory
+```
+
+Read it from the end: the file does not exist, so nothing ran. The prompt that would have asked you became a denial.
+
+## Change it
+
+In an interactive session, run `echo hello` through Claude, choose Yes, and don't ask again, and open `/permissions`. A rule for that command appears in the list, with the settings file it comes from. This needs a terminal, so it was not run for this lesson.
+
+## Check
+
+<Ask
+  final
+  ask="You ask Claude to fetch a page from docs.example.com and choose Yes, and don't ask again. Where does the approval live?"
+  options={[
+    { text: "In memory until the session ends, like an edit approval", why: "That is the file-edit behavior. A WebFetch approval is saved." },
+    { text: "In your user settings, for every project", why: "The saved rule goes to the repository, not to every project." },
+    { text: "As a rule for that domain in .claude/settings.local.json of the repository", right: true, why: "WebFetch approvals are saved permanently per repository and domain." },
+  ]}
+/>

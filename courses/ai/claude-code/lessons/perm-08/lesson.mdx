@@ -1,0 +1,70 @@
+---
+title: Sandboxing
+question: A command passed the permission check. What stops it from writing where it should not?
+description: Turn on Claude Code Bash sandboxing, see what it limits, and which tools and programs run outside it.
+map:
+  - idea: Permissions vs sandbox
+    points: ["Permissions decide whether a command runs", "The sandbox limits it while it runs"]
+  - idea: What it covers
+    points: ["Bash, PowerShell and Monitor commands", "Programs they start, and subagents"]
+  - idea: What it does not cover
+    points: ["Read, Edit and Write tools", "Command hooks and local MCP servers"]
+  - idea: Turn it on
+    points: ["`/sandbox`", "Linux and WSL2 need two packages first"]
+sources:
+  - { title: "Bash sandboxing", url: "https://code.claude.com/docs/en/sandboxing" }
+---
+import SandboxBoard from './SandboxBoard.svelte';
+
+## Problem
+
+You approve `touch notes.txt` and `touch ~/notes.txt`. Both look harmless. The second one writes outside your project. A prompt asks about the command, and does not limit where it writes.
+
+## Predict
+
+<Ask
+  ask="Sandboxing is on. You approve touch ~/notes.txt when Claude asks. What happens?"
+  options={[
+    { text: "The file is created in your home folder, because you approved the command", why: "Approval passes the permission check only. The sandbox limits writes while the command runs." },
+    { text: "Claude Code asks a second time before writing", why: "The sandbox is enforced by the operating system, not by a second prompt." },
+    { text: "The command fails, because the home folder is outside the folders the sandbox allows", right: true, why: "The documentation shows this case: the write fails with Read-only file system on Linux and WSL2, or Operation not permitted on macOS." },
+  ]}
+/>
+
+## Watch it run
+
+Switch the sandbox on and off for each command.
+
+<SandboxBoard client:visible />
+
+## The rule
+
+<Rule>
+Permissions decide whether a shell command runs. The sandbox limits what it can touch while it runs.
+</Rule>
+
+* Covered: commands from the Bash tool, the PowerShell tool and the Monitor tool, the programs they start, and subagents.
+* Not covered: Claude's own Read, Edit and Write tools. Permission rules govern those.
+* Not covered: command hooks and local MCP servers. They run outside the sandbox with your access.
+* Turn it on with `/sandbox`. On Linux and WSL2, install two packages first, as the setup page says.
+* Claude can ask to run a command outside the sandbox. In Manual mode you see a prompt that says unsandboxed. Auto mode, `bypassPermissions` or a matching allow rule can approve it without a prompt.
+
+## Break it
+
+A sandbox error looks like a plain failure. The messages are `Read-only file system` on Linux and WSL2 and `Operation not permitted` on macOS. Read them as "the sandbox said no", not as a broken disk. If a needed command fails, the troubleshooting page of the documentation lists each message. This lesson did not turn the sandbox on, because the packages and an interactive `/sandbox` choice were not available for a scripted run.
+
+## Change it
+
+Run `/sandbox`, choose a mode, and ask Claude to run `touch ~/notes.txt`. Expect the failure above. Then ask it to run `touch notes.txt` in the project, and expect it to work. This needs an interactive session, so it was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Claude uses its Edit tool to change a file outside the project, and the sandbox is on. What does the sandbox do?"
+  options={[
+    { text: "Nothing: Edit is not covered, and permission rules decide", right: true, why: "The documentation says built-in file tools are not limited by the sandbox. Use permission rules for them." },
+    { text: "It blocks the edit with Read-only file system", why: "The sandbox covers shell commands. The Edit tool runs inside Claude Code itself." },
+    { text: "It asks you to approve the edit", why: "The sandbox does not prompt. Permission rules and the working directories do that." },
+  ]}
+/>

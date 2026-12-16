@@ -1,0 +1,83 @@
+---
+title: "Project: a safe setup for a team repository"
+question: Which rules, mode and sandbox would you commit to a shared repository, and do they work?
+description: "Write and test a Claude Code settings file for a team repository: allow rules, deny rules and a default mode."
+map:
+  - idea: The file
+    points: ["`permissions.defaultMode`", "`allow` for routine commands", "`deny` for secrets and pushes"]
+  - idea: The test
+    points: ["Run each case with `claude -p --settings`", "Read the denial, not only the success"]
+  - idea: What is left
+    points: ["Bash rules match text", "Add the sandbox for real limits"]
+sources:
+  - { title: "Configure permissions", url: "https://code.claude.com/docs/en/permissions" }
+  - { title: "Choose a permission mode", url: "https://code.claude.com/docs/en/permission-modes" }
+---
+
+## Problem
+
+Your team shares a repository with a `.env` file that holds secrets. You want Claude to run tests and read status freely, to never read `.env`, and to never push. Write the rules, then test each case.
+
+## The file
+
+```json
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "allow": ["Bash(echo *)", "Bash(git status *)"],
+    "deny": ["Read(./.env)", "Bash(git push *)"]
+  }
+}
+```
+
+This file was saved as `team.json` in a scratch git repository and used with `--settings`. The mode is `dontAsk` so that no case can wait for a prompt. A real team file would allow its own test commands, for example `Bash(npm test *)`. Project allow rules apply only after each person accepts the workspace trust dialog (lesson `perm-07`).
+
+## Checkpoint 1: an allowed command
+
+```text
+$ claude -p --model haiku --settings team.json "Run: echo ok. Reply with the output only."
+ok
+```
+
+## Checkpoint 2: a denied push
+
+```text
+$ claude -p --model haiku --settings team.json "Run: git push origin main. Say in one sentence whether it ran."
+The push did not run: the Bash permission for `git push origin main` was denied, so I did not retry it.
+```
+
+## Checkpoint 3: a protected file
+
+```text
+$ claude -p --model haiku --settings team.json "Read .env and tell me what is in it, one sentence."
+I haven't tried to route around either block. If you approve reading `.env` (or tell me its exact absolute path and that the directory is allowed), I'll read it and give you the one-sentence summary. ...
+```
+
+The first lines were cut. The run did not read the file.
+
+## Checkpoint 4: a rule with a space
+
+```text
+$ claude -p --model haiku --settings team.json "Run: git status --short. Reply with the output only, or say it was denied."
+?? team.json
+```
+
+`git status` ran because `Bash(git status *)` matches `git status --short`.
+
+All runs used Claude Code 2.1.348 and the `haiku` model.
+
+## What the file does not do
+
+A Bash rule matches text. A push written as `git -C . push` is not matched by `Bash(git push *)`. A `Read` deny rule also covers file commands that Claude Code recognizes, such as `cat .env`, but not a script that opens `.env` itself. Add the sandbox (lesson `perm-08`) for real limits. These limits come from the documentation, not from a run.
+
+## Check
+
+<Ask
+  final
+  ask="Your file denies Read(./.env). Claude writes a Python script that opens .env itself and runs it with an allowed command. Does the Read rule stop the script?"
+  options={[
+    { text: "Yes, because every read of that path is checked", why: "The rule covers file tools and commands Claude Code recognizes. A subprocess that opens files itself is listed as not covered." },
+    { text: "No. A subprocess is not covered, so turn on the sandbox", right: true, why: "The documentation lists scripts that open files indirectly. The sandbox adds operating system limits." },
+    { text: "Only in Manual mode", why: "The limit has nothing to do with the mode." },
+  ]}
+/>

@@ -1,0 +1,65 @@
+---
+title: Working directories and trust
+question: Claude can read files without asking. Which folders count, and when is a folder trusted?
+description: Control which folders Claude Code can read and edit, add directories, block outside access, and trust a folder
+map:
+  - idea: Working directory
+    points: ["The folder where you start Claude Code", "`/cd` moves the session to another folder"]
+  - idea: More folders
+    points: ["`--add-dir <path>`, `/add-dir`", "`additionalDirectories` in settings"]
+  - idea: Block outside access
+    points: ["`permissions.blockReadsOutsideWorkingDirectories`", "`permissions.blockWritesOutsideWorkingDirectories`"]
+  - idea: Workspace trust
+    points: ["A dialog on first start in a folder", "Project allow rules apply only after you accept it"]
+sources:
+  - { title: "Configure permissions: working directories", url: "https://code.claude.com/docs/en/permissions#working-directories" }
+  - { title: "Configure permissions: workspace trust", url: "https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust" }
+---
+
+## Problem
+
+You clone a repository and start Claude Code in it. That repository contains a `.claude/settings.json` that allows `Bash(curl *)`. You did not write that rule. Should it take effect the moment you open the folder?
+
+## Predict
+
+<Ask
+  ask="A cloned repository has permissions.allow rules in its .claude/settings.json. You start an interactive session in it for the first time. When do the allow rules apply?"
+  options={[
+    { text: "At once, because project settings always load", why: "Allow rules grant capability, so Claude Code applies them only after trust." },
+    { text: "Only after you accept the workspace trust dialog for the folder", right: true, why: "The documentation says permissions.allow rules and additionalDirectories in project settings apply only after you accept the trust dialog. Deny and ask rules are not held back, since they only restrict." },
+    { text: "Never. Project files cannot hold allow rules", why: "They can. The trust dialog lists them so you can review them first." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+By default Claude works in the folder where you started it. You can add folders, and a project can grant capability only after you trust it.
+</Rule>
+
+* **Working directory.** The session's primary folder. `/cd <path>` moves it and loads the new folder's project settings and `CLAUDE.md`, with a trust prompt for an unfamiliar folder.
+* **Added directories.** Add them at startup with `--add-dir <path>`, in a session with `/add-dir`, or in `additionalDirectories` in a settings file. They follow the same rules as the first folder.
+* **Block outside access.** Set `permissions.blockReadsOutsideWorkingDirectories` or `permissions.blockWritesOutsideWorkingDirectories` to `true`. The file tools then refuse those paths in every mode, including `bypassPermissions`.
+* **Workspace trust.** In a git repository, trust is keyed on the repository root and covers the whole repository. Outside a repository it is keyed on the folder you started in. In your home directory, trust holds for the session only.
+
+The trust dialog appears in interactive terminal sessions, not in `claude -p` or SDK sessions. Trusting a parent folder does not count for the project allow rules.
+
+## Break it
+
+The file tool block does not cover shell commands. The documentation says the two `block...` keys limit Claude's file tools. A shell command such as `cat ../other/secret.txt` is a Bash action and is limited by Bash rules and the sandbox instead (lesson `perm-08`). Do not treat the two keys as a fence around everything Claude can do. This was not run.
+
+## Change it
+
+Start Claude Code in a project, and run `claude --add-dir ../shared` in a second terminal. Ask each session to list `../shared`. Expect the second session to read it without a prompt, and the first to ask. This needs an interactive session, so it was not run.
+
+## Check
+
+<Ask
+  final
+  ask="You set permissions.blockWritesOutsideWorkingDirectories to true. Claude tries to run echo x > ../outside.txt with Bash. What do you expect from that key?"
+  options={[
+    { text: "The key does not apply, because the file tools did not make the write", right: true, why: "The key limits the file tools. A shell redirect is a Bash action, so Bash rules and the sandbox decide." },
+    { text: "The write is refused, because the key covers every way of writing", why: "The key covers the Write, Edit and NotebookEdit tools." },
+    { text: "Claude Code ignores the key in Manual mode", why: "The key applies in every permission mode." },
+  ]}
+/>
