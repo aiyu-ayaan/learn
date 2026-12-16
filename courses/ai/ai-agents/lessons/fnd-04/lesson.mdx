@@ -1,0 +1,85 @@
+---
+title: Where agents run
+question: "Terminal, IDE, desktop or cloud: how do the four places differ?"
+description: Compare terminal, IDE, desktop and cloud surfaces, where code executes, and what project config carries over.
+map:
+  - idea: Four surfaces
+    points: ["Terminal CLI for scripts and SSH", "IDE for inline edits beside your cursor", "Desktop for visual diffs; Cloud for remote runs"]
+  - idea: Where code runs
+    points: ["Local: your machine and your files", "Cloud: managed remote VM, survives disconnect"]
+  - idea: What carries over
+    points: ["Project rules (CLAUDE.md or .agents/)", "Sign-in and git state across local surfaces"]
+sources:
+  - { title: "How Claude Code works", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+  - { title: "Platforms and integrations (Claude Code)", url: "https://code.claude.com/docs/en/platforms" }
+  - { title: "Choosing a surface (Antigravity)", url: "https://antigravity.google/docs/learn/choosing-a-surface/" }
+---
+import Surfaces from './Surfaces.svelte';
+
+## Problem
+
+You want to run an agent from a build script, inspect a multi-file diff visually, tweak a line beside your cursor, and start a long task before closing your laptop. You might wonder if each surface is a separate agent with separate project rules.
+
+```text
+Terminal (CLI)  ──┐
+IDE extension   ──┼──►  Local machine + shared project rules
+Desktop app     ──┘
+Cloud / Web     ────►  Managed remote VM
+```
+
+## Predict
+
+<Ask
+  ask="You write project rules in `CLAUDE.md` (or `.agents/`) while using the Desktop app, then open the same repository in the terminal CLI. What happens?"
+  options={[
+    { text: "The CLI reads the same project rules automatically", right: true, why: "Local surfaces—terminal, IDE, and desktop—are front doors to the same repository and read the same project instruction files." },
+    { text: "You must copy your rules into a separate CLI config file", why: "Project rules in the repository belong to the repo, not one UI." },
+    { text: "The CLI ignores project rules unless you pass a flag", why: "Both CLIs load project instructions from the working directory by default." },
+  ]}
+/>
+
+## Watch it run
+
+Select each surface to compare where the code runs and what it adds on top of the shared core.
+
+<Surfaces client:visible />
+
+## The rule
+
+<Rule>
+An **interface** (terminal, IDE, desktop, or web) is where you prompt and review; an **execution environment** is where files live and commands run. Local surfaces share your machine and project rules, while cloud sessions run on managed remote VMs.
+</Rule>
+
+You can switch local surfaces mid-task because they read the same repository on disk. Surface-specific extras—like terminal shortcuts, editor selection context, or desktop review panels—stay in that surface.
+
+## Break it
+
+Expecting a local session to keep running after you shut your laptop fails because local tools execute on your machine:
+
+```bash
+claude -p "Run the full test suite and fix failures"
+```
+
+If you close the laptop or kill the terminal, the process stops. For work that must continue while you are offline, use a **cloud** session (such as `claude.ai/code` or Antigravity Remote Agents) rather than a local terminal.
+
+## Change it
+
+To run a single non-interactive check in your terminal—useful in scripts or over SSH—pass `-p` (`--print`):
+
+```bash
+claude -p "List the files in src/ and summarize what each does"
+```
+
+The CLI runs one turn, prints the result to standard output, and exits.
+
+## Check
+
+<Ask
+  final
+  ask="You are logged into a remote Linux server over SSH with no desktop window, and you want a CI script to run one agent prompt and exit. Which surface fits?"
+  options={[
+    { text: "Desktop app", why: "The desktop app is a GUI window rather than a headless CLI command for a remote shell script." },
+    { text: "Terminal CLI with -p", right: true, why: "The CLI runs inside SSH and shell scripts, and -p runs one prompt non-interactively and exits." },
+    { text: "IDE extension", why: "IDE extensions live inside a graphical code editor, not inside a headless SSH script." },
+  ]}
+/>

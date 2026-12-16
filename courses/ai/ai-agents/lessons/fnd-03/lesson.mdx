@@ -1,0 +1,85 @@
+---
+title: Models and effort
+question: When should you pick a fast model with low effort, and when should you pay for deep reasoning?
+description: Pick a model and effort level to trade speed and cost for deeper reasoning on harder tasks.
+map:
+  - idea: Model choice
+    points: ["Small models are faster and cheaper for simple tasks", "Larger reasoning models handle multi-file edits and hard bugs"]
+  - idea: Effort level
+    points: ["Controls how much thinking the model does before acting", "Higher effort costs more time and tokens"]
+  - idea: Switching
+    points: ["Pass --model or --effort per session", "Or route easy tasks to small models and hard ones up"]
+sources:
+  - { title: "Model configuration (Claude Code)", url: "https://code.claude.com/docs/en/model-config" }
+  - { title: "Choose a model (Antigravity)", url: "https://antigravity.google/docs/models/" }
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+---
+
+## Problem
+
+You want an agent to rename a local variable in one file. A minute later, you ask it to track down a race condition across six files. Using the slowest, deepest reasoning setting for the rename wastes time and quota; using the smallest setting for the race condition misses the bug.
+
+Both CLIs expose flags for choosing the model and its **effort level**:
+
+```bash
+agy --help | grep -- --effort
+```
+
+```text
+  --effort                        Reasoning effort for the current CLI session (none|low|medium|high|xhigh|max)
+```
+
+## Predict
+
+<Ask
+  ask="You set effort to the highest level for a tiny task: fixing a typo in a README. What changes?"
+  options={[
+    { text: "The agent spends extra reasoning tokens and time before making the same one-line edit", right: true, why: "Higher effort increases the model's reasoning budget, which adds latency and token cost even when the answer is straightforward." },
+    { text: "The model automatically skips reasoning on short files", why: "The effort setting controls the reasoning budget you allow for the session." },
+    { text: "The edit becomes safer because higher effort writes unit tests automatically", why: "Effort adjusts reasoning depth, not which tasks or tests you asked the agent to write." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Choose a **model** for capability and an **effort level** for reasoning depth. Low effort and smaller models are faster and cheaper; higher effort and flagship models trade speed and quota for better accuracy on hard problems.
+</Rule>
+
+In practice, teams often split work by difficulty. Anthropic's agent guide gives routing common questions to smaller, cost-efficient models and hard questions to more capable models as a standard pattern. Antigravity's **Orchestrator** pattern pairs a planner model with a faster executor model inside one conversation for the same reason: keep routine steps fast while reserving deeper reasoning for planning.
+
+## Break it
+
+Passing an unrecognized effort name fails immediately before the session starts:
+
+```bash
+agy --effort invalid -p "hi"
+```
+
+```text
+error: invalid model selection (--model "" --effort "invalid"): invalid --effort "invalid" (valid: none, low, medium, high, xhigh, max)
+```
+
+Read the parentheses at the end: the CLI prints the exact list of valid effort levels (`none`, `low`, `medium`, `high`, `xhigh`, `max`).
+
+## Change it
+
+Start a quick, well-defined check at `low` effort, and save `high` or `xhigh` for debugging or multi-file design:
+
+```bash
+agy --effort low -p "Summarize the scripts in package.json"
+```
+
+Claude Code has the same split with `--model` and `--effort <level>`, so you can match the setting to the task in either tool.
+
+## Check
+
+<Ask
+  final
+  ask="You are debugging a subtle state bug across four modules where earlier attempts missed an edge case. Which change makes the most sense?"
+  options={[
+    { text: "Lower the effort level to none so the agent responds faster", why: "Turning reasoning down saves time on simple tasks, but makes it more likely to miss cross-file edge cases." },
+    { text: "Raise the effort level or switch to a stronger reasoning model", right: true, why: "Multi-file bugs with missed edge cases benefit from a deeper reasoning budget and a more capable model." },
+    { text: "Keep the same small model and repeat the identical prompt five times", why: "Repeating the same prompt without more reasoning depth or better context rarely fixes a subtle bug." },
+  ]}
+/>

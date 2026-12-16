@@ -1,0 +1,88 @@
+---
+title: A model, a loop and tools
+question: A chat window replies with text. How does a coding agent change files and run tests?
+description: How a coding agent pairs a reasoning model with tools inside a repeating loop of reading, acting and checking.
+map:
+  - idea: The agent loop
+    points: ["Read context, decide, call a tool, read the result", "Each result feeds the next step", "You can interrupt at any point"]
+  - idea: Model and tools
+    points: ["The model reasons about what to do", "Tools read files, search, run commands and fetch web pages"]
+  - idea: When a check fails
+    points: ["Errors are tool output, not a crash", "The loop repeats until checks pass or it stops"]
+sources:
+  - { title: "Building effective agents (Anthropic)", url: "https://www.anthropic.com/research/building-effective-agents" }
+  - { title: "How Claude Code works", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+  - { title: "How AI agents work (Antigravity)", url: "https://antigravity.google/docs/learn/how-agents-work/" }
+---
+import AgentLoop from './AgentLoop.svelte';
+
+## Problem
+
+You ask a plain chat window: "Why is `add(2, 3)` returning `-1`?" It can only answer with text based on what you paste in. You still have to run the test suite yourself, copy the failure, paste the file, apply the edit, and run the tests again.
+
+A coding agent does those steps itself. Give it a task like:
+
+```text
+Fix the failing test in math.test.js
+```
+
+## Predict
+
+<Ask
+  ask="You give a coding agent the prompt above. What does it do first?"
+  options={[
+    { text: "Edits math.js immediately from its training data", why: "It has not seen your files or test failure yet, so editing first would be a guess." },
+    { text: "Calls a tool to read files or run the test suite", right: true, why: "Agents gather context first—reading relevant files or running the tests to observe the real failure before planning an edit." },
+    { text: "Asks you to copy and paste the error output", why: "With file and execution tools, the agent can read your files and run commands directly." },
+  ]}
+/>
+
+## Watch it run
+
+Select each step to follow a bug fix around the four-step loop and see the tool groups it uses.
+
+<AgentLoop client:visible />
+
+## The rule
+
+<Rule>
+An **agent** pairs a reasoning **model** with **tools** inside a **loop**. It reads context, decides the next step, calls a tool, and reads the result until verification passes or a stopping limit is reached.
+</Rule>
+
+Without tools, a language model can only produce text. Tools—reading and editing files, searching code, running shell commands, and fetching web pages—let the model observe real feedback from your project. The surrounding program (often called the **harness**) gives the model those tools, passes each tool result back into the next turn, and lets you pause or interrupt at any point.
+
+## Break it
+
+When a tool fails, the loop does not crash. Suppose the agent runs a test file that does not exist yet:
+
+```bash
+node --test missing.test.js
+```
+
+```text
+Could not find 'missing.test.js'
+```
+
+Read that line as feedback: the path is wrong or the file has not been created. Because the tool output goes straight back into the loop, the model reads the message, searches for the real test path, and tries again.
+
+## Change it
+
+Not every task needs every step of the loop. Ask the agent a question that changes no code:
+
+```text
+What does this repository do?
+```
+
+The agent still enters the loop, but it only calls read and search tools to gather context, then writes its answer. No edits and no test runs happen.
+
+## Check
+
+<Ask
+  final
+  ask="An agent edits a file and runs your test command. One test still fails with a syntax error. What happens next?"
+  options={[
+    { text: "The loop aborts because a shell command returned an error", why: "A failing test is normal tool feedback, not a fatal crash." },
+    { text: "The model drops its tools and asks you to fix the syntax", why: "The agent keeps using its file and execution tools to fix what it broke." },
+    { text: "The agent reads the error output and plans another edit", right: true, why: "Tool output feeds the next step of the loop, so the agent inspects the error and iterates until checks pass." },
+  ]}
+/>

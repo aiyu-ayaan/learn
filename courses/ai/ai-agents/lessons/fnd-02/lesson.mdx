@@ -1,0 +1,95 @@
+---
+title: Tokens
+question: An agent reads a 200-line file and runs a test. Why does that affect cost and memory?
+description: How text splits into tokens, and why every message, file read and tool output adds to cost and limits.
+map:
+  - idea: What a token is
+    points: ["Smallest unit a model reads: word, subword, character or byte", "Spaces, punctuation and code symbols count too"]
+  - idea: Why counts matter
+    points: ["Token count sets API cost and quota use", "Every tool result counts toward the context limit"]
+  - idea: Exact counts
+    points: ["Different models use different tokenizers", "Use the model's token-counting tool for exact numbers"]
+sources:
+  - { title: "Tokens (Glossary, Claude Platform)", url: "https://platform.claude.com/docs/en/about-claude/glossary" }
+  - { title: "How Claude Code works", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+  - { title: "How AI agents work (Antigravity)", url: "https://antigravity.google/docs/learn/how-agents-work/" }
+---
+import TokenCounter from './TokenCounter.svelte';
+
+## Problem
+
+You type a seven-word prompt: `"Fix the failing test in src/math.ts"`. It looks tiny. Yet after five turns of the agent reading files and running tests, your usage meter jumps.
+
+A small script shows how a short line already breaks into many pieces:
+
+```javascript
+const text = "Fix the failing test in src/math.ts";
+const pieces = text.match(/[A-Za-z]+|\/|\.|[^\sA-Za-z./]+|\s+/g);
+console.log("Characters:", text.length);
+console.log("Pieces:", pieces.length);
+console.log(JSON.stringify(pieces));
+```
+
+```text
+Characters: 35
+Pieces: 15
+["Fix"," ","the"," ","failing"," ","test"," ","in"," ","src","/","math",".","ts"]
+```
+
+## Predict
+
+<Ask
+  ask="You send a 15-token prompt to an agent. On its first turn, it reads a 200-line file and runs a failing test. What counts toward the model's token limit on the next turn?"
+  options={[
+    { text: "Only your 15-token prompt, because tool calls happen outside the model", why: "The model must read the file contents and test output to decide what to do next, so both enter its input." },
+    { text: "Only the lines the agent finally edits", why: "Every line the agent read or printed in earlier turns stays in the conversation until compacted or cleared." },
+    { text: "Your prompt plus the file contents, test output and tool calls", right: true, why: "Everything the model reads—your prompt, system instructions, file reads and command output—is encoded into tokens." },
+  ]}
+/>
+
+## Watch it run
+
+Switch between inputs and toggle tool output on or off to see how quickly pieces add up in an agent turn.
+
+<TokenCounter client:visible />
+
+## The rule
+
+<Rule>
+Models do not read raw text; they read **tokens**—pieces that can be whole words, subwords, characters, or bytes. Every token you send or generate adds to cost, quota, and the model's context limit.
+</Rule>
+
+Real tokenizers differ by model. According to the Claude Platform glossary, a token represents roughly 3.5 English characters on earlier Claude models, while Claude 4.7 and later models produce roughly 30 percent more tokens for the same text. Because punctuation, indentation, and stack traces all become tokens, tool outputs usually dominate an agent's token bill.
+
+## Break it
+
+Pasting an entire build log or reading a huge generated file in one turn burns tokens without helping the model:
+
+```text
+35 characters  ->  ~10-15 tokens (one short prompt)
+4,000-line log ->  tens of thousands of tokens (one tool call)
+```
+
+Once the total reaches the model's limit, older messages have to be summarized or dropped, and important details from earlier turns can be lost.
+
+## Change it
+
+Compare two ways to ask for the same check. Instead of running the entire repository test suite with verbose output, point the agent at one test file:
+
+```text
+Run only tests/math.test.js and summarize the failure
+```
+
+Smaller tool output means fewer input tokens on every later turn of the loop.
+
+## Check
+
+<Ask
+  final
+  ask="Why can two prompts with the exact same word count use very different numbers of tokens?"
+  options={[
+    { text: "Code symbols, numbers, paths and non-English text split into smaller pieces", right: true, why: "Tokens can be subwords, characters, or bytes, so slashes, CamelCase names, and Unicode characters often split into more tokens than plain English words." },
+    { text: "Tokenizers charge double for questions", why: "Tokenizers split text by vocabulary pieces, not by sentence type." },
+    { text: "Word count and token count are always equal", why: "Even a 7-word prompt with a file path splits into more than 7 tokens because punctuation and subwords are separate pieces." },
+  ]}
+/>
