@@ -225,3 +225,12 @@ Next: sections 0 to 2 of the other six AI courses, or `llm-basics` section 3 (`g
 - Not started: sections 0 to 2 of `ai-agents` (19), `antigravity` (21), `prompt-engineering` (17), `claude-api` (23, no API key), `mcp` (13).
 
 Next: `llm-basics` section 5, then the other AI courses.
+
+## 2026-12-17: `claude-code` section 3 (sessions), handover
+
+- Written and committed (3a70d2b): `ses-01` to `ses-04`. Runs with Claude Code 2.1.348 and `claude -p`: `--name`, `--continue`, `--resume <name>`, the two not-found errors, the transcript folder name and `--no-session-persistence`. `ses-03` trace is a two-number model of `/rewind` (Python 3.14.6, `verify:traces` ok). `ses-02` has the new drawing `BranchDiagram.svelte`.
+- Checked: `pnpm lint:lessons claude-code` 0 errors, `pnpm build` 785 pages, `pnpm verify:traces claude-code` ok. `pnpm test` was run before the last fixes and not read to the end again.
+- Not checked: the four pages were not looked at at 390 and 1440 pixels. The picker, `/branch`, `/rewind`, `/export` and `claude purge` are from the documentation, not run. Source links not opened one by one.
+- Not started: sections 4 to 14 of `claude-code` (`perm-*`, `set-*`, `skl-*`, hooks, subagents, MCP, plugins, parallel, CI, beyond the terminal, Agent SDK). 104 lessons. Issue #38 stays open.
+
+Next: section 4 (`perm-01` to `perm-10`). Fetch each docs page first, run what `claude -p` can run, and commit one section at a time.
