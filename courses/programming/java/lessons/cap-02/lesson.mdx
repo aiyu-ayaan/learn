@@ -1,0 +1,167 @@
+---
+title: "Project: booking service"
+question: How do you prevent double-booking when ten concurrent requests hit the same seat pool?
+description: "Build a booking service in Java with an API layer, synchronized state, and a concurrent test."
+map:
+  - idea: API layer
+    points: ["`Response(status, body)` record", "Maps missing or invalid input to 400 and 404"]
+  - idea: Synchronized store
+    points: ["`synchronized` methods guard read-check-write", "Returns 409 when sold out or duplicated"]
+  - idea: Concurrency test
+    points: ["`CountDownLatch` releases 10 virtual threads together", "Proves 2 succeed and 8 get 409"]
+sources:
+  - { title: "Synchronized Methods (Java Tutorials)", url: "https://docs.oracle.com/javase/tutorial/essential/concurrency/syncmeth.html" }
+  - { title: "Virtual Threads (Java SE 21)", url: "https://docs.oracle.com/en/java/javase/21/core/virtual-threads.html" }
+---
+
+## Problem
+
+Build a seat-booking service in `Main.java` with an HTTP-style API layer, an in-memory store, and a concurrency test. Ten virtual threads race to book the last two seats in slot `"A1"`. Exactly two must receive `201 Created`, and eight must receive `409 Conflict`:
+
+```text
+$ java -ea Main.java
+created=2 conflict=8
+200 A1 remaining=0
+all checks passed
+```
+
+You will combine **request validation**, a **synchronized store**, and a **latch-based concurrency test**.
+
+## Step 1: the database layer
+
+`BookingDb` holds remaining seat counts and booked usernames per slot. Checking `left == 0` and updating `seats.put(slot, left - 1)` is a **read-modify-write** sequence, so every method on `BookingDb` is `synchronized`:
+
+```java
+static final class BookingDb {
+    private final Map<String, Integer> seats = new HashMap<>();
+    private final Map<String, List<String>> bookings = new HashMap<>();
+
+    synchronized void seed(String slot, int capacity) {
+        if (capacity < 0) throw new IllegalArgumentException("capacity must be >= 0");
+        seats.put(slot, capacity);
+        bookings.putIfAbsent(slot, new ArrayList<>());
+    }
+
+    synchronized int remaining(String slot) {
+        Integer left = seats.get(slot);
+        if (left == null) return -1;
+        return left;
+    }
+
+    synchronized int reserve(String slot, String user) {
+        Integer left = seats.get(slot);
+        if (left == null) return 404;
+        List<String> users = bookings.get(slot);
+        if (users.contains(user)) return 409;
+        if (left == 0) return 409;
+        seats.put(slot, left - 1);
+        users.add(user);
+        return 201;
+    }
+}
+```
+
+Without `synchronized`, two threads could both read `left == 1`, both decrement it, and overbook the slot.
+
+## Step 2: the API layer
+
+`BookingApi` translates requests into a `Response(int status, String body)` record. It validates parameters first (`400`), delegates to `BookingDb`, and maps the result to `200`, `201`, `404`, or `409`:
+
+```java
+record Response(int status, String body) {}
+
+static final class BookingApi {
+    private final BookingDb db;
+
+    BookingApi(BookingDb db) {
+        this.db = db;
+    }
+
+    Response handle(String method, String path, Map<String, String> params) {
+        if ("GET".equals(method) && "/slots".equals(path)) {
+            String slot = params.get("slot");
+            if (slot == null || slot.isBlank()) return new Response(400, "missing slot");
+            int left = db.remaining(slot);
+            return left < 0
+                ? new Response(404, "unknown slot: " + slot)
+                : new Response(200, slot + " remaining=" + left);
+        }
+        if ("POST".equals(method) && "/book".equals(path)) {
+            String slot = params.get("slot");
+            String user = params.get("user");
+            if (slot == null || slot.isBlank() || user == null || user.isBlank()) {
+                return new Response(400, "missing slot or user");
+            }
+            int code = db.reserve(slot, user);
+            return switch (code) {
+                case 201 -> new Response(201, "booked " + slot + " for " + user);
+                case 404 -> new Response(404, "unknown slot: " + slot);
+                default -> new Response(409, "cannot book " + slot + " for " + user);
+            };
+        }
+        return new Response(404, "not found");
+    }
+}
+```
+
+## Step 3: race 10 virtual threads
+
+Put the classes inside `public class Main { ... }` with imports from `java.util.*` and `java.util.concurrent.*`. Use two `CountDownLatch` instances so all 10 virtual threads start at the same instant:
+
+```java
+public static void main(String[] args) throws InterruptedException, ExecutionException {
+    BookingDb db = new BookingDb();
+    db.seed("A1", 2);
+    BookingApi api = new BookingApi(db);
+
+    assert api.handle("POST", "/book", Map.of("slot", "A1")).status() == 400;
+    assert api.handle("GET", "/slots", Map.of("slot", "Z9")).status() == 404;
+
+    int threads = 10;
+    CountDownLatch ready = new CountDownLatch(threads);
+    CountDownLatch start = new CountDownLatch(1);
+    AtomicInteger created = new AtomicInteger();
+    AtomicInteger conflict = new AtomicInteger();
+
+    try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+        List<Future<Response>> futures = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            String user = "user-" + i;
+            futures.add(pool.submit(() -> {
+                ready.countDown();
+                start.await();
+                return api.handle("POST", "/book", Map.of("slot", "A1", "user", user));
+            }));
+        }
+        ready.await();
+        start.countDown();
+        for (Future<Response> f : futures) {
+            Response r = f.get();
+            if (r.status() == 201) created.incrementAndGet();
+            else if (r.status() == 409) conflict.incrementAndGet();
+            else throw new AssertionError("unexpected status: " + r);
+        }
+    }
+
+    Response status = api.handle("GET", "/slots", Map.of("slot", "A1"));
+    System.out.println("created=" + created.get() + " conflict=" + conflict.get());
+    System.out.println(status.status() + " " + status.body());
+
+    assert created.get() == 2;
+    assert conflict.get() == 8;
+    assert db.remaining("A1") == 0;
+    System.out.println("all checks passed");
+}
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does the test use ready.await() and start.countDown() before collecting Future results?"
+  options={[
+    { text: 'Because virtual threads cannot start running until a CountDownLatch is counted down', why: 'Virtual threads start as soon as they are submitted; the latches synchronize them to increase contention.' },
+    { text: 'To hold all 10 threads at the starting line so they race on reserve at the same time', right: true, why: 'Waiting for ready and then releasing start maximizes overlap on BookingDb.reserve.' },
+    { text: 'Because Future.get() throws an exception if called without a CountDownLatch', why: 'Future.get() blocks until the task finishes regardless of whether a latch is used.' },
+  ]}
+/>

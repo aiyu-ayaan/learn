@@ -1,0 +1,211 @@
+---
+title: "Project: command-line task manager"
+question: How do you persist tasks to a file, reject bad input, and prove every rule with tests?
+description: "Build a command-line task manager in Java with file persistence, input validation, and self-checks."
+map:
+  - idea: Task record
+    points: ["Immutable id, done flag, and title", "Compact constructor rejects empty or '|' titles"]
+  - idea: File store
+    points: ["`Files.readAllLines` and `Files.write`", "Missing file returns an empty list"]
+  - idea: Error handling
+    points: ["Validate arguments before writing", "`NoSuchElementException` for missing IDs"]
+  - idea: Tests
+    points: ["Temp directory via `Files.createTempDirectory`", "`assert` and `fails` helper"]
+sources:
+  - { title: "Files (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html" }
+  - { title: "Record classes (Java Language Specification)", url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.10" }
+---
+
+## Problem
+
+Build a command-line task manager in `Main.java` that stores tasks in a text file. It must support `add`, `done`, and `list`, reject invalid input before changing the file, and verify its own rules in a temporary directory:
+
+```text
+$ java -ea Main.java
+added #1: Write tests
+added #2: Ship release
+done #1: Write tests
+[x] #1 Write tests
+[ ] #2 Ship release
+all checks passed
+```
+
+You will combine **file I/O** (`java.nio.file.Files`), **exceptions**, and **self-tests** with `assert`.
+
+## Step 1: the Task record and line format
+
+Each task has a positive `id`, a `done` flag, and a `title`. Put validation in the compact constructor so an invalid `Task` can never be created, and add `encode` / `decode` for one-line storage:
+
+```java
+record Task(int id, boolean done, String title) {
+    Task {
+        if (id <= 0) throw new IllegalArgumentException("id must be positive");
+        if (title == null || title.isBlank()) throw new IllegalArgumentException("title is empty");
+        if (title.contains("|") || title.contains("\n")) {
+            throw new IllegalArgumentException("title cannot contain '|' or newline");
+        }
+    }
+
+    String encode() {
+        return id + "|" + (done ? "1" : "0") + "|" + title;
+    }
+
+    static Task decode(String line) {
+        String[] parts = line.split("\\|", 3);
+        if (parts.length != 3) throw new IllegalArgumentException("bad task line: " + line);
+        int id = Integer.parseInt(parts[0]);
+        boolean done = switch (parts[1]) {
+            case "1" -> true;
+            case "0" -> false;
+            default -> throw new IllegalArgumentException("bad status: " + parts[1]);
+        };
+        return new Task(id, done, parts[2]);
+    }
+}
+```
+
+Rejecting `|` in the title keeps the pipe-delimited format unambiguous when `decode` splits with `line.split("\\|", 3)`.
+
+## Step 2: the file store
+
+Create a `TaskStore` backed by a `Path`. When the file does not exist yet, `load()` returns an empty list instead of throwing `NoSuchFileException`:
+
+```java
+static final class TaskStore {
+    private final Path file;
+
+    TaskStore(Path file) {
+        this.file = file;
+    }
+
+    List<Task> load() throws IOException {
+        if (!Files.exists(file)) return new ArrayList<>();
+        List<Task> tasks = new ArrayList<>();
+        for (String line : Files.readAllLines(file)) {
+            if (!line.isBlank()) tasks.add(Task.decode(line));
+        }
+        return tasks;
+    }
+
+    void save(List<Task> tasks) throws IOException {
+        List<String> lines = new ArrayList<>();
+        for (Task t : tasks) lines.add(t.encode());
+        Files.write(file, lines);
+    }
+
+    Task add(String title) throws IOException {
+        List<Task> tasks = load();
+        int nextId = tasks.stream().mapToInt(Task::id).max().orElse(0) + 1;
+        Task added = new Task(nextId, false, title);
+        tasks.add(added);
+        save(tasks);
+        return added;
+    }
+
+    Task markDone(int id) throws IOException {
+        List<Task> tasks = load();
+        for (int i = 0; i < tasks.size(); i++) {
+            Task t = tasks.get(i);
+            if (t.id() == id) {
+                Task updated = new Task(t.id(), true, t.title());
+                tasks.set(i, updated);
+                save(tasks);
+                return updated;
+            }
+        }
+        throw new NoSuchElementException("no task with id " + id);
+    }
+}
+```
+
+Notice that `add` builds `new Task(nextId, false, title)` before calling `save(tasks)`. If the title is invalid, the constructor throws and the file is untouched.
+
+## Step 3: command dispatch
+
+Route `add`, `done`, and `list` through a `switch` expression so every command returns a printable string or throws a clear exception:
+
+```java
+static String runCommand(TaskStore store, String[] args) throws IOException {
+    if (args.length == 0) throw new IllegalArgumentException("usage: add <title> | done <id> | list");
+    return switch (args[0]) {
+        case "add" -> {
+            if (args.length < 2) throw new IllegalArgumentException("add requires a title");
+            Task t = store.add(args[1]);
+            yield "added #" + t.id() + ": " + t.title();
+        }
+        case "done" -> {
+            if (args.length < 2) throw new IllegalArgumentException("done requires an id");
+            int id = Integer.parseInt(args[1]);
+            Task t = store.markDone(id);
+            yield "done #" + t.id() + ": " + t.title();
+        }
+        case "list" -> {
+            List<Task> tasks = store.load();
+            if (tasks.isEmpty()) yield "(empty)";
+            StringBuilder sb = new StringBuilder();
+            for (Task t : tasks) {
+                sb.append(t.done() ? "[x] " : "[ ] ")
+                  .append('#').append(t.id()).append(' ').append(t.title()).append('\n');
+            }
+            yield sb.toString().stripTrailing();
+        }
+        default -> throw new IllegalArgumentException("unknown command: " + args[0]);
+    };
+}
+```
+
+## Step 4: test against a temporary file
+
+Put the types and methods inside `public class Main { ... }` with imports for `IOException`, `Files`, `Path`, `ArrayList`, `List`, and `NoSuchElementException`. Use `Files.createTempDirectory("tasks-test")` so each test run starts clean:
+
+```java
+static void fails(Class<? extends RuntimeException> type, Runnable action) {
+    try {
+        action.run();
+    } catch (RuntimeException e) {
+        if (type.isInstance(e)) return;
+        throw e;
+    }
+    throw new AssertionError("expected " + type.getSimpleName());
+}
+
+public static void main(String[] args) throws IOException {
+    Path dir = Files.createTempDirectory("tasks-test");
+    Path file = dir.resolve("tasks.txt");
+    TaskStore store = new TaskStore(file);
+
+    System.out.println(runCommand(store, new String[]{"add", "Write tests"}));
+    System.out.println(runCommand(store, new String[]{"add", "Ship release"}));
+    System.out.println(runCommand(store, new String[]{"done", "1"}));
+    System.out.println(runCommand(store, new String[]{"list"}));
+
+    List<Task> loaded = new TaskStore(file).load();
+    assert loaded.size() == 2;
+    assert loaded.get(0).done();
+    assert !loaded.get(1).done();
+
+    fails(IllegalArgumentException.class, () -> new Task(1, false, "bad|title"));
+    fails(NoSuchElementException.class, () -> {
+        try {
+            store.markDone(99);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    });
+    fails(IllegalArgumentException.class, () -> Task.decode("corrupt-line"));
+
+    System.out.println("all checks passed");
+}
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does TaskStore.add construct new Task(...) before calling save(tasks)?"
+  options={[
+    { text: 'So validation runs first and a bad title throws before the file is overwritten', right: true, why: 'The Task compact constructor validates the title; if it throws, save(tasks) never runs.' },
+    { text: 'Because Files.write cannot accept a Task object directly', why: 'Files.write takes strings or bytes, which encode() produces; the order is for safety before writing.' },
+    { text: 'Because records cannot be created inside a helper method like save', why: 'Records can be created anywhere; creating Task before save prevents writing partial or invalid data.' },
+  ]}
+/>

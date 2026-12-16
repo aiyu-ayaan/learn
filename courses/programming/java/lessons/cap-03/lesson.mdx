@@ -1,0 +1,159 @@
+---
+title: "Project: chat server"
+question: How do you accept many TCP clients with virtual threads and broadcast safely when clients leave?
+description: "Build a TCP chat server in Java using virtual threads, a thread-safe room, and clean disconnect."
+map:
+  - idea: ChatRoom
+    points: ["`ConcurrentHashMap.newKeySet()` of writers", "Synchronize writes per `PrintWriter`"]
+  - idea: Client loop
+    points: ["One virtual thread per accepted `Socket`", "`try`-with-resources and `finally` remove dead writers"]
+  - idea: Verification
+    points: ["Bind `ServerSocket(0)` on loopback", "Test broadcast before and after disconnect"]
+sources:
+  - { title: "ServerSocket (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/ServerSocket.html" }
+  - { title: "Executors.newVirtualThreadPerTaskExecutor (Java SE 21 API)", url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Executors.html#newVirtualThreadPerTaskExecutor()" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Build a TCP chat server in `Main.java` that handles each client on its own virtual thread, broadcasts incoming lines to all connected clients, and cleans up when a client disconnects:
+
+```text
+$ java -ea Main.java
+ada got: [ada] hello
+bob got: [ada] hello
+after leave: [ada] still here
+all checks passed
+```
+
+<Cases client:visible cases={cases} result="Output" />
+
+## Step 1: the ChatRoom
+
+`ChatRoom` keeps a thread-safe set of `PrintWriter` streams. Synchronizing on each `PrintWriter` during `broadcast` prevents two concurrent senders from interleaving characters on the same socket, and `checkError()` drops broken streams:
+
+```java
+static final class ChatRoom {
+    private final Set<PrintWriter> writers = ConcurrentHashMap.newKeySet();
+
+    void join(PrintWriter out) {
+        writers.add(out);
+    }
+
+    void leave(PrintWriter out) {
+        writers.remove(out);
+    }
+
+    void broadcast(String message) {
+        for (PrintWriter out : writers) {
+            synchronized (out) {
+                out.println(message);
+                if (out.checkError()) {
+                    writers.remove(out);
+                }
+            }
+        }
+    }
+
+    int size() {
+        return writers.size();
+    }
+}
+```
+
+## Step 2: the client handler
+
+Each accepted `Socket` runs `handleClient` on a virtual thread. It reads the client's name, registers its writer, sends `WELCOME <name>`, and loops on `in.readLine()`. When the client disconnects, `finally` removes its writer from `room`:
+
+```java
+static void handleClient(Socket socket, ChatRoom room) {
+    PrintWriter out = null;
+    try (socket;
+         BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+         PrintWriter writer = new PrintWriter(socket.getOutputStream(), true)) {
+        out = writer;
+        String name = in.readLine();
+        if (name == null || name.isBlank()) return;
+        room.join(writer);
+        writer.println("WELCOME " + name);
+        String line;
+        while ((line = in.readLine()) != null) {
+            room.broadcast("[" + name + "] " + line);
+        }
+    } catch (IOException ignored) {
+        // Client disconnected.
+    } finally {
+        if (out != null) room.leave(out);
+    }
+}
+```
+
+## Step 3: accept loop and end-to-end test
+
+Put `ChatRoom` and `handleClient` inside `public class Main { ... }` with imports from `java.io.*`, `java.net.*`, `java.util.Set`, and `java.util.concurrent.*`. Binding `new ServerSocket(0, 50, InetAddress.getLoopbackAddress())` picks a free local port so the test never collides with another process:
+
+```java
+public static void main(String[] args) throws Exception {
+    ChatRoom room = new ChatRoom();
+    try (ServerSocket server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+         ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+        pool.submit(() -> {
+            while (!server.isClosed()) {
+                try {
+                    Socket client = server.accept();
+                    pool.submit(() -> handleClient(client, room));
+                } catch (IOException e) {
+                    if (server.isClosed()) break;
+                }
+            }
+        });
+
+        int port = server.getLocalPort();
+        try (Socket ada = new Socket("127.0.0.1", port);
+             PrintWriter adaOut = new PrintWriter(ada.getOutputStream(), true);
+             BufferedReader adaIn = new BufferedReader(new InputStreamReader(ada.getInputStream()))) {
+            adaOut.println("ada");
+            assert "WELCOME ada".equals(adaIn.readLine());
+
+            try (Socket bob = new Socket("127.0.0.1", port);
+                 PrintWriter bobOut = new PrintWriter(bob.getOutputStream(), true);
+                 BufferedReader bobIn = new BufferedReader(new InputStreamReader(bob.getInputStream()))) {
+                bobOut.println("bob");
+                assert "WELCOME bob".equals(bobIn.readLine());
+
+                adaOut.println("hello");
+                String msgAda = adaIn.readLine();
+                String msgBob = bobIn.readLine();
+                System.out.println("ada got: " + msgAda);
+                System.out.println("bob got: " + msgBob);
+                assert "[ada] hello".equals(msgAda);
+                assert "[ada] hello".equals(msgBob);
+            }
+
+            for (int i = 0; i < 50 && room.size() > 1; i++) Thread.sleep(10);
+            assert room.size() == 1;
+
+            adaOut.println("still here");
+            String afterLeave = adaIn.readLine();
+            System.out.println("after leave: " + afterLeave);
+            assert "[ada] still here".equals(afterLeave);
+        }
+        server.close();
+    }
+    System.out.println("all checks passed");
+}
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does handleClient remove the client's PrintWriter in a finally block?"
+  options={[
+    { text: 'Because ConcurrentHashMap.newKeySet() cannot store more than one PrintWriter at a time', why: 'ConcurrentHashMap.newKeySet() holds any number of writers; removal is needed so closed clients are not retained.' },
+    { text: 'Because PrintWriter.println throws IOException immediately when a socket closes', why: 'PrintWriter swallows I/O errors and sets an error flag instead of throwing IOException.' },
+    { text: 'So the writer is removed whether the client exits cleanly or disconnects with an IOException', right: true, why: 'The finally block runs on every exit path, keeping dead writers out of the room.' },
+  ]}
+/>

@@ -1,0 +1,239 @@
+---
+title: "Project: small interpreter"
+question: How do you turn source text into tokens, build a syntax tree, and evaluate it?
+description: "Build a small interpreter in Java with a tokenizer, recursive-descent parser, and pattern-matching evaluator."
+map:
+  - idea: Tokenizer
+    points: ["Turns characters into `Token(kind, text)`", "Distinguishes `let` keyword from identifiers"]
+  - idea: Syntax tree
+    points: ["`sealed interface` for `Expr` and `Stmt`", "Parser handles `*` and `/` before `+` and `-`"]
+  - idea: Evaluator
+    points: ["`Map<String, Integer> env` for variables", "Exhaustive `switch` over AST records"]
+sources:
+  - { title: "Sealed Classes (Dev.java)", url: "https://dev.java/learn/inheritance/sealed-classes/" }
+  - { title: "Pattern Matching (Dev.java)", url: "https://dev.java/learn/pattern-matching/" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Build a small interpreter in `Main.java` that runs programs with `let` bindings, integer arithmetic, parentheses, and operator precedence:
+
+```text
+$ java -ea Main.java
+let x = 2 + 3; x * 4 => 20
+1 + 2 * 3 => 7
+error: undefined variable: x
+all checks passed
+```
+
+<Cases client:visible cases={cases} result="Output" />
+
+## Step 1: the tokenizer
+
+A **tokenizer** scans characters from left to right and groups them into `Token` records. Numbers and identifiers span multiple characters; single-character operators map through a `switch` expression:
+
+```java
+enum Kind { NUM, IDENT, LET, PLUS, MINUS, STAR, SLASH, EQ, SEMI, LPAREN, RPAREN, EOF }
+record Token(Kind kind, String text) {}
+
+static List<Token> tokenize(String src) {
+    List<Token> out = new ArrayList<>();
+    int i = 0;
+    while (i < src.length()) {
+        char c = src.charAt(i);
+        if (Character.isWhitespace(c)) {
+            i++;
+        } else if (Character.isDigit(c)) {
+            int start = i;
+            while (i < src.length() && Character.isDigit(src.charAt(i))) i++;
+            out.add(new Token(Kind.NUM, src.substring(start, i)));
+        } else if (Character.isLetter(c)) {
+            int start = i;
+            while (i < src.length() && Character.isLetterOrDigit(src.charAt(i))) i++;
+            String word = src.substring(start, i);
+            out.add(new Token("let".equals(word) ? Kind.LET : Kind.IDENT, word));
+        } else {
+            Kind k = switch (c) {
+                case '+' -> Kind.PLUS;
+                case '-' -> Kind.MINUS;
+                case '*' -> Kind.STAR;
+                case '/' -> Kind.SLASH;
+                case '=' -> Kind.EQ;
+                case ';' -> Kind.SEMI;
+                case '(' -> Kind.LPAREN;
+                case ')' -> Kind.RPAREN;
+                default -> throw new IllegalArgumentException("unexpected character: " + c);
+            };
+            out.add(new Token(k, String.valueOf(c)));
+            i++;
+        }
+    }
+    out.add(new Token(Kind.EOF, ""));
+    return out;
+}
+```
+
+## Step 2: the syntax tree and parser
+
+Model expressions and statements as **sealed interfaces** of records. In `Parser`, `parseExpr` parses `+` and `-` by calling `parseTerm`, which parses `*` and `/` by calling `parseAtom`. That nesting gives `*` and `/` higher precedence than `+` and `-`:
+
+```java
+sealed interface Expr permits Num, Var, BinOp {}
+record Num(int value) implements Expr {}
+record Var(String name) implements Expr {}
+record BinOp(Kind op, Expr left, Expr right) implements Expr {}
+
+sealed interface Stmt permits LetStmt, ExprStmt {}
+record LetStmt(String name, Expr value) implements Stmt {}
+record ExprStmt(Expr expr) implements Stmt {}
+
+static final class Parser {
+    private final List<Token> tokens;
+    private int pos = 0;
+
+    Parser(List<Token> tokens) {
+        this.tokens = tokens;
+    }
+
+    private Token peek() {
+        return tokens.get(pos);
+    }
+
+    private Token expect(Kind kind) {
+        Token t = peek();
+        if (t.kind() != kind) throw new IllegalArgumentException("expected " + kind + " got " + t.kind());
+        pos++;
+        return t;
+    }
+
+    List<Stmt> parseProgram() {
+        List<Stmt> stmts = new ArrayList<>();
+        while (peek().kind() != Kind.EOF) {
+            if (peek().kind() == Kind.LET) {
+                pos++;
+                String name = expect(Kind.IDENT).text();
+                expect(Kind.EQ);
+                Expr value = parseExpr();
+                stmts.add(new LetStmt(name, value));
+            } else {
+                stmts.add(new ExprStmt(parseExpr()));
+            }
+            if (peek().kind() == Kind.SEMI) pos++;
+        }
+        return stmts;
+    }
+
+    private Expr parseExpr() {
+        Expr left = parseTerm();
+        while (peek().kind() == Kind.PLUS || peek().kind() == Kind.MINUS) {
+            Kind op = tokens.get(pos++).kind();
+            left = new BinOp(op, left, parseTerm());
+        }
+        return left;
+    }
+
+    private Expr parseTerm() {
+        Expr left = parseAtom();
+        while (peek().kind() == Kind.STAR || peek().kind() == Kind.SLASH) {
+            Kind op = tokens.get(pos++).kind();
+            left = new BinOp(op, left, parseAtom());
+        }
+        return left;
+    }
+
+    private Expr parseAtom() {
+        Token t = peek();
+        return switch (t.kind()) {
+            case NUM -> { pos++; yield new Num(Integer.parseInt(t.text())); }
+            case IDENT -> { pos++; yield new Var(t.text()); }
+            case LPAREN -> {
+                pos++;
+                Expr inner = parseExpr();
+                expect(Kind.RPAREN);
+                yield inner;
+            }
+            default -> throw new IllegalArgumentException("unexpected token: " + t.kind());
+        };
+    }
+}
+```
+
+## Step 3: the evaluator and checks
+
+Walk the tree with a pattern-matching `switch` and a `Map<String, Integer> env` for variable bindings. Put everything inside `public class Main { ... }` with imports for `ArrayList`, `HashMap`, `List`, and `Map`:
+
+```java
+static int evalExpr(Expr e, Map<String, Integer> env) {
+    return switch (e) {
+        case Num(int v) -> v;
+        case Var(String name) -> {
+            Integer val = env.get(name);
+            if (val == null) throw new IllegalStateException("undefined variable: " + name);
+            yield val;
+        }
+        case BinOp(Kind op, Expr l, Expr r) -> {
+            int lv = evalExpr(l, env);
+            int rv = evalExpr(r, env);
+            yield switch (op) {
+                case PLUS -> lv + rv;
+                case MINUS -> lv - rv;
+                case STAR -> lv * rv;
+                case SLASH -> {
+                    if (rv == 0) throw new ArithmeticException("divide by zero");
+                    yield lv / rv;
+                }
+                default -> throw new IllegalStateException("unexpected op: " + op);
+            };
+        }
+    };
+}
+
+static int run(String source) {
+    List<Stmt> program = new Parser(tokenize(source)).parseProgram();
+    Map<String, Integer> env = new HashMap<>();
+    int result = 0;
+    for (Stmt s : program) {
+        result = switch (s) {
+            case LetStmt(String name, Expr value) -> {
+                int v = evalExpr(value, env);
+                env.put(name, v);
+                yield v;
+            }
+            case ExprStmt(Expr expr) -> evalExpr(expr, env);
+        };
+    }
+    return result;
+}
+
+public static void main(String[] args) {
+    int a = run("let x = 2 + 3; x * 4");
+    int b = run("1 + 2 * 3");
+    System.out.println("let x = 2 + 3; x * 4 => " + a);
+    System.out.println("1 + 2 * 3 => " + b);
+    assert a == 20;
+    assert b == 7;
+
+    try {
+        run("x + 1");
+        throw new AssertionError("expected IllegalStateException");
+    } catch (IllegalStateException ex) {
+        System.out.println("error: " + ex.getMessage());
+        assert "undefined variable: x".equals(ex.getMessage());
+    }
+    System.out.println("all checks passed");
+}
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why does parseExpr call parseTerm instead of parseAtom directly?"
+  options={[
+    { text: 'So * and / group into deeper subtrees and evaluate before + and -', right: true, why: 'Calling parseTerm for each + or - operand makes multiplication and division bind tighter.' },
+    { text: 'Because Java switch expressions cannot match + and * in the same method', why: 'A switch can match any enum values; splitting parseExpr and parseTerm encodes operator precedence.' },
+    { text: 'So parentheses are only allowed around multiplication and division', why: 'parseAtom handles parentheses, so any subexpression inside ( ... ) works at either level.' },
+  ]}
+/>
