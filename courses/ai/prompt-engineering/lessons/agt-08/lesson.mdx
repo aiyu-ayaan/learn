@@ -1,0 +1,78 @@
+---
+title: Orchestrating subagents
+question: When should a main agent delegate work to a subagent, and when should it do the work directly?
+description: "Guide when an agent should delegate isolated work to subagents and when to work directly."
+map:
+  - idea: When to delegate
+    points: ["Parallel independent workstreams", "Tasks needing an isolated context window"]
+  - idea: When to work directly
+    points: ["Simple tasks, single-file edits, sequential steps", "Tasks that need shared state across steps"]
+  - idea: Clear brief
+    points: ["Define subagent tools clearly", "Put all required context in the delegation brief"]
+sources:
+  - { title: "Prompting best practices (Claude docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#subagent-orchestration" }
+---
+
+## Problem
+
+You ask an agent to find where `PORT` is defined in a small repo. Instead of running one fast `grep`, the agent spawns three separate subagents to search `src/`, `tests/`, and `config/`, waits for all three to boot, and burns extra tokens and time for a one-second lookup.
+
+## Predict
+
+<Ask
+  ask="How do you keep an agent from spawning subagents for trivial lookups while still delegating large parallel work?"
+  options={[
+    { text: 'Remove all subagent tools so the main agent always works alone', why: 'Removing subagents prevents you from isolating noisy exploration or running independent workstreams in parallel.' },
+    { text: 'Add guidance explaining when subagents fit (parallel, isolated context) versus when to work directly (simple, sequential, single-file)', right: true, why: 'Clear thresholds prevent subagent overuse on simple tasks while preserving delegation for independent work.' },
+    { text: 'Tell subagents to ask the user before running grep', why: 'Confirmation prompts slow down read-only searches without fixing the over-delegation decision.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Delegate to a **subagent** when workstreams are independent, run in parallel, or need an isolated context window. Work directly on simple tasks, single-file edits, and sequential steps that share state.
+</Rule>
+
+Give your orchestrator explicit boundaries when it overuses subagents:
+
+```text
+Use subagents when tasks can run in parallel, require isolated context, or involve
+independent workstreams that don't need to share state. For simple tasks, sequential
+operations, single-file edits, or tasks where you need to maintain context across steps,
+work directly rather than delegating.
+```
+
+Because each subagent starts with a fresh context window, the brief you pass it must be self-contained:
+- **Goal and scope:** what files or question the subagent owns.
+- **Constraints:** what it must not touch or change.
+- **Output format:** what summary or verification evidence to return.
+
+## Break it
+
+If your delegation brief says only `"Check the tests"`, the subagent has no idea which test suite to run, what change you made, or what counts as a pass—so it wastes turns exploring from scratch.
+
+Read the failure: a subagent does not automatically know your reasoning unless you write it into the brief.
+
+## Change it
+
+Rewrite the brief with exact inputs and expected output:
+
+```text
+Run `pnpm test` in this workspace and report the exact pass/fail counts and any failing
+test names. Do not edit any files.
+```
+
+Now the subagent runs one command, keeps noisy logs out of the main context, and returns a clean answer.
+
+## Check
+
+<Ask
+  final
+  ask="Which task is the best fit for delegating to two subagents?"
+  options={[
+    { text: 'Renaming one variable in src/config.ts', why: 'A single-file edit is faster and cheaper when done directly by the main agent.' },
+    { text: 'Reading a 20-line error stack trace to find a typo', why: 'A quick, single-step inspection should be done directly without spawning a subagent.' },
+    { text: 'Auditing two independent service directories (billing/ and auth/) for deprecated API calls at the same time', right: true, why: 'Both directories are independent workstreams that can run in parallel with isolated contexts.' },
+  ]}
+/>

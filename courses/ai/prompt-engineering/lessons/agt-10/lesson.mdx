@@ -1,0 +1,71 @@
+---
+title: "Project: a system prompt for a coding agent"
+question: How do you combine tool, safety, scope, and verification rules into one working agent prompt?
+description: "Combine tool, safety, scope, and verification rules into a tested system prompt for a coding agent."
+map:
+  - idea: Four prompt blocks
+    points: ["Tool and parallel call rules", "Safety and reversibility boundaries", "Minimal scope and no hard-coding", "Read-first grounding and state tracking"]
+  - idea: Refine from runs
+    points: ["Test the prompt on a real bug fix", "Tighten whichever rule the agent bypassed"]
+sources:
+  - { title: "Prompting best practices (Claude docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#agentic-systems" }
+---
+
+## Problem
+
+You are setting up a coding agent for a TypeScript repository. Right now its system prompt is one sentence:
+
+```text
+You are a helpful coding assistant. Fix bugs and make sure tests pass.
+```
+
+With only that line, the agent guesses file contents without reading them, adds unrequested helper classes, leaves scratch scripts behind, and runs `git reset --hard` when a merge looks messy.
+
+Your goal is to build a complete, minimal **system prompt** using the rules from this section, test it on a sample task, and tighten any gap you observe.
+
+## Step 1: Set tool and parallel call rules
+
+Start with how the agent uses its tools:
+- Tell it to take action directly when asked to edit (`<default_to_action>`), or ask first if you want an advisory assistant.
+- Instruct it to batch independent reads and searches in parallel, and run dependent calls sequentially without guessing parameters.
+
+## Step 2: Add safety and scope boundaries
+
+Protect the repository from risky commands and **overeagerness**:
+- Allow local, reversible edits and test runs freely; require confirmation before destructive or shared-system actions (`rm -rf`, `git push --force`, `git reset --hard`, `--no-verify`).
+- Keep scope tight: no unrequested refactors, no docstrings on unchanged code, no one-off abstractions, and remove any temporary scratch files at the end.
+
+## Step 3: Add grounding, general logic, and state rules
+
+Make sure answers and fixes are real:
+- Require `<investigate_before_answering>`: read files before claiming how they work, and only report checks that actually ran in this session.
+- Require a general-purpose fix for all valid inputs: never hard-code test cases or edit failing tests to turn them green; report broken tests instead.
+- For multi-window tasks, track progress in `progress.txt`, structured test status in `tests.json`, and commits in `git`.
+
+## Step 4: Run a test task and refine
+
+Put the assembled prompt in front of a real coding task, such as fixing an off-by-one bug in a parser:
+
+```text
+Fix the off-by-one error in parseRange in src/range.ts and run the unit tests.
+```
+
+Inspect the agent's tool calls and `git diff`:
+1. Did it read `src/range.ts` before proposing a fix?
+2. Did it read independent files in parallel?
+3. Did the diff touch only `src/range.ts` with no leftover scratch files?
+4. Did it report the actual test command output from this session?
+
+If any check fails, strengthen only that specific block rather than adding all-caps warnings everywhere.
+
+## Check
+
+<Ask
+  final
+  ask="You test your new coding agent prompt on a bug fix. The agent fixes the bug, runs the tests, and also refactors two unrelated functions in the same file. Which block should you tighten?"
+  options={[
+    { text: 'The parallel tool calling block', why: 'Parallel tool calling controls how independent tools run together, not how much code the agent edits.' },
+    { text: 'The scope and overengineering block, stating not to refactor or clean up code outside the requested fix', right: true, why: 'Unrequested refactoring is overeagerness; tightening the scope rule keeps diffs focused on the asked change.' },
+    { text: 'The <investigate_before_answering> block', why: 'Investigation ensures the agent reads files before claiming facts; it does not stop extra refactoring after reading.' },
+  ]}
+/>

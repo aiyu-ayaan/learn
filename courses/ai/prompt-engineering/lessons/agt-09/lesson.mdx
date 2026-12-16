@@ -1,0 +1,73 @@
+---
+title: Chaining prompts
+question: When should you split a prompt into separate sequential calls with checks between them?
+description: "Break complex tasks into sequential prompt steps with a check between calls to inspect or branch."
+map:
+  - idea: Explicit chaining
+    points: ["Separate API calls for each stage", "Log, evaluate, or branch between calls"]
+  - idea: Self-correction pattern
+    points: ["Generate a draft, review against criteria, refine", "Wrap handoffs cleanly in XML tags"]
+sources:
+  - { title: "Prompting best practices (Claude docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#chain-complex-prompts" }
+---
+import PromptChain from './PromptChain.svelte';
+
+## Problem
+
+You build a pipeline that drafts a customer email, checks that it cites only approved policy clauses, and polishes the tone. When you put all three jobs in one prompt, you cannot tell whether a failure happened during drafting or polishing, and you cannot stop the pipeline before the final step runs.
+
+## Predict
+
+<Ask
+  ask="Why use explicit prompt chaining instead of one combined prompt when you need to audit intermediate results?"
+  options={[
+    { text: 'Because models cannot perform two instructions in a single prompt', why: 'Models handle multi-step reasoning internally; chaining is chosen when your code needs to inspect, log, or branch between steps.' },
+    { text: 'Because separate calls let your code log, evaluate, or branch on each intermediate output before the next call runs', right: true, why: 'Each step is a separate API call, so you can validate or stop the pipeline between stages.' },
+    { text: 'Because prompt chaining reduces total latency to zero', why: 'Sequential calls add round-trip latency in exchange for visibility and control.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through **prompt chaining** to see how a check sits between a draft call and a refine call.
+
+<PromptChain client:visible />
+
+## The rule
+
+<Rule>
+Use **prompt chaining** when you need to inspect intermediate outputs, enforce a fixed pipeline, or branch between steps. The most common pattern is **self-correction**: draft, review against criteria, then refine.
+</Rule>
+
+Wrap the output of one step in XML tags when passing it to the next step:
+
+```xml
+<draft>
+Your refund for order #4821 has been approved.
+</draft>
+<instruction>
+Review the draft against the refund checklist. List any missing fields, or output APPROVED.
+</instruction>
+```
+
+## Break it
+
+If Step 1 returns an empty or malformed draft and your code passes it straight to Step 2 without a check, Step 2 tries to refine missing data and invents details to fill the gap.
+
+Read the failure: without an intermediate check, errors from Call 1 silently compound in Call 2.
+
+## Change it
+
+Add a check between Call 1 and Call 2 that verifies required fields are present (or checks for `APPROVED`). When the check fails, retry Call 1 or stop early with a clear error.
+
+## Check
+
+<Ask
+  final
+  ask="Which scenario calls for explicit prompt chaining rather than a single prompt?"
+  options={[
+    { text: 'Extracting contract clauses, validating them in code against a required list, and then drafting a summary', right: true, why: 'Validating intermediate output in code before the final generation step is a classic prompt chain.' },
+    { text: 'Summarizing one short paragraph into three bullet points', why: 'A simple single-step summary needs no intermediate logging or branching.' },
+    { text: 'Asking a quick factual question about HTTP status codes', why: 'A direct question is answered in one call with no pipeline stages.' },
+  ]}
+/>

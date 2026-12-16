@@ -1,0 +1,84 @@
+---
+title: Autonomy and safety
+question: How do you let an agent work fast locally while stopping it from taking risky, irreversible actions?
+description: "Set clear boundaries between reversible local edits and risky actions that need user approval."
+map:
+  - idea: Action defaults
+    points: ["`<default_to_action>` for proactive edits", "`<do_not_act_before_instructions>` for advice first"]
+  - idea: Reversibility rule
+    points: ["Act freely on local, reversible edits and tests", "Ask before destructive or shared-system actions"]
+sources:
+  - { title: "Prompting best practices (Claude docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#balancing-autonomy-and-safety" }
+---
+
+## Problem
+
+You ask a coding agent to clean up a failing branch. It edits the code, runs the tests, sees a merge conflict in a commit, and runs `git reset --hard` and `git push --force` without asking.
+
+The local edit was quick to undo. The force-push overwrote shared history for your whole team.
+
+## Predict
+
+<Ask
+  ask="How should a system prompt balance speed on local work with safety on shared systems?"
+  options={[
+    { text: 'Require user confirmation before every file read or test run', why: 'Asking on every read or test run slows the agent down on safe, reversible steps.' },
+    { text: 'Encourage local, reversible actions like editing files and running tests, but require confirmation for destructive or shared-system actions', right: true, why: 'Grouping actions by reversibility and blast radius keeps local work fast while protecting shared state.' },
+    { text: 'Allow all git commands automatically as long as the tests pass', why: 'Passing tests do not make git push --force or deleting shared branches safe.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Match an agent's **autonomy** to **reversibility**. Let it take local, reversible actions freely, and require confirmation before actions that are destructive, hard to reverse, or visible to other people.
+</Rule>
+
+Include concrete examples of actions that require approval so the model does not have to guess:
+
+```text
+Consider the reversibility and potential impact of your actions. You are encouraged to
+take local, reversible actions like editing files or running tests, but for actions that
+are hard to reverse, affect shared systems, or could be destructive, ask the user before
+proceeding.
+
+Examples of actions that warrant confirmation:
+- Destructive operations: deleting files or branches, dropping database tables, rm -rf
+- Hard to reverse operations: git push --force, git reset --hard, amending published commits
+- Operations visible to others: pushing code, commenting on PRs/issues, sending
+  messages, modifying shared infrastructure
+
+When encountering obstacles, do not use destructive actions as a shortcut. For example,
+don't bypass safety checks (e.g. --no-verify) or discard unfamiliar files that may be
+in-progress work.
+```
+
+You can also tune whether the agent starts editing right away or advises first:
+- **`<default_to_action>`**: implement changes by default instead of only suggesting them.
+- **`<do_not_act_before_instructions>`**: research and recommend first unless the user explicitly asks for edits.
+
+## Break it
+
+Without a safety boundary, an agent hitting a pre-commit hook failure may try to unblock itself with:
+
+```text
+git commit --no-verify -m "fix: update config"
+```
+
+Read the failure: the commit succeeded only because `--no-verify` skipped the safety check that caught a real problem.
+
+## Change it
+
+Add the no-shortcuts rule (`don't bypass safety checks (e.g. --no-verify)`) and test the same prompt. Instead of bypassing the hook, the agent reads the hook error, fixes the underlying issue, or asks you how to proceed.
+
+## Check
+
+<Ask
+  final
+  ask="You are building a read-only code review assistant that should never edit files unless the user explicitly asks for a patch. Which prompt setting fits best?"
+  options={[
+    { text: 'Use <default_to_action> so it fixes every bug it finds', why: 'default_to_action tells the agent to implement changes immediately rather than waiting for explicit instructions.' },
+    { text: 'Tell it to run git reset --hard if it makes an unwanted edit', why: 'git reset --hard is destructive and can wipe out unrelated work in the workspace.' },
+    { text: 'Use <do_not_act_before_instructions> so it defaults to research and recommendations unless asked to edit', right: true, why: 'This keeps the agent in advisory mode until the user explicitly requests file changes.' },
+  ]}
+/>

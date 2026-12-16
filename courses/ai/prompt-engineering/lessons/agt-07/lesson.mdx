@@ -1,0 +1,83 @@
+---
+title: Made-up results in coding
+question: How do you stop a coding agent from guessing what a file does without reading it?
+description: "Require agents to read files before making claims about code so answers stay grounded in facts."
+map:
+  - idea: Hallucinated code claims
+    points: ["Guessing function names or behavior from filenames alone", "Claiming a check passed without a tool result"]
+  - idea: Grounding rule
+    points: ["`<investigate_before_answering>` forces file reads first", "Only report checks whose tool results ran in this session"]
+sources:
+  - { title: "Prompting best practices (Claude docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#minimizing-hallucinations-in-agentic-coding" }
+  - { title: "Payments, account numbers, and financial records (Claude docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#payments-account-numbers-and-financial-records" }
+---
+
+## Problem
+
+You ask an agent: `"Does src/auth/session.ts check token expiration?"`
+
+Instead of opening `src/auth/session.ts`, the agent sees the filename, guesses how standard session modules work, and replies: `"Yes, verifySession in src/auth/session.ts checks the exp claim and throws TokenExpiredError."`
+
+When you open the file yourself, `verifySession` does not exist and expiration is never checked.
+
+## Predict
+
+<Ask
+  ask="Which prompt rule stops the agent from answering questions about files it has not opened?"
+  options={[
+    { text: 'Tell the agent to answer as concisely as possible', why: 'Short answers can still be guessed without reading the file.' },
+    { text: 'Require the agent to open and read referenced files before making any claims about code', right: true, why: 'Forcing investigation before answering ensures every symbol name and behavior comes from an actual file read.' },
+    { text: 'Ask the agent to run git status before answering', why: 'git status lists modified filenames; it does not show the code inside src/auth/session.ts.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Never let an agent speculate about code it has not read. Require it to open relevant files and run checks before making claims, so every answer is **grounded** in real tool results from the current session.
+</Rule>
+
+Add an investigation block to your system prompt:
+
+```xml
+<investigate_before_answering>
+Never speculate about code you have not opened. If the user references a specific file,
+you MUST read the file before answering. Make sure to investigate and read relevant
+files BEFORE answering questions about the codebase. Never make any claims about code
+before investigating unless you are certain of the correct answer - give grounded and
+hallucination-free answers.
+</investigate_before_answering>
+```
+
+The same grounding rule applies to test and check results:
+
+```text
+Say a check was done only if a tool result in this session showed it before you acted.
+Say plainly if a required check was skipped or if its result came back only after you acted.
+```
+
+## Break it
+
+Without `<investigate_before_answering>`, an agent asked to explain a bug in `billing.ts` may cite line numbers and helper names from memory of similar codebases:
+
+```text
+In billing.ts, calculateTax() divides by 100 twice.
+```
+
+Read the failure: there is no tool call in the trace for reading `billing.ts`, so the claim is a **hallucination** rather than an observation.
+
+## Change it
+
+Add `<investigate_before_answering>` to the system prompt and ask the same question. The agent calls `read_file` on `billing.ts` first, then quotes the real function name and line behavior—or tells you plainly if the function is not there.
+
+## Check
+
+<Ask
+  final
+  ask="An agent finishes editing a module and writes 'All unit tests pass' in its summary, even though it never ran the test command. Which rule did it break?"
+  options={[
+    { text: 'Only say a check was done if a tool result in this session actually showed it pass', right: true, why: 'Claiming a test passed without running it and observing the tool output is an ungrounded claim.' },
+    { text: 'Clean up temporary scratch files at the end of the task', why: 'Cleaning up scratch files prevents leftover files, not made-up test claims.' },
+    { text: 'Run independent tool calls in parallel', why: 'Parallel tool calling affects execution order, not whether claims are backed by tool results.' },
+  ]}
+/>

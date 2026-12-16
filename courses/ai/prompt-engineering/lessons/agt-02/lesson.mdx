@@ -1,0 +1,86 @@
+---
+title: Parallel tool calls
+question: When should an agent call tools at the same time, and when must it wait?
+description: "Instruct an agent to run independent tool calls in parallel while keeping dependent calls sequential."
+map:
+  - idea: Independent calls
+    points: ["Reading several files or running separate searches", "Run together in one turn to save round-trips"]
+  - idea: Dependent calls
+    points: ["Call 2 needs an output value from Call 1", "Must run sequentially; never guess placeholders"]
+sources:
+  - { title: "Prompting best practices (Claude docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#optimize-parallel-tool-calling" }
+---
+
+## Problem
+
+An agent needs to inspect three config files (`package.json`, `tsconfig.json`, and `astro.config.mjs`) before answering a setup question. Instead of reading all three at once, it reads `package.json`, waits for the result, reads `tsconfig.json`, waits again, and then reads `astro.config.mjs`.
+
+Three independent reads took three full model turns instead of one.
+
+## Predict
+
+<Ask
+  ask="Which instruction speeds up reading those three files without breaking tasks where one call depends on another?"
+  options={[
+    { text: 'Tell the model: "Always run every tool call in parallel"', why: 'If Call 2 needs an ID returned by Call 1, forcing parallel execution makes the model guess a placeholder.' },
+    { text: 'Tell the model to run independent tool calls in parallel, and run dependent calls sequentially without guessing parameters', right: true, why: 'Independent reads have no data dependency so they run together, while dependent calls wait for real inputs.' },
+    { text: 'Combine all three files into a single string parameter in one read_file call', why: 'A tool defined for one file path will reject a combined string unless the schema supports an array.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Run **parallel tool calls** when actions are independent, such as reading three known files. Run calls sequentially when one call depends on another call's output, and never use placeholders for missing parameters.
+</Rule>
+
+You can steer this behavior directly in your system prompt:
+
+```xml
+<use_parallel_tool_calls>
+If you intend to call multiple tools and there are no dependencies between the tool
+calls, make all of the independent tool calls in parallel. Prioritize calling tools
+simultaneously whenever the actions can be done in parallel rather than sequentially.
+For example, when reading 3 files, run 3 tool calls in parallel to read all 3 files into
+context at the same time. Maximize use of parallel tool calls where possible to increase
+speed and efficiency. However, if some tool calls depend on previous calls to inform
+dependent values like the parameters, do NOT call these tools in parallel and instead
+call them sequentially. Never use placeholders or guess missing parameters in tool
+calls.
+</use_parallel_tool_calls>
+```
+
+## Break it
+
+Suppose an agent has two tools: `find_user(email)` (returns `user_id`) and `get_orders(user_id)`. If you instruct the agent to "always parallelize all tool calls" without a dependency rule, it may emit both calls in the same turn:
+
+```json
+[
+  { "name": "find_user", "input": { "email": "ana@example.com" } },
+  { "name": "get_orders", "input": { "user_id": "USER_ID_HERE" } }
+]
+```
+
+Read the failure: `get_orders` receives the placeholder `"USER_ID_HERE"` instead of a real ID, so it fails or looks up the wrong record.
+
+## Change it
+
+If parallel calls are overloading a fragile API or bash environment, you can steer the opposite direction:
+
+```text
+Execute operations sequentially with brief pauses between each step to ensure stability.
+```
+
+That trades speed for safety when rate limits or shared state make concurrent commands risky.
+
+## Check
+
+<Ask
+  final
+  ask="An agent needs to: (1) search logs for an error code, (2) read the matching file path returned by that search, and (3) read README.md. Which calls can run in parallel?"
+  options={[
+    { text: 'Step 1 (search logs) and Step 3 (read README.md) in parallel, then Step 2 after Step 1 returns the path', right: true, why: 'Searching logs and reading a known file are independent, while reading the discovered path depends on the search result.' },
+    { text: 'Steps 1, 2, and 3 all in the first turn', why: 'Step 2 needs the file path returned by Step 1, so it cannot run before Step 1 finishes.' },
+    { text: 'None of them; every tool call must run one at a time', why: 'Step 1 and Step 3 have no dependency on each other and can run together.' },
+  ]}
+/>

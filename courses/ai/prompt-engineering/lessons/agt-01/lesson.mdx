@@ -1,0 +1,112 @@
+---
+title: Tool descriptions
+question: How do you write a tool definition so an agent calls it only when needed and passes valid inputs?
+description: "Write tool names, schemas, and descriptions so a model calls the right tool at the right time."
+map:
+  - idea: Tool schema
+    points: ["Clear `name` matching `^[a-zA-Z0-9_-]{1,128}$`", "Parameter descriptions and `required` fields"]
+  - idea: Triggering language
+    points: ["Use plain rules like 'Use this tool when...'", "Avoid aggressive 'CRITICAL: MUST' phrasing"]
+sources:
+  - { title: "Define tools (Claude docs)", url: "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools" }
+  - { title: "Prompting best practices (Claude docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+---
+
+## Problem
+
+You give an agent a tool to look up weather, but the definition gives almost no detail:
+
+```json
+{
+  "name": "lookup",
+  "description": "Gets data.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "q": { "type": "string" }
+    }
+  }
+}
+```
+
+When a user asks "What is the weather in San Francisco?", the model has to guess what `q` expects (a city name, a zip code, or coordinates) and whether `lookup` even handles weather.
+
+## Predict
+
+<Ask
+  ask="Which change fixes both the vague tool choice and the guessed parameter format?"
+  options={[
+    { text: 'Rename q to query and add "CRITICAL: You MUST call lookup on every turn" to the system prompt', why: 'Aggressive MUST phrasing causes overtriggering on unrelated turns and still does not explain what format the parameter expects.' },
+    { text: 'Use a specific name like get_weather, describe when to call it, and document each property in input_schema', right: true, why: 'The model reads the tool name, description, and input_schema properties to decide when to call the tool and how to format arguments.' },
+    { text: 'Remove input_schema so the model can pass any JSON fields it wants', why: 'Without a JSON Schema, the model has no contract for parameter names, types, or required fields.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A model picks and calls tools by reading the **tool definition**: its `name`, `description`, and `input_schema`. Write clear, plain-language descriptions of what the tool does, when to use it, and what each parameter expects.
+</Rule>
+
+A complete tool definition gives the model everything it needs without guessing:
+
+```json
+{
+  "name": "get_weather",
+  "description": "Get the current weather in a given location",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "location": {
+        "type": "string",
+        "description": "The city and state, e.g. San Francisco, CA"
+      },
+      "unit": {
+        "type": "string",
+        "enum": ["celsius", "fahrenheit"],
+        "description": "The unit of temperature, either 'celsius' or 'fahrenheit'"
+      }
+    },
+    "required": ["location"]
+  }
+}
+```
+
+Notice three parts working together:
+- **`name`** states the action (`get_weather`) and follows the API pattern `^[a-zA-Z0-9_-]{1,128}$`.
+- **`description`** explains what the tool does and when it applies.
+- **`input_schema`** uses JSON Schema `description`, `enum`, and `required` to constrain arguments.
+
+## Break it
+
+Older prompts often used forceful wording to stop models from skipping a tool:
+
+```text
+CRITICAL: You MUST use get_weather whenever the user mentions a city!
+```
+
+On newer models that follow instructions closely, this causes **overtriggering**: if a user asks "What is the capital of France?" or "I moved to Boston last year", the agent calls `get_weather` unnecessarily because a city was mentioned.
+
+Read the failure mode: the tool call succeeds with `{"location": "Boston"}`, so no API error appears, but the agent wastes a turn and answers the wrong question.
+
+## Change it
+
+Replace the forceful line with calm, conditional guidance:
+
+```text
+Use get_weather when the user asks about current weather or temperature in a location.
+```
+
+Now the model calls `get_weather` for weather questions and answers general city questions directly.
+
+## Check
+
+<Ask
+  final
+  ask="You add an internal search_orders tool, and the agent keeps calling it when users ask general return-policy questions. What should you edit first?"
+  options={[
+    { text: 'Change the tool description and system prompt to state plainly when to use search_orders and soften any MUST language', right: true, why: 'Plain triggering boundaries tell the model to call search_orders only for specific orders, not general policy questions.' },
+    { text: 'Make all fields in input_schema optional so failed calls do not error', why: 'Making fields optional does not stop the model from calling the tool on the wrong questions.' },
+    { text: 'Add a second identical tool with a shorter name', why: 'Two overlapping tools confuse tool selection rather than fixing when search_orders should run.' },
+  ]}
+/>

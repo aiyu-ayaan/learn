@@ -1,0 +1,99 @@
+---
+title: Long tasks and state
+question: How do you prompt an agent so it picks up a multi-hour task cleanly in a fresh context window?
+description: "Help an agent track progress across context windows using state files, test records, and git."
+map:
+  - idea: Context transitions
+    points: ["Tell the agent not to stop early near token limits", "Save state before compaction or a fresh window"]
+  - idea: External state
+    points: ["Structured JSON (`tests.json`) for test status", "Plain text (`progress.txt`) for session notes", "Git commits and logs as checkpoints"]
+sources:
+  - { title: "Prompting best practices (Claude docs)", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#long-horizon-reasoning-and-state-tracking" }
+---
+
+## Problem
+
+You ask an agent to migrate 40 API endpoints. Halfway through, its context window fills up. Without guidance, the agent sees the remaining space shrinking, tries to wrap up early with half the endpoints unfinished, and leaves no record of what passed or what is left.
+
+When a new session starts, the next agent has to re-read the whole repository to figure out where the first one stopped.
+
+## Predict
+
+<Ask
+  ask="Which setup lets a fresh context window resume the migration without re-doing completed work?"
+  options={[
+    { text: 'Ask the agent to remember the remaining endpoints in its own reasoning without writing files', why: 'Reasoning inside one context window disappears when a new context window starts.' },
+    { text: 'Store structured test status in tests.json, write session notes in progress.txt, and commit checkpoints in git', right: true, why: 'External files and git history persist on disk so a new context window can inspect the exact state immediately.' },
+    { text: 'Tell the agent to finish all 40 endpoints in a single response', why: 'A single response cannot exceed output limits and does not prevent context exhaustion during long tool loops.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+For long tasks that span multiple context windows, store **state** outside the conversation: use structured JSON for test status, plain text for progress notes, and git commits for checkpoints. Tell the agent not to stop early when context compaction is available.
+</Rule>
+
+Two complementary formats keep state clear for the next window to read:
+
+```json
+{
+  "tests": [
+    { "id": 1, "name": "authentication_flow", "status": "passing" },
+    { "id": 2, "name": "user_management", "status": "failing" },
+    { "id": 3, "name": "api_endpoints", "status": "not_started" }
+  ],
+  "total": 200,
+  "passing": 150,
+  "failing": 25,
+  "not_started": 25
+}
+```
+
+```text
+// Progress notes (progress.txt)
+Session 3 progress:
+- Fixed authentication token validation
+- Updated user model to handle edge cases
+- Next: investigate user_management test failures (test #2)
+- Note: Do not remove tests as this could lead to missing functionality
+```
+
+When your harness compacts context automatically, tell the agent so it does not quit early:
+
+```text
+Your context window will be automatically compacted as it approaches its limit, allowing
+you to continue working indefinitely from where you left off. Therefore, do not stop
+tasks early due to token budget concerns. As you approach your token budget limit, save
+your current progress and state to memory before the context window refreshes.
+```
+
+## Break it
+
+If you start a fresh context window with only `"Continue the migration"`, the agent wastes turns searching for what is done and may re-edit finished files or miss a broken test.
+
+Read the gap: without explicit startup instructions, the agent does not know which files hold the current truth.
+
+## Change it
+
+Give every fresh window a short startup checklist:
+
+```text
+1. Call pwd; you can only read and write files in this directory.
+2. Review progress.txt, tests.json, and the git logs.
+3. Run a fundamental integration test before implementing new features.
+```
+
+With those three lines, the agent recovers its bearings in two or three tool calls and resumes from test `#2`.
+
+## Check
+
+<Ask
+  final
+  ask="You are setting up the very first context window for a multi-session build. What is the best use of that first window?"
+  options={[
+    { text: 'Write tests in a structured format like tests.json and create setup scripts like init.sh before iterating on features', right: true, why: 'Setting up tests and startup scripts first gives every later context window a repeatable way to verify progress.' },
+    { text: 'Skip tests so more tokens are left for writing application code', why: 'Without structured tests, later windows cannot tell whether previous changes still work.' },
+    { text: 'Disable git commits until the entire project is complete', why: 'Git logs and commits provide checkpoints and recovery points across sessions.' },
+  ]}
+/>
