@@ -1,0 +1,106 @@
+---
+title: panic and recover
+question: What happens to deferred calls when a function panics, and when should you panic?
+description: Trace how panic unwinds the stack, runs deferred calls in LIFO order, and how recover stops it.
+map:
+  - idea: "`panic`"
+    points: ["Stops normal execution", "Unwinds frames, running `defer`s"]
+  - idea: "`recover`"
+    points: ["Only works inside a `defer`", "Returns the panic value and stops unwinding"]
+  - idea: When to use
+    points: ["Bugs and impossible states", "Use `error` for expected failures"]
+sources:
+  - { title: "Defer, Panic, and Recover (The Go Blog)", url: "https://go.dev/blog/defer-panic-and-recover" }
+  - { title: "Handling panics (Go specification)", url: "https://go.dev/ref/spec#Handling_panics" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+Something goes wrong deep inside a call chain, such as a nil pointer dereference or an explicit `panic("boom")`. Normal returns stop, yet open files or locks still need to be cleaned up:
+
+```go
+func boom() {
+	panic("boom")
+}
+
+func safe() {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println("caught:", r)
+		}
+	}()
+	boom()
+	fmt.Println("unreachable")
+}
+
+func main() {
+	safe()
+	fmt.Println("after")
+}
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: 'caught: boom, then unreachable, then after', why: 'recover() stops the panic when safe exits, not back inside safe. Line 12 after boom() never runs.' },
+    { text: 'It crashes without printing after', why: 'Because safe deferred recover(), the panic is caught before reaching main.' },
+    { text: 'caught: boom, then after', right: true, why: 'boom() panics, safe() runs its deferred recover(), and main() continues after safe() returns.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through how `panic` unwinds frames and runs deferred functions, then switch to the second trace to see two frames unwind.
+
+<Trace traces={traces} name="Unwinding and recovering" choose="Choose a program" focus={3} />
+
+## The rule
+
+<Rule>
+A **panic** stops normal execution in the current function and unwinds the stack, running each frame's `defer` calls before popping it. Calling **recover** directly inside a `defer` catches the panic value and resumes normal execution in the caller.
+</Rule>
+
+Use `error` for expected failures like bad input or missing files. Reserve `panic` for programmer bugs or impossible states, and use `recover` at boundaries like an HTTP handler or parser entry point where one bad request must not crash the whole process.
+
+## Break it
+
+Calling `recover()` outside a `defer` does nothing and returns `nil`, so the panic still crashes the program:
+
+```go
+func main() {
+	r := recover()
+	fmt.Println("direct:", r)
+	panic("boom")
+}
+```
+
+```text
+direct: <nil>
+panic: boom
+
+goroutine 1 [running]:
+main.main()
+	err04_break.go:8 +0x79
+exit status 2
+```
+
+`recover()` must be called directly by the deferred function itself, not before the panic happens.
+
+## Change it
+
+In the second trace, remove `recover()` from `outer`'s `defer` (keep a `fmt.Println("outer defer")` instead). You will see `inner defer`, then `outer defer`, and then the program crashes with `panic: stop` because nothing recovered it.
+
+## Check
+
+<Ask
+  final
+  ask="Function A defers logA(), then calls B. B defers logB(), then panics. Neither recovers. In what order do the defers run?"
+  options={[
+    { text: 'logB(), then logA(), then the program crashes', right: true, why: 'Unwinding pops the innermost frame first, so B runs logB() before A runs logA().' },
+    { text: 'logA(), then logB(), then the program crashes', why: 'Defers run as each frame unwinds from top to bottom, not from main down.' },
+    { text: 'Neither runs because a panic skips defers', why: 'A panic always runs the deferred calls in every frame it unwinds.' },
+  ]}
+/>

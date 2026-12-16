@@ -1,0 +1,96 @@
+---
+title: Cleaning up
+question: How do you make sure a file is always closed and its close error is not lost?
+description: Pair defer with named return values so every exit path closes resources and keeps Close() errors.
+map:
+  - idea: "`defer` right after open"
+    points: ["Runs on every return path", "Check the open error first"]
+  - idea: Close errors matter
+    points: ["Buffered writes flush on `Close()`", "A plain `defer f.Close()` drops its error"]
+  - idea: Named return `(err error)`
+    points: ["Defer reads and sets `err`", "Keep the first non-nil error"]
+sources:
+  - { title: "Defer statements (Go specification)", url: "https://go.dev/ref/spec#Defer_statements" }
+  - { title: "os.File.Close (Go standard library)", url: "https://pkg.go.dev/os#File.Close" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You open a file, write data, and close it. Two things can go wrong: an early `return err` in the middle skips a `f.Close()` at the bottom, and `defer f.Close()` throws away the error returned by `Close()` when the OS flushes buffered bytes:
+
+```go
+func writeSafe(name string) (err error) {
+	f := open(name)
+	defer func() {
+		cerr := f.close()
+		if err == nil {
+			err = cerr
+		}
+	}()
+	if name == "empty" {
+		return errors.New("nothing to write")
+	}
+	return nil
+}
+```
+
+## Predict
+
+<Ask
+  ask="If writeSafe(&quot;empty&quot;) returns &quot;nothing to write&quot; and f.close() returns nil, what does writeSafe return?"
+  options={[
+    { text: 'nil, because f.close() succeeded', why: 'The defer checks if err == nil before assigning cerr, so it does not overwrite an existing error.' },
+    { text: 'nothing to write', right: true, why: 'The return statement sets err to "nothing to write" first, then the defer runs and leaves err untouched.' },
+    { text: 'It returns before the defer runs', why: 'A deferred function always runs after the return value is assigned and before the function exits.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through how the named return `err` works with `defer`, then switch to the second trace to see what happens without `defer`.
+
+<Trace traces={traces} name="Cleaning up with defer" choose="Choose a program" focus={3} />
+
+## The rule
+
+<Rule>
+Put `defer f.Close()` immediately after checking that opening succeeded so every return path closes the resource. When writing, use a named `(err error)` return so the deferred closure can record a `Close()` error if `err` is still `nil`.
+</Rule>
+
+For read-only files, `defer f.Close()` is usually enough. For files you write to, `Close()` is often where buffered writes are flushed to disk and errors appear, so checking `cerr` avoids silent data loss.
+
+## Break it
+
+Calling `f.close()` only at the end of a function leaks the open file on an early return:
+
+```go
+func write(f *file, empty bool) error {
+	if empty {
+		return errors.New("nothing to write")
+	}
+	return f.close()
+}
+```
+
+```text
+err: nothing to write closed: false
+```
+
+Because `write` returned on the `if empty` branch, `f.close()` never ran and `f.closed` stayed `false`.
+
+## Change it
+
+In `writeSafe`, remove the `if err == nil` guard so the defer always writes `err = cerr`. Now `writeSafe("empty")` loses `"nothing to write"` and returns `nil` whenever `close()` succeeds.
+
+## Check
+
+<Ask
+  final
+  ask="You open a file with f, err := os.Open(path). Where should defer f.Close() go?"
+  options={[
+    { text: 'Before checking if err != nil, so it always runs', why: 'If os.Open failed, f is nil, and calling f.Close() in a defer will fail or panic.' },
+    { text: 'At the very end of the function', why: 'If an early return happens in the middle, a defer at the end is never registered.' },
+    { text: 'Right after the if err != nil { return err } check', right: true, why: 'At that point f is known to be open, and every later return path will run f.Close().' },
+  ]}
+/>

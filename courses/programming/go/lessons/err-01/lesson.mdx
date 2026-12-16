@@ -1,0 +1,109 @@
+---
+title: Errors are values
+question: Why does Go return an error instead of throwing an exception?
+description: Return an error as a normal value, check err != nil first, and add context with fmt.Errorf.
+map:
+  - idea: An error is a value
+    points: ["Last result of a function", "`nil` means it worked"]
+  - idea: Check before using
+    points: ["`if err != nil` first", "Other results are zero on failure"]
+  - idea: Add context
+    points: ["`fmt.Errorf(\"step: %w\", err)`", "Names what your code was doing"]
+sources:
+  - { title: "Errors are values (The Go Blog)", url: "https://go.dev/blog/errors-are-values" }
+  - { title: "Error handling and Go (The Go Blog)", url: "https://go.dev/blog/error-handling-and-go" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You read a port number from text. The text might be `"abc"` instead of `"8080"`. In Go, functions do not throw an exception when input is bad. They return the answer and an `error` side by side:
+
+```go
+n, _ := strconv.Atoi("abc")
+fmt.Println("n:", n)
+```
+
+## Predict
+
+<Ask
+  ask="What does this program print?"
+  options={[
+    { text: 'It crashes with a syntax error', why: 'strconv.Atoi does not panic on bad text. It returns an error value, and the _ threw it away.' },
+    { text: 'n: 0', right: true, why: 'When strconv.Atoi fails, it returns the zero value 0 along with a non-nil error. Ignoring err leaves you with 0.' },
+    { text: 'n: abc', why: 'n has type int, so it can only hold an integer.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare what happens when you check `err`, add context, or discard it.
+
+<Cases client:visible cases={cases} result="Output" />
+
+## The rule
+
+<Rule>
+In Go, an **error** is a normal value of the built-in `error` interface, returned as the last result of a function. A `nil` error means success; any non-nil value means failure.
+</Rule>
+
+Always check `if err != nil` before reading the other return values. When a function fails, its other results are usually their zero values, such as `0` or `""`.
+
+When you pass an error up to your caller, add what your function was trying to do with `fmt.Errorf`:
+
+```go
+func parsePort(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, fmt.Errorf("parse port %q: %w", s, err)
+	}
+	if n < 1 || n > 65535 {
+		return 0, fmt.Errorf("parse port %q: out of range %d", s, n)
+	}
+	return n, nil
+}
+```
+
+```text
+port: 8080
+err: parse port "abc": strconv.Atoi: parsing "abc": invalid syntax
+err: parse port "70000": out of range 70000
+```
+
+## Break it
+
+Calling `.Error()` on an `error` without checking `err != nil` first crashes when the error is `nil`:
+
+```go
+var err error
+fmt.Println(err.Error())
+```
+
+```text
+panic: runtime error: invalid memory address or nil pointer dereference
+[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x4808f0]
+
+goroutine 1 [running]:
+main.main()
+	err01_nil.go:7 +0x10
+exit status 2
+```
+
+A `nil` `error` interface holds no concrete value at all, so calling its `Error()` method has no receiver to run on.
+
+## Change it
+
+In `parsePort`, change `"8080"` to `"0"` in the loop. Since `0 < 1`, the second `if` triggers and prints `err: parse port "0": out of range 0`.
+
+## Check
+
+<Ask
+  final
+  ask="A function has signature func readPort() (int, error). It returns 0, ErrBad. What is true for the caller?"
+  options={[
+    { text: 'err != nil is true, so the caller should not use 0 as a port', right: true, why: 'A non-nil error signals failure. The 0 is the zero value returned alongside the error.' },
+    { text: 'err == nil is true because 0 is a valid int', why: 'The two return values are separate. err holds ErrBad, which is non-nil.' },
+    { text: 'The program exits unless the caller catches ErrBad', why: 'Go does not unwind the stack on a returned error. Nothing stops unless the caller checks err.' },
+  ]}
+/>

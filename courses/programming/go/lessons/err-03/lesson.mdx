@@ -1,0 +1,110 @@
+---
+title: Your own error types
+question: When is errors.New enough, and when should you define a struct?
+description: Choose between sentinel errors with errors.New and custom struct error types with Error() and Unwrap().
+map:
+  - idea: Sentinel error
+    points: ["`var ErrEmpty = errors.New(...)`", "Match with `errors.Is`"]
+  - idea: Custom error struct
+    points: ["Implements `Error() string`", "Add `Unwrap() error` if it wraps"]
+  - idea: Typed nil trap
+    points: ["Return `nil`, not a `nil` pointer", "`(*PortError)(nil)` is non-nil as `error`"]
+sources:
+  - { title: "errors package (Go standard library)", url: "https://pkg.go.dev/errors" }
+  - { title: "Why is my nil error value not equal to nil? (Go FAQ)", url: "https://go.dev/doc/faq#nil_error" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Your validator rejects port `70000`, and the caller needs the bad port number as an `int` to highlight the right field in a form. Parsing the number back out of a string message is fragile:
+
+```go
+err := checkPort(70000)
+var pe *PortError
+if errors.As(err, &pe) {
+	fmt.Println("bad port:", pe.Port, "msg:", err)
+}
+```
+
+## Predict
+
+<Ask
+  ask="What must PortError define so that checkPort can return &PortError{...} as an error?"
+  options={[
+    { text: 'It must embed errors.Error', why: 'Go has no base class to embed. error is an interface satisfied by having the right method.' },
+    { text: 'A method Error() string', right: true, why: 'The built-in error interface has one method: Error() string. Any type with that method is an error.' },
+    { text: 'Both Error() string and Unwrap() error', why: 'Unwrap() error is optional. You add it only when your error wraps another error.' },
+  ]}
+/>
+
+## Watch it run
+
+Compare the three ways to make an error in Go and when to pick each one.
+
+<Cases client:visible cases={cases} result="Result" />
+
+## The rule
+
+<Rule>
+Use a **sentinel error** (`var Err... = errors.New(...)`) when callers only test which condition happened, and a **custom error struct** when callers need structured fields via `errors.As`.
+</Rule>
+
+Any type with an `Error() string` method satisfies `error`. If your struct holds an inner `Err error`, give it an `Unwrap() error` method so `errors.Is` and `errors.As` can look inside it.
+
+```text
+bad port: 70000 msg: port 70000: out of range
+empty: true
+```
+
+## Break it
+
+Returning a typed `nil` pointer as an `error` makes `err != nil` evaluate to `true`:
+
+```go
+func validate(p int) error {
+	var pe *PortError
+	if p < 1 {
+		pe = &PortError{Port: p}
+	}
+	return pe
+}
+
+func main() {
+	err := validate(80)
+	fmt.Println("err == nil:", err == nil)
+	fmt.Println(err.Error())
+}
+```
+
+```text
+err == nil: false
+panic: runtime error: invalid memory address or nil pointer dereference
+[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x4822f6]
+
+goroutine 1 [running]:
+main.(*PortError).Error(...)
+	err03_nil.go:7
+main.main()
+	err03_nil.go:20 +0x76
+exit status 2
+```
+
+As shown in the nil interface trap lesson, an interface holding `(*PortError, nil)` is not `nil` because its type word is set.
+
+## Change it
+
+Replace `return pe` with `return nil` at the end of `validate`. Now `validate(80)` returns an untyped `nil`, and `err == nil` prints `true`.
+
+## Check
+
+<Ask
+  final
+  ask="You want callers to know a user was not found, with no extra fields to inspect. Which error is the simplest fit?"
+  options={[
+    { text: 'var ErrNotFound = errors.New("not found")', code: true, right: true, why: 'A sentinel error gives callers a stable value to match with errors.Is without defining a new struct.' },
+    { text: 'type NotFoundError struct{}', code: true, why: 'An empty struct works with errors.As, but adds a type when a single sentinel value is enough.' },
+    { text: 'return fmt.Errorf("not found")', code: true, why: 'Each call creates a new value, so callers cannot match it reliably with errors.Is.' },
+  ]}
+/>

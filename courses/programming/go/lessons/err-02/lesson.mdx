@@ -1,0 +1,101 @@
+---
+title: Wrapping
+question: When you add context with fmt.Errorf, how does the caller still inspect the cause?
+description: Wrap errors with %w and inspect the chain with errors.Is and errors.As instead of ==.
+map:
+  - idea: "`%w` vs `%v`"
+    points: ["`%w` keeps a link to the cause", "`%v` turns it into plain text"]
+  - idea: "`errors.Is(err, target)`"
+    points: ["Walks the unwrap chain", "Matches a sentinel error value"]
+  - idea: "`errors.As(err, &target)`"
+    points: ["Walks the unwrap chain", "Extracts a matching error type"]
+sources:
+  - { title: "Working with Errors in Go 1.13 (The Go Blog)", url: "https://go.dev/blog/go1.13-errors" }
+  - { title: "errors package (Go standard library)", url: "https://pkg.go.dev/errors" }
+---
+import Wrap from './Wrap.svelte';
+
+## Problem
+
+You added context to an error with `fmt.Errorf`:
+
+```go
+_, err := strconv.Atoi("abc")
+w := fmt.Errorf("parse port %q: %w", "abc", err)
+fmt.Println(w == strconv.ErrSyntax)
+```
+
+Now the caller wants to know whether the failure was a syntax error.
+
+## Predict
+
+<Ask
+  ask="What does fmt.Println(w == strconv.ErrSyntax) print?"
+  options={[
+    { text: 'true, because %w keeps strconv.ErrSyntax', why: '%w keeps a link to the inner error, but w itself is a new wrapper value created by fmt.Errorf.' },
+    { text: 'false, because w is a new wrapper around strconv.ErrSyntax', right: true, why: '== compares only the outer value w with strconv.ErrSyntax. They are not the same error value.' },
+    { text: 'It does not compile, because errors cannot be compared', why: 'Two error values can be compared with ==, like any interface.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between `%w` and `%v`, and see what `==`, `errors.Is` and `errors.As` return.
+
+<Wrap client:visible />
+
+## The rule
+
+<Rule>
+Use `%w` in `fmt.Errorf` to **wrap** an error while keeping a link to its cause. Use `errors.Is` to check for a specific error value anywhere in the chain, and `errors.As` to extract a specific error type.
+</Rule>
+
+`errors.Is` and `errors.As` walk down the `Unwrap()` chain one link at a time:
+
+```go
+var ne *strconv.NumError
+fmt.Println("== with %w:", w == strconv.ErrSyntax)
+fmt.Println("Is with %w:", errors.Is(w, strconv.ErrSyntax))
+fmt.Println("As with %w:", errors.As(w, &ne), ne.Num)
+```
+
+```text
+== with %w: false
+Is with %w: true
+As with %w: true abc
+```
+
+## Break it
+
+Use `%v` instead of `%w` when wrapping:
+
+```go
+v := fmt.Errorf("parse port %q: %v", "abc", err)
+fmt.Println("Is with %v:", errors.Is(v, strconv.ErrSyntax))
+
+var ne2 *strconv.NumError
+fmt.Println("As with %v:", errors.As(v, &ne2))
+```
+
+```text
+Is with %v: false
+As with %v: false
+```
+
+`%v` formats the inner error as text and discards the pointer to it. Both `errors.Is` and `errors.As` return `false` because there is no `Unwrap()` chain left to walk.
+
+## Change it
+
+Replace `%v` with `%w` in `v`. Both `errors.Is` and `errors.As` flip from `false` to `true`, and `ne2.Num` holds `"abc"`.
+
+## Check
+
+<Ask
+  final
+  ask="You want callers to read the failing field from a wrapped *strconv.NumError. Which check works?"
+  options={[
+    { text: 'errors.Is(err, &strconv.NumError{})', code: true, why: 'errors.Is compares values for equality. A fresh &strconv.NumError{} will not match the one inside err.' },
+    { text: 'err.(*strconv.NumError)', code: true, why: 'A direct type assertion checks only the outer wrapper, not wrapped causes.' },
+    { text: 'var ne *strconv.NumError; errors.As(err, &ne)', code: true, right: true, why: 'errors.As walks the %w chain, finds *strconv.NumError, and stores it in ne.' },
+  ]}
+/>
