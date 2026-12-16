@@ -1,0 +1,92 @@
+---
+title: Monitoring usage
+question: "How do you see what Claude Code does across a team: sessions, tokens, cost and tool decisions?"
+description: Turn on OpenTelemetry in Claude Code, read the metrics and events it exports, and find the setup errors.
+map:
+  - idea: Switch
+    points: ["`CLAUDE_CODE_ENABLE_TELEMETRY=1`", "Choose `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER`"]
+  - idea: Metrics
+    points: ["`claude_code.session.count`", "`claude_code.token.usage`, `claude_code.cost.usage`"]
+  - idea: Events
+    points: ["`claude_code.user_prompt`, `claude_code.api_request`", "Hook and tool events"]
+  - idea: Check
+    points: ["`console` exporter to look locally", "`claude --debug-file` for setup errors"]
+sources:
+  - { title: "Monitoring", url: "https://code.claude.com/docs/en/monitoring-usage" }
+---
+
+## Problem
+
+A manager asks how many sessions the team started this week and what they cost. Each person's `/cost` shows only their own session. You need numbers in one place.
+
+## Predict
+
+<Ask
+  ask="You set only CLAUDE_CODE_ENABLE_TELEMETRY=1 and nothing else, then run Claude Code. Where do metrics go?"
+  options={[
+    { text: "To a dashboard at claude.ai", why: "Claude Code exports to the exporters you configure." },
+    { text: "Nowhere you can read, until you choose an exporter such as OTLP or console", right: true, why: "The quick start has you choose exporters with OTEL_METRICS_EXPORTER and OTEL_LOGS_EXPORTER, and an endpoint for OTLP." },
+    { text: "To a file in ~/.claude", why: "There is no default file. You choose an exporter." },
+  ]}
+/>
+
+## Watch it run
+
+One prompt with the `console` exporter for metrics and logs, and a 1-second export interval, on Claude Code 2.1.348 (`haiku`):
+
+```text
+$ CLAUDE_CODE_ENABLE_TELEMETRY=1 OTEL_METRICS_EXPORTER=console OTEL_LOGS_EXPORTER=console \
+  OTEL_METRIC_EXPORT_INTERVAL=1000 OTEL_LOGS_EXPORT_INTERVAL=1000 \
+  claude -p --model haiku "Say hi in one word." > out.txt 2>&1
+```
+
+Counting the names of the signals in the 4,540 output lines:
+
+```text
+claude_code.session.count
+claude_code.active_time.total
+claude_code.token.usage
+claude_code.cost.usage
+claude_code.user_prompt
+claude_code.api_request
+claude_code.assistant_response
+claude_code.hook_registered
+claude_code.hook_execution_start
+claude_code.hook_execution_complete
+claude_code.mcp_server_connection
+claude_code.plugin_loaded
+claude_code.managed_settings_resolved
+```
+
+The list was cut to one line for each name. The `hook_*`, `mcp_server_connection` and `plugin_loaded` events came from the hooks, servers and plugins on this computer, so your count will differ.
+
+## The rule
+
+<Rule>
+Claude Code can export metrics and events through OpenTelemetry. You turn it on with an environment variable and pick where the data goes.
+</Rule>
+
+* Quick start: `CLAUDE_CODE_ENABLE_TELEMETRY=1`, a metrics exporter (`otlp`, `prometheus`, `console` or `none`), a logs exporter, and for OTLP a protocol and endpoint.
+* The documented metrics are `session.count`, `lines_of_code.count`, `pull_request.count`, `commit.count`, `cost.usage`, `token.usage`, `code_edit_tool.decision` and `active_time.total`, all with the prefix `claude_code.`.
+* To verify metrics, look for `claude_code.session.count`. To verify a logs-only setup, send a prompt and look for `claude_code.user_prompt`.
+* Administrators can set the variables in managed settings so users cannot redirect the data.
+
+## Break it
+
+If nothing arrives at your backend, start Claude Code with `claude --debug-file <path>` and read the log. Claude Code reports exporter failures as `[3P telemetry]` errors. Lines marked `[Anthropic telemetry]` describe a separate system. This was not run, since the console exporter worked.
+
+## Change it
+
+Change `OTEL_METRICS_EXPORTER=console` to `none`, and run the same command again. Expect no `claude_code.session.count` lines in the metrics output. The `console` run above is the only one made for this lesson.
+
+## Check
+
+<Ask
+  final
+  ask="Your OTLP backend shows no data. What is the first thing the documentation tells you to look at?"
+  options={[
+    { text: "The [3P telemetry] errors in the log from claude --debug-file", right: true, why: "Claude Code reports failures from the exporters you configure as [3P telemetry] errors in that log." },
+    { text: "The /cost command", why: "/cost shows your session cost, not the exporter state." },
+    { text: "Uninstall and reinstall Claude Code", why: "The debug log tells you what failed, so start there." },
+  ]}
+/>

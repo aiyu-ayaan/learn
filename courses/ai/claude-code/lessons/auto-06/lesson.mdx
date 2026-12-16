@@ -1,0 +1,69 @@
+---
+title: Shipping a pull request
+question: Your change is finished. What can Claude do between "done" and "merged"?
+description: Use /ship to open a pull request, review it and fix feedback, and compare /steward and PR Steward.
+map:
+  - idea: /ship
+    points: ["Opens the pull request if there is none", "Reviews it with `/code-review`", "Then starts a watch"]
+  - idea: The watch
+    points: ["Claude works on failing checks, conflicts and comments", "You merge it yourself"]
+  - idea: /steward
+    points: ["Starts the watch on an open pull request, with no review"]
+  - idea: PR Steward
+    points: ["Team and Enterprise agent on GitHub, set up by an Owner", "Designed not to approve or merge"]
+sources:
+  - { title: "Get a pull request ready with /ship and /steward", url: "https://code.claude.com/docs/en/ship-command" }
+  - { title: "PR Steward", url: "https://code.claude.com/docs/en/pr-steward" }
+---
+
+## Problem
+
+Opening a pull request is the start of more work: a check fails, a reviewer asks for a rename, and the base branch moves and conflicts. You could hand each of these back to Claude one by one. `/ship` hands over the whole loop.
+
+## Predict
+
+<Ask
+  ask="You run /ship. The pull request is ready and all checks pass. Who merges it?"
+  options={[
+    { text: "Claude merges it, because the watch ends with a merge", why: "The documentation lists merging as your step: once the pull request is ready, you merge it yourself." },
+    { text: "GitHub merges it when the checks pass", why: "Nothing in /ship turns on auto-merge. Merging is yours." },
+    { text: "You do", right: true, why: "The steps are pull request, review, watch, and merge, and the documentation says to merge it yourself." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+`/ship` opens a pull request, reviews it, and starts a **watch** that fixes checks, conflicts and comments. You decide when to merge.
+</Rule>
+
+From the documentation:
+
+* `/ship` works on GitHub, GitLab, Bitbucket and Azure DevOps. It needs Claude Code v2.1.333 or later for GitHub, and v2.1.348 or later for the other hosts, and git 2.38 or later.
+* Use `/steward` to skip the review on a pull request that is already open.
+* Choose auto mode if you want Claude to work unattended. In Manual and `acceptEdits` mode Claude waits at each prompt. No watch starts in plan mode, in `bypassPermissions` mode or in a background session.
+* Both commands run in your session, so they use your usage.
+* `/ship` can commit all your uncommitted changes, new files included. It checks only file names such as `.env` for secrets, and a `Read` deny rule does not keep a file out of the commit. Stash what you do not want in the pull request first.
+* Run a watch only where you trust everyone who can merge or push to your branch: any of them can run programs on your computer with your credentials.
+
+**PR Steward** is a different product: an agent for a team's open GitHub pull requests, in public beta on Team and Enterprise plans, turned on by an Owner. It works in a cloud session, and stops when you remove the `claude-pr-steward-watching` label or comment `@claude stop`. It is designed not to approve or merge, so use branch protection to require approvals.
+
+## Break it
+
+A watch can run code from other people. The documentation warns that anyone who can push to your branch or merge to the base branch can make your watch run programs with your credentials. Do not start a watch on a branch that strangers can push to. This was not run, because `/ship` needs a real repository host.
+
+## Change it
+
+In a scratch repository with a GitHub remote and a failing test, run `/ship` and watch Claude push a fix. Expect a pull request, a review, and then commits that address the failing check. This needs a remote and an interactive session, so it was not run.
+
+## Check
+
+<Ask
+  final
+  ask="You want Claude to work through review comments on a pull request that is already open, with no new review. Which command?"
+  options={[
+    { text: "/steward", right: true, why: "The documentation says /steward starts the watch and skips the review." },
+    { text: "/ship", why: "/ship reviews the change first, then watches." },
+    { text: "/code-review --fix", why: "That reviews your branch and applies fixes. It does not keep watching the pull request." },
+  ]}
+/>

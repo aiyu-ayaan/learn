@@ -1,0 +1,65 @@
+---
+title: Security review
+question: How do you catch an injection bug while Claude writes the code, and not after the pull request?
+description: Install the security-guidance plugin so Claude checks its own changes for vulnerabilities as it writes.
+map:
+  - idea: security-guidance
+    points: ["A plugin: Claude reviews its own changes while it works", "Fixes what it finds in the same session"]
+  - idea: What it catches
+    points: ["Injection, unsafe deserialization, unsafe DOM APIs"]
+  - idea: Needs
+    points: ["Python 3.7 or later, a git repository", "Network access for the first run"]
+  - idea: Claude Security
+    points: ["Scans code you already have", "A separate plugin"]
+sources:
+  - { title: "Catch security issues as Claude writes code", url: "https://code.claude.com/docs/en/security-guidance" }
+  - { title: "Scan your codebase for vulnerabilities", url: "https://code.claude.com/docs/en/claude-security" }
+---
+
+## Problem
+
+Human review of security is slow and comes late. A pull request with a SQL string built by hand reaches a reviewer after the code, the tests and the build. You want the check at the moment the code is written.
+
+## Predict
+
+<Ask
+  ask="You install the security-guidance plugin and then ask Claude to write a login handler. When does the plugin review the code?"
+  options={[
+    { text: "When you run /security-review yourself", why: "The documentation says that once installed, the plugin runs automatically." },
+    { text: "Only when the pull request is opened", why: "That is Code Review. The plugin works earlier, in the session." },
+    { text: "Automatically while Claude works, and Claude fixes what it finds", right: true, why: "The plugin makes Claude review its own changes for common vulnerabilities and fix them in the same session." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Review early with the security-guidance plugin, and use Code Review on pull requests to catch what is left.
+</Rule>
+
+* Install: `/plugin install security-guidance@claude-plugins-official`. Choose user scope to load it in every local session.
+* It needs Python 3.7 or later on your path and a git repository. The end-of-turn and commit reviews diff against git state and skip silently outside a repository. The agentic commit review needs Python 3.10 or later.
+* On first run it creates a virtual environment under `~/.claude/security/` and installs the Claude Agent SDK, which needs `pip` and network access.
+* The plugin is the in-session companion to Code Review, which runs on pull requests.
+* To scan code you already have, use the separate Claude Security plugin. The documentation also describes scans from the shell and in GitHub Actions.
+* The plugin has a usage cost, described on its page, and you can disable or uninstall it.
+
+## Break it
+
+The plugin skips silently outside a git repository for its end-of-turn and commit reviews. If you work in a folder that is not a repository, a clean result means "not checked", and not "no problems". The per-edit pattern check works anywhere. This follows the documentation and was not run.
+
+## Change it
+
+Install the plugin in a scratch repository. Ask Claude to write a function that builds a SQL query by joining a user string. Expect Claude to flag the string building and change it to a parameterized query in the same turn. This needs an interactive session and a plugin install, so it was not run.
+
+## Check
+
+<Ask
+  final
+  ask="A teammate says: our plugin review said nothing, so the code is safe. They work in a folder that is not a git repository. What do you tell them?"
+  options={[
+    { text: "Some reviews skip silently outside git, so silence does not prove safety", right: true, why: "Only the per-edit pattern check works anywhere. Move the work into a repository." },
+    { text: "The review also runs outside git, so the result is complete", why: "The end-of-turn and commit reviews skip silently outside a repository." },
+    { text: "Silence is a good sign: the plugin always prints a warning when it cannot run", why: "The documentation says the reviews skip silently." },
+  ]}
+/>
