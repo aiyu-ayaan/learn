@@ -1,0 +1,105 @@
+---
+title: What Claude Code is
+question: A chat answers. What does it mean that Claude Code acts?
+description: Claude Code runs a loop of gathering context, acting and checking, with tools that read, edit and run.
+map:
+  - idea: Agentic loop
+    points: ["Gather context, take action, verify", "The phases blend", "You can interrupt at any point"]
+  - idea: Models and tools
+    points: ["The model reasons", "Tools act: files, search, run, web", "Each result feeds the next step"]
+  - idea: What it can reach
+    points: ["Your project and terminal", "Your git state and CLAUDE.md"]
+  - idea: The command
+    points: ["`claude` starts a session", "`claude --version` checks the install"]
+sources:
+  - { title: "How Claude Code works", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+  - { title: "Claude Code overview", url: "https://code.claude.com/docs/en/overview" }
+---
+import AgentLoop from './AgentLoop.svelte';
+
+## Problem
+
+You ask a chat window "why do my tests fail?" It can only answer with text, from what you paste in. You must run the tests, copy the error, paste the code, apply its advice, and run the tests again. Claude Code does those steps itself. It is installed as the `claude` command. This one confirms it is there:
+
+```bash
+claude --version
+```
+
+## Predict
+
+<Ask
+  ask="You tell Claude Code: fix the failing tests. What does it do first?"
+  options={[
+    { text: 'Writes a fix right away, from its general knowledge', why: 'It does not yet know what fails. It needs facts about your project first.' },
+    { text: 'Runs the tests to see what is failing', right: true, why: 'The documentation gives this as the first example step: run the test suite to see what is failing. Then it reads the errors and the files.' },
+    { text: 'Asks you to paste the failing code', why: 'It can read your files itself, with its file tools. You do not need to paste anything.' },
+  ]}
+/>
+
+## Watch it run
+
+Click the six steps that the documentation lists for this request. See which phase and which kind of tool each one uses.
+
+<AgentLoop client:visible />
+
+The command printed:
+
+```text
+2.1.348 (Claude Code)
+```
+
+Your version number will differ.
+
+## The rule
+
+<Rule>
+Claude Code is an **agentic** assistant: a model that reasons, and **tools** that act. It repeats three phases, gather context, take action and verify results, and you can interrupt it at any point.
+</Rule>
+
+The documentation says the phases blend together, and that the loop adapts to the task. A question about your code may need only the first phase. A bug fix goes through all three, many times. The built-in tools fall in five groups: file operations, search, execution, web and code intelligence. Claude Code is the layer around the model that provides the tools and manages what the model sees.
+
+When you run `claude` in a directory, it can reach your project files, your terminal, your git state, and your `CLAUDE.md`, a file of instructions that you write.
+
+## Break it
+
+A mistyped option is refused before anything starts:
+
+```bash
+claude --versoin
+```
+
+```text
+error: unknown option '--versoin'
+(Did you mean --version?)
+```
+
+Read the first line: the option does not exist. The second line names the likely one.
+
+## Change it
+
+Look at what the command offers. Print the first lines of the help:
+
+```bash
+claude --help | head -4
+```
+
+```text
+Usage: claude [options] [command] [prompt]
+
+Claude Code - starts an interactive session by default, use -p/--print for
+non-interactive output
+```
+
+Without options, `claude` starts an interactive session. With `-p`, it answers once and exits. You will use both.
+
+## Check
+
+<Ask
+  final
+  ask="You ask Claude Code: what does this project do? Which phases of the loop does it need?"
+  options={[
+    { text: 'All three, with a fix at the end', why: 'There is nothing to fix. A question needs no edit and no verification.' },
+    { text: 'None, it answers from memory', why: 'It does not know your project from memory. It reads your files to answer.' },
+    { text: 'Only gather context: it reads files and answers', right: true, why: 'The documentation says a question about your codebase might only need context gathering. Action and verification are for tasks that change something.' },
+  ]}
+/>

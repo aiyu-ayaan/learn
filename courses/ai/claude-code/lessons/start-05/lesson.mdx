@@ -1,0 +1,151 @@
+---
+title: "Project: fix a bug end to end"
+question: A test fails. Can Claude Code find the cause, fix it and prove it?
+description: Give Claude Code a failing test, let it run the tests itself, then read the diff and run them again.
+map:
+  - idea: Start from a failing test
+    points: ["The test is the specification", "Run it first and read the error"]
+  - idea: The prompt
+    points: ["Say what fails", "Say where to change: the code, not the test", "Say to run the tests"]
+  - idea: Permissions
+    points: ["`acceptEdits` approves edits", "`--allowedTools` approves one command"]
+  - idea: Verify
+    points: ["Read the diff", "Run the tests yourself", "Think about what else it touches"]
+sources:
+  - { title: "Quickstart: fix a bug", url: "https://code.claude.com/docs/en/quickstart" }
+  - { title: "Best practices", url: "https://code.claude.com/docs/en/best-practices" }
+  - { title: "CLI reference", url: "https://code.claude.com/docs/en/cli-reference" }
+---
+
+## Problem
+
+A small project with two files, committed in git. `stats.py`:
+
+```python
+def average(numbers):
+    return sum(numbers) // len(numbers)
+```
+
+And `test_stats.py`, which checks two cases with Python's `unittest`:
+
+```python
+import unittest
+from stats import average
+
+
+class AverageTest(unittest.TestCase):
+    def test_whole(self):
+        self.assertEqual(average([2, 4, 6]), 4)
+
+    def test_fraction(self):
+        self.assertEqual(average([1, 2]), 1.5)
+
+
+if __name__ == '__main__':
+    unittest.main()
+```
+
+Your job: make the tests pass with the help of Claude Code, and know that it really did.
+
+## Checkpoint 1: run the failing test yourself
+
+Before you ask for help, read the failure:
+
+```bash
+python3 -m unittest
+```
+
+```text
+F.
+======================================================================
+FAIL: test_fraction (test_stats.AverageTest.test_fraction)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "test_stats.py", line 10, in test_fraction
+    self.assertEqual(average([1, 2]), 1.5)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 1.5
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.000s
+
+FAILED (failures=1)
+```
+
+(The path in the traceback is shortened to the file name.) Read the last lines first: `average([1, 2])` gave `1`, and the test wants `1.5`. `test_whole` passes.
+
+## Checkpoint 2: write the prompt
+
+A good prompt names the symptom, says what may change, and says how to check. This one does all three:
+
+```text
+The test in test_stats.py fails. Find the cause, fix it in the code (not the test), and run the tests to check.
+```
+
+"Not the test" matters. Without it, an agent could change the number the test expects, and the tests would pass for the wrong reason.
+
+## Checkpoint 3: let it run
+
+Run it with edits approved, and with one command approved, the test runner. `--allowedTools` takes a permission rule. Here it is `Bash(python3 -m unittest:*)`: the Bash tool, for commands that start with `python3 -m unittest`.
+
+```bash
+claude -p "The test in test_stats.py fails. Find the cause, fix it in the code (not the test), and run the tests to check." \
+  --permission-mode acceptEdits --allowedTools "Bash(python3 -m unittest:*)" --model haiku
+```
+
+Claude Code answered (the last paragraph is cut here):
+
+```text
+The test now passes. `test_stats.py` was failing because `average` in `stats.py` used floor division (`//`), so `average([1, 2])` returned `1` instead of `1.5`.
+
+I changed that one line to true division (`/`) and left the test alone. The test run shows `Ran 2 tests ... OK`, and `test_whole` still passes.
+
+Two things to know:
+- `average` now always returns a float, so `average([2, 4, 6])` gives `4.0`. It compares equal to `4`, so the existing tests are fine, but any caller that expects an int would see the change. Nothing else in this project calls it.
+- I did not commit the change.
+```
+
+## Checkpoint 4: read the diff and run the tests yourself
+
+```bash
+git diff
+```
+
+```text
+diff --git a/stats.py b/stats.py
+index 5c21ad7..7605176 100644
+--- a/stats.py
++++ b/stats.py
+@@ -1,2 +1,2 @@
+ def average(numbers):
+-    return sum(numbers) // len(numbers)
++    return sum(numbers) / len(numbers)
+```
+
+One line changed, in the code, and the test file is untouched. Now run the tests:
+
+```bash
+python3 -m unittest
+```
+
+```text
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.000s
+
+OK
+```
+
+The summary said the tests pass, and now you have seen them pass.
+
+## Check
+
+<Ask
+  final
+  ask="Claude Code reports that average now always returns a float, so average([2, 4, 6]) gives 4.0. Who should look at that, and why?"
+  options={[
+    { text: 'You: any other code that expects an int could behave differently', right: true, why: 'The tests pass, because 4.0 equals 4. But the type of the result changed. In this project nothing else calls average. In another project, you would search for callers.' },
+    { text: 'Nobody: the tests pass, so the change is safe', why: 'The tests check two cases. They do not check every caller, or the type of the result. Passing tests are necessary and not enough.' },
+    { text: 'Claude Code: it already checked every caller in the world', why: 'It checked the project it could see. A caller in another repository is outside what it read.' },
+  ]}
+/>

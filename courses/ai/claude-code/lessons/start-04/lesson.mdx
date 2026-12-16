@@ -1,0 +1,89 @@
+---
+title: Where it runs
+question: Claude Code is a terminal program. Is the terminal the only place?
+description: Compare the CLI, desktop app, VS Code, JetBrains, web and mobile, and choose the one that fits your work.
+map:
+  - idea: One engine
+    points: ["The same Claude Code under every surface", "Local sessions share settings and CLAUDE.md"]
+  - idea: Local
+    points: ["CLI, Desktop, VS Code, JetBrains", "Code runs on your machine"]
+  - idea: Cloud
+    points: ["Web and mobile", "Runs on managed machines", "Continues when you disconnect"]
+  - idea: Choosing
+    points: ["CLI for scripts and the SDK", "Desktop and IDEs for visual review"]
+sources:
+  - { title: "Platforms and integrations", url: "https://code.claude.com/docs/en/platforms" }
+  - { title: "How Claude Code works: environments", url: "https://code.claude.com/docs/en/how-claude-code-works" }
+---
+import PickSurface from './PickSurface.svelte';
+
+## Problem
+
+A teammate uses Claude Code inside VS Code. You use it in a terminal. Another person starts tasks from a phone. Are these three different tools? And which one should you use for a task that takes two hours?
+
+## Predict
+
+<Ask
+  ask="You run one session in the CLI and your teammate runs one in VS Code, in the same project. What do the two sessions share?"
+  options={[
+    { text: 'Nothing: each surface is a separate product', why: 'The documentation says Claude Code runs the same underlying engine everywhere.' },
+    { text: 'The same settings, CLAUDE.md and .mcp.json files, for local sessions', right: true, why: 'The platforms page says local sessions in the CLI, Desktop and the IDE extensions read the same settings, CLAUDE.md and .mcp.json files.' },
+    { text: 'The same conversation, live', why: 'Each session has its own conversation. What they share is the configuration in the project files.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose the sentence that fits you, and see which surface the documentation suggests.
+
+<PickSurface client:visible />
+
+## The rule
+
+<Rule>
+Claude Code is one engine on many surfaces. Local surfaces (CLI, Desktop, VS Code, JetBrains) run on your machine. Cloud surfaces (web, mobile) run on managed machines and can keep working while you are away.
+</Rule>
+
+The documentation calls the machine where Claude edits files and runs commands the **execution environment**, and the place where you send prompts the **interface**. It names three environments: local, cloud, and Remote Control, where the code stays on your machine and you steer it from a browser. The CLI is the most complete surface for terminal work: scripting and the Agent SDK are CLI-only, and Desktop and the IDE extensions trade some CLI-only features for visual review.
+
+## Break it
+
+You cannot choose the surface with an option. The surface is where you start Claude Code, and there is no such flag:
+
+```bash
+claude --surface cloud
+```
+
+```text
+error: unknown option '--surface'
+```
+
+Read it: the command line has no setting for the surface. To work in the cloud you start a session on the web or in the mobile app instead. Before you choose a surface for a project, look up the feature you need on the platforms page.
+
+## Change it
+
+See which options your CLI has for scripting, as the platforms page says that is CLI work:
+
+```bash
+claude --help | grep -E -- "^\s+(-p, --print|--permission-mode|--model )"
+```
+
+```text
+  --model <model>                       Model for the current session. Use an
+  --permission-mode <mode>              Permission mode to use for the session
+  -p, --print                           Print response and exit (useful for
+```
+
+The help text of each option is cut at the line width. These are the options you used in the last lesson.
+
+## Check
+
+<Ask
+  final
+  ask="You want Claude Code to refactor a repository that is not on your laptop, and to keep working after you close the lid. Which surface fits best?"
+  options={[
+    { text: 'The CLI in a terminal on your laptop', why: 'The local CLI runs on your machine. When the laptop sleeps or you disconnect, the work stops.' },
+    { text: 'VS Code, because it has inline diffs', why: 'VS Code runs locally and needs the repository on your machine. Inline diffs do not help with an offline task.' },
+    { text: 'Web, a cloud session', right: true, why: 'The documentation lists Web for long tasks that need little steering and for work that should continue when you are offline. It also lets you work on repositories you do not have locally.' },
+  ]}
+/>

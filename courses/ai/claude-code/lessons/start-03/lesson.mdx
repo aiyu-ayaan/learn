@@ -1,0 +1,144 @@
+---
+title: Your first change
+question: Claude Code edited your file. How do you see what it did, and take it back?
+description: Ask for one small change, read the diff before you trust it, and undo it with git.
+map:
+  - idea: Ask
+    points: ["Describe the change in plain words", "Claude finds the file"]
+  - idea: Permission
+    points: ["Edits can be approved one by one", "Or accepted for the session with `acceptEdits`"]
+  - idea: Read the diff
+    points: ["`git diff` shows every changed line", "Running the script needs its own approval"]
+  - idea: Undo
+    points: ["`git restore` brings back the committed file"]
+sources:
+  - { title: "Quickstart: make your first code change", url: "https://code.claude.com/docs/en/quickstart" }
+  - { title: "Permission modes", url: "https://code.claude.com/docs/en/permission-modes" }
+  - { title: "CLI reference", url: "https://code.claude.com/docs/en/cli-reference" }
+---
+
+## Problem
+
+A folder with one file, `main.py`, committed in git:
+
+```python
+def add(a, b):
+    return a + b
+
+
+print(add(2, 3))
+```
+
+You want a second function next to `add`. You could write it. Instead, ask Claude Code. In a session you would type the prompt in the box. To show the whole run in one place, this lesson uses the same prompt with the `-p` option, which answers once and exits:
+
+```bash
+claude -p "add a function multiply(a, b) below add in main.py and print multiply(2, 3) at the end" \
+  --permission-mode acceptEdits --model haiku
+```
+
+`--permission-mode acceptEdits` approves file edits without asking. In an interactive session, Claude Code shows the change and asks first, and you answer Yes or No. Pressing `Shift+Tab` changes the permission mode of a session.
+
+## Predict
+
+<Ask
+  ask="Claude Code is allowed to edit files without asking. Did it also run the new script to check the output?"
+  options={[
+    { text: 'No: running a command still needs approval, and it did not get it', right: true, why: 'acceptEdits approves edits. A command such as python3 main.py needs its own permission, and Claude Code said it did not get it.' },
+    { text: 'Yes, it always runs the code it writes', why: 'Running a program is a different kind of action from editing a file. The mode in this command covers edits only.' },
+    { text: 'No, because Claude Code cannot run programs', why: 'It can run commands. In the next lessons you will let it run your tests.' },
+  ]}
+/>
+
+## Read what it did
+
+Claude Code answered with this text (its code block is cut here, because the diff below shows the same code):
+
+```text
+I added `multiply` to `main.py` below `add`, and the file now prints `multiply(2, 3)` at the end.
+
+I did not run the script. Running it needed approval, which I didn't get, so the output is unverified. By reading the code, `multiply(2, 3)` returns `6`, so the last line should print `6`.
+
+Nothing else in the repo imports `main.py`, so no other code is affected. I didn't commit the change.
+```
+
+Do not trust the text alone. Read the change itself:
+
+```bash
+git diff
+```
+
+```text
+diff --git a/main.py b/main.py
+index d3e1c6c..f6e2b1d 100644
+--- a/main.py
++++ b/main.py
+@@ -2,4 +2,9 @@ def add(a, b):
+     return a + b
+ 
+ 
++def multiply(a, b):
++    return a * b
++
++
+ print(add(2, 3))
++print(multiply(2, 3))
+```
+
+Lines that start with `+` were added. Nothing was removed. Now run it yourself:
+
+```bash
+python3 main.py
+```
+
+```text
+5
+6
+```
+
+## The rule
+
+<Rule>
+Ask in plain words, and read the diff before you accept the result. Claude Code's own summary says what it meant to do. The diff says what it did.
+</Rule>
+
+## Break it
+
+A permission mode must be one of the allowed names. A made-up one is refused at once:
+
+```bash
+claude -p "hi" --permission-mode nope
+```
+
+```text
+error: option '--permission-mode <mode>' argument 'nope' is invalid. Allowed choices are acceptEdits, auto, bypassPermissions, manual, dontAsk, plan.
+```
+
+The error lists the six modes. This lesson uses `acceptEdits`. The page on permission modes explains each one.
+
+## Change it
+
+Take the change back. The file was committed before, so git can restore it:
+
+```bash
+git restore main.py
+git diff --stat
+python3 main.py
+```
+
+```text
+5
+```
+
+`git diff --stat` printed nothing, because the file is the same as the commit again. The program prints only `5`.
+
+## Check
+
+<Ask
+  final
+  ask="Claude Code says: I fixed it, and the output is correct. What should you do before you accept that?"
+  options={[
+    { text: 'Nothing: Claude Code only says what it has checked', why: 'In this lesson it described the result of a line it had not run, and it said so. Always read what is claimed as checked.' },
+    { text: 'Run git diff, and run the program or the tests yourself', right: true, why: 'The summary describes intent. The diff shows what changed, and a run shows if it works. In this lesson Claude Code itself said the output was unverified.' },
+    { text: 'Delete the file, because any edit by an agent is unsafe', why: 'The edit was right here. The point is to check, and git makes it safe to try.' },
+  ]}
+/>

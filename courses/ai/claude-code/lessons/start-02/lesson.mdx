@@ -1,0 +1,105 @@
+---
+title: Install and log in
+question: What do you run to install Claude Code, and how do you know it worked?
+description: Install Claude Code with the native installer, check the version, and sign in on the first launch.
+map:
+  - idea: Install
+    points: ["One command for your system", "Native installs update themselves"]
+  - idea: Check
+    points: ["`claude --version`", "Not found means the PATH is wrong"]
+  - idea: First launch
+    points: ["`claude` in a project folder", "It asks you to log in"]
+  - idea: Accounts
+    points: ["Claude subscription or Console account", "Or a cloud provider", "`/login` switches"]
+sources:
+  - { title: "Quickstart", url: "https://code.claude.com/docs/en/quickstart" }
+  - { title: "Advanced setup", url: "https://code.claude.com/docs/en/setup" }
+  - { title: "Authentication", url: "https://code.claude.com/docs/en/authentication" }
+---
+
+## Problem
+
+You want to try Claude Code today. You need the program on your computer, and a way to prove to yourself that it works, before you open a project.
+
+## Predict
+
+<Ask
+  ask="The installer finishes without any error. What is the best way to check that it worked?"
+  options={[
+    { text: 'Open a new terminal window and run claude --version', right: true, why: 'The quickstart says to open a new terminal window and run claude --version. A working install prints a version number.' },
+    { text: 'Nothing: the installer would have printed an error if it failed', why: 'The documentation says the install command shows no progress while it downloads, so silence tells you little. Check the version.' },
+    { text: 'Run claude in your project and see if it crashes', why: 'That would also test your login and your project at once. If it fails, you will not know which part is wrong.' },
+  ]}
+/>
+
+## The steps
+
+On macOS, Linux and WSL, the recommended native install is one command:
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+```
+
+On Windows PowerShell the command is `irm https://claude.ai/install.ps1 | iex`. Other ways exist: Homebrew (`brew install --cask claude-code`), WinGet (`winget install Anthropic.ClaudeCode`), and the apt, dnf and apk package managers. The documentation notes that native installs update themselves in the background, while Homebrew and WinGet installs do not.
+
+Then check it in a new terminal window:
+
+```bash
+claude --version
+```
+
+```text
+2.1.348 (Claude Code)
+```
+
+Your number will differ. Last, go to a project folder and run `claude`. On the first launch it asks you to log in. You can use a Claude Pro, Max, Ultra, Team or Enterprise account, a Claude Console account, a cloud provider (Amazon Bedrock, Google Cloud, or Microsoft Foundry), or a gateway your organisation runs. Inside a session, `/login` switches the account.
+
+I did not run the installer for this lesson, because Claude Code was already installed. The URL `https://claude.ai/install.sh` answers with a redirect (HTTP 302).
+
+## The rule
+
+<Rule>
+Install with the one command for your system, then prove it with `claude --version` in a new terminal. Run `claude` in a project folder, and log in when it asks.
+</Rule>
+
+## Break it
+
+If the install folder is not on your `PATH`, the shell cannot find the command. This simulates it, by giving the shell a `PATH` without it:
+
+```bash
+PATH=/usr/bin:/bin; claude --version
+```
+
+```text
+bash: line 1: claude: command not found
+```
+
+Read it: the install worked, but the shell does not look in the folder where `claude` is. The documentation has a section, Fix your PATH, for this error. A new terminal window is the first thing to try, because a window that was already open may not have the new `PATH`.
+
+## Change it
+
+Ask the program which commands it has, without starting a session:
+
+```bash
+claude doctor --help
+```
+
+```text
+Usage: claude doctor [options]
+
+Check the health of your Claude Code installation. Reads settings files in the
+```
+
+`claude doctor` checks your installation. The first lines of its help are shown here, cut at the third line.
+
+## Check
+
+<Ask
+  final
+  ask="You installed with Homebrew a month ago. A colleague who used the native installer has newer features. Why?"
+  options={[
+    { text: 'Homebrew installs older code on purpose and cannot be upgraded', why: 'You can upgrade it with brew upgrade claude-code. It is not stuck.' },
+    { text: 'The colleague has a paid account, and you do not', why: 'Accounts do not change the version. The version comes from how the program is installed and updated.' },
+    { text: 'Native installs update themselves, and Homebrew installs do not', right: true, why: 'The documentation says native installations update automatically in the background. Homebrew needs brew upgrade claude-code, or claude-code@latest for the latest channel.' },
+  ]}
+/>
