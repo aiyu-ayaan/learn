@@ -1,0 +1,101 @@
+---
+title: Overthinking
+question: When does asking a model to think harder make the answer worse or slower?
+description: Recognize overthinking and fix it by lowering effort, trimming redundant rules, and narrowing tool prompts.
+map:
+  - idea: Causes of overthinking
+    points: ["High effort on simple lookups", "Redundant step-by-step instructions", "Blanket thoroughness tool prompts"]
+  - idea: How to fix it
+    points: ["Lower effort before adding prompt hacks", "Drop duplicate chain-of-thought text", "Use tools only when they add value"]
+sources:
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+  - { title: "Effort", url: "https://platform.claude.com/docs/en/build-with-claude/effort" }
+---
+
+## Problem
+
+You run a simple ticket classifier with `effort` set to `"high"`, and your system prompt says: *"Think carefully step-by-step. Always thoroughly research and check everything."* Instead of answering in one second, the model writes long thinking blocks and triggers extra tool calls.
+
+This is **overthinking**: the model spends tokens and latency deliberating on tasks that do not need deep reasoning.
+
+## Predict
+
+<Ask
+  ask="You already have adaptive thinking enabled at `high` effort, and you add `Think carefully step-by-step` to the prompt. What is the likely effect on simple queries?"
+  options={[
+    { text: "The extra instruction stacks with native thinking and can trigger unnecessary deliberation and tool use", right: true, why: "Native thinking already handles step-by-step decomposition; redundant instructions push the model to over-analyze simple inputs." },
+    { text: "The prompt instruction disables extended thinking so simple queries run faster", why: "Prompt text does not turn off API thinking settings; it encourages even more reasoning." },
+    { text: "Output tokens are cut in half because the model skips the text block", why: "Overthinking increases output tokens and latency rather than reducing them." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+**Overthinking** happens when high effort or blanket thoroughness instructions push a model to over-analyze simple tasks. Lower `effort` first, drop redundant chain-of-thought instructions, and tell the model when to skip deep reasoning.
+</Rule>
+
+Three targeted changes stop overthinking without hurting hard tasks:
+
+1. **Lower `effort` first:** move `output_config.effort` from `high` to `medium` or `low` before writing anti-overthinking prompt rules.
+2. **Remove redundant chain-of-thought prompts:** drop phrases like *"Think carefully step-by-step"* when native thinking is already active.
+3. **Replace blanket thoroughness:** change *"Always thoroughly research and check everything"* to *"Use [tool] when it would enhance your understanding"*, and add a boundary note that thinking adds latency and should only be used for multistep problems.
+
+## Break it
+
+A quick check on a simple lookup config flags all three overthinking triggers at once:
+
+```python
+def check_simple_task(effort: str, system_prompt: str) -> list[str]:
+    issues = []
+    lower = system_prompt.lower()
+    if effort in ("high", "xhigh", "max"):
+        issues.append(f"effort={effort!r} is high for a simple lookup")
+    if "step-by-step" in lower or "think carefully" in lower:
+        issues.append("redundant chain-of-thought instruction")
+    if "always thoroughly research" in lower or "check everything" in lower:
+        issues.append("blanket thoroughness rule triggers extra tool calls")
+    return issues
+
+bad_prompt = "Think carefully step-by-step. Always thoroughly research and check everything."
+issues = check_simple_task("high", bad_prompt)
+print("issues found:", len(issues))
+for item in issues:
+    print("-", item)
+```
+
+```text
+issues found: 3
+- effort='high' is high for a simple lookup
+- redundant chain-of-thought instruction
+- blanket thoroughness rule triggers extra tool calls
+```
+
+Read the three lines: high effort, duplicate step-by-step wording, and blanket tool instructions all stack to slow down a routine task.
+
+## Change it
+
+Lower `effort` to `"low"` and replace the blanket prompt with selective guidance:
+
+```python
+good_prompt = "Use search when it would enhance your understanding. When in doubt, respond directly."
+print("issues found:", len(check_simple_task("low", good_prompt)))
+```
+
+```text
+issues found: 0
+```
+
+Now simple lookups respond directly, while tools and deeper reasoning stay available when the input actually needs them.
+
+## Check
+
+<Ask
+  final
+  ask="An invoice extractor runs with `effort: 'high'` and a prompt saying `Always double-check every field with the search tool`. Simple invoices take 15 seconds. What should you change?"
+  options={[
+    { text: "Keep `effort: 'high'` and add `Do not overthink` at the end of the prompt", why: "Conflicting prompt rules fight the high effort setting; adjusting effort is the primary control." },
+    { text: "Increase `max_tokens` to 32000 so the model has more room to finish", why: "More token headroom does not stop unnecessary thinking or extra tool calls." },
+    { text: "Lower `effort` to `low` or `medium` and tell it to call search only when a field is unclear", right: true, why: "Lowering effort and narrowing the blanket tool rule directly removes unnecessary reasoning and tool calls." },
+  ]}
+/>

@@ -1,0 +1,118 @@
+---
+title: Thinking between tool calls
+question: How does a model evaluate a tool result before picking its next action?
+description: How interleaved thinking lets a model reason between tool calls instead of guessing everything up front.
+map:
+  - idea: Interleaved thinking
+    points: ["Runs after each tool result", "Adjusts the plan mid-turn", "Enabled automatically with adaptive thinking"]
+  - idea: Turn requirements
+    points: ["Preserve thinking blocks in history", "Keep max_tokens large enough for the whole turn"]
+sources:
+  - { title: "Extended thinking", url: "https://platform.claude.com/docs/en/build-with-claude/extended-thinking" }
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+---
+
+## Problem
+
+An agent searches for `"auth"` and finds two files: `src/auth_v1.py` and `src/auth_v2.py`. Before seeing those filenames, the model could not know which file to open next.
+
+With **interleaved thinking**, the model pauses to reason *between* tool calls inside the same turn:
+
+```python
+turn = [
+    ("thinking", "Need to locate the auth config first."),
+    ("tool_use", "search_files('auth')"),
+    ("tool_result", "['src/auth_v1.py', 'src/auth_v2.py']"),
+    ("thinking", "Two files found; check which one is imported."),
+    ("tool_use", "search_files('auth_v2')"),
+    ("tool_result", "['src/app.py:3']"),
+    ("text", "The active module is src/auth_v2.py."),
+]
+for step, (kind, detail) in enumerate(turn, start=1):
+    print(f"{step}. {kind}: {detail}")
+```
+
+```text
+1. thinking: Need to locate the auth config first.
+2. tool_use: search_files('auth')
+3. tool_result: ['src/auth_v1.py', 'src/auth_v2.py']
+4. thinking: Two files found; check which one is imported.
+5. tool_use: search_files('auth_v2')
+6. tool_result: ['src/app.py:3']
+7. text: The active module is src/auth_v2.py.
+```
+
+## Predict
+
+<Ask
+  ask="Look at step 4 in the trace above. Why is there a second `thinking` block after `tool_result`?"
+  options={[
+    { text: "The model restarted the conversation from scratch after the tool finished", why: "The turn continues in place; the model keeps its prior context and tool output." },
+    { text: "Interleaved thinking lets the model evaluate the tool output before choosing its next tool call", right: true, why: "Seeing both filenames changed what the model needed to check next, so it reasoned again before calling search_files." },
+    { text: "Every tool call automatically prints a thinking block to the end user", why: "Thinking blocks are internal reasoning steps, not forced user-facing output." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+**Interleaved thinking** lets a model reason after each tool result and adjust its plan before making the next tool call or writing the final answer.
+</Rule>
+
+When adaptive thinking is on, Claude interleaves thinking between tool calls automatically. Because all thinking blocks, tool calls, and final text in a turn share `max_tokens`, set a generous `max_tokens` limit (such as `16000` or higher) for tool-heavy workflows. When multiple tool calls do not depend on each other, pair interleaved thinking with parallel tool calling so independent lookups run at once.
+
+## Break it
+
+In multi-turn tool loops, stripping `thinking` blocks from the assistant's previous message breaks the reasoning chain:
+
+```python
+def validate_history(blocks: list[dict]) -> None:
+    types = [b["type"] for b in blocks]
+    if "tool_use" in types and "thinking" not in types and "redacted_thinking" not in types:
+        raise ValueError("missing thinking block before tool_use in assistant history")
+
+assistant_turn = [
+    {"type": "thinking", "thinking": "Need auth config.", "signature": "sig_1"},
+    {"type": "tool_use", "name": "search_files", "input": {"query": "auth"}},
+]
+stripped = [b for b in assistant_turn if b["type"] != "thinking"]
+validate_history(stripped)
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 11, in <module>
+    validate_history(stripped)
+  File "main.py", line 4, in validate_history
+    raise ValueError("missing thinking block before tool_use in assistant history")
+ValueError: missing thinking block before tool_use in assistant history
+```
+
+Read the last line: `missing thinking block before tool_use in assistant history`. Your app must send previous `thinking` and `redacted_thinking` blocks back unchanged alongside `tool_use` blocks.
+
+## Change it
+
+Keep `assistant_turn` intact instead of filtering out `thinking`:
+
+```python
+validate_history(assistant_turn)
+print("history valid:", [b["type"] for b in assistant_turn])
+```
+
+```text
+history valid: ['thinking', 'tool_use']
+```
+
+Preserving the `thinking` block keeps the turn valid when you append the `tool_result` and call the model again.
+
+## Check
+
+<Ask
+  final
+  ask="An agent calls `read_file('config.json')` and gets `FileNotFoundError`. How does interleaved thinking help?"
+  options={[
+    { text: "It lets the model inspect the error and switch to searching for the new path before calling another tool", right: true, why: "Interleaved thinking runs after the tool result, so the model can revise its plan from real feedback." },
+    { text: "It retries `read_file('config.json')` automatically without telling the model", why: "Thinking does not silently retry failed calls; it helps the model choose a better next step." },
+    { text: "It hides the error from the context window so the model stays on its original plan", why: "Tool errors stay in context so the model can reason about them and recover." },
+  ]}
+/>

@@ -1,0 +1,114 @@
+---
+title: Extended thinking
+question: How does giving a model space to reason before answering change its output?
+description: How extended thinking creates internal reasoning blocks before the final answer, and what those tokens cost.
+map:
+  - idea: Thinking blocks
+    points: ["Reasoning runs before the text block", "Each block carries a signature", "Safety filters can return redacted_thinking"]
+  - idea: Token budget
+    points: ["Thinking tokens bill as output_tokens", "Thinking and text share max_tokens"]
+  - idea: Two modes
+    points: ["Adaptive thinking adjusts per prompt", "Manual mode sets budget_tokens"]
+sources:
+  - { title: "Extended thinking", url: "https://platform.claude.com/docs/en/build-with-claude/extended-thinking" }
+  - { title: "Prompting best practices", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" }
+---
+
+## Problem
+
+You ask a model to schedule three people across days with conflicting rules. Without space to work through the constraints first, the model starts writing the final answer on token one and locks into a guess.
+
+With **extended thinking**, the model writes internal reasoning in a **thinking block** before it writes the final **text block**. Here is what a response looks like when your code inspects both blocks:
+
+```python
+response = {
+    "content": [
+        {"type": "thinking", "thinking": "Check constraints: Alice != Tuesday...", "signature": "sig_9f2a"},
+        {"type": "text", "text": "Schedule Alice on Wednesday."},
+    ],
+    "usage": {"input_tokens": 42, "output_tokens": 318},
+}
+for block in response["content"]:
+    print(block["type"], "->", len(block.get("thinking") or block.get("text")), "chars")
+print("billed output_tokens:", response["usage"]["output_tokens"])
+```
+
+```text
+thinking -> 38 chars
+text -> 28 chars
+billed output_tokens: 318
+```
+
+## Predict
+
+<Ask
+  ask="You enable extended thinking and get a short 28-character text reply, but `usage.output_tokens` is 318. Why?"
+  options={[
+    { text: "Extended thinking tokens are free and billed separately from output_tokens", why: "Thinking tokens are not free; they are billed as output tokens alongside the final text." },
+    { text: "All tokens generated in the thinking block count toward output_tokens and max_tokens", right: true, why: "Thinking and final text share the same output budget, so reasoning tokens appear in usage.output_tokens." },
+    { text: "Thinking tokens are added to input_tokens because they act like a scratchpad prompt", why: "The model generates thinking tokens during the response, so they count as output, not input." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+**Extended thinking** lets a model reason in internal **thinking blocks** before writing its final **text block**. Thinking tokens are billed as output tokens and share `max_tokens` with the final answer.
+</Rule>
+
+You can configure thinking in two ways:
+
+- **Adaptive thinking** (`thinking: {"type": "adaptive"}`): the default on newer Claude models. The model decides per request whether to think and how much, skipping thinking on simple prompts.
+- **Manual mode** (`thinking: {"type": "enabled", "budget_tokens": N}`): sets a fixed ceiling on thinking tokens when you need predictable latency or cost.
+
+Every thinking block carries a cryptographic **signature** so the API can verify it was not altered. If internal reasoning triggers a safety filter, the API returns a `redacted_thinking` block instead of readable text.
+
+## Break it
+
+In manual mode, setting `budget_tokens` equal to or higher than `max_tokens` leaves no room for the final text answer:
+
+```python
+def check_budget(max_tokens: int, budget_tokens: int) -> int:
+    if budget_tokens >= max_tokens:
+        raise ValueError(f"budget_tokens ({budget_tokens}) must be less than max_tokens ({max_tokens})")
+    return max_tokens - budget_tokens
+
+check_budget(max_tokens=1024, budget_tokens=1024)
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 6, in <module>
+    check_budget(max_tokens=1024, budget_tokens=1024)
+  File "main.py", line 3, in check_budget
+    raise ValueError(f"budget_tokens ({budget_tokens}) must be less than max_tokens ({max_tokens})")
+ValueError: budget_tokens (1024) must be less than max_tokens (1024)
+```
+
+Read the last line: `budget_tokens (1024)` consumed the entire `max_tokens (1024)` limit. Always leave headroom above your thinking budget for the text block.
+
+## Change it
+
+Raise `max_tokens` to `4096` so `budget_tokens` and the text reply both fit:
+
+```python
+print("tokens left for text:", check_budget(max_tokens=4096, budget_tokens=1024))
+```
+
+```text
+tokens left for text: 3072
+```
+
+Now 3,072 tokens remain for the final answer after the 1,024-token thinking ceiling.
+
+## Check
+
+<Ask
+  final
+  ask="Your app runs a multi-turn conversation with extended thinking enabled. What must it do with `thinking` and `redacted_thinking` blocks from the previous turn?"
+  options={[
+    { text: "Delete them to save input tokens on the next request", why: "Removing thinking blocks breaks reasoning continuity in multi-turn tool and thinking flows." },
+    { text: "Edit the thinking text to shorten it before sending it back", why: "Each block has a cryptographic signature, so altering the text fails signature verification." },
+    { text: "Pass the thinking and redacted_thinking blocks back unchanged in the message history", right: true, why: "Preserving both block types unchanged keeps the cryptographic signature valid and maintains continuity." },
+  ]}
+/>

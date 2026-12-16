@@ -1,0 +1,108 @@
+---
+title: Effort
+question: How do you trade reasoning depth for speed without rewriting your prompt?
+description: Use the effort parameter to steer how deeply a model thinks, writes, and calls tools.
+map:
+  - idea: Effort parameter
+    points: ["Configured via output_config.effort", "Soft guidance for adaptive thinking", "Total-spend dial for all output tokens"]
+  - idea: Effort levels
+    points: ["low saves tokens and latency", "medium and high balance depth", "xhigh and max push long-horizon tasks"]
+sources:
+  - { title: "Effort", url: "https://platform.claude.com/docs/en/build-with-claude/effort" }
+  - { title: "Extended thinking", url: "https://platform.claude.com/docs/en/build-with-claude/extended-thinking" }
+---
+
+## Problem
+
+A support router classifies tickets in milliseconds, while a security review traces data flow across ten files. Rewriting prompts or tuning a manual `budget_tokens` number for every endpoint is brittle.
+
+With adaptive thinking, the **effort** parameter (`output_config.effort`) lets one dial control how hard the model works:
+
+```python
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+
+def make_request(prompt: str, effort: str = "high") -> dict:
+    if effort not in EFFORT_LEVELS:
+        raise ValueError(f"invalid effort {effort!r}; choose from {EFFORT_LEVELS}")
+    return {
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": effort},
+        "messages": [{"role": "user", "content": prompt}],
+    }
+
+print(make_request("Classify this ticket as bug or billing.", effort="low")["output_config"])
+```
+
+```text
+{'effort': 'low'}
+```
+
+## Predict
+
+<Ask
+  ask="When you lower `output_config.effort` from `high` to `low`, what parts of the model's output change?"
+  options={[
+    { text: "All output tokens: thinking, text responses, and tool calls become more concise", right: true, why: "Effort is a total-spend dial across thinking blocks, final text, and tool calls." },
+    { text: "Only the thinking block shrinks; text length and tool calls stay identical", why: "Effort steers overall token spend, including explanations and tool calls, not only thinking." },
+    { text: "Only input_tokens shrink because the API trims your system prompt", why: "Effort does not edit your input prompt; it guides how many output tokens the model spends." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+The **effort** parameter (`output_config.effort`) is a total-spend dial that trades speed and cost for reasoning depth across thinking, text, and tool calls.
+</Rule>
+
+Unlike `budget_tokens`, `effort` gives soft guidance rather than a hard token cap:
+
+- `low`: skips or minimizes thinking for fast, inexpensive answers on straightforward tasks.
+- `medium`: balanced depth and speed (the default on some models).
+- `high`: spends as many tokens as needed for strong results (the default on most models).
+- `xhigh` and `max`: unlocks maximum reasoning depth for hard coding or long-horizon agent tasks.
+
+## Break it
+
+Passing an unsupported name to `output_config.effort` fails validation before a model call runs:
+
+```python
+make_request("Classify this ticket.", effort="ultra")
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 14, in <module>
+    make_request("Classify this ticket.", effort="ultra")
+  File "main.py", line 5, in make_request
+    raise ValueError(f"invalid effort {effort!r}; choose from {EFFORT_LEVELS}")
+ValueError: invalid effort 'ultra'; choose from ('low', 'medium', 'high', 'xhigh', 'max')
+```
+
+Read the error: `'ultra'` is not in the five accepted levels `('low', 'medium', 'high', 'xhigh', 'max')`.
+
+## Change it
+
+Switch `"ultra"` to `"medium"` to balance speed and reasoning on a mixed workload:
+
+```python
+req = make_request("Classify this ticket.", effort="medium")
+print(req["thinking"], req["output_config"])
+```
+
+```text
+{'type': 'adaptive'} {'effort': 'medium'}
+```
+
+The request pairs adaptive thinking with `medium` effort, so simple tickets finish quickly while trickier ones still get room to reason.
+
+## Check
+
+<Ask
+  final
+  ask="Your agent formats short JSON summaries, and users complain that `high` effort feels slow and wordy. What is the cleanest first change?"
+  options={[
+    { text: "Add a manual `budget_tokens` cap of 5000 tokens", why: "On adaptive models, lowering effort is simpler and avoids maintaining a hard token ceiling." },
+    { text: "Lower `output_config.effort` to `low` or `medium`", right: true, why: "Lowering effort reduces thinking, makes text and tool calls terser, and speeds up replies." },
+    { text: "Set `effort` to `max` so the model finishes formatting in fewer turns", why: "Higher effort increases reasoning depth and token spend, which makes simple tasks slower." },
+  ]}
+/>
