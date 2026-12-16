@@ -1,0 +1,112 @@
+---
+title: Processes
+question: How do multiple processes bypass the GIL, and what do they pay for it?
+description: "Run CPU-bound Python across cores with ProcessPoolExecutor, and see separate memory and pickling rules."
+map:
+  - idea: Separate memory
+    points: ["Each process has its own heap and GIL", "No shared objects across processes"]
+  - idea: Pickling
+    points: ["Arguments and return values are serialized", "Functions must be top-level names"]
+  - idea: Entry guard
+    points: ["`if __name__ == \"__main__\":`", "Prevents workers from re-running setup"]
+sources:
+  - { title: "ProcessPoolExecutor (Python Standard Library)", url: "https://docs.python.org/3/library/concurrent.futures.html#processpoolexecutor" }
+  - { title: "multiprocessing — Process-based parallelism (Python Standard Library)", url: "https://docs.python.org/3/library/multiprocessing.html" }
+  - { title: "pickle — Python object serialization (Python Standard Library)", url: "https://docs.python.org/3/library/pickle.html" }
+---
+import ProcessMemory from './ProcessMemory.svelte';
+
+## Problem
+
+In `conc-01`, four threads running pure Python arithmetic could not beat a plain loop because they shared one GIL. When you switch to `ProcessPoolExecutor`, four CPU-heavy sums drop from 0.33s to 0.15s—and a surprise appears when workers touch a global list:
+
+```python
+from concurrent.futures import ProcessPoolExecutor
+
+items = []
+
+def add_item(x):
+    items.append(x)
+    return len(items)
+
+if __name__ == "__main__":
+    with ProcessPoolExecutor(max_workers=2) as pool:
+        lens = list(pool.map(add_item, [10, 20]))
+    print("Child list lengths:", lens)
+    print("Parent items:", items)
+```
+
+```text
+Child list lengths: [1, 2]
+Parent items: []
+```
+
+Each worker saw `items` grow, yet the parent's `items` stayed empty.
+
+## Predict
+
+<Ask
+  ask="Why did Parent items print [] after the two worker processes appended 10 and 20?"
+  options={[
+    { text: "ProcessPoolExecutor cleared items when the with block exited", why: "Exiting the with block shuts down the pool; it never clears variables in the parent process." },
+    { text: "Each process has its own separate memory, so workers only changed their own copy of items", right: true, why: "Processes do not share a heap. Each worker started with its own items list and never touched the parent's list." },
+    { text: "The workers raised an error while appending to a global list", why: "No error was raised; lens came back as [1, 2] from the workers." },
+  ]}
+/>
+
+## Watch it run
+
+Step through how `ProcessPoolExecutor` moves data between the parent process and its workers.
+
+<ProcessMemory client:visible />
+
+## The rule
+
+<Rule>
+Each process runs its own Python interpreter with its own GIL and its own memory. Data crosses between processes by being **pickled** into bytes, never by sharing references.
+</Rule>
+
+## The `__main__` guard and pickling
+
+- **`if __name__ == "__main__":`** When Python spawns a new worker process, that worker imports your module to find the target function. Without the `__main__` guard, the worker would also run the pool-creation code at the top level and spawn more processes in a loop.
+- **Pickling:** Arguments and return values must be serializable with `pickle`. Top-level functions, built-in types, and module-level classes work; nested functions, `lambda`s, and open file handles cannot be pickled.
+- **Startup cost:** Starting processes and pickling large inputs takes time. Use `ProcessPoolExecutor` when each task does enough CPU work to pay back that overhead.
+
+## Break it
+
+Passing a `lambda` to `ProcessPoolExecutor` fails because `pickle` looks up functions by module and name, and a `lambda` has no top-level name:
+
+```python
+from concurrent.futures import ProcessPoolExecutor
+
+if __name__ == "__main__":
+    with ProcessPoolExecutor(max_workers=2) as pool:
+        fut = pool.submit(lambda x: x * 2, 5)
+        print(fut.result())
+```
+
+```text
+concurrent.futures.process._RemoteTraceback: 
+"""
+AttributeError: module '__main__' has no attribute '<lambda>'
+...
+_pickle.PicklingError: Can't pickle <function <lambda> ...>: it's not found as __main__.<lambda>
+```
+
+Define a named `def double(x): return x * 2` at the top level of the module instead.
+
+## Change it
+
+Replace `max_workers=2` with `max_workers=1` in the `Problem` snippet. Now one worker process handles both `10` and `20` in sequence, so `Child list lengths` is `[1, 2]`, while `Parent items` is still `[]`.
+
+## Check
+
+<Ask
+  final
+  ask="You have a 4-core machine and want to compress 200 images in pure Python as fast as possible. Which approach uses all 4 cores without extra setup?"
+  options={[
+    { text: "ProcessPoolExecutor(max_workers=4)", right: true, why: "Each of the 4 worker processes has its own Python interpreter and GIL, so all 4 cores can compress images in parallel." },
+    { text: "ThreadPoolExecutor(max_workers=4)", why: "Threads in standard Python share one GIL, so pure Python compression runs on one core at a time." },
+    { text: "A single for loop with threading.Lock", why: "A single loop runs sequentially on one core, and a lock does not add parallelism." },
+  ]}
+/>

@@ -1,0 +1,100 @@
+---
+title: The GIL
+question: If only one thread runs Python at a time, why can threads still lose updates?
+description: "See what the Global Interpreter Lock protects, why multi-step code still races, and free-threaded builds."
+map:
+  - idea: What the GIL protects
+    points: ["Interpreter internals and reference counts", "Single C-level operations stay intact"]
+  - idea: What it does not protect
+    points: ["Your multi-step logic", "Read-modify-write across bytecode or calls"]
+  - idea: Free-threaded builds
+    points: ["Optional `3.13+` / `3.14` builds without GIL", "Check with `sys._is_gil_enabled()`"]
+sources:
+  - { title: "Global Interpreter Lock (Python Glossary)", url: "https://docs.python.org/3/glossary.html#term-global-interpreter-lock" }
+  - { title: "Free-threading howto (Python Documentation)", url: "https://docs.python.org/3/howto/free-threading-python.html" }
+  - { title: "sys._is_gil_enabled (Python Standard Library)", url: "https://docs.python.org/3/library/sys.html#sys._is_gil_enabled" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You hear that CPython has a **Global Interpreter Lock** (**GIL**) that lets only one thread execute Python bytecode at a time. So you assume shared variables are automatically safe from race conditions. Then you run this with four threads:
+
+```python
+import sys, threading
+
+sys.setswitchinterval(1e-6)
+count = 0
+
+def step(x):
+    return x + 1
+
+def inc():
+    global count
+    for _ in range(50_000):
+        count = step(count)
+
+ts = [threading.Thread(target=inc) for _ in range(4)]
+for t in ts: t.start()
+for t in ts: t.join()
+print("Expected:", 200_000, "Got:", count)
+```
+
+```text
+Expected: 200000 Got: 113832
+```
+
+The GIL was enabled the whole time, yet almost half the increments vanished.
+
+## Predict
+
+<Ask
+  ask="Why did count end up at 113832 instead of 200000 even with the GIL enabled?"
+  options={[
+    { text: "The GIL turns off automatically when four threads are started", why: "In standard CPython, the GIL stays enabled for the life of the process regardless of thread count." },
+    { text: "The GIL switches threads between steps of your code, so two threads can read the same count before either stores the new one", right: true, why: "Reading count, calling step(x), and storing the result are separate bytecode steps. The GIL can pass to another thread in between." },
+    { text: "Python integers overflow in threads", why: "Python ints grow to arbitrary size and do not overflow." },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case from Python 3.14.6 to inspect the GIL state, see how one line compiles to multiple bytecode instructions, and watch a race happen.
+
+<Cases client:visible cases={cases} label="Choose a GIL inspection." result="Output" />
+
+## The rule
+
+<Rule>
+The GIL protects Python's own memory management and reference counts from corrupting the interpreter. It does not make multi-step operations in your code atomic.
+</Rule>
+
+## What the GIL protects, and free-threaded builds
+
+Inside CPython, every object has a reference count. Without the GIL, two threads incrementing or freeing the same object's reference count at once could crash the interpreter.
+
+- **Protected:** Single C-level steps inside the interpreter, such as `list.append(x)` or incrementing a reference count.
+- **Not protected:** Anything that spans multiple steps in your code, such as checking a key and then inserting it, or reading a variable and writing it back.
+- **I/O and C extensions:** Calls like `time.sleep`, socket reads, and many NumPy routines release the GIL while they wait or compute in C, letting other threads run.
+- **Free-threaded Python:** Starting in Python 3.13 and continuing in 3.14, experimental free-threaded builds let you run without the GIL (`sys._is_gil_enabled()` returns `False`). Without the GIL, CPU-bound threads can use multiple cores, and locking your own shared data becomes even more important.
+
+## Break it
+
+Notice why the race in `Problem` lost updates: `count = step(count)` crossed a function call, where Python checks whether another thread is waiting for the GIL. Because thread scheduling is non-deterministic, the exact wrong number changes every run (`113832` on one run, a different number on the next) and you get no traceback at all.
+
+## Change it
+
+Replace `sys.setswitchinterval(1e-6)` with the default `0.005` (5 milliseconds), or use a lock around `count = step(count)`. With a lock, the output is `Expected: 200000 Got: 200000` on every run, not by luck.
+
+## Check
+
+<Ask
+  final
+  ask="If you run your program on a free-threaded build of Python 3.14 (with the GIL disabled), which statement is true?"
+  options={[
+    { text: "Multi-step shared state without locks is still unsafe, just as it was with the GIL", right: true, why: "With or without the GIL, your own multi-step updates need locks or queues. Free-threading only removes the single-interpreter bottleneck for CPU work." },
+    { text: "You no longer need locks for shared dictionaries or counters", why: "Removing the GIL allows true parallel execution across cores, which makes unprotected shared writes even more likely to collide." },
+    { text: "I/O-bound threads stop working without the GIL", why: "I/O-bound threads continue to work; they no longer need to release and reacquire a global lock." },
+  ]}
+/>

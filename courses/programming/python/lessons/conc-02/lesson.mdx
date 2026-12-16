@@ -1,0 +1,128 @@
+---
+title: Threads
+question: How do two threads share objects, and why can they step on each other?
+description: "Run code concurrently with threading.Thread, wait with join(), and see how shared objects interleave."
+map:
+  - idea: Lifecycle
+    points: ["`Thread(target=..., args=...)`", "`.start()` begins running", "`.join()` waits until done"]
+  - idea: Shared memory
+    points: ["All threads share one heap", "Lists, dicts, globals are shared"]
+  - idea: Interleaving
+    points: ["Threads pause and resume", "Read-then-write can lose updates"]
+sources:
+  - { title: "threading — Thread-based parallelism (Python Standard Library)", url: "https://docs.python.org/3/library/threading.html" }
+  - { title: "Thread Objects (Python Standard Library)", url: "https://docs.python.org/3/library/threading.html#thread-objects" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You start two background workers that both record events into one list. Both threads run inside the same Python process, so they see the same objects:
+
+```python
+import threading, time
+
+log = []
+def worker(name):
+    for i in range(3):
+        time.sleep(0.01)
+        log.append(f"{name}-{i}")
+
+t1 = threading.Thread(target=worker, args=("A",))
+t2 = threading.Thread(target=worker, args=("B",))
+t1.start()
+t2.start()
+t1.join()
+t2.join()
+print(log)
+```
+
+```text
+['A-0', 'B-0', 'A-1', 'B-1', 'A-2', 'B-2']
+```
+
+Sharing memory makes passing data effortless, and it also lets two threads read and overwrite the same state at the wrong moment.
+
+## Predict
+
+Two threads each withdraw 60 from a shared `balance` of 100. Between reading `balance` and writing the new value, each thread pauses for 1 millisecond:
+
+```python
+balance = 100
+
+def withdraw(amount):
+    global balance
+    current = balance
+    time.sleep(0.001)
+    balance = current - amount
+```
+
+<Ask
+  ask="After both threads finish, what can balance be?"
+  options={[
+    { text: "Always -20, because two withdrawals of 60 ran", why: "That only happens if the second thread reads balance after the first thread writes 40." },
+    { text: "40, because both threads can read 100 before either writes back", right: true, why: "Thread 1 reads 100 and sleeps. Thread 2 also reads 100 and sleeps. Both then write 100 - 60 = 40, losing one update." },
+    { text: "100, because Python rolls back conflicting writes", why: "Python does not track or roll back conflicting writes to variables." },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case from our Python 3.14.6 runs to see how threads interleave and how a `ThreadPoolExecutor` collects return values.
+
+<Cases client:visible cases={cases} label="Choose a thread example." result="Output" />
+
+## The rule
+
+<Rule>
+Threads in one process share the same objects in memory. The operating system can switch between threads between steps, so a read followed by a write is not one indivisible action.
+</Rule>
+
+## Start and join
+
+Calling `threading.Thread(target=worker, args=("A",))` creates the thread object without running it. Notice the comma in `("A",)`—`args` must be a tuple or sequence, so a single argument needs a trailing comma.
+
+- `t.start()` asks the operating system to run `worker("A")` in a new thread.
+- `t.join()` blocks the caller until `t` finishes. Without `join()`, the main thread can reach `print(log)` before the workers append anything.
+
+## Break it
+
+A `Thread` object represents one execution. Starting the same `Thread` object a second time fails immediately:
+
+```python
+import threading
+
+t = threading.Thread(target=lambda: print("hi"))
+t.start()
+t.start()
+```
+
+```text
+hi
+Traceback (most recent call last):
+  File "c02_err.py", line 5, in <module>
+    t.start()
+    ~~~~~~~^^
+  File ".../threading.py", line 989, in start
+    raise RuntimeError("threads can only be started once")
+RuntimeError: threads can only be started once
+```
+
+To run the same function again, create a new `Thread` object or submit tasks to a `ThreadPoolExecutor`.
+
+## Change it
+
+Remove `t1.join()` and `t2.join()` from the Interleaved log example. Now `print(log)` runs right after `t2.start()`, so it prints `[]` or only the items appended before the main thread reached `print`.
+
+## Check
+
+<Ask
+  final
+  ask="You pass a mutable list items = [] into two threads with args=(items,). Thread 1 appends 1 and Thread 2 appends 2. What is in items after both threads join?"
+  options={[
+    { text: "[] because each thread receives a copy of the arguments", why: "Arguments are passed by object reference, not copied. Both threads hold a reference to the same list." },
+    { text: "[1] or [2] because one thread overwrites the other's list", why: "append() mutates the list in place rather than replacing it, and list.append is safe under the GIL." },
+    { text: "[1, 2] or [2, 1] depending on which thread runs append first", right: true, why: "Both threads share the exact same list object, and either thread may reach append() first." },
+  ]}
+/>

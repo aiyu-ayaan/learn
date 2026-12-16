@@ -1,0 +1,95 @@
+---
+title: Choosing a model
+question: Threads, processes, or async—which concurrency tool fits your job?
+description: "Compare threads, processes, and asyncio side by side so you pick the right Python concurrency model."
+map:
+  - idea: I/O with blocking libraries
+    points: ["Use `ThreadPoolExecutor`", "Works with `requests`, `sqlite3`, `time.sleep`"]
+  - idea: Many I/O waits with async libraries
+    points: ["Use `asyncio`", "One thread, explicit `await` switches"]
+  - idea: CPU-heavy Python
+    points: ["Use `ProcessPoolExecutor`", "Separate memory and separate GILs"]
+sources:
+  - { title: "concurrent.futures (Python Standard Library)", url: "https://docs.python.org/3/library/concurrent.futures.html" }
+  - { title: "Developing with asyncio (Python Standard Library)", url: "https://docs.python.org/3/library/asyncio-dev.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You now have three concurrency tools in Python: `ThreadPoolExecutor`, `ProcessPoolExecutor`, and `asyncio`. Picking the wrong one either gives no speedup or adds needless complexity:
+
+| Job | Best tool | Why |
+| --- | --- | --- |
+| CPU-bound pure Python | `ProcessPoolExecutor` | Separate GIL per process uses multiple cores |
+| I/O-bound with sync libraries | `ThreadPoolExecutor` | Blocking calls release the GIL while waiting |
+| High-scale I/O with `async` libraries | `asyncio` | One thread handles thousands of sockets with `await` |
+
+## Predict
+
+<Ask
+  ask="You need to call a synchronous third-party HTTP library (that has no async support) 20 times, and you want them to run concurrently. Which model fits best?"
+  options={[
+    { text: "asyncio, because HTTP is I/O-bound", why: "A synchronous library blocks the single event loop thread, so asyncio.gather would still run one request at a time." },
+    { text: "ThreadPoolExecutor, because each thread can block without freezing the others", right: true, why: "Synchronous socket I/O releases the GIL while waiting, so ThreadPoolExecutor overlaps all 20 waits." },
+    { text: "Sequential loop, because Python cannot overlap synchronous HTTP calls", why: "Threads overlap synchronous I/O calls cleanly." },
+  ]}
+/>
+
+## Watch it run
+
+We ran the same four I/O tasks and four CPU tasks across all three models in Python 3.14.6. Compare the timings.
+
+<Cases client:visible cases={cases} label="Choose a model and workload." result="Output" />
+
+## The rule
+
+<Rule>
+Match the tool to the bottleneck: `ProcessPoolExecutor` for CPU-bound Python, `ThreadPoolExecutor` for blocking I/O, and `asyncio` for high-concurrency I/O with `async` libraries.
+</Rule>
+
+## Mixing models
+
+Real programs often combine models. An `asyncio` server can offload a slow blocking library call with `await asyncio.to_thread(fn, arg)` so it does not stall the event loop, or send heavy CPU work to a `ProcessPoolExecutor` with `loop.run_in_executor(pool, fn, arg)`.
+
+## Break it
+
+Calling a blocking function inside an `async def` coroutine stalls the whole event loop. All four tasks wait in line, taking 0.60s instead of 0.15s:
+
+```python
+import asyncio, time
+
+async def bad_task(n):
+    time.sleep(0.15)  # blocks the event loop!
+    return n
+
+async def main():
+    t0 = time.perf_counter()
+    res = await asyncio.gather(*(bad_task(i) for i in range(4)))
+    print(f"Blocking sleep in async: {time.perf_counter() - t0:.2f}s", res)
+
+asyncio.run(main())
+```
+
+```text
+Blocking sleep in async: 0.60s [0, 1, 2, 3]
+```
+
+There is no error message—only lost concurrency. Replace `time.sleep(0.15)` with `await asyncio.sleep(0.15)`, or wrap blocking calls in `await asyncio.to_thread(...)`.
+
+## Change it
+
+In `Blocking sleep in async`, replace `time.sleep(0.15)` with `await asyncio.to_thread(time.sleep, 0.15)`. Now `asyncio.gather` runs all four sleeps in a thread pool and finishes in about 0.15s.
+
+## Check
+
+<Ask
+  final
+  ask="You are building a CLI tool that fetches 2,000 URLs using an async HTTP client, then hashes each downloaded file with a heavy pure-Python function. How should you structure it?"
+  options={[
+    { text: "Do both the fetching and the pure-Python hashing inside asyncio coroutines", why: "Pure-Python hashing is CPU-bound and has no await points, so it will freeze the event loop." },
+    { text: "Use ThreadPoolExecutor for everything so you only learn one API", why: "Under the GIL, threads will not parallelize the pure-Python hashing across CPU cores." },
+    { text: "Use asyncio for fetching the 2,000 URLs, and a ProcessPoolExecutor for the CPU-bound hashing", right: true, why: "asyncio handles thousands of concurrent network waits in one thread, and ProcessPoolExecutor spreads the CPU work across cores." },
+  ]}
+/>

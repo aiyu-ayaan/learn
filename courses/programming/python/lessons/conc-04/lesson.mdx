@@ -1,0 +1,101 @@
+---
+title: Locks and queues
+question: How do two threads update shared state or pass work without racing?
+description: "Protect shared state with threading.Lock, avoid deadlocks, and pass work safely with queue.Queue."
+map:
+  - idea: Lock
+    points: ["`with lock:` acquires and releases", "One thread inside at a time", "`RLock` allows re-entry by the same thread"]
+  - idea: Queue
+    points: ["`q.put(x)` and `q.get()`", "Built-in locking and waiting", "Sentinel `None` signals done"]
+  - idea: Deadlock
+    points: ["Two threads waiting on each other", "Acquiring two locks in opposite order"]
+sources:
+  - { title: "Lock Objects (Python Standard Library)", url: "https://docs.python.org/3/library/threading.html#lock-objects" }
+  - { title: "queue — A synchronized queue class (Python Standard Library)", url: "https://docs.python.org/3/library/queue.html" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+In `conc-02`, two threads withdrawing 60 from a balance of 100 could both read 100 and leave 40 instead of -20. You need a way to make the whole read-modify-write happen without another thread stepping in the middle.
+
+```python
+import threading, time
+
+balance = 100
+lock = threading.Lock()
+
+def safe_withdraw(amount):
+    global balance
+    with lock:
+        current = balance
+        time.sleep(0.001)
+        balance = current - amount
+```
+
+## Predict
+
+<Ask
+  ask="Thread 1 enters with lock: and calls time.sleep(0.001) while holding the lock. What does Thread 2 do when it reaches with lock:?"
+  options={[
+    { text: "It raises a RuntimeError because the lock is busy", why: "with lock: blocks and waits for the lock to be released; it does not raise an error." },
+    { text: "It waits until Thread 1 exits its with block, then enters", right: true, why: "Thread 1 still holds the lock during time.sleep. Thread 2 pauses at with lock: until Thread 1 finishes and releases it." },
+    { text: "It enters immediately because time.sleep releases all locks", why: "time.sleep releases the GIL, not your threading.Lock." },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case from our Python 3.14.6 runs to see `Lock`, `RLock`, and `queue.Queue` in action.
+
+<Cases client:visible cases={cases} label="Choose a synchronization tool." result="Output" />
+
+## The rule
+
+<Rule>
+Use `with lock:` so only one thread runs a critical section at a time, and release is guaranteed even on an error. When threads pass items from producer to consumer, prefer `queue.Queue` over a shared list and lock.
+</Rule>
+
+## Locks versus queues
+
+- **`threading.Lock`:** Protects shared mutable state. Always use `with lock:` rather than manual `acquire()` and `release()`, so an exception inside the block still releases the lock.
+- **`queue.Queue`:** Transfers ownership of items between threads. `q.get()` sleeps until an item is available, avoiding busy loops. Passing a sentinel value such as `None` tells the consumer when to stop.
+- **Deadlock:** If Thread A holds `lock_1` and waits for `lock_2`, while Thread B holds `lock_2` and waits for `lock_1`, both freeze forever. Always acquire multiple locks in the same fixed order, or use a queue instead.
+
+## Break it
+
+Releasing a `Lock` that is not currently held raises `RuntimeError`:
+
+```python
+import threading
+
+lock = threading.Lock()
+lock.release()
+```
+
+```text
+Traceback (most recent call last):
+  File "c04_err.py", line 4, in <module>
+    lock.release()
+    ~~~~~~~~~~~~^^
+RuntimeError: release unlocked lock
+```
+
+Using `with lock:` prevents mismatched `acquire()` and `release()` calls.
+
+## Change it
+
+In the Queue hand-over case, remove `q.put(None)` from `producer()`. Now `consumer()` processes `'a'`, `'b'`, and `'c'`, then blocks forever on `q.get()` waiting for the next item that never arrives.
+
+## Check
+
+<Ask
+  final
+  ask="One thread reads items from a network socket and three worker threads process them. Which design avoids shared-state bugs with the least boilerplate?"
+  options={[
+    { text: "Append to a global list and have workers poll it in a while True loop", why: "Polling wastes CPU time, and you still have to coordinate checking and popping from the list." },
+    { text: "Use threading.RLock without any queue", why: "An RLock only lets the same thread re-enter a lock; it does not pass items between threads." },
+    { text: "Put items into a queue.Queue and have each worker call q.get()", right: true, why: "queue.Queue is thread-safe, wakes waiting workers when an item arrives, and hands each item to one worker." },
+  ]}
+/>

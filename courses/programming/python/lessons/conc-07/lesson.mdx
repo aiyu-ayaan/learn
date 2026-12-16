@@ -1,0 +1,129 @@
+---
+title: Tasks, groups and cancellation
+question: How do you run async tasks with deadlines, and clean up siblings when one fails?
+description: "Manage concurrent coroutines with asyncio.TaskGroup, set deadlines with timeout, and handle cancellation."
+map:
+  - idea: TaskGroup
+    points: ["`async with asyncio.TaskGroup() as tg:`", "`tg.create_task(...)` starts a task", "Exiting waits for all tasks"]
+  - idea: Cancellation
+    points: ["One failure cancels siblings", "Raises `ExceptionGroup`", "Re-raise `CancelledError` after cleanup"]
+  - idea: Timeouts
+    points: ["`async with asyncio.timeout(s):`", "Raises `TimeoutError` when exceeded"]
+sources:
+  - { title: "Task Groups (Python Standard Library)", url: "https://docs.python.org/3/library/asyncio-task.html#task-groups" }
+  - { title: "Timeouts (Python Standard Library)", url: "https://docs.python.org/3/library/asyncio-task.html#timeouts" }
+  - { title: "except* and ExceptionGroup (Python Language Reference)", url: "https://docs.python.org/3/reference/compound_stmts.html#except-star" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You start two async tasks with `asyncio.create_task`. One task crashes with `ValueError` after 20 milliseconds, while the other is still waiting for a 10-second socket read. If nobody cancels the second task, your program hangs or leaks work. `asyncio.TaskGroup` ties sibling tasks together so they finish or fail as one unit:
+
+```python
+import asyncio
+
+async def job(name, delay):
+    await asyncio.sleep(delay)
+    return f"{name}-ok"
+
+async def main():
+    async with asyncio.TaskGroup() as tg:
+        t1 = tg.create_task(job("a", 0.05))
+        t2 = tg.create_task(job("b", 0.05))
+    print("TaskGroup results:", t1.result(), t2.result())
+
+asyncio.run(main())
+```
+
+```text
+TaskGroup results: a-ok b-ok
+```
+
+## Predict
+
+<Ask
+  ask="Inside a TaskGroup, task A raises ValueError after 0.02s while task B is awaiting asyncio.sleep(1.0). What happens to task B?"
+  options={[
+    { text: "Task B finishes its full 1.0s sleep before the error is raised", why: "TaskGroup does not leave healthy siblings waiting around after one task has failed." },
+    { text: "Task B is cancelled right away, and TaskGroup raises an ExceptionGroup", right: true, why: "TaskGroup cancels all remaining tasks as soon as one raises an unhandled error, waits for them to clean up, and raises ExceptionGroup." },
+    { text: "Task B keeps running in the background after main() exits", why: "TaskGroup never leaks background tasks past the end of the async with block." },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case from Python 3.14.6 to see `TaskGroup`, `asyncio.timeout`, and sibling cancellation.
+
+<Cases client:visible cases={cases} label="Choose a task management case." result="Output" />
+
+## The rule
+
+<Rule>
+`asyncio.TaskGroup` waits for every task created inside it and cancels remaining siblings if any task fails. Use `asyncio.timeout(seconds)` to bound how long an `await` may wait.
+</Rule>
+
+## Handling cancellation cleanly
+
+Cancellation arrives at an `await` point as `asyncio.CancelledError` (a `BaseException`, not `Exception`).
+
+- If you catch `asyncio.CancelledError` to close a file or log a message, always `raise` it again so the task actually stops.
+- `asyncio.timeout(0.05)` cancels the code inside its `async with` block when the deadline expires, then translates the `CancelledError` into `TimeoutError` for the caller.
+- A `TaskGroup` collects any errors into an `ExceptionGroup`, which you can handle with `except* ValueError as eg:`.
+
+## Break it
+
+Here one task raises `ValueError` inside a `TaskGroup`. Notice how the sibling receives `CancelledError` first, and then the group raises `ExceptionGroup`:
+
+```python
+import asyncio
+
+async def fail():
+    await asyncio.sleep(0.02)
+    raise ValueError("bad record")
+
+async def sibling():
+    try:
+        await asyncio.sleep(1.0)
+    except asyncio.CancelledError:
+        print("sibling cancelled")
+        raise
+
+async def main():
+    async with asyncio.TaskGroup() as tg:
+        tg.create_task(fail())
+        tg.create_task(sibling())
+
+asyncio.run(main())
+```
+
+```text
+sibling cancelled
+  + Exception Group Traceback (most recent call last):
+  ...
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    |   File "c07_err.py", line 5, in fail
+    |     raise ValueError("bad record")
+    | ValueError: bad record
+    +------------------------------------
+```
+
+Read the sub-exception box at the bottom to find the root cause (`ValueError: bad record`).
+
+## Change it
+
+In the `Timeout cancels task` case, change `asyncio.timeout(0.05)` to `asyncio.timeout(2.0)`. Now `slow_job()` completes its 1.0s sleep normally, returns `"finished"`, and `TimeoutError` is never raised.
+
+## Check
+
+<Ask
+  final
+  ask="You catch asyncio.CancelledError inside a task to close a network connection, and you do NOT re-raise it. What happens when a TaskGroup tries to cancel that task?"
+  options={[
+    { text: "The task swallows the cancellation and may keep running instead of stopping", right: true, why: "Swallowing CancelledError hides the cancellation signal from the event loop, breaking timeouts and TaskGroup shutdown." },
+    { text: "Python automatically re-raises CancelledError at the end of the except block", why: "Python never re-raises a caught exception unless you write raise." },
+    { text: "The event loop kills the whole Python process", why: "The event loop cannot force-stop a coroutine that refuses to propagate CancelledError." },
+  ]}
+/>

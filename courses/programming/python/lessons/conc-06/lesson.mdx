@@ -1,0 +1,117 @@
+---
+title: async and await
+question: How can one thread run thousands of I/O waits at once without creating threads?
+description: "Write async def coroutines, schedule them on the asyncio event loop with gather, and avoid blocking."
+map:
+  - idea: Coroutine
+    points: ["`async def` defines a coroutine", "Calling it returns a coroutine object", "`await` pauses until it finishes"]
+  - idea: Event loop
+    points: ["Runs in a single thread", "Switches tasks at `await` points", "Started with `asyncio.run(...)`"]
+  - idea: Concurrency
+    points: ["`await a(); await b()` is sequential", "`await asyncio.gather(a(), b())` overlaps waits"]
+sources:
+  - { title: "Coroutines and Tasks (Python Standard Library)", url: "https://docs.python.org/3/library/asyncio-task.html" }
+  - { title: "asyncio.run (Python Standard Library)", url: "https://docs.python.org/3/library/asyncio-runner.html#asyncio.run" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+Threads work well for dozens of network calls, but each thread costs operating-system memory and switching overhead. With `async` and `await`, a single thread runs an **event loop** that switches between tasks whenever one pauses to wait:
+
+```python
+import asyncio, time
+
+async def fetch(name, delay):
+    await asyncio.sleep(delay)
+    return f"{name}:done"
+
+async def main():
+    t0 = time.perf_counter()
+    res = await asyncio.gather(fetch("a", 0.1), fetch("b", 0.1), fetch("c", 0.1))
+    print(f"asyncio.gather:    {time.perf_counter() - t0:.2f}s", res)
+
+asyncio.run(main())
+```
+
+```text
+asyncio.gather:    0.10s ['a:done', 'b:done', 'c:done']
+```
+
+## Predict
+
+<Ask
+  ask="You write a = await fetch('a', 0.1) followed by b = await fetch('b', 0.1) inside main(). How long does main() take?"
+  options={[
+    { text: "About 0.10s because both are async functions", why: "Using async def allows pausing, but each await waits for that single coroutine to finish before the next line runs." },
+    { text: "About 0.20s because the second fetch does not start until the first finishes", right: true, why: "await pauses main() until fetch('a') returns. Only then does main() call fetch('b')." },
+    { text: "0.00s because await runs in the background", why: "await waits for the result; it does not fire and forget." },
+  ]}
+/>
+
+## Watch it run
+
+Choose a case from Python 3.14.6 to see what a coroutine object is, and compare sequential `await` with `asyncio.gather`.
+
+<Cases client:visible cases={cases} label="Choose an async case." result="Output" />
+
+## The rule
+
+<Rule>
+Calling an `async def` function builds a **coroutine** without running it. `await` yields control to the **event loop** so other scheduled tasks can run while this one waits.
+</Rule>
+
+## Cooperative switching
+
+Unlike threads—where the operating system can pause a thread at any time—`async` tasks switch cooperatively. A task keeps the CPU until it hits an `await` (or returns).
+
+- Good: `await asyncio.sleep(0.1)` or an async network read yields to the event loop.
+- Bad: calling `time.sleep(0.1)` or a synchronous `requests.get(...)` inside `async def` blocks the entire event loop thread, freezing every other task.
+
+## Break it
+
+`asyncio.run()` creates a new event loop, runs the coroutine, and closes the loop. Calling `asyncio.run()` again from inside a coroutine that is already running raises `RuntimeError`:
+
+```python
+import asyncio
+
+async def inner():
+    return 1
+
+async def outer():
+    return asyncio.run(inner())
+
+asyncio.run(outer())
+```
+
+```text
+Traceback (most recent call last):
+  File "c06_err.py", line 9, in <module>
+    asyncio.run(outer())
+    ~~~~~~~~~~~^^^^^^^^^
+  ...
+  File "c06_err.py", line 7, in outer
+    return asyncio.run(inner())
+           ~~~~~~~~~~~^^^^^^^^^
+RuntimeError: asyncio.run() cannot be called from a running event loop
+<sys>:0: RuntimeWarning: coroutine 'inner' was never awaited
+```
+
+Inside an `async def` function, use `await inner()` instead of `asyncio.run(inner())`.
+
+## Change it
+
+Replace `await asyncio.sleep(delay)` in `fetch` with `time.sleep(delay)` (after `import time`). Even with `asyncio.gather`, the three 0.1s calls now take 0.30s because `time.sleep` blocks the single event loop thread.
+
+## Check
+
+<Ask
+  final
+  ask="You call async def ping() without await: result = ping(). What is result?"
+  options={[
+    { text: "None, because ping() ran and had no return statement", why: "The body of ping() has not started running yet." },
+    { text: "The return value of ping(), computed synchronously", why: "An async def function never runs its body when called directly." },
+    { text: "A coroutine object that has not started running yet", right: true, why: "Calling an async def function returns a coroutine object. You must await it or schedule it on the event loop to run it." },
+  ]}
+/>

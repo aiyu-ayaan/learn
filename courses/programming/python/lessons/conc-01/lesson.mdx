@@ -1,0 +1,116 @@
+---
+title: Waiting or working
+question: Why do threads speed up network calls, while pure Python math stays just as slow?
+description: "Tell I/O-bound waiting from CPU-bound Python work, and see when threads actually make a program faster."
+map:
+  - idea: I/O-bound
+    points: ["Time goes into waiting", "Network, disk, `time.sleep`", "Threads overlap the wait"]
+  - idea: CPU-bound
+    points: ["Time goes into computing", "One thread runs Python at a time", "Threads add overhead"]
+  - idea: Measuring
+    points: ["`time.perf_counter()`", "Compare before and after"]
+sources:
+  - { title: "concurrent.futures — Launching parallel tasks (Python Standard Library)", url: "https://docs.python.org/3/library/concurrent.futures.html" }
+  - { title: "time.perf_counter (Python Standard Library)", url: "https://docs.python.org/3/library/time.html#time.perf_counter" }
+---
+import Cases from '../../../Cases.svelte';
+import { cases } from './cases.ts';
+
+## Problem
+
+You need to fetch four web pages. Each request takes 0.15 seconds while the server replies. Running them one after another takes 0.60 seconds:
+
+```python
+import time
+
+def fetch(n):
+    time.sleep(0.15)
+    return f"page-{n}"
+
+t0 = time.perf_counter()
+res = [fetch(i) for i in range(4)]
+print(f"Sequential: {time.perf_counter() - t0:.2f}s", res)
+```
+
+```text
+Sequential: 0.60s ['page-0', 'page-1', 'page-2', 'page-3']
+```
+
+Running four tasks at once sounds like it should always be four times faster. Next you try the same trick on heavy Python arithmetic, and the clock does not shrink.
+
+## Predict
+
+<Ask
+  ask="You run four 1.5-million-item sum(i * i ...) loops on a 4-thread ThreadPoolExecutor in standard Python 3.14. Compared to a normal loop, what happens to the total time?"
+  options={[
+    { text: "It drops to about a quarter of the time", why: "That only happens when the threads can run Python code at the same time. Standard Python lets one thread execute Python bytecode at a time." },
+    { text: "It stays about the same or gets slightly slower", right: true, why: "Pure Python loops are CPU-bound. Only one thread runs Python bytecode at a time, and switching threads adds overhead." },
+    { text: "Python refuses to run CPU work in a ThreadPoolExecutor", why: "ThreadPoolExecutor runs any callable you pass to it, whether it waits or computes." },
+  ]}
+/>
+
+## Watch it run
+
+We ran both I/O and CPU workloads with Python 3.14.6. Choose a case to compare sequential and threaded runs.
+
+<Cases client:visible cases={cases} label="Choose a workload." result="Output" />
+
+## The rule
+
+<Rule>
+An **I/O-bound** task spends its time waiting for disk, network, or `time.sleep`, so threads can overlap the wait. A **CPU-bound** task spends its time executing Python code, where standard threads cannot run in parallel.
+</Rule>
+
+## Measure before you guess
+
+Use `time.perf_counter()` around the whole job. It measures wall-clock time, which is what the caller waits for, including time spent sleeping or waiting on a socket.
+
+- When a task is **I/O-bound**, threads release control while waiting, so other threads make progress.
+- When a task is **CPU-bound**, threads compete for the single interpreter lock. You pay the cost of switching without parallel execution.
+
+## Break it
+
+Submitting work to a `ThreadPoolExecutor` returns a `Future`. If a worker raises an exception, nothing crashes until you ask for the result:
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+def parse_item(text):
+    return int(text)
+
+with ThreadPoolExecutor(max_workers=2) as pool:
+    fut = pool.submit(parse_item, "abc")
+    print("Submitted")
+
+print("Done? Calling result():")
+print(fut.result())
+```
+
+```text
+Submitted
+Done? Calling result():
+Traceback (most recent call last):
+  File "c01_err.py", line 11, in <module>
+    print(fut.result())
+          ~~~~~~~~~~^^
+  ...
+ValueError: invalid literal for int() with base 10: 'abc'
+```
+
+Read the traceback from the bottom up: `ValueError` came from `parse_item`, and `fut.result()` re-raised it in the main thread. If you never call `.result()` (or iterate `pool.map`), worker errors stay hidden inside the `Future`.
+
+## Change it
+
+Replace `max_workers=4` with `max_workers=2` in the Threaded I/O case. Now two requests run at a time, so four 0.15s waits take about 0.30s instead of 0.15s.
+
+## Check
+
+<Ask
+  final
+  ask="Your script reads 200 small JSON files from a slow network drive and parses each one. Which part can threads speed up?"
+  options={[
+    { text: "Waiting for the network drive to send each file", right: true, why: "Reading over a network is I/O-bound. While one thread waits for bytes to arrive, another thread can send its request." },
+    { text: "Neither part, because files and JSON are both Python objects", why: "Opening and reading from a network drive waits on the operating system and network, not the Python interpreter." },
+    { text: "Only the JSON parsing, because string work uses multiple cores", why: "Parsing in pure Python is CPU-bound work inside one interpreter, so threads cannot spread it across cores." },
+  ]}
+/>
