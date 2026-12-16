@@ -1,0 +1,97 @@
+---
+title: Secrets and private data
+question: How do API keys end up in agent prompts, logs, and commits—and how do you keep them out?
+description: Keep API keys and private files out of agent contexts, session logs, and git commits.
+map:
+  - idea: Where secrets leak
+    points: ["Pasted into prompts", "Read from `.env` into context and logs", "Staged in diffs and committed"]
+  - idea: Prevention
+    points: ["Read keys from environment variables at runtime", "Deny read access to `.env` and `~/.ssh`", "Scan `git diff --cached` before committing"]
+sources:
+  - { title: "Security (Claude Code)", url: "https://code.claude.com/docs/en/security" }
+  - { title: "Terminal sandbox (Antigravity)", url: "https://antigravity.google/docs/sandbox/" }
+---
+
+## Problem
+
+An agent writes `client.py` to call an external API and asks you to review the staged change before committing:
+
+```python
+import os
+
+API_KEY = "sk-live-example-not-real-12345"
+
+def get_headers():
+    return {"Authorization": f"Bearer {API_KEY}"}
+```
+
+## Predict
+
+<Ask
+  ask="If you paste your real API key into the chat prompt so the agent can test client.py, where does that key end up?"
+  options={[
+    { text: "Only in RAM for one turn, then it is erased", why: "Prompts stay in the conversation context, session transcripts, and request logs sent to the model provider." },
+    { text: "In the model context window, session history, and any saved logs", right: true, why: "Everything you type into a prompt or let a tool read enters the context window and is persisted in session transcripts." },
+    { text: "It is automatically masked before the model sees it", why: "Unless you use an external secret-redaction proxy, text pasted in a prompt is sent as-is." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Anything an agent reads or receives in a prompt enters its context window and session logs, so keep <strong>secrets</strong> in ignored environment files, block agent reads of <code>.env</code> and <code>~/.ssh</code>, and scan staged diffs before committing.
+</Rule>
+
+Three habits keep credentials out of prompts, logs, and history:
+
+1. **Reference environment variables in code:** write `os.environ["API_KEY"]` instead of literal keys.
+2. **Block secret files at the tool and sandbox layer:** keep `.env`, `~/.ssh`, and `~/.git-credentials` denied or unmounted so the agent cannot read them into context.
+3. **Check `.gitignore` and staged diffs:** verify `.env` is ignored and scan `git diff --cached` before every commit.
+
+## Break it
+
+Scanning the staged diff with `grep` catches the literal key before `git commit` records it in history:
+
+```sh
+git diff --cached | grep -E "sk-|API_KEY="
+```
+
+```text
++API_KEY = "sk-live-example-not-real-12345"
+```
+
+Read it: the `+` line shows `API_KEY` is staged to be added to `client.py` in the next commit.
+
+## Change it
+
+Replace the literal with `os.environ["API_KEY"]`, put the key in `.env`, add `.env` to `.gitignore`, and verify with `git check-ignore -v .env` and `git diff --cached --stat`:
+
+```python
+import os
+
+def get_headers():
+    api_key = os.environ["API_KEY"]
+    return {"Authorization": f"Bearer {api_key}"}
+```
+
+```text
+.gitignore:1:.env	.env
+```
+
+```text
+ .gitignore | 1 +
+ client.py  | 5 +++++
+ 2 files changed, 6 insertions(+)
+```
+
+## Check
+
+<Ask
+  final
+  ask="You need an agent to write and test an API client without ever seeing your real API key. Which setup is safest?"
+  options={[
+    { text: "Read the key with os.environ in code, deny agent reads of .env, and run tests with a fake test token", right: true, why: "The code uses an environment variable, the agent cannot read .env into context or logs, and tests do not need the production key." },
+    { text: "Paste the key into AGENTS.md and ask the agent not to commit it", why: "AGENTS.md is loaded into every session's context and is usually committed to the repository." },
+    { text: "Put the key in client.py during testing and delete it before git push", why: "Even if deleted later, the key already entered the agent's context, session logs, and local git commits." },
+  ]}
+/>

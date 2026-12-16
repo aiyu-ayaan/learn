@@ -1,0 +1,76 @@
+---
+title: "Project: an agent run you can audit"
+question: How do you structure an agent run so anyone can verify what changed and why?
+description: Run an auditable agent workflow with a scoped plan, real command logs, diff checks, and a handover note.
+map:
+  - idea: Before and during
+    points: ["Scoped plan before edits", "Verbatim command and test output"]
+  - idea: After the run
+    points: ["Diff check for overreach or secrets", "Honest handover note"]
+sources:
+  - { title: "Verification and guardrails (Antigravity)", url: "https://antigravity.google/docs/learn/verification-and-guardrails/" }
+  - { title: "Best practices (Claude Code)", url: "https://code.claude.com/docs/en/best-practices" }
+---
+
+## Problem
+
+An agent finishes a 15-minute task across several files and writes `"All done, everything passes!"` with no list of files changed, no test output, and no note about what it skipped. When a bug shows up in review, nobody can tell what the agent actually ran or checked.
+
+## 1. Write the plan
+
+Before editing, record the exact scope: which files the agent owns, which files it must not touch, and which checks define done:
+
+```text
+Scope:    price.py, test_price.py
+Do not:   touch billing.py or .env
+Checks:   python3 -m unittest test_price.py
+          python3 -c "from price import format_price; print(format_price(105))"
+```
+
+## 2. Run and log the checks
+
+Run the checks after the final edit and keep the verbatim output rather than summarizing it from memory:
+
+```text
+$ python3 -m unittest test_price.py
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+OK
+
+$ python3 -c "from price import format_price; print(format_price(105))"
+$1.05
+```
+
+## 3. Inspect the diff
+
+Check `git status -s` for extra files, read test diffs for weakened assertions, and scan staged changes for secrets:
+
+```sh
+git status -s
+git diff test_price.py
+git diff --cached | grep -E "sk-|API_KEY="
+```
+
+## 4. Write the handover note
+
+Close every run—finished or stopped early—with a short handover note stating what ran, what passed, and what was not checked:
+
+```text
+Done:     format_price pads single-digit cents (price.py)
+Checked:  unittest (1 test, OK); format_price(105) -> $1.05
+Skipped:  full integration suite (no staging DB configured)
+```
+
+## Check
+
+<Ask
+  final
+  ask="An agent hits a usage limit before running the integration tests, even though unit tests passed. What belongs in the handover note?"
+  options={[
+    { text: "Report the task as fully verified because the unit tests passed", why: "Calling unchecked work done hides the missing integration check from the next person." },
+    { text: "List the unit tests that passed with their output, and state that integration tests did not run", right: true, why: "An auditable handover separates verified checks from unchecked work so nothing is assumed." },
+    { text: "Delete the integration test file so the remaining checks are 100% green", why: "Deleting failing or unrun tests is overreach and removes real coverage." },
+  ]}
+/>

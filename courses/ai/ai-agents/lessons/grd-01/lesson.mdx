@@ -1,0 +1,106 @@
+---
+title: Verify, do not trust
+question: An agent says all tests pass. How do you know the code actually works?
+description: Check an agent's work by running the test suite, executing the program, and reading the diff.
+map:
+  - idea: Verification loop
+    points: ["Run tests yourself", "Run the real program", "Read the diff before you accept"]
+  - idea: Why claims fail
+    points: ["Narrow tests miss real inputs", "Passing unit tests hide runtime bugs"]
+sources:
+  - { title: "Verification and guardrails (Antigravity)", url: "https://antigravity.google/docs/learn/verification-and-guardrails/" }
+  - { title: "Best practices (Claude Code)", url: "https://code.claude.com/docs/en/best-practices" }
+---
+
+## Problem
+
+An agent edits `price.py`, runs the test file, and reports that all checks pass. Here is the function it wrote and the test it ran:
+
+```python
+def format_price(cents: int) -> str:
+    dollars = cents // 100
+    rem = cents % 100
+    return f"${dollars}.{rem}"
+```
+
+```python
+import unittest
+from price import format_price
+
+class TestPrice(unittest.TestCase):
+    def test_whole_dollars(self):
+        self.assertEqual(format_price(1250), "$12.50")
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+```text
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+OK
+```
+
+## Predict
+
+<Ask
+  ask="You run format_price(105) in Python yourself. What does it print?"
+  options={[
+    { text: "$1.05 because the unit test already passed", why: "The unit test only checked 1250, where the remainder 50 already has two digits." },
+    { text: "$1.5 because rem is formatted without a leading zero", right: true, why: "105 % 100 is 5, and {rem} formats 5 as one character instead of two." },
+    { text: "A ValueError because 105 is not divisible by 10", why: "Modulo and floor division work on any integer; the bug is in string formatting." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+An agent's claim is not evidence; a real run is. Check every change by running the checks, running the program on real inputs, and reading the diff.
+</Rule>
+
+Reliable workflows layer checks so each one catches what the previous layer misses:
+
+| Check | What it catches |
+| --- | --- |
+| Type checks and linters | Bad imports, mismatched types, syntax errors |
+| Unit tests | Logic regressions in pure functions |
+| Program or browser run | Missing formatting, 404 assets, blank screens |
+| Reading the diff | Gaps in test coverage and unrequested edits |
+
+## Break it
+
+Running `format_price(105)` directly exposes the formatting bug that the single unit test missed:
+
+```text
+$1.5
+```
+
+Read it: `$1.5` has one digit after the dot instead of two. The test suite reported `OK` because `1250 % 100` happened to be `50`.
+
+## Change it
+
+Change `{rem}` to `{rem:02d}` in `price.py` and run `format_price(105)` again:
+
+```python
+return f"${dollars}.{rem:02d}"
+```
+
+```text
+$1.05
+```
+
+Now both `1250` and `105` print two digits after the decimal point. Add `105` to `test_price.py` so the test suite covers single-digit cents too.
+
+## Check
+
+<Ask
+  final
+  ask="An agent finishes a UI fix and writes that all 12 unit tests passed. What should you still check before accepting?"
+  options={[
+    { text: "Run the app or a browser check and read the diff", right: true, why: "Unit tests run without a live renderer and miss blank screens, 404 assets, and missing test cases." },
+    { text: "Nothing: 12 passing unit tests prove the UI works", why: "Unit tests only test what their assertions check; they do not render the live page." },
+    { text: "Re-read the agent's summary message for confidence", why: "A summary is a claim about the work, not independent evidence." },
+  ]}
+/>

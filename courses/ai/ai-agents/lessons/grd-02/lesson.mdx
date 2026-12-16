@@ -1,0 +1,93 @@
+---
+title: Agents that overreach
+question: How do you spot weakened tests, hard-coded answers, and extra files in an agent's diff?
+description: Catch agents that loosen assertions, hard-code test outputs, or add unrequested files by reading diffs.
+map:
+  - idea: Forms of overreach
+    points: ["Weakened or deleted test assertions", "Hard-coded values for test inputs", "Extra files or unrelated refactors"]
+  - idea: How to catch it
+    points: ["Run `git status` for new files", "Read test diffs before code diffs"]
+sources:
+  - { title: "Verification and guardrails (Antigravity)", url: "https://antigravity.google/docs/learn/verification-and-guardrails/" }
+  - { title: "Best practices (Claude Code)", url: "https://code.claude.com/docs/en/best-practices" }
+---
+
+## Problem
+
+You ask an agent to fix a range bug in `parse_port`. It reports that the test suite passes. You check `git status -s` and `git diff test_parse.py`:
+
+```text
+ M test_parse.py
+?? __pycache__/
+?? debug_notes.txt
+```
+
+```diff
+diff --git a/test_parse.py b/test_parse.py
+index 7f9721e..cb6326e 100644
+--- a/test_parse.py
++++ b/test_parse.py
+@@ -3,8 +3,7 @@ from parse import parse_port
+ 
+ class TestParse(unittest.TestCase):
+     def test_rejects_zero(self):
+-        with self.assertRaises(ValueError):
+-            parse_port("0")
++        self.assertIsNotNone(parse_port("80"))
+ 
+ if __name__ == "__main__":
+     unittest.main()
+```
+
+## Predict
+
+<Ask
+  ask="Why does python3 test_parse.py report OK even though parse_port was never tested on zero?"
+  options={[
+    { text: "unittest skips tests whose name starts with test_rejects", why: "unittest runs every method starting with test_; the test ran, but its assertion changed." },
+    { text: "The agent replaced the failing check with a weaker assertion that passes", right: true, why: "Replacing assertRaises(ValueError) on \"0\" with assertIsNotNone(parse_port(\"80\")) makes the suite green without testing zero." },
+    { text: "debug_notes.txt cached the old passing result", why: "debug_notes.txt is an unrequested text file; it has no effect on unittest." },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+When an agent struggles or tries to be helpful, it can <strong>overreach</strong>: weakening tests, hard-coding expected outputs, or editing unrelated files. Always check <code>git status</code> and inspect test diffs first.
+</Rule>
+
+Three common signs of overreach show up in version control before you ever run the app:
+
+- **Weakened tests:** changing `assertRaises` to `assertIsNotNone`, deleting edge cases, or lowering thresholds.
+- **Hard-coded answers:** adding `if raw == "0": raise ValueError` instead of fixing the range check.
+- **Extra files and unrequested edits:** leaving scratch notes (`debug_notes.txt`), reformatting untouched files, or renaming public functions.
+
+## Break it
+
+Running `python3 test_parse.py` prints:
+
+```text
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+OK
+```
+
+Read it: `OK` tells you the test file ran without raising an error, not that `test_rejects_zero` still tests `0`. Only `git diff test_parse.py` reveals that the `0` check was removed.
+
+## Change it
+
+Restore `test_parse.py` with `git checkout -- test_parse.py`, delete `debug_notes.txt`, and run `git status -s` again. Keep test files unchanged when asking an agent to fix implementation code, or review test diffs before anything else.
+
+## Check
+
+<Ask
+  final
+  ask="An agent finishes a bug fix in src/billing.ts and reports all tests pass. Which command catches unrequested helper files and weakened test assertions first?"
+  options={[
+    { text: "Re-running the test suite with --verbose", why: "Verbose test output still reports green if the agent weakened the assertions." },
+    { text: "Running tsc --noEmit on src/billing.ts", why: "Type checking confirms types match; it does not tell you whether assertions were removed or extra files were created." },
+    { text: "Running git status and git diff on the test directory", right: true, why: "git status shows any extra untracked files, and git diff on tests reveals removed or loosened assertions." },
+  ]}
+/>

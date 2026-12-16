@@ -1,0 +1,94 @@
+---
+title: Sandboxes and permissions
+question: What can an agent touch on your machine, and how do rules and sandboxes limit it?
+description: Combine Deny > Ask > Allow permission rules with OS-level sandboxing to contain agent commands.
+map:
+  - idea: Two defense layers
+    points: ["Permission rules decide which tool calls run", "OS sandbox limits files and network for shell commands"]
+  - idea: Rule precedence
+    points: ["Conflicts always resolve as `Deny > Ask > Allow`", "`Deny` still blocks when prompts are skipped"]
+sources:
+  - { title: "Permissions (Antigravity)", url: "https://antigravity.google/docs/permissions/" }
+  - { title: "Terminal sandbox (Antigravity)", url: "https://antigravity.google/docs/sandbox/" }
+  - { title: "Sandboxing (Claude Code)", url: "https://code.claude.com/docs/en/sandboxing" }
+---
+import SandboxLayers from './SandboxLayers.svelte';
+
+## Problem
+
+You want an agent to run tests and edit files inside your repository without asking on every safe step, while still blocking reads of `~/.ssh`, writes outside the project, and unapproved network calls.
+
+## Predict
+
+<Ask
+  ask="You add command(rm -rf) to your Deny list and launch an agent with approval prompts disabled. What happens when the agent tries to run rm -rf build/?"
+  options={[
+    { text: "It runs because approval prompts are disabled", why: "Skipping approval prompts removes interactive confirmation, not explicit Deny rules." },
+    { text: "It is blocked immediately because Deny overrides all modes and Allow rules", right: true, why: "Rule conflicts always resolve in strict order: Deny > Ask > Allow, even when prompts are skipped." },
+    { text: "It pauses and asks you to confirm once", why: "Deny blocks the action outright; Ask is the level that pauses for confirmation." },
+  ]}
+/>
+
+## Watch it run
+
+Select each action to trace how **permission rules** and the **OS sandbox** evaluate it in sequence.
+
+<SandboxLayers client:visible />
+
+## The rule
+
+<Rule>
+<strong>Permission rules</strong> control which tool calls an agent may make in order of <strong>Deny &gt; Ask &gt; Allow</strong>, and an <strong>OS sandbox</strong> confines shell commands to the workspace and approved hosts at the operating-system level.
+</Rule>
+
+Both layers cover different failure modes:
+
+| Layer | Enforced by | What it stops |
+| --- | --- | --- |
+| Permission rules | Agent application | Unapproved tool calls (`read_file`, `write_file`, `command`, `read_url`, `mcp`) |
+| OS sandbox | Linux namespaces / `bubblewrap`, macOS `sandbox-exec`, Windows AppContainer | Child processes reading `~/.ssh` or `.env`, writing outside the project, or opening unapproved sockets |
+
+## Break it
+
+Permission rules are stored in JSON settings files. A stray trailing comma breaks the file before the agent can load it, as `python3 -m json.tool` shows:
+
+```json
+{
+  "deny": ["command(rm -rf)", "read_file(.env)",]
+}
+```
+
+```text
+Illegal trailing comma before end of array: line 2 column 48 (char 49)
+```
+
+Read it: line 2, column 48 has a comma after `"read_file(.env)"` with no element following it.
+
+## Change it
+
+Remove the trailing comma and validate the settings file before starting your session:
+
+```sh
+python3 -m json.tool settings.json
+```
+
+```text
+{
+    "deny": [
+        "command(rm -rf)",
+        "read_file(.env)"
+    ]
+}
+```
+
+## Check
+
+<Ask
+  final
+  ask="Why should you keep OS sandboxing enabled even when you already have Allow and Deny permission rules?"
+  options={[
+    { text: "The OS sandbox also confines child processes spawned by a shell command", right: true, why: "A permitted build or test script can spawn subprocesses; the OS sandbox restricts their filesystem and network access at the kernel level." },
+    { text: "Permission rules only work on Windows, not Linux or macOS", why: "Permission rules work across operating systems; the OS sandbox uses native primitives on each OS." },
+    { text: "The OS sandbox automatically fixes syntax errors in settings.json", why: "Invalid JSON still fails to parse; the sandbox isolates running processes." },
+  ]}
+/>
