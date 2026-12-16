@@ -1,0 +1,131 @@
+---
+title: Search with embeddings
+question: You search for "dog". No page contains that word. Can search still find the right one?
+description: Rank texts by the cosine of their embeddings to find the closest meaning, even when no word is shared.
+map:
+  - idea: Keyword search
+    points: ["Finds only the same word", "A synonym is a miss"]
+  - idea: Embedding search
+    points: ["Embed the query and every text", "Rank by cosine, highest first"]
+  - idea: A text is many words
+    points: ["Here: the mean of its word vectors", "Real models embed the whole text"]
+  - idea: Limits
+    points: ["A word outside the table has no vector", "Vectors are only as good as their training"]
+sources:
+  - { title: "Embeddings (Claude Platform)", url: "https://platform.claude.com/docs/en/build-with-claude/embeddings" }
+---
+
+## Problem
+
+You keep four short notes, and you search for `dog`. A keyword search checks if the word is in a note. None of the notes has it. With embeddings, you turn the query and each note into a vector and rank the notes by cosine. This program does that with the made-up vectors of this section:
+
+```python
+import math
+
+def cosine(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    return dot / (math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b)))
+
+table = {
+    'cat': [0.9, 0.8, 0.1], 'dog': [0.8, 0.9, 0.2], 'kitten': [0.9, 0.7, 0.1], 'puppy': [0.8, 0.8, 0.2],
+    'car': [0.1, 0.2, 0.9], 'truck': [0.2, 0.1, 0.9], 'bus': [0.2, 0.2, 0.8],
+}
+
+def embed(text):
+    vectors = [table[w] for w in text.split()]
+    return [sum(v[i] for v in vectors) / len(vectors) for i in range(3)]
+
+docs = ['kitten', 'puppy kitten', 'truck', 'bus car']
+query = 'dog'
+print('same word:', [d for d in docs if query in d.split()])
+ranked = sorted(docs, key=lambda d: cosine(embed(query), embed(d)), reverse=True)
+for d in ranked:
+    print(f'{cosine(embed(query), embed(d)):.3f}  {d}')
+```
+
+`embed` gives a text one vector: the mean of the vectors of its words. This is a stand-in. A real embedding model reads the whole text and returns one vector for it.
+
+## Predict
+
+<Ask
+  ask="What does the program print for the same-word line, and which note is first in the ranking?"
+  options={[
+    { text: "An empty list, and 'truck' first", why: 'truck is a vehicle, and dog is an animal. Its vector points a different way.' },
+    { text: "An empty list, and 'puppy kitten' first", right: true, why: 'No note contains the word dog. But puppy and kitten have vectors close to dog, so that note ranks first.' },
+    { text: "['puppy kitten'], and 'puppy kitten' first", why: "The note has the words puppy and kitten, not dog. `query in d.split()` checks for the exact word." },
+  ]}
+/>
+
+## The result
+
+```text
+same word: []
+0.992  puppy kitten
+0.981  kitten
+0.435  bus car
+0.380  truck
+```
+
+The keyword check finds nothing. The ranking puts the two animal notes first. Nothing in the query matched a word. The vectors matched a meaning.
+
+## The rule
+
+<Rule>
+**Embedding search** turns the query and every text into vectors and returns the texts with the highest cosine similarity. It finds texts that mean the same thing without sharing words.
+</Rule>
+
+The Claude documentation lists search, recommendations and anomaly detection as uses of embeddings. The vectors here are made up, so this result only shows the method. A real search is only as good as the model that made its vectors.
+
+## Break it
+
+The table has no vector for `horse`:
+
+```python
+query = 'horse'
+```
+
+```text
+same word: []
+Traceback (most recent call last):
+  File "main.py", line 19, in <module>
+    ranked = sorted(docs, key=lambda d: cosine(embed(query), embed(d)), reverse=True)
+  File "main.py", line 19, in <lambda>
+    ranked = sorted(docs, key=lambda d: cosine(embed(query), embed(d)), reverse=True)
+                                               ~~~~~^^^^^^^
+  File "main.py", line 13, in embed
+    vectors = [table[w] for w in text.split()]
+               ~~~~~^^^
+KeyError: 'horse'
+```
+
+Read the last line: no row for `horse`. A real model never has this problem, because it splits any text into pieces from its vocabulary, as you saw in section 0.
+
+## Change it
+
+Search for `bus`:
+
+```python
+query = 'bus'
+```
+
+```text
+same word: ['bus car']
+0.998  bus car
+0.991  truck
+0.453  puppy kitten
+0.412  kitten
+```
+
+Now one note has the word. It is first. But `truck` is a close second, with no shared word. Keyword search would not show it.
+
+## Check
+
+<Ask
+  final
+  ask="The query is 'truck' and the notes are the same four. The note 'bus car' shares no word with it. Where does it rank?"
+  options={[
+    { text: 'Last, because it has no word in common', why: 'Ranking uses the cosine of the vectors, not shared words. bus and car are vehicle vectors, like truck.' },
+    { text: 'It is not in the results at all', why: 'The program ranks every note. It does not remove notes without the word.' },
+    { text: 'Second, right after the note that has the word', right: true, why: "The note 'truck' is first with 1.000, and 'bus car' follows with 0.992. The animal notes are far behind, at 0.358 and 0.320." },
+  ]}
+/>

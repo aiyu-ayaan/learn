@@ -1,0 +1,115 @@
+---
+title: Similarity
+question: How does a program tell that "cat" is closer to "dog" than to "car"?
+description: Compare two vectors with the cosine, a number from -1 to 1, and see why it ignores how long the vectors are.
+map:
+  - idea: Dot product
+    points: ["Multiply place by place, then add", "Grows with the length of the vectors"]
+  - idea: Cosine
+    points: ["The dot product divided by both lengths", "1 means the same direction"]
+  - idea: Reading the number
+    points: ["Near 1: similar", "Near 0: unrelated", "-1: opposite"]
+  - idea: Length does not count
+    points: ["A vector and its double have cosine 1", "Only the direction matters"]
+sources:
+  - { title: "Embeddings (Claude Platform)", url: "https://platform.claude.com/docs/en/build-with-claude/embeddings" }
+  - { title: "math module (Python documentation)", url: "https://docs.python.org/3/library/math.html" }
+---
+import CosineSim from './CosineSim.svelte';
+
+## Problem
+
+In the last lesson, `cat` became `[0.9, 0.8, 0.1]`, `dog` became `[0.8, 0.9, 0.2]` and `car` became `[0.1, 0.2, 0.9]`. You can see that the first two are close. A program needs a number for that. The usual one is the **cosine similarity**:
+
+```python
+import math
+
+def cosine(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    return dot / (math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b)))
+
+table = {'cat': [0.9, 0.8, 0.1], 'dog': [0.8, 0.9, 0.2], 'car': [0.1, 0.2, 0.9]}
+print('cat dog', round(cosine(table['cat'], table['dog']), 3))
+print('cat car', round(cosine(table['cat'], table['car']), 3))
+print('dog car', round(cosine(table['dog'], table['car']), 3))
+```
+
+## Predict
+
+<Ask
+  ask="Which pair gets the highest number?"
+  options={[
+    { text: 'cat and car', why: 'cat has big numbers in the first two places, and car has a big number in the last place. They do not line up.' },
+    { text: 'dog and car', why: 'The same problem: dog is big in the first two places, and car in the last.' },
+    { text: 'cat and dog', right: true, why: 'Both have large numbers in the first two places and a small one in the last. Their vectors point almost the same way.' },
+  ]}
+/>
+
+## Watch it run
+
+Choose two words. Look at the dot product, the lengths and the cosine. Then compare `cat` with `big cat`.
+
+<CosineSim client:visible />
+
+The program printed:
+
+```text
+cat dog 0.99
+cat car 0.303
+dog car 0.389
+```
+
+## The rule
+
+<Rule>
+The **cosine similarity** of two vectors is their dot product divided by the product of their lengths. It is 1 when they point the same way, near 0 when they are unrelated, and -1 when they point opposite ways.
+</Rule>
+
+The **dot product** multiplies the numbers place by place and adds them. By itself it grows when the vectors are long, so the cosine divides it by both lengths. That leaves only the direction.
+
+## Break it
+
+A vector of all zeros has length 0, so the division has nothing to divide by:
+
+```python
+print(cosine([0, 0, 0], [0.8, 0.9, 0.2]))
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 7, in <module>
+    print(cosine([0, 0, 0], [0.8, 0.9, 0.2]))
+          ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "main.py", line 5, in cosine
+    return dot / (math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b)))
+           ~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ZeroDivisionError: division by zero
+```
+
+Read the last line first. The direction of a zero vector is not defined, so there is no cosine for it. (Here `cosine` is at line 3 of a file that also holds the call on line 7.)
+
+## Change it
+
+Compare `cat` with a vector pointing the opposite way:
+
+```python
+print(round(cosine([0.1, 0.2, 0.9], [-0.1, -0.2, -0.9]), 3))
+```
+
+```text
+-1.0
+```
+
+A vector and its negative point opposite ways, so the cosine is -1.
+
+## Check
+
+<Ask
+  final
+  ask="Every number of cat is doubled, so [0.9, 0.8, 0.1] becomes [1.8, 1.6, 0.2]. What is the cosine of cat and the doubled vector?"
+  options={[
+    { text: '2.92', why: 'That is the dot product, and it does grow with length. The cosine divides it by both lengths.' },
+    { text: '1.0', right: true, why: 'Doubling does not change the direction. The vectors point the same way, and the cosine is 1.' },
+    { text: '0.5', why: 'The vector is twice as long, but the cosine does not measure length.' },
+  ]}
+/>

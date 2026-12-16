@@ -1,0 +1,107 @@
+---
+title: Embeddings
+question: A token is just a number. How does a model get meaning out of it?
+description: How each token id picks a vector, a short list of numbers, from a table, and why a model uses vectors.
+map:
+  - idea: The problem with ids
+    points: ["An id is only a place in a list", "Id 2 is not 'near' id 3 in meaning"]
+  - idea: The embedding table
+    points: ["One row for each piece", "A row is a vector"]
+  - idea: Lookup
+    points: ["An id picks its row", "The row is not copied"]
+  - idea: Learned numbers
+    points: ["Training sets the table", "Real vectors are long"]
+sources:
+  - { title: "Embeddings (Claude Platform)", url: "https://platform.claude.com/docs/en/build-with-claude/embeddings" }
+  - { title: "Attention Is All You Need (section 3.4, Embeddings and Softmax)", url: "https://arxiv.org/abs/1706.03762" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+After the last lessons, `cat` is the number 0 and `car` is the number 2. But `cat` and `dog` are both animals, and `car` is not. The numbers say nothing about that. They are only places in a list. To give the model something it can compare, each piece gets a row of numbers. This program does it with a table small enough to read:
+
+```python
+vocab = ['cat', 'dog', 'car']
+table = [[0.9, 0.8, 0.1],
+         [0.8, 0.9, 0.2],
+         [0.1, 0.2, 0.9]]
+text = ['cat', 'car']
+ids = [vocab.index(w) for w in text]
+vectors = [table[i] for i in ids]
+print(ids)
+print(vectors)
+```
+
+## Predict
+
+<Ask
+  ask="What does the last line print?"
+  options={[
+    { text: '[[0.9, 0.8, 0.1], [0.1, 0.2, 0.9]]', right: true, why: 'cat has id 0 and car has id 2. Rows 0 and 2 of the table are these two lists.' },
+    { text: '[[0.9, 0.8, 0.1], [0.8, 0.9, 0.2]]', why: 'That is row 0 and row 1: cat and dog. The text has cat and car, and car is id 2.' },
+    { text: '[0, 2]', why: 'That is the line before. ids is a list of numbers, and vectors is a list of rows.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through it. In step 5, see which rows `vectors` refers to.
+
+<Trace traces={traces} name="Tokens to vectors" />
+
+## The rule
+
+<Rule>
+An **embedding** is a vector, a list of numbers, that stands for a token. The **embedding table** has one row for each piece in the vocabulary, and a token id picks its row.
+</Rule>
+
+This table is made up, with three numbers in each row, so that you can read it. The Claude documentation says that Anthropic does not offer its own embedding model, and it describes Voyage AI models with a default of 1024 numbers in each vector. The numbers in a real table are not written by hand. The model learns them in training.
+
+## Break it
+
+The table has a row only for the pieces in `vocab`. Ask for a piece that is not there:
+
+```python
+text = ['cat', 'bird']
+```
+
+```text
+Traceback (most recent call last):
+  File "main.py", line 6, in <module>
+    ids = [vocab.index(w) for w in text]
+           ~~~~~~~~~~~^^^
+ValueError: list.index(x): x not in list
+```
+
+Read the last line: `bird` has no id, so it has no row. A real tokenizer splits an unknown word into smaller pieces that are in the vocabulary, as you saw in the last section.
+
+## Change it
+
+Look up `dog` twice:
+
+```python
+ids = [vocab.index(w) for w in ['dog', 'dog']]
+vectors = [table[i] for i in ids]
+print(vectors)
+print(vectors[0] is vectors[1])
+```
+
+```text
+[[0.8, 0.9, 0.2], [0.8, 0.9, 0.2]]
+True
+```
+
+The same piece gives the same vector everywhere. `is` is `True` because both entries are the same row of the table, not two copies.
+
+## Check
+
+<Ask
+  final
+  ask="The text is ['car', 'cat', 'car']. Which numbers come out in the last place of each vector?"
+  options={[
+    { text: '[0.9, 0.9, 0.1]', why: 'The order of the text is kept. The first piece is car, whose last number is 0.9, and the second is cat, whose last number is 0.1.' },
+    { text: '[0.9, 0.1, 0.9]', right: true, why: 'The ids are [2, 0, 2]. The last number of row 2 is 0.9, and of row 0 it is 0.1.' },
+    { text: '[0.1, 0.9, 0.1]', why: 'That would be cat, car, cat. The text starts with car, which is row 2, and its last number is 0.9.' },
+  ]}
+/>
