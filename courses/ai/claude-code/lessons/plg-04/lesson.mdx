@@ -1,0 +1,132 @@
+---
+title: Plugin components
+question: Your plugin holds a skill, an agent, a hook and a server. Where does each one go, and why did the hook not fire?
+description: Add skills, agents, hooks and MCP servers to a plugin, name them, and see why a hook matcher can miss.
+map:
+  - idea: Default folders
+    points: ["`skills/`, `agents/`", "`hooks/hooks.json`", "`.mcp.json` at the plugin root"]
+  - idea: Names
+    points: ["Agent: `<plugin>:<name>`", "MCP server: `plugin:<plugin>:<server>`", "MCP tool: `mcp__plugin_<plugin>_<server>__<tool>`"]
+  - idea: Hooks
+    points: ["Same shape as `settings.json`, under `\"hooks\"`", "Fire on their event once the plugin is loaded", "Use `${CLAUDE_PLUGIN_ROOT}` for bundled scripts"]
+  - idea: Agents
+    points: ["Ignored fields: `permissionMode`, `hooks`, `mcpServers`"]
+sources:
+  - { title: "Add components to a plugin", url: "https://code.claude.com/docs/en/plugins/components" }
+---
+
+## Problem
+
+You add a `PostToolUse` hook to your plugin that should log every file Claude writes. You ask Claude to create a file. The log stays empty. Is the hook broken, or is the plugin?
+
+## Predict
+
+<Ask
+  ask="The hook has the matcher `Write|Edit`. You ask Claude: 'Create a file a.txt containing the word hi.' Claude makes the file. Does the hook fire?"
+  options={[
+    { text: 'Yes. Creating a file is a Write.', why: 'It depends on which tool Claude chooses. The matcher is checked against the tool name of the call, not against what you meant.' },
+    { text: 'Only if the plugin was installed. --plugin-dir plugins never run hooks.', why: 'A plugin loaded with --plugin-dir registers its hooks too.' },
+    { text: 'Not if Claude made the file with the Bash tool, because the matcher names only Write and Edit', right: true, why: 'The matcher selects tools. A file created with echo through Bash is a Bash call, so a Write|Edit hook does not see it.' },
+  ]}
+/>
+
+## Watch it run
+
+Claude Code 2.1.349, `claude -p --plugin-dir ../full`. The plugin's layout:
+
+```text
+full/
+├── .claude-plugin/plugin.json
+├── skills/review/SKILL.md
+├── agents/security-reviewer.md
+├── hooks/hooks.json
+├── scripts/log.sh
+└── .mcp.json
+```
+
+The hook, in `hooks/hooks.json`. The script appends one line to `hook.log` in the project:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/log.sh\"" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Run 1, an open request:
+
+```text
+$ claude -p --model haiku --plugin-dir ../full --permission-mode acceptEdits "Create a file a.txt containing the word hi. ..."
+I created `a.txt` in the project directory containing "hi", and read it back to confirm.
+$ cat hook.log
+cat: hook.log: No such file or directory
+```
+
+The debug log (`--debug-file`) shows `PostToolUse:Bash` hooks running, and no `Write` call. Claude had chosen Bash.
+
+Run 2, the tool named in the prompt:
+
+```text
+$ claude -p --model haiku --plugin-dir ../full --permission-mode acceptEdits "Use the Write tool, not Bash, to create c.txt containing hi. ..."
+$ cat hook.log
+hook ran
+```
+
+The same plugin, the same hook. The model's choice of tool decided.
+
+## The rule
+
+<Rule>
+Each component sits in its default folder at the plugin root, and a hook fires only for the events and tools its `matcher` names.
+</Rule>
+
+From the documentation:
+
+* **Agents** are Markdown files in `agents/`. The agent is `<plugin>:<name>`, so `full-plugin:security-reviewer`. `permissionMode`, `hooks`, `mcpServers` and `initialPrompt` in an agent's frontmatter are ignored. Add hooks and servers at plugin level.
+* **Hooks** live in `hooks/hooks.json` under a top-level `"hooks"` key, in the same shape as `settings.json`. They register when the plugin loads and fire on their events, whether or not a skill of the plugin ran. Quote `${CLAUDE_PLUGIN_ROOT}` in a shell command.
+* **MCP servers** go in `.mcp.json` at the plugin root. In `/mcp` the server is `plugin:<plugin>:<server>`. Its tools are `mcp__plugin_<plugin>_<server>__<tool>`: use that name in permission rules and hook matchers. A matcher on the server name alone never fires.
+* **Skills**: `skills/<name>/SKILL.md`, as in the last lesson.
+
+## Break it
+
+A hook entry of the wrong shape. This `hooks/hooks.json` gives `PostToolUse` a string instead of a list:
+
+```json
+{ "hooks": { "PostToolUse": "oops" } }
+```
+
+```text
+$ claude plugin validate ./full-bad
+Validating hooks: .../full-bad/hooks/hooks.json
+⚠ Found 1 warning:
+
+  ❯ hooks: hooks.PostToolUse: must be an array of matchers; received a string; entry ignored at runtime
+...
+✔ Validation passed with warnings
+```
+
+Read it: the file loads, the entry is dropped, and the run passes with a warning. A plugin whose hook "does nothing" is often this. Read the warnings, not only the last line.
+
+## Change it
+
+Change the matcher to `Write|Edit|Bash` and ask Claude for a file without naming a tool. Expect one `hook ran` line for each Bash call that matches, including the ones that are not file writes. This was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Your plugin has an MCP server `db` and the plugin is named `my-plugin`. You want a hook to run before its `query` tool. What do you write in the matcher?"
+  options={[
+    { text: 'mcp__plugin_my-plugin_db__query', right: true, why: 'Tool names follow mcp__plugin_<plugin>_<server>__<tool>, and that full name goes in the matcher.' },
+    { text: 'db', why: 'The documentation says a matcher on the server name alone never fires.' },
+    { text: 'plugin:my-plugin:db', why: 'That is the server name in /mcp. A tool matcher uses the tool name.' },
+  ]}
+/>

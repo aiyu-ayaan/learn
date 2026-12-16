@@ -1,0 +1,122 @@
+---
+title: Marketplaces and install scopes
+question: A plugin runs code as you. Where does it come from, who gets it, and how do you decide to trust it?
+description: Add a marketplace, install a plugin at user, project or local scope, and review a plugin before you trust it.
+map:
+  - idea: Marketplace
+    points: ["A catalog: `.claude-plugin/marketplace.json`", "Add once, then install by `name@marketplace`", "Sources: GitHub, git URL, local path, hosted JSON"]
+  - idea: Scopes
+    points: ["User: `~/.claude/settings.json`", "Project: `.claude/settings.json`, shared", "Local: `.claude/settings.local.json`, only you"]
+  - idea: Precedence
+    points: ["Local overrides project, project overrides user"]
+  - idea: Trust
+    points: ["A plugin runs code with your user privileges", "Read hooks, `.mcp.json` and `bin/` first"]
+sources:
+  - { title: "Install and manage plugins", url: "https://code.claude.com/docs/en/plugins/install" }
+  - { title: "Plugin security and trust", url: "https://code.claude.com/docs/en/plugins/security" }
+---
+
+## Problem
+
+A teammate says: "install `hello-plugin` from our marketplace". You must tell Claude Code where the marketplace is. Then you must choose who gets the plugin: only you, or everyone who clones the repository. And before any of it, you should know what a plugin is allowed to do.
+
+## Predict
+
+<Ask
+  ask="You install a plugin with --scope project and commit the change. Your teammate pulls it and starts Claude Code. What do they have?"
+  options={[
+    { text: 'The plugin is enabled in their settings, but they still install it once on their own machine', right: true, why: 'The committed entry in .claude/settings.json turns the plugin on for collaborators. It does not download it. Each person runs claude plugin install name@marketplace --scope project once per clone.' },
+    { text: 'The plugin is fully installed, because settings.json is shared', why: 'The settings file carries the entry only. Files are fetched to each machine separately.' },
+    { text: 'Nothing. Project scope means only you.', why: 'That is local scope. Project scope is for everyone who works in the repository.' },
+  ]}
+/>
+
+## Watch it run
+
+These ran with Claude Code 2.1.349 and `CLAUDE_CONFIG_DIR` pointed at a scratch folder, so your real settings stay untouched. First a marketplace in a local folder, then an install at each scope:
+
+```text
+$ claude plugin marketplace add ./mkt
+Adding marketplace…✔ Successfully added marketplace: demo-market (declared in user settings)
+
+$ claude plugin install hello-plugin@demo-market --scope local
+✔ Successfully installed plugin: hello-plugin@demo-market (scope: local)
+
+$ claude plugin install hello-plugin@demo-market --scope user
+✔ Successfully installed plugin: hello-plugin@demo-market (scope: user)
+
+$ claude plugin install hello-plugin@demo-market --scope project
+✔ Successfully installed plugin: hello-plugin@demo-market (scope: project)
+```
+
+Where each scope wrote its entry:
+
+```text
+.claude/settings.local.json   { "enabledPlugins": { "hello-plugin@demo-market": true } }
+$CLAUDE_CONFIG_DIR/settings.json   { "extraKnownMarketplaces": {...}, "enabledPlugins": { "hello-plugin@demo-market": true } }
+.claude/settings.json         { "enabledPlugins": { "hello-plugin@demo-market": true } }
+```
+
+`claude plugin list` after the first install:
+
+```text
+  ❯ hello-plugin@demo-market
+    Version: 1.0.0
+    Scope: local
+    Status: ✔ enabled
+```
+
+## The rule
+
+<Rule>
+A **marketplace** is a catalog you add once. You install a plugin from it by `name@marketplace`, at the scope that fits: user for you everywhere, project for everyone in the repository, local for you in one repository.
+</Rule>
+
+Add sources from the documentation: `owner/repo` for GitHub (add `#ref` to pin), a full git URL, a path that starts with `./` or `../`, or an `https://` URL to a `marketplace.json`. Anthropic's official marketplace is added the first time you start an interactive terminal session. When a plugin is set at several scopes, local overrides project, and project overrides user.
+
+Before you install, remember that a plugin can run hooks, monitors, MCP servers and `bin/` executables with your user privileges. Permission rules and the sandbox cover Claude's own tool calls, not the code a plugin starts by itself. To review one:
+
+1. `claude plugin marketplace list` shows where each marketplace came from.
+2. In `/plugin`, the details pane has a **Will install** section.
+3. Read `hooks/hooks.json`, `.mcp.json` and everything in `bin/`. The **Will install** list shows that a hook exists, not what it runs.
+
+## Break it
+
+Add a local marketplace without `./`:
+
+A relative path must start with `./` or `../`, because Claude Code reads a bare `name/name` as a GitHub `owner/repo`. So `claude plugin marketplace add mkt/sub` looks for a repository on GitHub. This was not run. The `./mkt` form above was.
+
+Turn a plugin off without removing it:
+
+```text
+$ claude plugin disable hello-plugin@demo-market
+✔ Successfully disabled plugin: hello-plugin (scope: project)
+```
+
+The project file now says `"hello-plugin@demo-market": false`. Nothing was deleted.
+
+## Change it
+
+Remove it all again:
+
+```text
+$ claude plugin uninstall hello-plugin@demo-market --scope local
+✔ Successfully uninstalled plugin: hello-plugin (scope: local)
+$ claude plugin marketplace remove demo-market
+...
+The removal also deletes their saved options, secrets and data where it can.
+```
+
+`uninstall` without `--scope` acts on user scope. Run `claude plugin list` afterwards to confirm.
+
+## Check
+
+<Ask
+  final
+  ask="You want a plugin only on your own checkout of `api`, not for your teammates and not in your other projects. Which scope?"
+  options={[
+    { text: 'user', why: 'User scope enables it for you in every project on this machine.' },
+    { text: 'project', why: 'Project scope is committed in .claude/settings.json, so it applies to everyone in the repository.' },
+    { text: 'local', right: true, why: 'Local scope writes to .claude/settings.local.json: you, in this repository only.' },
+  ]}
+/>

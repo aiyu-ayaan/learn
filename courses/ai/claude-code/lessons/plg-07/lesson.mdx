@@ -1,0 +1,102 @@
+---
+title: "Project: package your setup as a plugin"
+question: Your project has a skill and a hook in .claude/. Can you move both into a plugin without breaking either?
+description: Convert a standalone skill and hook into one plugin, find the hook that runs twice, and clean up.
+map:
+  - idea: Copy, do not rewrite
+    points: ["`cp -r .claude/skills plugin/`", "Hooks object goes into `hooks/hooks.json`"]
+  - idea: New names
+    points: ["`/notes` becomes `/shop-plugin:notes`"]
+  - idea: Both loaded
+    points: ["Skills show under both names", "A hook in both places runs twice"]
+  - idea: Finish
+    points: ["Test with `--plugin-dir`", "Delete the originals after"]
+sources:
+  - { title: "Create a plugin: convert an existing setup", url: "https://code.claude.com/docs/en/plugins/create#convert-an-existing-claude-setup" }
+---
+
+## Problem
+
+The `shop` project has a release-notes skill and a hook. Both live in `.claude/`:
+
+```text
+shop/.claude/skills/notes/SKILL.md
+shop/.claude/settings.json
+```
+
+The hook appends a line to `hook.log` after Claude writes or edits a file:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Write|Edit", "hooks": [ { "type": "command", "command": "echo hook >> \"$PWD/hook.log\"" } ] }
+    ]
+  }
+}
+```
+
+You want one plugin, `shop-plugin`, with both.
+
+## Checkpoint 1: build the plugin from the originals
+
+All commands ran with Claude Code 2.1.349 in a scratch folder.
+
+```text
+mkdir -p shop-plugin/.claude-plugin shop-plugin/hooks
+echo '{"name":"shop-plugin","description":"Migrated from standalone configuration","version":"1.0.0"}' > shop-plugin/.claude-plugin/plugin.json
+cp -r shop/.claude/skills shop-plugin/
+```
+
+The hooks object was copied from `settings.json` into `shop-plugin/hooks/hooks.json`, unchanged, with a short Python script. The layout:
+
+```text
+$ ls -a shop-plugin
+.  ..  .claude-plugin  hooks  skills
+```
+
+## Checkpoint 2: run it with the originals still in place
+
+```text
+$ cd shop
+$ claude -p --model haiku --plugin-dir ../shop-plugin --permission-mode acceptEdits "Use the Write tool to create a.txt containing hi. One short sentence."
+I created `a.txt` in the working directory with the content "hi".
+$ cat hook.log
+hook
+hook
+```
+
+One file, one write, two lines. The same hook is in `settings.json` and in the plugin, and the documentation says a hook in both places runs twice. Hooks carry no prefix, so nothing tells them apart.
+
+## Checkpoint 3: remove the originals and run again
+
+The `.claude` folder was moved away. Then the same kind of request, with a new `hook.log`:
+
+```text
+$ claude -p --model haiku --plugin-dir ../shop-plugin --permission-mode acceptEdits "Use the Write tool to create b.txt containing hi. One short sentence."
+$ cat hook.log
+hook
+```
+
+One line. Check what the plugin provides:
+
+```text
+$ claude plugin validate ../shop-plugin
+  ❯ hooks: PostToolUse Write|Edit command "echo hook >> \"$PWD/hook.log\""
+  ❯ skills: shop-plugin:notes
+✔ Validation passed with warnings
+```
+
+The skill is now `/shop-plugin:notes`. In a headless run it was found. It then stopped at a permission prompt for `git log`, so that run is only proof that the skill loaded, not that the notes are good.
+
+## Check
+
+<Ask
+  final
+  ask="You copied your hook into the plugin and your plugin works. You leave the old hook in settings.json as a backup. What is the effect?"
+  options={[
+    { text: 'Nothing. Claude Code detects the duplicate and runs one.', why: 'In the run above, one write produced two lines.' },
+    { text: 'The plugin hook is ignored because settings.json wins', why: 'Both ran. Neither one won.' },
+    { text: 'The hook runs twice for each matching event', right: true, why: 'The run produced two lines for one Write. After you confirm the plugin works, delete the original from settings.json.' },
+  ]}
+/>

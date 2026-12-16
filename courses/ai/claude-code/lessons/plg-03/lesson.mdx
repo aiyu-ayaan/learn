@@ -1,0 +1,141 @@
+---
+title: Create a plugin
+question: What is the smallest folder Claude Code accepts as a plugin, and how do you check it?
+description: Build a one-skill plugin with a manifest, check it with claude plugin validate, run it with --plugin-dir.
+map:
+  - idea: Layout
+    points: ["`.claude-plugin/plugin.json` holds only the manifest", "`skills/<name>/SKILL.md` sits at the plugin root"]
+  - idea: Manifest
+    points: ["`name` is required, no spaces", "`description`, `version`, `author` are optional"]
+  - idea: Check
+    points: ["`claude plugin validate ./dir` before you run"]
+  - idea: Try
+    points: ["`claude --plugin-dir ./dir` loads it for one session", "Run `/<name>:<skill>`"]
+sources:
+  - { title: "Create a plugin", url: "https://code.claude.com/docs/en/plugins/create" }
+---
+
+## Problem
+
+You want a plugin with one skill that greets the user. You have an empty folder. What goes in it, and how do you know it is right before you share it?
+
+## Predict
+
+<Ask
+  ask="The manifest says name: my-first-plugin. The skill folder is skills/hello. What do you type to run the skill?"
+  options={[
+    { text: '/hello', why: 'A plugin skill always carries the plugin name, so that two plugins can have a hello skill each.' },
+    { text: '/my-first-plugin:hello', right: true, why: 'The command is the plugin name, a colon and the skill name.' },
+    { text: '/my-first-plugin/hello', why: 'The separator is a colon, not a slash.' },
+  ]}
+/>
+
+## Watch it run
+
+Claude Code 2.1.349. The folder:
+
+```text
+my-first-plugin/
+├── .claude-plugin/
+│   └── plugin.json
+└── skills/
+    └── hello/
+        └── SKILL.md
+```
+
+`plugin.json`:
+
+```json
+{
+  "name": "my-first-plugin",
+  "description": "A greeting plugin to learn the basics",
+  "version": "1.0.0",
+  "author": {
+    "name": "Your Name"
+  }
+}
+```
+
+`SKILL.md`:
+
+```markdown
+---
+name: hello
+description: Greet the user with a friendly message
+disable-model-invocation: true
+---
+
+Greet the user warmly and ask how you can help them today.
+```
+
+Validate it:
+
+```text
+$ claude plugin validate ./my-first-plugin
+Validating plugin manifest: .../my-first-plugin/.claude-plugin/plugin.json
+
+Provides:
+
+  ❯ skills: my-first-plugin:hello
+...
+✔ Validation passed
+exit 0
+```
+
+The output also lists "plugin directory checks": a missing `README.md`, a missing `LICENSE` and a missing icon. They are for submission to Anthropic's directory. The command says they do not change the result, and it still ended with `✔ Validation passed`. Run it with `--profile directory` to make them fail.
+
+Run it, in a headless session:
+
+```text
+$ claude -p --model haiku --plugin-dir ./my-first-plugin "/my-first-plugin:hello"
+Hi, welcome! I'm glad you're here. What would you like to work on today? ...
+```
+
+## The rule
+
+<Rule>
+A plugin is a folder with `.claude-plugin/plugin.json` and its components at the root. Run `claude plugin validate` first, then `claude --plugin-dir` to try it without a marketplace.
+</Rule>
+
+The skill command is `/<plugin name>:<skill name>`. `disable-model-invocation: true` means Claude does not run the skill on its own.
+
+## Break it
+
+A manifest with no `name`:
+
+```text
+$ claude plugin validate ./bad
+Validating plugin manifest: .../bad/.claude-plugin/plugin.json
+
+✘ Found 1 error:
+
+  ❯ name: Invalid input: expected string, received undefined
+...
+✘ Validation failed
+exit 1
+```
+
+Read it from the middle: the field is `name`, it expected a string and got nothing. The exit code is 1, so a CI job can stop on it.
+
+Without the flag, the same plugin is not there. A new session with no `--plugin-dir` and no install:
+
+```text
+$ claude -p --model haiku "/full-plugin:review"
+`/full-plugin:review` isn't installed in this session, so I ran it as a plain review of the current git diff. ...
+```
+
+## Change it
+
+Edit the greeting in `SKILL.md`, then run the headless command again. The documentation says a new session reads the file again, and `/reload-plugins` loads a change into an open session. This was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Your validate run prints ✔ Validation passed, plus warnings about README.md, LICENSE and an icon. Is the plugin valid for your own use?"
+  options={[
+    { text: 'No. Any warning means the plugin cannot load.', why: 'The run still ended with ✔ Validation passed and exit 0. Those checks are for the plugin directory.' },
+    { text: 'Only if you add a version field', why: 'version is optional in the manifest. The README and LICENSE lines are about the directory, not about version.' },
+    { text: 'Yes. The directory checks apply to submission, and the result is a pass.', right: true, why: 'The output says the directory checks do not change the result. --profile directory is the way to fail on them.' },
+  ]}
+/>

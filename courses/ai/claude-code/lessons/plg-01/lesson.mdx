@@ -1,0 +1,78 @@
+---
+title: What a plugin is
+question: You built a skill, an agent and a hook. How do you hand all three to a teammate as one thing?
+description: A plugin packages skills, agents, hooks and MCP servers as one unit. See its folder and what each file adds.
+map:
+  - idea: Plugin
+    points: ["A directory Claude Code loads as one unit", "Manifest: `.claude-plugin/plugin.json`", "Only `name` is required"]
+  - idea: Components
+    points: ["Skills, agents, hooks, MCP servers", "Each has a default folder in the plugin"]
+  - idea: Names
+    points: ["Skills and agents get the plugin name as a prefix", "`/my-plugin:hello`, so two plugins can both have `hello`"]
+  - idea: When to use one
+    points: ["Standalone files work for one project or only you", "A plugin is for sharing and versioning"]
+sources:
+  - { title: "Plugins overview", url: "https://code.claude.com/docs/en/plugins/overview" }
+  - { title: "Create a plugin", url: "https://code.claude.com/docs/en/plugins/create" }
+---
+import PluginDiagram from './PluginDiagram.svelte';
+
+## Problem
+
+You have a review skill in `.claude/skills/`, a security agent in `.claude/agents/` and a hook in `settings.json`. A teammate wants all three. Copying three things into three places goes wrong often, and it gives them no updates.
+
+## Predict
+
+<Ask
+  ask="A plugin named my-plugin has skills/hello/SKILL.md. A second plugin, other, also has skills/hello/SKILL.md. What happens when both are loaded?"
+  options={[
+    { text: 'The second plugin overwrites the first, so one hello is lost', why: 'Plugin skills are namespaced, so there is no overwrite.' },
+    { text: 'Claude Code refuses to load the second plugin', why: 'A skill with the same name is no conflict, because each carries its plugin name.' },
+    { text: 'Both load: /my-plugin:hello and /other:hello', right: true, why: 'The plugin name is the prefix of every skill and agent it provides. That is what keeps two hello skills apart.' },
+  ]}
+/>
+
+## Watch it run
+
+This is the plugin built for this lesson. Claude Code 2.1.349 checked it with `claude plugin validate`, which listed what it provides:
+
+```text
+Provides:
+
+  ❯ hooks: PostToolUse Write|Edit command "\"${CLAUDE_PLUGIN_ROOT}/scripts/log.sh\""
+  ❯ mcpServers: db stdio node ["${CLAUDE_PLUGIN_ROOT}/server.js"]
+  ❯ skills: full-plugin:review
+  ❯ agents: full-plugin:security-reviewer
+```
+
+Press each file to see what it adds.
+
+<PluginDiagram client:visible />
+
+## The rule
+
+<Rule>
+A **plugin** is a directory of components that Claude Code loads as one unit. The manifest `.claude-plugin/plugin.json` names it. Skills and agents take the plugin name as a prefix.
+</Rule>
+
+The components are skills, agents, hooks, MCP servers, and a few more such as output styles. None is required. A plugin is part of every session where it is enabled: the names and descriptions of its skills load each turn, its hooks fire on their events, and its MCP servers run. Skills, subagents, hooks and MCP servers also work on their own. Use a plugin when you want to package several of them, install them in many projects, or publish versions.
+
+## Break it
+
+Put a component inside `.claude-plugin/` instead of at the plugin root. The documentation says only `plugin.json` goes in `.claude-plugin/`. The `skills/`, `agents/`, `hooks/` and `.mcp.json` entries sit next to that folder. A skill placed inside `.claude-plugin/` is not in the place Claude Code scans. This was not run.
+
+## Change it
+
+Run `claude plugin validate .` in a plugin folder. Add one component, such as a second skill, and run it again. The `Provides:` list gains a line. In the runs for this section, the first validate of a one-skill plugin showed `skills: my-first-plugin:hello`.
+
+## Check
+
+<Ask
+  final
+  ask="You keep a skill in ~/.claude/skills/deploy and it works in every project on your machine. A colleague asks for the same skill, plus your hook, as one install with updates. What do you build?"
+  options={[
+    { text: 'A plugin that holds the skill and the hook', right: true, why: 'Packaging several components for sharing and versioned updates is the use of a plugin.' },
+    { text: 'A bigger CLAUDE.md that describes the skill and the hook', why: 'CLAUDE.md is instructions Claude reads. It does not carry a hook or install a skill.' },
+    { text: 'Nothing. A standalone skill is already shared with other users.', why: 'A skill in your home directory is available to you in every project, not to other people.' },
+  ]}
+/>

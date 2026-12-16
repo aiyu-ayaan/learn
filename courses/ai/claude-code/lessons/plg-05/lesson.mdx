@@ -1,0 +1,114 @@
+---
+title: Publish and share
+question: Your plugin works on your machine. How do other people install it and get your next version?
+description: Share a plugin with your own marketplace file, validate before release, and release a new version.
+map:
+  - idea: Routes
+    points: ["Send the folder or a `.zip`: no updates", "Your own marketplace: a git repo with `marketplace.json`", "Anthropic's directory: submission"]
+  - idea: Marketplace file
+    points: ["`name`, `owner` and `plugins`", "Each entry: `name` and `source`", "The entry name matches the manifest name"]
+  - idea: Release
+    points: ["Pick a permanent kebab-case name", "Raise `version` on every release, or omit it", "`claude plugin tag` makes `name--vX.Y.Z`"]
+  - idea: Before you push
+    points: ["`claude plugin validate --strict`", "Install it from a local marketplace once"]
+sources:
+  - { title: "Publish and distribute a plugin", url: "https://code.claude.com/docs/en/plugins/publish" }
+---
+
+## Problem
+
+You pushed a fix to your plugin's repository. A colleague still has the old behaviour. What did you forget?
+
+## Predict
+
+<Ask
+  ask="plugin.json says version 1.0.0. You push three bug fixes and leave the version alone. A user runs `claude plugin update`. What do they see?"
+  options={[
+    { text: 'The three fixes, installed', why: 'Update compares versions. With the same version, there is nothing newer to fetch.' },
+    { text: 'A message that the plugin is already at the latest version, and they keep the old copy', right: true, why: 'The documentation says update prints "<name> is already at the latest version (1.0.0)." when the version did not change. Raise it on each release, or omit the field in a git marketplace so the commit SHA is used.' },
+    { text: 'An error that the version is stale', why: 'There is no such error. The update reports no change.' },
+  ]}
+/>
+
+## Watch it run
+
+Claude Code 2.1.349. A marketplace is one JSON file. This one lists a plugin that sits in a `plugins/` folder of the same repository, and it passed validation with one warning:
+
+```json
+{
+  "name": "demo-market",
+  "owner": { "name": "Demo Team" },
+  "plugins": [
+    {
+      "name": "hello-plugin",
+      "source": "./plugins/hello-plugin",
+      "description": "A greeting plugin to learn the basics"
+    }
+  ]
+}
+```
+
+```text
+$ claude plugin validate ./mkt
+Validating marketplace manifest: .../mkt/.claude-plugin/marketplace.json
+
+⚠ Found 1 warning:
+
+  ❯ description: No marketplace description provided. Adding a description helps users understand what this marketplace offers
+
+✔ Validation passed with warnings
+```
+
+Then a user adds it and installs (this ran in the last lesson):
+
+```text
+$ claude plugin marketplace add ./mkt
+$ claude plugin install hello-plugin@demo-market
+```
+
+For a real repository, the user's commands use `owner/repo` instead of `./mkt`.
+
+## The rule
+
+<Rule>
+Publishing is putting a `marketplace.json` in a git repository. Users add it and install by name. They get new versions when `version` changes and they update, or when auto-update is on.
+</Rule>
+
+The documentation's routes:
+
+| Route | Who can install | Updates |
+| --- | --- | --- |
+| Send the folder or a `.zip` | People you send it to | None |
+| Your own marketplace | Anyone who can reach the repository (a private repository gives a private marketplace) | On request, or auto-update, which is off by default |
+| Anthropic's directory | People who add it on claude.ai or in Cowork | Yes, after you push a version |
+
+Before a release: choose a permanent kebab-case `name` (a renamed plugin is a different plugin to every install), run `claude plugin validate --strict ./your-plugin` (it also fails on warnings, so keep it in CI), install from a local marketplace once, and set `description`, `author`, `homepage`, `repository` and a `README.md`. Tag a release with `claude plugin tag`, which creates `{name}--v{version}`. Its `--dry-run` flag prints what it would tag. This was not run.
+
+## Break it
+
+The version trap in the Predict question is the common failure: pushed code, unchanged `version`, users who never receive it. The fix is the release step, not the code. Two choices from the documentation: raise `version` on every release, or leave `version` out so Claude Code uses the commit SHA, and then drop `--strict` in CI, because `--strict` warns about a missing version. The update message itself was not run.
+
+## Change it
+
+Give the marketplace entry a different `name` than the manifest. In a scratch run the entry was `greeter` and `plugin.json` said `hello-plugin`:
+
+```text
+$ claude plugin validate ./mk2
+✔ Validation passed
+$ claude plugin install greeter@demo-market2 --scope local
+✔ Successfully installed plugin: greeter@demo-market2 (scope: local)
+```
+
+Nothing complained, and users install by the entry name. The documentation still says to keep the entry name and the manifest name the same. This run did not look at what the mismatch does to skill prefixes or updates, so follow the documentation.
+
+## Check
+
+<Ask
+  final
+  ask="Your team keeps plugins in a private GitHub repository with a marketplace.json. Who can install from it?"
+  options={[
+    { text: 'Anyone who can clone the repository', right: true, why: 'A marketplace is a catalog in git, so repository access is the access control. A private repository makes a private marketplace.' },
+    { text: 'Anyone with a claude.ai account, because marketplaces are public', why: 'A marketplace added from a private repository is only reachable by those who can reach the repository.' },
+    { text: 'Nobody until Anthropic approves it', why: 'Approval belongs to the submission route for the Anthropic directory. Your own marketplace needs no form.' },
+  ]}
+/>

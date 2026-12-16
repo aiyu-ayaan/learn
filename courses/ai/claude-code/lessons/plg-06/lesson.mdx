@@ -1,0 +1,112 @@
+---
+title: Test plugins with evals
+question: Your plugin validates. Does it change what Claude does, and how would you know?
+description: Write an eval case, run claude plugin eval with and without your plugin, and read the score and delta.
+map:
+  - idea: Eval case
+    points: ["`evals/<case>/prompt.md`: the request", "`evals/<case>/graders/*.md`: pass or fail checks"]
+  - idea: Graders
+    points: ["`regex`, `tool_used`, `tool_order`, `file_exists`", "`llm` and `baseline` use a judge model"]
+  - idea: Scoring
+    points: ["3 runs per case by default", "WITH and W/OUT arms; delta is the plugin's effect", "Case passes at `--threshold`, default 1.0"]
+  - idea: Cost and trust
+    points: ["Every run is a real model call", "`--max-cost-usd` caps it", "Only evaluate plugins you trust"]
+sources:
+  - { title: "Test plugins with evals", url: "https://code.claude.com/docs/en/plugin-evals" }
+---
+
+## Problem
+
+`claude plugin validate` checks files, not behaviour. A skill can pass validation and still never be chosen by Claude. You need a test that asks a question as a user would, and checks the result.
+
+## Predict
+
+<Ask
+  ask="A case scores 1.00 with your plugin and 1.00 without it. What does that tell you?"
+  options={[
+    { text: 'The plugin works perfectly', why: 'The case passes, but it passed without the plugin too.' },
+    { text: 'The plugin is not what made the case pass', right: true, why: 'The documentation says so directly: if a case scores 1.0 with and without the plugin, the plugin is not what made it pass. The delta is what counts.' },
+    { text: 'The eval is broken, because the without arm must always score 0', why: 'A baseline can pass. That is information about the case, not an error.' },
+  ]}
+/>
+
+## Watch it run
+
+Claude Code 2.1.349. A plugin `evalplug` with one skill, `shout`, whose description says: use when the user asks for a greeting, reply with the word HELLO in capital letters.
+
+`evals/first-case/prompt.md`, made with `claude plugin eval init --bare first-case` and edited:
+
+```markdown
+---
+max_turns: 5
+allowed_tools: [Skill]
+---
+
+Hi there, could you greet me?
+```
+
+Two graders. The first is a regex on the last message. The second checks that the skill was used:
+
+```markdown
+---
+type: regex
+pattern: 'HELLO'
+---
+```
+
+```markdown
+---
+type: tool_used
+tool: Skill
+input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shout"'
+---
+```
+
+Run it, one run per arm, with the `haiku` model and a cost cap:
+
+```text
+$ claude plugin eval . --runs 1 --model haiku --max-cost-usd 0.5 --trust-plugin --no-publish --ablation with-without
+Plugin under test: "evalplug" version "0.1.0" at ".../evalplug"
+Ablation: 2 arms × 1 case (2 runs)
+  first-case run 1/1 [with]: score 1.00  $0.00
+    ✓ says-hello (weight 1): matched HELLO
+    ✓ skill-fired [with-only, not scored]: Skill called 1x (expected 1..∞)
+  first-case run 1/1 [without]: score 0.00  $0.00
+    ✗ says-hello (weight 1): pattern not found in last_message
+✓ first-case  with 1.00  without 0.00  Δ +1.00  (2 runs)  $0.00
+
+CASE        WITH  W/OUT Δ      RUNS COST    NOTES
+first-case  1.00  0.00  +1.00  2    $0.00   
+
+1 case(s) · mean Δ +1.00 · 7s · $0.00
+```
+
+The cost shows as `$0.00` because this table rounds. The JSON report held a total of `costUsd` 0.0028.
+
+## The rule
+
+<Rule>
+An eval runs each case with your plugin and without it. `WITH` minus `W/OUT` is the delta: what the plugin added.
+</Rule>
+
+By default a case runs three times per arm, and its score is the mean fraction of graders that passed. One run, as above, is noisy: the documentation says to confirm a change at three runs. `tool_used: Skill` graders, like `skill-fired` here, show `with-only, not scored`: they check that your skill is what produced the answer, not the score. `claude plugin eval init` writes the cases for you by asking about your plugin.
+
+## Break it
+
+`claude plugin eval` runs the plugin's code on your machine, as you. The first run in a directory asks `Trust this plugin directory?`. The command's own help says: only evaluate plugins you trust, and that a passing bundled suite is not a security vetting. In CI there is nobody to answer, so pass `--trust-plugin`. This run did that. Every run is a real model call on your account, so set `--max-cost-usd`.
+
+## Change it
+
+Make the skill's description vague, for example `Does stuff`, and run the same case. The documentation says the most common first finding is a delta near zero with `tool_used: Skill` failing, which means Claude is not choosing your skill. Expect the WITH score to fall. This was not run.
+
+## Check
+
+<Ask
+  final
+  ask="Your case scores WITH 0.33, W/OUT 0.33 over three runs, and the skill-fired grader fails. What is the most likely cause?"
+  options={[
+    { text: 'Claude chose your skill, but the regex is wrong', why: 'The skill-fired grader failing says Claude did not use the skill at all.' },
+    { text: 'The judge model is too strict', why: 'Neither of these graders uses a judge. Both are checks on the transcript.' },
+    { text: 'Claude is not choosing your skill for this phrasing, so fix its description', right: true, why: 'No difference between the arms plus a failing skill grader means the plugin did nothing. The skill description decides when Claude picks it.' },
+  ]}
+/>
