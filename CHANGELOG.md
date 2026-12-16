@@ -1,3 +1,74 @@
+## v0.0.1-alpha.3 (2026-12-16)
+
+- !alpha: AI shelf lessons for llm-basics and claude-code
+- feat(claude-code): add section 2 context and memory (mem-01 to mem-08)
+- feat(claude-code): add section 1 everyday use (use-01 to use-08)
+- fix(antigravity): shorten Ask option labels in cus-11 for 390px viewport
+- fix(antigravity): prevent horizontal overflow in cus-11 DiscoveryOrder at 390px
+- feat(claude-code): add section 0 getting started (start-01 to start-05)
+- feat(antigravity): add lessons cus-09 to cus-12
+- feat(antigravity): add lessons cus-05 through cus-08
+- feat(antigravity): add lessons cus-01 to cus-04
+- style(antigravity): use raised and ink instead of paper in cli-03 and cli-04 visuals
+- style(antigravity): use --raised and --ink instead of --paper in art-02 and art-03 drawings
+- feat(llm-basics): add section 4 training (trn-01 to trn-03)
+- feat(antigravity): add section 1 lessons cli-01 to cli-05
+- feat(antigravity): add lessons art-01 through art-04
+- feat(antigravity): add section 0 lessons start-01 to start-05
+- feat(antigravity): add CLI lessons cli-06 through cli-09
+- feat(antigravity): add lessons art-05, art-06, and art-07
+- feat(llm-basics): add section 3 generation (gen-01 to gen-04)
+- feat(llm-basics): add section 2 inside the model (arch-01 to arch-04)
+- feat(java): add section 14 capstones (cap-01 to cap-04)
+- feat(llm-basics): add section 1 embeddings (emb-01 to emb-03)
+- feat(llm-basics): add section 0 text in, text out (tok-01 to tok-03)
+- feat(javascript): add sections 12-13 node and capstones (node-01..05, cap-01..04)
+- feat(javascript): add section 11 typescript (ts-01 to ts-06)
+- feat(javascript): add section 10 modules and tools (mod-01 to mod-08)
+- feat(javascript): add section 0 getting started (start-01 to start-06)
+- feat(javascript): add section 9 the browser (dom-01 to dom-11)
+- feat(javascript): add section 8 async javascript (async-01 to async-12)
+- feat(javascript): add section 7 iterators and generators (iter-01 to iter-04)
+- feat(javascript): add section 6 objects and prototypes (obj-01 to obj-10)
+- feat(javascript): add section 5 arrays and collections (arr-01 to arr-10)
+- feat(javascript): add section 4 functions and scope (func-01 to func-11)
+- fix(java): shorten unbreakable identifiers in web-01 for 390px
+- fix(java): shorten long identifiers in conc-09 sources and conc-11 map
+- fix(java): shorten map token in tool-05 for 390px
+- fix(java): move wide code out of Ask in fun-06 and fun-07 for 390px
+- fix(java): wrap Problem code line in coll-08 for 390px
+- fix(java): move long comparator chains out of Ask in coll-08 for 390px
+- fix(java): wrap long lines in web-01 for 390px viewport
+- fix(java): wrap jvm-01 legend and trim Break it error for 390px
+- fix(java): wrap wide code lines in conc-09 and conc-11
+- fix(java): wrap wide jstack and jdwp lines in tool-05 for 390px
+- fix(java): contain 390px overflow in fun-06 and fun-07 error blocks
+- fix(java): trim long stack trace line in coll-08 for 390px
+- feat(java): add section 13 services (web-01 to web-06)
+- feat(java): add section 12 inside the jvm (jvm-01 to jvm-09)
+- feat(java): add section 11 concurrency (conc-01 to conc-12)
+- feat(java): add section 10 files, network and data (io-01 to io-07)
+- feat(java): add sections 8-9 errors and tools (err-01..05, tool-01..08)
+- feat(java): add section 7 lambdas and streams (fun-01 to fun-09)
+- feat(java): add section 6 collections (coll-01 to coll-10)
+- feat(java): add sections 4-5 inheritance and generics (poly-01..08, gen-01..04)
+- feat(java): add section 0 getting started (start-01 to start-07)
+- feat(python): add section 0 getting started (start-01 to start-07)
+- feat(python): add modules 13 and 14 (deep-01..05, cap-01..04)
+- feat(python): add module 12 concurrency (conc-01 to conc-08)
+- feat(python): add module 11 files, data and the web (io-01 to io-08)
+- feat(python): add module 10 types and tests (type-01 to type-07)
+- feat(python): add module 9 modules and packages (mod-01 to mod-06)
+- feat(python): add module 8 errors and resources (err-01 to err-06)
+- docs(status): record Rust fixes and sections 18 and 19, update lesson counts
+- feat(rust): add section 19 project lessons cap-01 to cap-07
+- feat(python): add module 5 functions (func-01 to func-09)
+- feat(python): add module 7 classes part 1 (class-01 to class-06)
+- feat(python): add module 7 classes part 2 (class-07 to class-12)
+- feat(python): add module 6 iterators and generators (iter-01 to iter-07)
+- feat(rust): add section 18 lessons adv-01 to adv-12
+- fix(rust): stop the right answer from being the longest option in sections 15 to 17
+
 ## v0.0.1-alpha.2 (2026-12-15)
 
 - docs: document project completion dashboard
