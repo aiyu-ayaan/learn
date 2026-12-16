@@ -1,0 +1,98 @@
+---
+title: Formatting and linting
+question: Why use both a formatter and a linter if JavaScript already runs without them?
+description: "Separate formatting from linting, see which real bugs lint rules catch early, and read common rule failures."
+map:
+  - idea: Formatter
+    points: ["Fixes spaces, quotes, and line wraps", "Never changes what the code does"]
+  - idea: Linter
+    points: ["Reads the syntax tree for bug patterns", "Catches `=` in `if`, `==`, and unreachable lines"]
+  - idea: Safe defaults
+    points: ["Run both in your editor and CI", "Do not silence a rule without a reason"]
+sources:
+  - { title: "no-cond-assign (ESLint)", url: "https://eslint.org/docs/latest/rules/no-cond-assign" }
+  - { title: "eqeqeq (ESLint)", url: "https://eslint.org/docs/latest/rules/eqeqeq" }
+  - { title: "no-undef (ESLint)", url: "https://eslint.org/docs/latest/rules/no-undef" }
+---
+
+## Problem
+
+You write an `if` check for admin access, and Node runs the file without a single complaint:
+
+```js
+// m5_lint.mjs
+let role = 'guest';
+if (role = 'admin') {
+  console.log('allowed, role is:', role);
+}
+```
+
+```text
+allowed, role is: admin
+```
+
+`=` assigned `'admin'` to `role` instead of comparing with `===`. The `if` saw a non-empty string, treated it as truthy, and let every guest in.
+
+## Predict
+
+<Ask
+  ask="Which tool catches if (role = 'admin') before the code ever runs?"
+  options={[
+    { text: 'A formatter like Prettier, because it fixes the spacing around =', why: 'A formatter only changes whitespace and line breaks; it does not warn about suspicious logic.' },
+    { text: 'A linter like ESLint or Oxlint, using a rule such as no-cond-assign', right: true, why: 'A linter inspects the syntax tree for bug patterns like assignment inside a condition.' },
+    { text: 'Node itself throws a SyntaxError for = inside an if', why: 'JavaScript allows assignment expressions inside conditions, so Node runs it without error.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+A **formatter** makes code look consistent without changing its meaning; a **linter** flags patterns that often hide bugs, such as `=` inside `if`, `==` instead of `===`, or unreachable lines after `return`.
+</Rule>
+
+## Rules that find real bugs
+
+Not every lint rule is about style. These rules catch mistakes that JavaScript otherwise lets slip:
+
+- **`no-cond-assign`**: flags `if (a = b)` when you meant `===`.
+- **`eqeqeq`**: flags `==` and `!=` (except `x == null`) so `0 == ''` never surprises you.
+- **`no-undef`**: flags misspelled variable names before runtime.
+- **`no-unreachable`**: flags statements after `return` or `throw` that can never run.
+- **`no-floating-promises`** (with type-aware linting): flags an async call whose Promise is neither `await`ed nor handled.
+
+## Break it
+
+A misspelled variable name in strict mode (which ES modules always use) is silent until that line executes:
+
+```js
+// m5_typo.mjs
+let total = 10;
+totl = 20;
+console.log(total);
+```
+
+```text
+m5_typo.mjs:2
+totl = 20;
+     ^
+
+ReferenceError: totl is not defined
+```
+
+If that line sits inside an error handler that only runs on Friday night, you only discover the typo in production. A linter with `no-undef` flags `totl` immediately in your editor.
+
+## Change it
+
+In `m5_lint.mjs`, change `if (role = 'admin')` to `if (role === 'admin')`. Now `role` stays `'guest'`, the condition is `false`, and nothing is printed.
+
+## Check
+
+<Ask
+  final
+  ask="You run your formatter on a file and notice it wrapped a long function call onto three lines. Could that change what the program prints?"
+  options={[
+    { text: 'Yes, because line breaks change automatic semicolon insertion everywhere', why: 'Formatters know JavaScript’s semicolon rules and never insert a break where it would change parsing.' },
+    { text: 'Yes, if the file is an ES module', why: 'Formatting preserves the exact syntax tree in both CommonJS and ES modules.' },
+    { text: 'No, a formatter only changes layout and keeps the program’s behaviour identical', right: true, why: 'Formatters reprint the same syntax tree with consistent spacing and line breaks.' },
+  ]}
+/>

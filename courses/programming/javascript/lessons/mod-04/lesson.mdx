@@ -1,0 +1,99 @@
+---
+title: Bundlers
+question: How does a bundler turn hundreds of module files into fast browser downloads?
+description: "See how bundlers build a dependency graph, remove unused exports with tree shaking, and split code on demand."
+map:
+  - idea: Module graph
+    points: ["Starts at an entry file", "Follows static `import` statements"]
+  - idea: Tree shaking
+    points: ["Drops unused ES module exports", "Blocked by top-level side effects"]
+  - idea: Code splitting
+    points: ["`import()` creates a lazy chunk", "Loads heavy code only when needed"]
+sources:
+  - { title: "Dynamic import() (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/import" }
+  - { title: "Tree shaking (webpack)", url: "https://webpack.js.org/guides/tree-shaking/" }
+---
+import BundlerSim from './BundlerSim.svelte';
+
+## Problem
+
+Your app has 80 small `.js` files and three packages from npm. If the browser had to discover and fetch 80 files in a chain of round-trips, the page would feel slow—and most of a large utility library might never be called. A **bundler** solves this by reading your modules ahead of time.
+
+```js
+// m4_app.mjs
+console.log('app started');
+const needChart = false;
+if (needChart) {
+  const { draw } = await import('./m4_chart.mjs');
+  console.log(draw());
+}
+```
+
+```text
+app started
+```
+
+Notice `m4_chart.mjs` never ran or even loaded because `needChart` was `false`.
+
+## Predict
+
+<Ask
+  ask="Why can a bundler remove an unused export multiply() from an ES module, but struggle to remove an unused property from a CommonJS require()?"
+  options={[
+    { text: 'ES module imports and exports are static syntax, so the bundler knows what is used before running code', right: true, why: 'Static import/export declarations cannot be inside if statements or computed at runtime, so the bundler can trace used names safely.' },
+    { text: 'CommonJS files are always encrypted', why: 'CommonJS files are plain JavaScript; the problem is that require() is a regular function call that can be dynamic.' },
+    { text: 'ES modules cannot contain side effects', why: 'ES modules can still have top-level side effects; bundlers check for those too before dropping code.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through the three things a bundler does to your modules.
+
+<BundlerSim client:visible />
+
+## The rule
+
+<Rule>
+A bundler walks static `import`s from an **entry** file to build a **module graph**, drops unused pure exports (**tree shaking**), and turns dynamic `import()` calls into separate lazy **chunks** (**code splitting**).
+</Rule>
+
+## When tree shaking stops
+
+Tree shaking only removes code that the bundler can prove has no **side effects** when imported. If a module runs `console.log('loaded')` or mutates `window` at the top level, importing it—even without using its exports—forces the bundler to keep that top-level code.
+
+## Break it
+
+Dynamic `import()` returns a `Promise`, not the module itself. Forgetting `await` leaves you destructuring a `Promise`:
+
+```js
+// m4_break.mjs
+const { draw } = import('./m4_chart.mjs');
+console.log(draw());
+```
+
+```text
+m4_break.mjs:2
+console.log(draw());
+            ^
+
+TypeError: draw is not a function
+```
+
+Read it like this: `import('./m4_chart.mjs')` returned a `Promise` object, which has no `.draw` property, so `draw` was `undefined`. Calling `undefined()` threw `TypeError: draw is not a function`.
+
+## Change it
+
+In `m4_app.mjs`, change `const needChart = false;` to `const needChart = true;` and run `node m4_app.mjs`. Now the dynamic `import('./m4_chart.mjs')` runs, printing `chart chunk loaded` and `chart drawn`.
+
+## Check
+
+<Ask
+  final
+  ask="Your landing page has a heavy PDF exporter that only 5% of users click. Which change keeps it out of the initial bundle?"
+  options={[
+    { text: 'Put import { exportPdf } from "./pdf.js" at the top of app.js and call it inside an if', why: 'A static top-level import is always part of the initial bundle, even if the call is inside an if.' },
+    { text: 'Move exportPdf into a separate npm package', why: 'Bundlers still inline static imports from npm packages into the initial bundle.' },
+    { text: 'Load it inside the click handler with const { exportPdf } = await import("./pdf.js")', right: true, why: 'Dynamic import() tells the bundler to split pdf.js into a separate chunk loaded only on click.' },
+  ]}
+/>

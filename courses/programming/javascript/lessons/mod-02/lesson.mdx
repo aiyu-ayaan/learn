@@ -1,0 +1,114 @@
+---
+title: Circular imports
+question: What happens when module A imports module B and module B imports module A?
+description: "Follow circular ES module evaluation order, see why top-level const throws, and break cycles cleanly."
+map:
+  - idea: Cycle handling
+    points: ["Visited modules are not re-entered", "Dependencies run depth-first before the importer"]
+  - idea: Top-level values
+    points: ["`const` and `let` stay uninitialized until their line runs", "Reading them across a cycle throws `ReferenceError`"]
+  - idea: Functions and fixes
+    points: ["Function declarations are hoisted during linking", "Best fix: extract shared code to a third module"]
+sources:
+  - { title: "JavaScript modules (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules" }
+  - { title: "ES modules: A cartoon deep-dive (Mozilla Hacks)", url: "https://hacks.mozilla.org/2018/03/es-modules-a-cartoon-deep-dive/" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+`m2_a.mjs` imports from `m2_b.mjs`, and `m2_b.mjs` imports from `m2_a.mjs`:
+
+```js
+// m2_a.mjs
+import { b } from './m2_b.mjs';
+export const a = 'from A';
+console.log('a sees b:', b);
+```
+
+```js
+// m2_b.mjs
+import { a } from './m2_a.mjs';
+export const b = 'from B';
+console.log('b sees a:', a);
+```
+
+You run `node m2_a.mjs`. Does it loop forever, print `undefined`, or fail?
+
+## Predict
+
+<Ask
+  ask="What happens when you run node m2_a.mjs?"
+  options={[
+    { text: 'It loops forever until Node runs out of stack space', why: 'The module loader tracks which modules are already visited and never enters a cycle twice.' },
+    { text: "ReferenceError: Cannot access 'a' before initialization", right: true, why: 'm2_b.mjs runs before m2_a.mjs reaches export const a, so a is still uninitialized.' },
+    { text: 'b sees a: undefined, then a sees b: from B', why: 'const bindings are in the temporal dead zone until their line executes, unlike var.' },
+  ]}
+/>
+
+## Watch it run
+
+Watch how a visited flag stops the cycle from looping, and why `b.mjs` finishes its body before `a.mjs` runs its own.
+
+<Trace traces={traces} name="Depth-first evaluation in a cycle" />
+
+## The rule
+
+<Rule>
+ES modules resolve cycles without looping by marking each module visited and running dependencies **depth-first**. Because `b.mjs` runs before `a.mjs` resumes, any `const` or `let` in `a.mjs` is uninitialized while `b.mjs` executes.
+</Rule>
+
+## Why functions survive a cycle
+
+ES modules run in two steps: first the engine links all imports and exports (including hoisting `function` declarations), then it evaluates module bodies depth-first.
+
+```js
+// m2_ok_a.mjs
+import { getB } from './m2_ok_b.mjs';
+export function getA() { return 'from A'; }
+console.log('a calls getB:', getB());
+```
+
+```js
+// m2_ok_b.mjs
+import { getA } from './m2_ok_a.mjs';
+export function getB() { return 'from B'; }
+console.log('b calls getA:', getA());
+```
+
+```text
+b calls getA: from A
+a calls getB: from B
+```
+
+`getA` is already linked and ready before `m2_ok_b.mjs` runs, so calling `getA()` succeeds. Even so, circular imports make evaluation order fragile: the best fix is to move shared helpers into a third module `c.mjs` that both `a.mjs` and `b.mjs` import.
+
+## Break it
+
+Running the `const` cycle from the start throws during `m2_b.mjs` before `m2_a.mjs` ever reaches line 2:
+
+```text
+m2_b.mjs:3
+console.log('b sees a:', a);
+                         ^
+
+ReferenceError: Cannot access 'a' before initialization
+```
+
+Read it like this: `m2_a.mjs` paused at line 1 to evaluate `m2_b.mjs`. Line 3 of `m2_b.mjs` tried to read `a`, which exists as a binding from linking, but `export const a = 'from A'` has not run yet.
+
+## Change it
+
+Replace `console.log('b sees a:', a)` with `export function readA() { return a; }` and call `readA()` from `m2_a.mjs` after `export const a = 'from A'`. Now `a` is initialized before `readA()` reads it, so it prints `from A`.
+
+## Check
+
+<Ask
+  final
+  ask="Module X imports Y, and Y imports X. You run node X.mjs. Which module's top-level body finishes first?"
+  options={[
+    { text: 'X.mjs, because it was the entry point', why: 'X.mjs pauses at its import of Y.mjs and waits for Y.mjs to finish.' },
+    { text: 'Neither; Node rejects any circular import at parse time', why: 'ES modules allow circular imports; they only fail if top-level code reads an uninitialized binding.' },
+    { text: 'Y.mjs, because X.mjs pauses to evaluate its dependency Y.mjs first', right: true, why: 'Dependencies evaluate depth-first; Y sees X is already visited, finishes, and then X resumes.' },
+  ]}
+/>

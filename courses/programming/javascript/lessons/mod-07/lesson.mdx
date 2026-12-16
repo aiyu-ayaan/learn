@@ -1,0 +1,85 @@
+---
+title: Debugging
+question: Why guess with ten console.log calls when you can pause and inspect the exact state?
+description: "Read stack traces, pause code with breakpoints, inspect Network requests, and use source maps."
+map:
+  - idea: Stack traces
+    points: ["Top frame is where the error threw", "Lower frames show who called it"]
+  - idea: Breakpoints
+    points: ["Pause execution with DevTools or `debugger;`", "Inspect locals and step line by line"]
+  - idea: Network and source maps
+    points: ["Network panel shows status, headers, and body", "Source maps map bundle lines back to original files"]
+sources:
+  - { title: "JavaScript debugging reference (Chrome DevTools)", url: "https://developer.chrome.com/docs/devtools/javascript/reference" }
+  - { title: "debugger statement (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/debugger" }
+---
+
+## Problem
+
+Your checkout page crashes with an error, and you want to see which function passed `undefined` without editing five files to add `console.log`:
+
+```js
+// m7_stack.mjs
+function applyDiscount(price, pct) {
+  return price * (1 - pct);
+}
+function checkout(item) {
+  return applyDiscount(item.price, item.discount.rate);
+}
+checkout({ price: 50 });
+```
+
+## Predict
+
+<Ask
+  ask="When you run node m7_stack.mjs, which function name sits at the top of the stack trace?"
+  options={[
+    { text: 'applyDiscount, because it was about to be called', why: 'item.discount.rate is evaluated before applyDiscount is ever entered.' },
+    { text: 'checkout, because the error happened inside checkout while reading item.discount.rate', right: true, why: 'JavaScript evaluates arguments before calling applyDiscount, so checkout is on top.' },
+    { text: 'Object.checkout, because { price: 50 } is an object', why: 'checkout is a top-level function, not a method on the object.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Read a **stack trace** from top to bottom to find the failing line and its callers, set a **breakpoint** (or `debugger;`) to pause and inspect live values, and keep **source maps** enabled so bundled code maps back to your original files.
+</Rule>
+
+## Three tools in the browser
+
+- **Sources / Breakpoints**: click a line number in DevTools (or write `debugger;` temporarily) to pause execution, hover any variable to read its value, and step over (`F10`) or into (`F11`) the next call.
+- **Network panel**: when `fetch` fails or returns unexpected data, check the request's HTTP status (`404`, `500`), request payload, and response body before assuming your JavaScript is wrong.
+- **Source maps**: bundlers combine and minify files into `bundle.js`. A `.map` file lets DevTools and Node (`--enable-source-maps`) translate `bundle.js:1:4821` back to `checkout.ts:5:50`.
+
+## Break it
+
+Running `node m7_stack.mjs` prints the exact line and column:
+
+```text
+m7_stack.mjs:5
+  return applyDiscount(item.price, item.discount.rate);
+                                                 ^
+
+TypeError: Cannot read properties of undefined (reading 'rate')
+    at checkout (m7_stack.mjs:5:50)
+    at m7_stack.mjs:7:1
+```
+
+Read it like this: line 5, column 50 (`^` under `.rate`) tried to read `.rate` on `undefined` because `item.discount` was missing. The second frame (`m7_stack.mjs:7:1`) shows who called `checkout`.
+
+## Change it
+
+Put `debugger;` on the line before `return applyDiscount(...)` and run `node inspect m7_stack.mjs` (or open DevTools in a browser). Type `repl` in Node's inspector (or hover `item` in DevTools) to see `{ price: 50 }` with no `discount` property before the crash happens.
+
+## Check
+
+<Ask
+  final
+  ask="In production, an error stack trace points to app.min.js:1:19420 instead of cart.js:42. What is missing?"
+  options={[
+    { text: 'A source map (.map) linking the minified bundle back to cart.js', right: true, why: 'Source maps translate minified bundle positions back to your original source files and line numbers.' },
+    { text: 'The "use strict" directive at the top of cart.js', why: 'Strict mode changes runtime checks, not how minified positions map to original files.' },
+    { text: 'A try/catch block around the entry file', why: 'try/catch catches errors; it does not translate minified line numbers.' },
+  ]}
+/>

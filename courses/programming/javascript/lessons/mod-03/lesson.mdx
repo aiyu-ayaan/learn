@@ -1,0 +1,113 @@
+---
+title: CommonJS and ES modules
+question: Why does Node have both require and import, and when can they mix?
+description: "Compare CommonJS require with ES module import, see how Node picks a format, and mix them safely."
+map:
+  - idea: Two formats
+    points: ["CommonJS: `require` and `module.exports`", "ES modules: `import` and `export`"]
+  - idea: How Node decides
+    points: ["`.cjs` is always CommonJS, `.mjs` is always ESM", "`package.json` `\"type\": \"module\"` sets `.js`"]
+  - idea: Mixing
+    points: ["ESM can `import` CJS", "`import()` works everywhere; `require()` fails on top-level `await`"]
+sources:
+  - { title: "Modules: CommonJS modules (Node.js)", url: "https://nodejs.org/api/modules.html" }
+  - { title: "Modules: ECMAScript modules (Node.js)", url: "https://nodejs.org/api/esm.html" }
+  - { title: "Modules: Packages (Node.js)", url: "https://nodejs.org/api/packages.html" }
+---
+import ModuleFormats from './ModuleFormats.svelte';
+
+## Problem
+
+You open two Node projects. One writes `const lib = require('./m3_lib.cjs')`, and the other writes `import lib from './m3_lib.cjs'`. Then you copy `import` into a `.cjs` file and Node refuses to run it. Why are there two module systems, and how do they talk to each other?
+
+```js
+// m3_lib.cjs
+exports.add = (a, b) => a + b;
+```
+
+```js
+// m3_use.mjs
+import lib from './m3_lib.cjs';
+console.log(lib.add(2, 3));
+```
+
+```text
+5
+```
+
+## Predict
+
+<Ask
+  ask="You have a CommonJS file app.cjs and an ES module data.mjs that uses top-level await. What happens when app.cjs calls require('./data.mjs')?"
+  options={[
+    { text: 'It waits for the await to finish and returns the exports', why: 'require() is synchronous, so it cannot pause for an asynchronous module graph.' },
+    { text: 'It throws ERR_REQUIRE_ASYNC_MODULE', right: true, why: 'Node can require() synchronous ES modules, but top-level await forces you to use await import().' },
+    { text: 'It returns a Promise for the module', why: 'Only dynamic import() returns a Promise; require() never returns a Promise for a module.' },
+  ]}
+/>
+
+## Watch it run
+
+Switch between the four ways CommonJS and ES modules call each other.
+
+<ModuleFormats client:visible />
+
+## The rule
+
+<Rule>
+**CommonJS** (`require`, `module.exports`) loads synchronously at runtime, while **ES modules** (`import`, `export`) are the standard format with static structure. Use `.mjs` or `"type": "module"` in `package.json` for ES modules, and use `import()` whenever you load an async ES module from CommonJS.
+</Rule>
+
+Node decides a file's format from its extension and `package.json`:
+
+- `.cjs` is always CommonJS.
+- `.mjs` is always an ES module.
+- `.js` is CommonJS by default, or an ES module if the nearest `package.json` has `"type": "module"`.
+
+## Missing globals in ES modules
+
+CommonJS wraps every file in a function that provides `__dirname`, `__filename`, `require`, and `module`. ES modules do not have that wrapper. In an ES module, use `import.meta.dirname` and `import.meta.filename` (Node 20.11+) instead of `__dirname` and `__filename`.
+
+## Break it
+
+Try using `import` syntax inside a CommonJS `.cjs` file:
+
+```js
+// m3_syntax.cjs
+import { readFile } from 'node:fs/promises';
+console.log(typeof readFile);
+```
+
+```text
+SyntaxError: Cannot use import statement outside a module
+```
+
+And trying `__dirname` inside an `.mjs` file throws:
+
+```text
+ReferenceError: __dirname is not defined in ES module scope
+```
+
+And calling `require('./m3_async.mjs')` when `m3_async.mjs` has `export const data = await Promise.resolve(42);` throws:
+
+```text
+Error [ERR_REQUIRE_ASYNC_MODULE]: require() cannot be used on an ESM graph with top-level await. Use import() instead.
+```
+
+Read the error code: `ERR_REQUIRE_ASYNC_MODULE` tells you the target module uses top-level `await`, so switch to `await import('./m3_async.mjs')`.
+
+## Change it
+
+Replace `const mod = require('./m3_async.mjs');` in `m3_req_async.cjs` with an `async` wrapper that calls `const mod = await import('./m3_async.mjs');`. Now `console.log(mod.data)` prints `42`.
+
+## Check
+
+<Ask
+  final
+  ask="You are writing a new package in Node.js with ES modules, and you need to import an older CommonJS package old-pkg that sets module.exports = { format }."
+  options={[
+    { text: "import { format } from 'old-pkg' always works, or import oldPkg from 'old-pkg'", why: 'Default import always gives you module.exports; named imports only work when static analysis recognizes the names.' },
+    { text: "You must convert old-pkg to .mjs before Node can load it", why: 'ES modules in Node can import CommonJS packages directly without converting them.' },
+    { text: "import oldPkg from 'old-pkg' gives you its module.exports object", right: true, why: 'Node exposes a CommonJS module’s module.exports as the default export to ES modules.' },
+  ]}
+/>

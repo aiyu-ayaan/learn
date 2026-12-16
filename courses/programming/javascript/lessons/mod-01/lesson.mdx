@@ -1,0 +1,122 @@
+---
+title: ES modules
+question: If two files import the same counter module, do they get two separate counters?
+description: "See how ES modules evaluate once, share a single module instance, and expose live read-only bindings."
+map:
+  - idea: One evaluation
+    points: ["First `import` runs the file", "Later imports reuse the result"]
+  - idea: Live bindings
+    points: ["Imports read the exporter's variable", "Updates in the exporter are visible everywhere"]
+  - idea: Read-only
+    points: ["Importers cannot reassign an import", "Call an exported function to change it"]
+sources:
+  - { title: "JavaScript modules (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules" }
+  - { title: "import (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/import" }
+  - { title: "export (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/export" }
+---
+import { traces } from './traces.ts';
+
+## Problem
+
+You put a shared `count` in `m1_counter.mjs` and import it from two different files:
+
+```js
+// m1_counter.mjs
+console.log('counter loaded');
+export let count = 0;
+export function inc() { count += 1; }
+```
+
+```js
+// m1_a.mjs
+import { count, inc } from './m1_counter.mjs';
+inc();
+console.log('a:', count);
+```
+
+```js
+// m1_b.mjs
+import { count } from './m1_counter.mjs';
+console.log('b:', count);
+```
+
+```js
+// m1_main.mjs
+import './m1_a.mjs';
+import './m1_b.mjs';
+```
+
+Does `m1_counter.mjs` run twice, and what does `m1_b.mjs` print?
+
+## Predict
+
+<Ask
+  ask="After m1_a.mjs calls inc(), what does m1_main.mjs print?"
+  options={[
+    { text: 'counter loaded twice, then a: 1 and b: 0', why: 'JavaScript does not re-run a module for each importer, and it does not copy primitive exports.' },
+    { text: 'counter loaded once, then a: 1 and b: 1', right: true, why: 'A module is evaluated once per graph, and imported names are live views of the exporter’s variables.' },
+    { text: 'counter loaded once, then a: 1 and b: 0', why: 'If count were copied at import time, b would see 0. ES module bindings stay connected to the exporter.' },
+  ]}
+/>
+
+## Watch it run
+
+Here both imports load the exact same module URL. Watch when the module runs and how `m2.count` changes when `m1.inc()` runs.
+
+<Trace traces={traces} name="ES module evaluation and live bindings" />
+
+## The rule
+
+<Rule>
+An ES module is evaluated **once**, and every importer shares that single instance. Imported bindings are **live** and **read-only**: when the exporting module updates a variable, every importer sees the new value.
+</Rule>
+
+When `m1_a.mjs` and `m1_b.mjs` both import `m1_counter.mjs`, the runtime loads and runs `m1_counter.mjs` the first time it is needed, then caches its exports.
+
+Because `count` is a **live binding**, `m1_b.mjs` does not hold a copy of `0`. It holds a read-only link to `count` inside `m1_counter.mjs`.
+
+## Named and default exports
+
+A module can have many **named exports** (`export function inc()`) and at most one **default export** (`export default ...`).
+
+- Named exports keep the exact name: `import { count, inc } from './m1_counter.mjs'`.
+- Default exports let the importer pick any name: `import counter from './m1_counter.mjs'`.
+
+Use named exports for libraries and utilities so typos fail at load time and editors can rename symbols across files.
+
+## Break it
+
+Try to reassign an imported binding directly from the importing file:
+
+```js
+// m1_break.mjs
+import { count } from './m1_counter.mjs';
+count = 10;
+```
+
+```text
+counter loaded
+m1_break.mjs:2
+count = 10;
+      ^
+
+TypeError: Assignment to constant variable.
+```
+
+Read it like this: `m1_counter.mjs` still ran first (`counter loaded`), then line 2 of `m1_break.mjs` threw `TypeError: Assignment to constant variable.` Even though `count` was declared with `let` in `m1_counter.mjs`, an importer can only read it. To change `count`, call an exported function like `inc()`.
+
+## Change it
+
+In `m1_counter.mjs`, change `export let count = 0;` to `export const state = { count: 0 };` and export `inc()` to update `state.count += 1`. Now `m1_a.mjs` prints `a: 1` and `m1_b.mjs` prints `b: 1` as before—and notice that even though `state` is `const`, its property `state.count` can still change.
+
+## Check
+
+<Ask
+  final
+  ask="Module A exports let total = 0 and function add(n) { total += n; }. Module B imports { total, add } and Module C imports { total }. Module B calls add(5). What is total in Module C?"
+  options={[
+    { text: '0, because Module C imported total before add(5) ran', why: 'ES module imports do not snapshot values at import time.' },
+    { text: 'An error, because total cannot be changed after export', why: 'Module A owns total and declared it with let, so add(5) inside Module A is allowed to update it.' },
+    { text: '5, because total is a live binding to Module A’s variable', right: true, why: 'Both Module B and Module C read the same live binding from Module A.' },
+  ]}
+/>

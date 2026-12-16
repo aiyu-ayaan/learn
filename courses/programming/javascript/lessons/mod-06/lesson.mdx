@@ -1,0 +1,120 @@
+---
+title: Testing
+question: How do you test code that waits for timers or runs in a browser?
+description: "Write fast unit tests with node:test and assert, control time with fake timers, and test DOM behaviour."
+map:
+  - idea: Unit tests
+    points: ["Built-in `node:test` and `node:assert/strict`", "Test pure functions first"]
+  - idea: Fake timers
+    points: ["`t.mock.timers.enable` replaces `setTimeout`", "`tick(ms)` advances time without waiting"]
+  - idea: DOM tests
+    points: ["Query by role or label, not CSS classes", "Use real browser or DOM environment"]
+sources:
+  - { title: "Test runner (Node.js)", url: "https://nodejs.org/api/test.html" }
+  - { title: "Assert (Node.js)", url: "https://nodejs.org/api/assert.html" }
+---
+
+## Problem
+
+You wrote a `debounce` helper that waits 200 milliseconds before calling a function. If a test uses real `setTimeout`, every test case wastes real wall-clock time and can flake when the machine is busy:
+
+```js
+// m6_test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+function debounce(fn, ms) {
+  let id;
+  return (...args) => {
+    clearTimeout(id);
+    id = setTimeout(() => fn(...args), ms);
+  };
+}
+
+test('runs once after delay using fake timers', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let calls = 0;
+  const ping = debounce(() => { calls += 1; }, 200);
+  ping();
+  ping();
+  t.mock.timers.tick(199);
+  assert.equal(calls, 0);
+  t.mock.timers.tick(1);
+  assert.equal(calls, 1);
+});
+```
+
+```text
+✔ runs once after delay using fake timers (1.482002ms)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+```
+
+It tested a 200 ms delay in 1.48 ms.
+
+## Predict
+
+<Ask
+  ask="Why did assert.equal(calls, 0) pass after t.mock.timers.tick(199)?"
+  options={[
+    { text: 'setTimeout was cancelled by the second ping(), so it will never run', why: 'The second ping() cancelled the first timer and scheduled a fresh 200 ms timer.' },
+    { text: 'Only 199 ms of fake time had passed, so the 200 ms timer had not fired yet', right: true, why: 'Fake timers let you step time to the exact millisecond before and after a deadline.' },
+    { text: 't.mock.timers.tick() runs timers asynchronously on the next frame', why: 'tick() advances the fake clock synchronously and runs any timers due up to that millisecond.' },
+  ]}
+/>
+
+## The rule
+
+<Rule>
+Keep logic in small pure functions so **unit tests** run fast with `assert`, and use **fake timers** (`t.mock.timers`) whenever code depends on `setTimeout` or `Date`.
+</Rule>
+
+## Testing the DOM
+
+When code touches buttons, forms, or text on a page, test what a user sees rather than internal CSS classes. Tools like Vitest or Playwright let you click a button and assert on `textContent` or `aria-pressed`—either in a simulated DOM or a real browser.
+
+## Break it
+
+When an assertion fails, `node:test` prints the expected and actual values so you can see what diverged:
+
+```js
+// m6_fail.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+function total(prices) {
+  return prices.reduce((a, b) => a + b, 0);
+}
+
+test('sums prices', () => {
+  assert.equal(total([10, 20]), 35);
+});
+```
+
+```text
+✖ sums prices (2.209336ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  30 !== 35
+
+      at TestContext.<anonymous> (m6_fail.mjs:9:10)
+```
+
+Read it like this: `30 !== 35` shows the actual return value (`30`) on the left and what the test expected (`35`) on the right, followed by the file and line number (`m6_fail.mjs:9:10`). Always use `node:assert/strict` (or `strictEqual` / `deepStrictEqual`) so `1` and `'1'` never pass by accident.
+
+## Change it
+
+In `m6_test.mjs`, change `t.mock.timers.tick(199);` to `t.mock.timers.tick(200);`. Now `assert.equal(calls, 0)` fails with `1 !== 0`, proving the timer fires at exactly 200 ms.
+
+## Check
+
+<Ask
+  final
+  ask="You use node:assert (non-strict) and write assert.equal(1, '1'). What happens?"
+  options={[
+    { text: 'It passes, because non-strict assert.equal uses ==', right: true, why: 'Non-strict assert.equal converts types with ==; import node:assert/strict so equal uses ===.' },
+    { text: 'It fails with AssertionError: 1 !== "1"', why: 'That only happens with node:assert/strict or assert.strictEqual.' },
+    { text: 'It throws a TypeError because types must match', why: 'assert.equal in non-strict mode does not throw TypeError; it uses loose equality.' },
+  ]}
+/>

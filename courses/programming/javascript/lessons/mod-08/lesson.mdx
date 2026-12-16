@@ -1,0 +1,104 @@
+---
+title: Performance and leaks
+question: If JavaScript has garbage collection, how can a page still leak memory?
+description: "Spot memory leaks from detached DOM nodes and forgotten event listeners, and measure slow code with profiles."
+map:
+  - idea: Reachability
+    points: ["Garbage collector frees unreachable values", "A stray reference keeps the whole subtree alive"]
+  - idea: Common leaks
+    points: ["Detached DOM nodes held in variables", "Forgotten listeners and intervals"]
+  - idea: Profiles
+    points: ["Performance profile shows slow functions", "Heap snapshot shows retained objects"]
+sources:
+  - { title: "Memory management (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Memory_management" }
+  - { title: "Fix memory problems (Chrome DevTools)", url: "https://developer.chrome.com/docs/devtools/memory-problems" }
+---
+import LeakSim from './LeakSim.svelte';
+
+## Problem
+
+You open and close a chart panel ten times. Each time you remove the panel from the page, yet memory usage keeps climbing. A listener you registered when the panel mounted is still holding onto its data:
+
+```js
+// m8_leak.mjs
+import { EventEmitter } from 'node:events';
+const bus = new EventEmitter();
+function mountPanel(name) {
+  const bigData = new Array(1000).fill(name);
+  const onTick = () => bigData.length;
+  bus.on('tick', onTick);
+  return () => bus.off('tick', onTick);
+}
+const unmount = mountPanel('A');
+console.log('listeners before unmount:', bus.listenerCount('tick'));
+unmount();
+console.log('listeners after unmount:', bus.listenerCount('tick'));
+```
+
+```text
+listeners before unmount: 1
+listeners after unmount: 0
+```
+
+## Predict
+
+<Ask
+  ask="If you remove a DOM element with el.remove(), but a global array still holds a reference to el, what happens to its memory?"
+  options={[
+    { text: 'The browser frees el immediately when el.remove() runs', why: 'el.remove() only detaches el from the document; JavaScript still holds a reference to it.' },
+    { text: 'el stays in memory as a detached DOM node until the array drops the reference', right: true, why: 'Garbage collection only frees objects that are unreachable from every live root.' },
+    { text: 'The browser throws a ReferenceError on the next access to the array', why: 'Detached DOM nodes remain valid JavaScript objects, which is why they can silently leak.' },
+  ]}
+/>
+
+## Watch it run
+
+Step through what keeps a panel alive in memory even after it leaves the screen.
+
+<LeakSim client:visible />
+
+## The rule
+
+<Rule>
+The garbage collector frees only **unreachable** values. **Detached DOM nodes** held in variables and **forgotten event listeners** or `setInterval` callbacks keep their closures alive until you clear them.
+</Rule>
+
+## Measuring before optimizing
+
+Do not guess what is slow or what is leaking:
+
+- **Performance profile**: records a timeline of function calls so you can see which function actually spent the milliseconds.
+- **Heap snapshot**: lists live objects in memory and shows the **retaining path**—which variable or listener is keeping an object alive.
+
+## Break it
+
+Skip calling `unmount()` in `m8_leak.mjs` and mount the panel three times:
+
+```js
+mountPanel('A');
+mountPanel('B');
+mountPanel('C');
+console.log('listeners:', bus.listenerCount('tick'));
+```
+
+```text
+listeners: 3
+```
+
+All three `onTick` closures—and all three `bigData` arrays—stay pinned in memory because `bus` still points to every listener. In browsers, you can pass `{ signal: controller.signal }` to `addEventListener` and call `controller.abort()` on cleanup so every listener is removed together.
+
+## Change it
+
+In `m8_leak.mjs`, call `unmount()` after `mountPanel('A')`. `bus.listenerCount('tick')` drops back to `0`, releasing `onTick` and `bigData` for garbage collection.
+
+## Check
+
+<Ask
+  final
+  ask="You take two heap snapshots in DevTools: one before opening a modal, and one after closing it. You see 'Detached HTMLDivElement' in the second snapshot. What does that mean?"
+  options={[
+    { text: 'The browser failed to render the modal', why: 'Detached means the element was removed from the document, not that rendering failed.' },
+    { text: 'The element is still visible on screen', why: 'Detached elements are no longer in the DOM tree, so they are not visible.' },
+    { text: 'The modal was removed from the page, but JavaScript code still holds a reference to it', right: true, why: 'A detached element cannot be freed while a variable, closure, or listener still points to it.' },
+  ]}
+/>
